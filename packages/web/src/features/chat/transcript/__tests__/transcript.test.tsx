@@ -1,24 +1,27 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
 import { createThreadSync, type ThreadSync } from "@/features/sync/thread-store";
-import {
-  CHILD_QUESTION_ENTRY_KIND,
-  PULLED_SUMMARY_ENTRY_KIND,
-  PulledSummaryEntryDataSchema,
-  QUESTION_ANSWERED_ENTRY_KIND,
-} from "@pi-canopy/shared/threads/transcript-entries";
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
-import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
+import {
+  failureRow,
+  finishedCall,
+  gapRow,
+  idleComposer,
+  liveRow,
+  noticeRow,
+  pulledRow,
+  queuedRow,
+  synthesisRow,
+  textPart,
+  thinkingPart,
+  toolCall,
+} from "@/mocks/row-builder";
 import {
   assistantEntry,
-  assistantMessage,
-  canopyNoticeEntry,
-  CONVERSATION_ID,
-  pulledSummaryEntry,
+  snapshotMessage,
   threadView,
-  toolResultEntry,
   userEntry,
+  type ThreadView,
 } from "@/mocks/thread-fixtures";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { VirtuosoMockContext } from "react-virtuoso";
@@ -40,12 +43,6 @@ vi.mock("../../content/markdown", () => ({
   },
 }));
 
-/**
- * Renders the transcript and waits for Virtuoso's first paint: it lists rows
- * only after its timer-driven scroll to the last row. jsdom has no layout, so
- * that scroll never "lands" and the list keeps `visibility: hidden`; role
- * queries below pass `hidden: true` for that reason only.
- */
 /** The reply's usage line, found by its screen-reader prefix "Usage:". */
 function usageLine(): HTMLElement {
   const line = screen.getByText("Usage:").parentElement;
@@ -60,6 +57,24 @@ function toolTrigger(text: string): HTMLElement {
   return trigger;
 }
 
+/** A thread that has loaded `view`. */
+function loaded(view: ThreadView): ThreadSync {
+  const sync = createThreadSync("t1");
+  sync.applySnapshot(snapshotMessage("t1", view));
+  return sync;
+}
+
+/** Replaces the thread's rows and composer, as a fresh snapshot does. */
+function reload(sync: ThreadSync, view: ThreadView) {
+  sync.applySnapshot(snapshotMessage("t1", view));
+}
+
+/**
+ * Renders the transcript and waits for Virtuoso's first paint: it lists rows
+ * only after its timer-driven scroll to the last row. jsdom has no layout, so
+ * that scroll never "lands" and the list keeps `visibility: hidden`; role
+ * queries below pass `hidden: true` for that reason only.
+ */
 async function renderTranscript(
   sync: ThreadSync,
   firstText?: string,
@@ -74,24 +89,25 @@ async function renderTranscript(
   return view;
 }
 
-const finished = assistantMessage({
-  content: [
-    { type: "text", text: "Let me look." },
-    { type: "toolCall", id: "call-1", name: "bash", arguments: { command: "ls -la src" } },
-  ],
-  usage: { input: 1234, cacheWrite: 56, cacheRead: 78_900, output: 321 },
-  model: "claude-sonnet-test",
-});
+const LS_CALL = toolCall({ id: "call-1", name: "bash", args: { command: "ls -la src" } });
+
+/** A reply that ran `ls -la src` and ended its turn. */
+function finishedReply(seq: number) {
+  return assistantEntry(seq, {
+    parts: [textPart("Let me look."), finishedCall(LS_CALL, { text: "app\nfeatures\nlib" })],
+    turnEnd: true,
+    usage: {
+      model: "claude-sonnet-test",
+      input: 1234,
+      cacheWrite: 56,
+      cacheRead: 78_900,
+      output: 321,
+    },
+  });
+}
 
 function threadWithToolCall() {
-  return threadView({
-    entries: [
-      userEntry(1, "What is in src?"),
-      assistantEntry(2, finished),
-      toolResultEntry(3, { toolCallId: "call-1", toolName: "bash", text: "app\nfeatures\nlib" }),
-    ],
-    docs: { "pi.live": {}, "pi.inbox": { items: [] } },
-  });
+  return threadView({ entries: [userEntry(1, "What is in src?"), finishedReply(2)] });
 }
 
 const SYNTHESIS = [
@@ -101,14 +117,36 @@ const SYNTHESIS = [
   "Synthesize these results for the user: what was decided, where branches disagree, and what to do next.",
 ].join("\n\n");
 
-// CP3a-2: retype to contract rows
-describe.skip("Transcript", () => {
-  it("shows a fork synthesis input as a system row, not a bubble, with the text on demand", async () => {
+/** A run in flight: the composer reports it, and the live row holds the reply so far. */
+function running(entries: Parameters<typeof threadView>[0]["entries"]) {
+  return threadView({ entries, composer: idleComposer({ running: true }) });
+}
+
+describe("Transcript", () => {
+  it("shows a fork synthesis row as a system row, not a bubble, with the text on demand", async () => {
     const sync = createThreadSync("t1");
     await renderTranscript(sync);
     act(() =>
-      sync.applyValue(
-        threadView({ entries: [userEntry(1, "hi"), userEntry(2, SYNTHESIS)], docs: {} }),
+      reload(
+        sync,
+        threadView({
+          entries: [
+            userEntry(1, "hi"),
+            synthesisRow({
+              seq: 2,
+              text: SYNTHESIS,
+              branches: [
+                {
+                  threadId: "t-a",
+                  title: "Branch A",
+                  outcome: "done",
+                  summary: "Branch A result: chose option A.",
+                },
+                { threadId: "t-b", title: "Branch B", outcome: "dropped", summary: "" },
+              ],
+            }),
+          ],
+        }),
       ),
     );
     const row = (await screen.findByText("Fork settled")).closest("[data-role=synthesis]");
@@ -128,17 +166,19 @@ describe.skip("Transcript", () => {
     const sync = createThreadSync("t1");
     await renderTranscript(sync);
     act(() =>
-      sync.applyValue(
+      reload(
+        sync,
         threadView({
           entries: [
             userEntry(1, "go on"),
-            pulledSummaryEntry(2, {
+            pulledRow({
+              seq: 2,
+              via: "pull",
               fromThreadId: "t-lit",
               title: "Map literals",
               summary: "Use the literal syntax.",
             }),
           ],
-          docs: {},
         }),
       ),
     );
@@ -154,31 +194,21 @@ describe.skip("Transcript", () => {
   it("shows a question answered from this thread's records, with the answer, unwoken (C5b)", async () => {
     const sync = createThreadSync("t1");
     await renderTranscript(sync);
-    // The two display-only entries the server's records path writes into the recipient's chat.
-    const displayOnly = (id: number, kind: string, data: unknown) => ({
-      id,
-      conversationId: CONVERSATION_ID,
-      kind,
-      data,
-    });
     act(() =>
-      sync.applyValue(
+      reload(
+        sync,
         threadView({
           entries: [
             userEntry(1, "go on"),
-            displayOnly(2, CHILD_QUESTION_ENTRY_KIND, {
+            pulledRow({
+              seq: 2,
+              via: "question",
               fromThreadId: "t-tokens",
               title: "Tokens",
               summary: "When do sessions expire?",
-              askId: "t-tokens:c1",
-            }),
-            displayOnly(3, QUESTION_ANSWERED_ENTRY_KIND, {
-              askId: "t-tokens:c1",
-              answer: "After 30 minutes idle.",
-              source: "d/docs/1",
+              answer: { text: "After 30 minutes idle.", from: "records" },
             }),
           ],
-          docs: {},
         }),
       ),
     );
@@ -191,39 +221,6 @@ describe.skip("Transcript", () => {
     expect(within(row).getAllByTestId("markdown")[0]).toHaveTextContent("When do sessions expire?");
   });
 
-  it("renders a pulled summary exactly as the server's pull writer stores it", async () => {
-    // Copied from server/src/features/threads/pull.ts (`pullInTx`, `pulledSummaryText`) and the
-    // data pull.test.ts expects; the data goes through the shared schema both sides use.
-    const data = PulledSummaryEntryDataSchema.parse({
-      fromThreadId: "t-a",
-      title: "A",
-      summary: "A decided X",
-    });
-    const serverEntry = {
-      id: 2,
-      conversationId: 1,
-      kind: "canopy.pulled_summary",
-      model: [
-        {
-          role: "user",
-          content: '[Pulled summary] The summary of the finished thread "A":\n\nA decided X',
-          timestamp: 1_700_000_000_002,
-        },
-      ],
-      data,
-    };
-    expect(serverEntry.kind).toBe(PULLED_SUMMARY_ENTRY_KIND);
-    const sync = createThreadSync("t1");
-    await renderTranscript(sync);
-    act(() =>
-      sync.applyValue(threadView({ entries: [userEntry(1, "go on"), serverEntry], docs: {} })),
-    );
-    expect(await screen.findByText("Pulled summary from A")).toBeInTheDocument();
-    expect(screen.queryByText(/\[Pulled summary\]/)).toBeNull();
-    await userEvent.click(toolTrigger("Summary"));
-    expect(screen.getByText("A decided X")).toBeInTheDocument();
-  });
-
   it("shows a merge-conflict notice as a system line listing its files (M4.2)", async () => {
     const files = [
       "packages/web/src/features/chat/a-very-long-file-name-without-breaks.tsx",
@@ -232,26 +229,25 @@ describe.skip("Transcript", () => {
     const sync = createThreadSync("t1");
     await renderTranscript(sync);
     act(() =>
-      sync.applyValue(
+      reload(
+        sync,
         threadView({
           entries: [
             userEntry(1, "build it"),
-            canopyNoticeEntry(2, {
-              cause: "merge_conflict",
-              text: "The build could not start.",
-              dependency: "canopy/t-auth",
-              branch: "canopy/t-list",
+            noticeRow({
+              seq: 2,
+              notice: "merge_conflict",
+              text: "Merging canopy/t-auth into canopy/t-list conflicted",
               files,
             }),
           ],
-          docs: {},
         }),
       ),
     );
     const line = await screen.findByText("Merging canopy/t-auth into canopy/t-list conflicted");
     const row = line.closest("[data-row-key]");
     if (!(row instanceof HTMLElement)) throw new Error("no notice row");
-    expect(row).toHaveAttribute("data-row-key", "2");
+    expect(row).toHaveAttribute("data-row-key", "n2");
     const list = within(row).getByLabelText("Conflicted files");
     const items = within(list).getAllByRole("listitem", { hidden: true });
     expect(items.map((item) => item.textContent)).toEqual(files);
@@ -263,50 +259,55 @@ describe.skip("Transcript", () => {
     const sync = createThreadSync("t1");
     await renderTranscript(sync);
     act(() =>
-      sync.applyValue(
+      reload(
+        sync,
         threadView({
           entries: [
             userEntry(1, "go"),
-            canopyNoticeEntry(2, {
-              cause: "skill_missing",
+            noticeRow({
+              seq: 2,
+              notice: "skill_missing",
               text: "Skill tdd is missing from disk; this thread runs without it.",
-              skills: ["tdd"],
             }),
-            canopyNoticeEntry(3, {
-              cause: "extension_failed",
+            noticeRow({
+              seq: 3,
+              notice: "extension_failed",
               text: "Extension e1 failed to load.",
-              extensionId: "e1",
             }),
           ],
-          docs: {},
         }),
       ),
     );
     const skill = await screen.findByText(
       "Skill tdd is missing from disk; this thread runs without it.",
     );
-    expect(skill.closest("[data-row-key]")).toHaveAttribute("data-row-key", "2");
+    expect(skill.closest("[data-row-key]")).toHaveAttribute("data-row-key", "n2");
     const ext = screen.getByText("Extension e1 failed to load.");
-    expect(ext.closest("[data-row-key]")).toHaveAttribute("data-row-key", "3");
+    expect(ext.closest("[data-row-key]")).toHaveAttribute("data-row-key", "n3");
   });
 
-  it("renders value plus ops as user and assistant messages", async () => {
+  it("renders a snapshot plus row upserts as user and assistant messages", async () => {
     const sync = createThreadSync("t1");
     await renderTranscript(sync);
     expect(screen.getByText("Loading the conversation…")).toBeInTheDocument();
 
-    act(() => sync.applyValue(threadView({ entries: [userEntry(1, "hi")], docs: {} })));
+    act(() => reload(sync, threadView({ entries: [userEntry(1, "hi")] })));
     expect(await screen.findByText("hi")).toBeInTheDocument();
 
-    const reply = assistantMessage({ content: [{ type: "text", text: "Hello **there**" }] });
-    act(() => sync.applyOps([["p", ["entries"], 1, 0, [assistantEntry(2, reply)]]]));
+    act(() =>
+      sync.applyRows({
+        type: "thread.rows",
+        id: "t1",
+        upsert: [assistantEntry(2, { parts: [textPart("Hello **there**")] })],
+        remove: [],
+      }),
+    );
     const texts = screen.getAllByTestId("markdown").map((node) => node.textContent);
     expect(texts).toEqual(["hi", "Hello **there**"]);
   });
 
   it("shows a usage footer with the model and token counts", async () => {
-    const sync = createThreadSync("t1");
-    sync.applyValue(threadWithToolCall());
+    const sync = loaded(threadWithToolCall());
     await renderTranscript(sync, "Let me look.");
 
     // A `<p>` cannot carry an accessible name (axe aria-prohibited-attr): the label is in its text.
@@ -326,22 +327,29 @@ describe.skip("Transcript", () => {
   });
 
   it("leaves zero figures out of the usage footer", async () => {
-    const sync = createThreadSync("t1");
-    sync.applyValue(threadView({ entries: [userEntry(1, "hi")], docs: {} }));
+    const sync = loaded(threadView({ entries: [userEntry(1, "hi")] }));
     await renderTranscript(sync, "hi");
-    const reply = assistantMessage({
-      content: [{ type: "text", text: "Done." }],
-      usage: { output: 12 },
-    });
-    act(() => sync.applyOps([["p", ["entries"], 1, 0, [assistantEntry(2, reply)]]]));
+    act(() =>
+      sync.applyRows({
+        type: "thread.rows",
+        id: "t1",
+        upsert: [
+          assistantEntry(2, {
+            parts: [textPart("Done.")],
+            turnEnd: true,
+            usage: { model: "m", input: 0, output: 12, cacheRead: 0, cacheWrite: null },
+          }),
+        ],
+        remove: [],
+      }),
+    );
     await screen.findByText("Done.");
     await waitFor(() => expect(usageLine()).toHaveTextContent(/^Usage: \S+ · 12 out$/));
   });
 
   it("collapses tool blocks by default and expands them on click", async () => {
     const user = userEvent.setup();
-    const sync = createThreadSync("t1");
-    sync.applyValue(threadWithToolCall());
+    const sync = loaded(threadWithToolCall());
     await renderTranscript(sync, "Let me look.");
 
     const trigger = toolTrigger("ls -la src");
@@ -361,19 +369,14 @@ describe.skip("Transcript", () => {
 
   it("reads a known tool as a verb and its target, and opens to the output alone", async () => {
     const user = userEvent.setup();
-    const sync = createThreadSync("t1");
-    const read = assistantMessage({
-      content: [
-        { type: "text", text: "Reading." },
-        { type: "toolCall", id: "r1", name: "read", arguments: { path: "src/app.ts" } },
-      ],
-    });
-    sync.applyValue(
+    const read = toolCall({ id: "r1", name: "read", args: { path: "src/app.ts" } });
+    const sync = loaded(
       threadView({
         entries: [
           userEntry(1, "go"),
-          assistantEntry(2, read),
-          toolResultEntry(3, { toolCallId: "r1", toolName: "read", text: "export {};" }),
+          assistantEntry(2, {
+            parts: [textPart("Reading."), finishedCall(read, { text: "export {};" })],
+          }),
         ],
       }),
     );
@@ -388,19 +391,14 @@ describe.skip("Transcript", () => {
 
   it("shows an unknown tool's name, first argument and full arguments", async () => {
     const user = userEvent.setup();
-    const sync = createThreadSync("t1");
-    const fetch = assistantMessage({
-      content: [
-        { type: "text", text: "Fetching." },
-        { type: "toolCall", id: "f1", name: "web_fetch", arguments: { url: "https://x.dev" } },
-      ],
-    });
-    sync.applyValue(
+    const fetch = toolCall({ id: "f1", name: "web_fetch", args: { url: "https://x.dev" } });
+    const sync = loaded(
       threadView({
         entries: [
           userEntry(1, "go"),
-          assistantEntry(2, fetch),
-          toolResultEntry(3, { toolCallId: "f1", toolName: "web_fetch", text: "<html>" }),
+          assistantEntry(2, {
+            parts: [textPart("Fetching."), finishedCall(fetch, { text: "<html>" })],
+          }),
         ],
       }),
     );
@@ -414,24 +412,20 @@ describe.skip("Transcript", () => {
 
   it("reads a failed run call as a shell line with its exit code, open to its output", async () => {
     const user = userEvent.setup();
-    const sync = createThreadSync("t1");
-    const run = assistantMessage({
-      content: [
-        { type: "text", text: "Testing." },
-        { type: "toolCall", id: "x1", name: "run", arguments: { argv: ["pnpm", "test", "a b"] } },
-      ],
-    });
-    sync.applyValue(
+    const run = toolCall({ id: "x1", name: "run", args: { argv: ["pnpm", "test", "a b"] } });
+    const sync = loaded(
       threadView({
         entries: [
           userEntry(1, "go"),
-          assistantEntry(2, run),
-          toolResultEntry(3, {
-            toolCallId: "x1",
-            toolName: "run",
-            text: "1 failed\n[exit code 1]",
-            isError: true,
-            details: { exitCode: 1, cwd: "/tmp/w" },
+          assistantEntry(2, {
+            parts: [
+              textPart("Testing."),
+              finishedCall(run, {
+                text: "1 failed\n[exit code 1]",
+                isError: true,
+                exitCode: 1,
+              }),
+            ],
           }),
         ],
       }),
@@ -448,23 +442,19 @@ describe.skip("Transcript", () => {
   });
 
   it("keeps a tool's images visible while its block is collapsed", async () => {
-    const sync = createThreadSync("t1");
-    const shot = assistantMessage({
-      content: [
-        { type: "text", text: "Shooting." },
-        { type: "toolCall", id: "s1", name: "screenshot", arguments: { url: "http://x" } },
-      ],
-    });
-    sync.applyValue(
+    const shot = toolCall({ id: "s1", name: "screenshot", args: { url: "http://x" } });
+    const sync = loaded(
       threadView({
         entries: [
           userEntry(1, "go"),
-          assistantEntry(2, shot),
-          toolResultEntry(3, {
-            toolCallId: "s1",
-            toolName: "screenshot",
-            text: "ok",
-            images: [{ data: "AAAA", mimeType: "image/png" }],
+          assistantEntry(2, {
+            parts: [
+              textPart("Shooting."),
+              finishedCall(shot, {
+                text: "ok",
+                images: [{ type: "image", data: "AAAA", mimeType: "image/png" }],
+              }),
+            ],
           }),
         ],
       }),
@@ -478,18 +468,24 @@ describe.skip("Transcript", () => {
 
   it("streams a running tool's output into its open block", async () => {
     const user = userEvent.setup();
-    const sync = createThreadSync("t1");
-    sync.applyValue(
-      threadView({
-        entries: [userEntry(1, "go"), assistantEntry(2, finished)],
-        docs: {
-          "pi.live": {
-            run: { taskId: "task-1", inputs: [], turns: 1 },
-            tools: [{ callId: "call-1", name: "bash", status: "running", output: "app\n" }],
-          },
-        },
-      }),
+    const sync = loaded(
+      running([
+        userEntry(1, "go"),
+        assistantEntry(2, { parts: [textPart("Let me look."), LS_CALL] }),
+      ]),
     );
+    const output = (append: string, droppedLines = 0) =>
+      act(() =>
+        sync.applyToolOutput({
+          type: "thread.toolOutput",
+          id: "t1",
+          callId: "call-1",
+          append,
+          replace: false,
+          droppedLines,
+        }),
+      );
+    output("app\n");
     await renderTranscript(sync, "Let me look.");
 
     const trigger = toolTrigger("ls -la src");
@@ -497,36 +493,24 @@ describe.skip("Transcript", () => {
     await user.click(trigger);
     expect(screen.getByLabelText("Output so far")).toHaveTextContent("app");
 
-    act(() => sync.applyOps([["a", ["docs", "pi.live", "tools", 0, "output"], "features\n"]]));
+    output("features\n");
     expect(screen.getByLabelText("Output so far")).toHaveTextContent(/app\s+features/);
     expect(screen.queryByText(/trimmed/)).not.toBeInTheDocument();
 
-    act(() => sync.applyOps([["s", ["docs", "pi.live", "tools", 0, "droppedLines"], 1200]]));
+    output("", 1200);
     expect(screen.getByText(/1,200 earlier lines were trimmed/)).toBeInTheDocument();
   });
 
   it("shows a failed run's reason, queued follow-ups and missed entries", async () => {
-    const sync = createThreadSync("t1");
-    sync.applyValue(threadView({ entries: [userEntry(1, "a"), userEntry(2, "b")] }));
-    sync.applyValue(
+    const sync = loaded(
       threadView({
-        entries: [userEntry(9, "after the gap")],
-        before: 8,
-        docs: {
-          "pi.live": {
-            runFailure: {
-              taskId: "task-2",
-              inputs: [],
-              reason: "model_error",
-              detail: "429 rate limited",
-            },
-          },
-          "pi.inbox": {
-            items: [
-              { id: 5, mode: "followUp", content: "and then?", createdAt: 1, submissionId: "s1" },
-            ],
-          },
-        },
+        entries: [
+          userEntry(1, "a"),
+          gapRow({ seq: 2, before: "u1", after: "u9" }),
+          userEntry(9, "after the gap"),
+          failureRow({ seq: 10, text: "The model request failed. 429 rate limited" }),
+          queuedRow({ seq: 11, mode: "followUp", text: "and then?" }),
+        ],
       }),
     );
     await renderTranscript(sync, "after the gap");
@@ -542,18 +526,11 @@ describe.skip("Transcript", () => {
   });
 
   it("marks a reply cut off at the output limit, without an error or Retry", async () => {
-    const sync = createThreadSync("t1");
-    sync.applyValue(
+    const sync = loaded(
       threadView({
         entries: [
           userEntry(1, "plan it"),
-          assistantEntry(
-            2,
-            assistantMessage({
-              content: [{ type: "text", text: "Here is the plan" }],
-              stopReason: "length",
-            }),
-          ),
+          assistantEntry(2, { parts: [textPart("Here is the plan")], end: "outputLimit" }),
         ],
       }),
     );
@@ -568,16 +545,8 @@ describe.skip("Transcript", () => {
 
   it("puts Retry on a failed thread's last error reply only (§Error handling)", async () => {
     const failedReply = (seq: number, text: string) =>
-      assistantEntry(
-        seq,
-        assistantMessage({
-          content: [{ type: "text", text }],
-          stopReason: "error",
-          errorMessage: "529 overloaded",
-        }),
-      );
-    const sync = createThreadSync("t1");
-    sync.applyValue(
+      assistantEntry(seq, { parts: [textPart(text)], end: "error", error: "529 overloaded" });
+    const sync = loaded(
       threadView({
         entries: [
           userEntry(1, "first"),
@@ -587,7 +556,9 @@ describe.skip("Transcript", () => {
         ],
       }),
     );
-    await renderTranscript(sync, "latest failure", { retry: <button type="button">Retry</button> });
+    await renderTranscript(sync, "latest failure", {
+      retry: <button type="button">Retry</button>,
+    });
 
     const alerts = screen.getAllByRole("alert", { hidden: true });
     expect(alerts.map((a) => a.textContent)).toEqual([
@@ -602,17 +573,10 @@ describe.skip("Transcript", () => {
   });
 
   it("shows no Retry once a later message follows the failed turn", async () => {
-    const sync = createThreadSync("t1");
-    sync.applyValue(
+    const sync = loaded(
       threadView({
         entries: [
-          assistantEntry(
-            1,
-            assistantMessage({
-              content: [{ type: "text", text: "failed" }],
-              stopReason: "error",
-            }),
-          ),
+          assistantEntry(1, { parts: [textPart("failed")], end: "error" }),
           userEntry(2, "moved on"),
         ],
       }),
@@ -623,26 +587,20 @@ describe.skip("Transcript", () => {
   });
 
   it("re-renders only the live row when a token arrives", async () => {
-    const sync = createThreadSync("t1");
-    sync.applyValue(
-      threadView({
-        entries: [userEntry(1, "first question"), assistantEntry(2, finished)],
-        docs: { "pi.live": { run: { taskId: "task-3", inputs: [], turns: 1 } } },
-      }),
+    const sync = loaded(
+      running([
+        userEntry(1, "first question"),
+        finishedReply(2),
+        liveRow({ seq: 3, parts: [textPart("Stre")] }),
+      ]),
     );
     await renderTranscript(sync, "first question");
-    const partial = assistantMessage({ content: [{ type: "text", text: "Stre" }] });
-    act(() =>
-      sync.applyOps([["s", ["docs", "pi.live", "generation"], { attempt: 0, message: partial }]]),
-    );
     expect(screen.getByText("Stre")).toBeInTheDocument();
 
     markdownRenders.clear();
-    for (const token of ["am", "ing", " on"]) {
+    for (const append of ["am", "ing", " on"]) {
       act(() =>
-        sync.applyOps([
-          ["a", ["docs", "pi.live", "generation", "message", "content", 0, "text"], token],
-        ]),
+        sync.applyStream({ type: "thread.stream", id: "t1", key: "live", part: 0, append }),
       );
     }
 
@@ -653,25 +611,30 @@ describe.skip("Transcript", () => {
   });
 
   it("marks a call the model is still writing as Writing, and earlier calls as Waiting", async () => {
-    const sync = createThreadSync("t1");
-    const live = { run: { taskId: "task-3", inputs: [], turns: 1 } };
-    sync.applyValue(threadView({ entries: [userEntry(1, "plan it")], docs: { "pi.live": live } }));
+    const sync = loaded(running([userEntry(1, "plan it")]));
     await renderTranscript(sync, "plan it");
-    const partial = assistantMessage({
-      content: [
-        { type: "thinking", thinking: "Drafting the briefs." },
-        { type: "text", text: "Proposing wave 1." },
-        { type: "toolCall", id: "r1", name: "read", arguments: { path: "spec.md" } },
-        {
-          type: "toolCall",
-          id: "p1",
-          name: PROPOSE_THREADS_TOOL_NAME,
-          arguments: { threads: [{ key: "t01" }] },
-        },
-      ],
-    });
     act(() =>
-      sync.applyOps([["s", ["docs", "pi.live", "generation"], { attempt: 0, message: partial }]]),
+      sync.applyRows({
+        type: "thread.rows",
+        id: "t1",
+        upsert: [
+          liveRow({
+            seq: 2,
+            parts: [
+              thinkingPart("Drafting the briefs."),
+              textPart("Proposing wave 1."),
+              toolCall({ id: "r1", name: "read", args: { path: "spec.md" }, status: "waiting" }),
+              toolCall({
+                id: "p1",
+                name: PROPOSE_THREADS_TOOL_NAME,
+                args: { threads: [{ key: "t01" }] },
+                status: "waiting",
+              }),
+            ],
+          }),
+        ],
+        remove: [],
+      }),
     );
 
     const states = () =>
@@ -685,19 +648,24 @@ describe.skip("Transcript", () => {
   });
 
   it("shows a live call's Writing… row alone: no Working… under it and no empty plan step", async () => {
-    const sync = createThreadSync("t1");
-    const live = { run: { taskId: "task-3", inputs: [], turns: 1 } };
-    sync.applyValue(threadView({ entries: [userEntry(1, "plan it")], docs: { "pi.live": live } }));
+    const sync = loaded(running([userEntry(1, "plan it")]));
     await renderTranscript(sync, "plan it");
     // Thread 5772's live reply: thinking, then propose_threads still being written.
-    const partial = assistantMessage({
-      content: [
-        { type: "thinking", thinking: "Drafting the briefs." },
-        { type: "toolCall", id: "p1", name: PROPOSE_THREADS_TOOL_NAME, arguments: {} },
-      ],
-    });
     act(() =>
-      sync.applyOps([["s", ["docs", "pi.live", "generation"], { attempt: 0, message: partial }]]),
+      sync.applyRows({
+        type: "thread.rows",
+        id: "t1",
+        upsert: [
+          liveRow({
+            seq: 2,
+            parts: [
+              thinkingPart("Drafting the briefs."),
+              toolCall({ id: "p1", name: PROPOSE_THREADS_TOOL_NAME, status: "waiting" }),
+            ],
+          }),
+        ],
+        remove: [],
+      }),
     );
 
     expect(screen.getByText("Writing…")).toBeInTheDocument();
@@ -709,29 +677,36 @@ describe.skip("Transcript", () => {
   });
 
   it("keeps thinking open while its turn runs, then folds it once the turn is done", async () => {
-    const sync = createThreadSync("t1");
-    const live = { run: { taskId: "task-3", inputs: [], turns: 1 } };
-    sync.applyValue(threadView({ entries: [userEntry(1, "plan it")], docs: { "pi.live": live } }));
+    const sync = loaded(running([userEntry(1, "plan it")]));
     await renderTranscript(sync, "plan it");
     const thinking = "I'm weighing the gate options.\n\nI'm settling the contracts.";
-    const partial = assistantMessage({ content: [{ type: "thinking", thinking }] });
     act(() =>
-      sync.applyOps([["s", ["docs", "pi.live", "generation"], { attempt: 0, message: partial }]]),
+      sync.applyRows({
+        type: "thread.rows",
+        id: "t1",
+        upsert: [liveRow({ seq: 2, parts: [thinkingPart(thinking)] })],
+        remove: [],
+      }),
     );
     const trigger = () => screen.getByText(/^(Thinking|Thought)$/).closest("button");
     expect(screen.getByText("Thinking")).toBeInTheDocument();
     expect(trigger()).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText(/I'm settling the contracts\./)).toBeInTheDocument();
 
-    const done = assistantMessage({
-      content: [
-        { type: "thinking", thinking },
-        { type: "text", text: "Here is the plan." },
-      ],
+    act(() => {
+      sync.applyRows({
+        type: "thread.rows",
+        id: "t1",
+        upsert: [
+          assistantEntry(2, {
+            parts: [thinkingPart(thinking), textPart("Here is the plan.")],
+            turnEnd: true,
+          }),
+        ],
+        remove: ["live"],
+      });
+      sync.applyComposer({ type: "thread.composer", id: "t1", composer: idleComposer() });
     });
-    act(() =>
-      sync.applyValue(threadView({ entries: [userEntry(1, "plan it"), assistantEntry(2, done)] })),
-    );
     expect(await screen.findByText("Here is the plan.")).toBeInTheDocument();
     expect(screen.getByText("Thought")).toBeInTheDocument();
     expect(trigger()).toHaveAttribute("aria-expanded", "false");
@@ -739,8 +714,7 @@ describe.skip("Transcript", () => {
   });
 
   it("draws the action cards under the last row, above the queued message", async () => {
-    const sync = createThreadSync("t1");
-    sync.applyValue(threadWithToolCall());
+    const sync = loaded(threadWithToolCall());
     await renderTranscript(sync, "What is in src?", {
       actions: <button type="button">Merge into base</button>,
       queued: <p>Queued build</p>,
@@ -753,10 +727,7 @@ describe.skip("Transcript", () => {
   });
 
   it("draws the action cards on a thread with no messages", async () => {
-    const sync = createThreadSync("t1");
-    sync.applyValue(
-      threadView({ entries: [], docs: { "pi.live": {}, "pi.inbox": { items: [] } } }),
-    );
+    const sync = loaded(threadView({ entries: [] }));
     await renderTranscript(sync, "No messages yet.", {
       actions: <button type="button">Merge into base</button>,
     });
@@ -764,15 +735,11 @@ describe.skip("Transcript", () => {
   });
 
   it("draws an open fork group card under the last row, and a settled one under its anchor's row", async () => {
-    const sync = createThreadSync("t1");
-    sync.applyValue(
-      threadView({
-        entries: [...threadWithToolCall().entries, userEntry(4, "Carry on.")],
-        docs: { "pi.live": {}, "pi.inbox": { items: [] } },
-      }),
+    const sync = loaded(
+      threadView({ entries: [...threadWithToolCall().rows, userEntry(4, "Carry on.")] }),
     );
     const group = (state: "open" | "settled") =>
-      forkGroup({ id: "g1", anchorEntryId: "3", branches: [], state });
+      forkGroup({ id: "g1", anchorKey: "a2", branches: [], state });
     const renderGroup = (g: ReturnType<typeof group>) => <p data-testid="card">{g.state}</p>;
     const view = await renderTranscript(sync, "Carry on.", {
       groups: [group("open")],
@@ -790,17 +757,16 @@ describe.skip("Transcript", () => {
     );
     expect(screen.getByTestId("card").closest("[data-row-key]")).toHaveAttribute(
       "data-row-key",
-      "2",
+      "a2",
     );
   });
 
   it("draws each fork group card under its anchor's row and redraws it on a new list", async () => {
-    const sync = createThreadSync("t1");
-    sync.applyValue(threadWithToolCall());
+    const sync = loaded(threadWithToolCall());
     const group = (settled: boolean) =>
       forkGroup({
         id: "g1",
-        anchorEntryId: "3",
+        anchorKey: "a2",
         state: "settled",
         branches: [forkBranch("b1", { status: settled ? { kind: "done" } : { kind: "ready" } })],
       });
@@ -811,10 +777,9 @@ describe.skip("Transcript", () => {
       groups: [group(false)],
       renderGroup,
     });
-    // Entry 3 is a tool result, which joins the assistant row (entry 2).
     expect(screen.getByTestId("card").closest("[data-row-key]")).toHaveAttribute(
       "data-row-key",
-      "2",
+      "a2",
     );
     expect(screen.getByTestId("card")).toHaveTextContent("g1 0/1");
 
