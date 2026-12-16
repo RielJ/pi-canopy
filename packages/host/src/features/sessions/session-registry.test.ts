@@ -233,6 +233,49 @@ describe("SessionRegistry", () => {
     expect(JSON.stringify(toolEnd?.event)).toContain("picked blue");
   });
 
+  it("queues a prompt on a busy session only when it says how", async () => {
+    // The dialog keeps the turn busy until the test answers it.
+    let answer: (value: { answer: string }) => void = () => undefined;
+    let markAsked: () => void = () => undefined;
+    const asked = new Promise<void>((resolve) => {
+      markAsked = resolve;
+    });
+    const h = await host({
+      extensionFactories: [{ name: "test-tools", factory: registerTestTools }],
+      sendDialog: () => {
+        markAsked();
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      },
+    });
+    await h.registry.open(openParams(h, "pt_busy"));
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "pick", arguments: {}, id: "call_pick" }] },
+      { kind: "text", text: "Picked." },
+      { kind: "text", text: "Read the note." },
+    );
+
+    await h.registry.prompt({ sessionKey: "pt_busy", text: "pick" });
+    await asked;
+    const refused = await rejectionCode(
+      h.registry.prompt({ sessionKey: "pt_busy", text: "no queue", requestId: "r1" }),
+    );
+    await h.registry.prompt({
+      sessionKey: "pt_busy",
+      text: "a note from the parent",
+      requestId: "r2",
+      whenBusy: "followUp",
+    });
+    answer({ answer: "blue" });
+    await h.waitForEvent((e) => e.sessionKey === "pt_busy" && eventType(e) === "agent_settled");
+
+    expect(refused).not.toBe("resolved");
+    expect(h.provider.requests).toHaveLength(3);
+    expect(JSON.stringify(h.provider.requests[2])).toContain("a note from the parent");
+    expect(JSON.stringify(h.provider.requests)).not.toContain("no queue");
+  });
+
   it("refuses a dialog when no server takes it", async () => {
     const h = await host({
       extensionFactories: [{ name: "test-tools", factory: registerTestTools }],

@@ -312,6 +312,7 @@ export class SessionRegistry {
           .prompt(params.text, {
             images: toImages(params.images),
             source: "rpc",
+            ...(params.whenBusy === undefined ? {} : { streamingBehavior: params.whenBusy }),
             preflightResult: () => {
               accepted = true;
               resolve();

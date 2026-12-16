@@ -39,6 +39,9 @@ export function createPiNodeEngine(sessions: PiNodeSessions): NodeEngine {
         sessionKey,
         requestId: delivery.requestId,
         text: delivery.text,
+        ...(delivery.kind === "prompt" && delivery.whenBusy !== undefined
+          ? { whenBusy: delivery.whenBusy }
+          : {}),
       });
     },
     async abort(nodeId) {

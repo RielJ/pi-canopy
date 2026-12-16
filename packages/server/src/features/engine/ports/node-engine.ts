@@ -11,12 +11,21 @@
  */
 export type DeliveryKind = "prompt" | "steer" | "followUp";
 
+/** How a busy node queues a `prompt`. */
+export type WhenBusy = "steer" | "followUp";
+
 export interface NodeDelivery {
   readonly nodeId: string;
   /** Unique per message. A delivery with a known id is not applied again. */
   readonly requestId: string;
   readonly kind: DeliveryKind;
   readonly text: string;
+  /**
+   * `prompt` only: a node that is busy when the message arrives queues it this way instead of
+   * refusing it. The engine decides at delivery time, so a message queued while the node ran still
+   * starts a turn if the node has gone idle since.
+   */
+  readonly whenBusy?: WhenBusy;
 }
 
 /**

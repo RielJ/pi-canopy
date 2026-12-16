@@ -16,7 +16,7 @@ import type { NodeDelivery, NodeRunState } from "@/features/engine/ports/node-en
 import { createPiNodeEngine, type PiNodeSessions } from "@/features/engine/ports/node-engine-pi";
 import { openStore, type Store } from "@/features/store/open-store";
 import { createOutboxDispatcher } from "./dispatcher";
-import { createOutbox } from "./outbox";
+import { createOutbox, enqueueDeliveries } from "./outbox";
 import { startOutbox } from "./reconciler";
 
 type HostEnd = ProtocolConnection<typeof HostToServer, typeof ServerToHost>;
@@ -56,16 +56,7 @@ async function open(path: string): Promise<Store> {
 
 /** Writes outbox rows the way `SqliteTreeStore` does: in one transaction, told on commit. */
 function enqueue(store: Store, ...deliveries: NodeDelivery[]): void {
-  const insert = store.db.prepare(
-    `INSERT INTO outbox (node_id, request_id, kind, payload, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 0, 0)`,
-  );
-  store.transaction((tx) => {
-    for (const delivery of deliveries) {
-      insert.run(delivery.nodeId, delivery.requestId, delivery.kind, JSON.stringify(delivery));
-      tx.changed({ table: "outbox", key: delivery.requestId, op: "insert" });
-    }
-  });
+  store.transaction((tx) => enqueueDeliveries(tx, deliveries, 0));
 }
 
 function rows(store: Store): Array<{ request_id: unknown; state: unknown; attempts: unknown }> {
@@ -87,7 +78,12 @@ const msg = (requestId: string, nodeId = "n1"): NodeDelivery => ({
  * a no-op. `next` lets a test change how the next request ends.
  */
 class HostSim {
-  readonly accepted: Array<{ method: string; requestId: string; text: string }> = [];
+  readonly accepted: Array<{
+    method: string;
+    requestId: string;
+    text: string;
+    whenBusy?: string;
+  }> = [];
   private readonly markers = new Set<string>();
   /** How the next message request ends after pi accepted it. */
   next: "ack" | "hang" | "refuse" = "ack";
@@ -112,7 +108,7 @@ class HostSim {
       incoming: ServerToHost,
     });
     for (const method of ["session.prompt", "session.steer", "session.followUp"] as const) {
-      hostEnd.onRequest(method, ({ requestId, text }) => this.message(method, requestId, text));
+      hostEnd.onRequest(method, (params) => this.message(method, params));
     }
     hostEnd.onRequest("session.abort", () => ({ ok: true as const }));
     this.ends.push(hostEnd);
@@ -127,13 +123,21 @@ class HostSim {
     return connection;
   }
 
-  private async message(method: string, requestId: string, text: string) {
+  private async message(
+    method: string,
+    { requestId, text, whenBusy }: { requestId: string; text: string; whenBusy?: string },
+  ) {
     const mode = this.next;
     this.next = "ack";
     if (mode === "refuse") throw new Error("pi refused the prompt");
     if (!this.markers.has(requestId)) {
       this.markers.add(requestId);
-      this.accepted.push({ method, requestId, text });
+      this.accepted.push({
+        method,
+        requestId,
+        text,
+        ...(whenBusy === undefined ? {} : { whenBusy }),
+      });
     }
     const afterMark = this.afterMark;
     this.afterMark = undefined;
@@ -176,11 +180,14 @@ describe("outbox", () => {
     });
     cleanups.push(() => runtime.stop());
 
-    enqueue(store, msg("a1"), msg("b1", "n2"), { ...msg("a2"), kind: "followUp" });
+    enqueue(store, { ...msg("a1"), whenBusy: "steer" }, msg("b1", "n2"), {
+      ...msg("a2"),
+      kind: "followUp",
+    });
     await until(() => rows(store).every((row) => row.state === "sent"));
 
     expect(host.accepted.filter((m) => m.requestId.startsWith("a"))).toEqual([
-      { method: "session.prompt", requestId: "a1", text: "text a1" },
+      { method: "session.prompt", requestId: "a1", text: "text a1", whenBusy: "steer" },
       { method: "session.followUp", requestId: "a2", text: "text a2" },
     ]);
     expect(host.accepted.map((m) => m.requestId).toSorted()).toEqual(["a1", "a2", "b1"]);

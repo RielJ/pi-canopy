@@ -142,6 +142,14 @@ const MessageRequest = SessionRequest.extend({
   images: z.array(ImageInput).optional(),
 });
 
+/**
+ * `session.prompt`: starts a turn on an idle session. On a busy one, `whenBusy` queues the text as
+ * a steer or follow-up instead; without it a busy session refuses the prompt.
+ */
+const PromptRequest = MessageRequest.extend({
+  whenBusy: z.enum(["steer", "followUp"]).optional(),
+});
+
 const ContentBlock = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string() }),
   z.object({ type: z.literal("image"), mimeType: z.string(), data: z.string() }),
@@ -232,7 +240,7 @@ export const ServerToHost = {
   ),
   /** For Settings: the host's resident memory. */
   "host.stats": request(z.object({}), z.object({ rssBytes: z.int().nonnegative() })),
-  "session.prompt": request(MessageRequest, Ok),
+  "session.prompt": request(PromptRequest, Ok),
   "session.steer": request(MessageRequest, Ok),
   "session.followUp": request(MessageRequest, Ok),
   "session.hasRequest": request(SessionRequest, z.object({ found: z.boolean() })),

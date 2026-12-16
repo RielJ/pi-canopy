@@ -25,14 +25,20 @@ const RowSql = z.object({
   attempts: z.int(),
 });
 
-const Payload = z.object({ text: z.string() });
+const Payload = z.object({ text: z.string(), whenBusy: z.enum(["steer", "followUp"]).optional() });
 
 function toRow(raw: unknown): OutboxRow {
   const row = RowSql.parse(raw);
-  const { text } = Payload.parse(JSON.parse(row.payload));
+  const { text, whenBusy } = Payload.parse(JSON.parse(row.payload));
   return {
     id: row.id,
-    delivery: { nodeId: row.node_id, requestId: row.request_id, kind: row.kind, text },
+    delivery: {
+      nodeId: row.node_id,
+      requestId: row.request_id,
+      kind: row.kind,
+      text,
+      ...(whenBusy === undefined ? {} : { whenBusy }),
+    },
     attempts: row.attempts,
   };
 }
@@ -102,7 +108,7 @@ export function enqueueDeliveries(
       delivery.nodeId,
       delivery.requestId,
       delivery.kind,
-      JSON.stringify({ text: delivery.text }),
+      JSON.stringify({ text: delivery.text, whenBusy: delivery.whenBusy }),
       at,
       at,
     );
