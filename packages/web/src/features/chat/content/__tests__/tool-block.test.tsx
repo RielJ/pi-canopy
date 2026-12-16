@@ -1,22 +1,29 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
 import { FileViewerContext, type FileViewerApi } from "@/features/files/file-viewer-context";
 import { createThreadSync } from "@/features/sync/thread-store";
+import { finishedCall, toolCall } from "@/mocks/row-builder";
+import type { JsonObject } from "@pi-canopy/shared/contract/json";
+import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { ThreadStoreContext } from "../../thread-context";
 import { ToolBlock } from "../tool-block";
-import type { ToolCallPart, ToolResultMessage } from "../../transcript/transcript-model";
 
-function call(name: string, args: ToolCallPart["arguments"]): ToolCallPart {
-  return { type: "toolCall", id: `${name}-1`, name, arguments: args };
+/** A call that finished with `text` (what the server joined to it); no result when undefined. */
+function call(
+  name: string,
+  args: JsonObject,
+  result?: { text: string; isError?: boolean },
+  extra: Partial<ToolCallView> = {},
+): ToolCallView {
+  const base = toolCall({ id: `${name}-1`, name, args, ...extra });
+  return result === undefined ? base : finishedCall(base, result);
 }
 
-function renderBlock(part: ToolCallPart, viewer?: FileViewerApi) {
+function renderBlock(part: ToolCallView, viewer?: FileViewerApi) {
   const block = (
     <ThreadStoreContext value={createThreadSync("t1").store}>
-      <ToolBlock call={part} result={undefined} />
+      <ToolBlock call={part} />
     </ThreadStoreContext>
   );
   return render(
@@ -28,15 +35,16 @@ function renderBlock(part: ToolCallPart, viewer?: FileViewerApi) {
   );
 }
 
-// CP3a-2: retype to contract rows
-describe.skip("ToolBlock file links (W10.7)", () => {
+describe("ToolBlock file links (W10.7)", () => {
   it.each([
     ["read", "Read"],
     ["edit", "Edited"],
     ["write", "Wrote"],
   ])("opens the path a %s call names, without toggling the block", async (name, verb) => {
     const open = vi.fn<FileViewerApi["open"]>();
-    renderBlock(call(name, { path: "packages/server/src/features/auth/auth.ts" }), { open });
+    renderBlock(call(name, { path: "packages/server/src/features/auth/auth.ts" }, { text: "ok" }), {
+      open,
+    });
 
     const link = screen.getByRole("button", {
       name: "packages/server/src/features/auth/auth.ts",
@@ -57,7 +65,9 @@ describe.skip("ToolBlock file links (W10.7)", () => {
 
   it("selects the lines a read call's offset and limit cover", async () => {
     const open = vi.fn<FileViewerApi["open"]>();
-    renderBlock(call("read", { path: "src/app.ts", offset: 10, limit: 5 }), { open });
+    renderBlock(call("read", { path: "src/app.ts", offset: 10, limit: 5 }, { text: "ok" }), {
+      open,
+    });
     await userEvent.click(screen.getByRole("button", { name: "src/app.ts" }));
     expect(open).toHaveBeenCalledWith(
       expect.objectContaining({ fileRef: { path: "src/app.ts", lines: { start: 10, end: 14 } } }),
@@ -66,13 +76,13 @@ describe.skip("ToolBlock file links (W10.7)", () => {
 
   it("keeps other tools' arguments and shell commands as text", () => {
     const open = vi.fn<FileViewerApi["open"]>();
-    renderBlock(call("grep", { pattern: "src/app.ts" }), { open });
-    renderBlock(call("bash", { command: "cat src/app.ts" }), { open });
+    renderBlock(call("grep", { pattern: "src/app.ts" }, { text: "ok" }), { open });
+    renderBlock(call("bash", { command: "cat src/app.ts" }, { text: "ok" }), { open });
     expect(screen.queryByRole("button", { name: "src/app.ts" })).not.toBeInTheDocument();
   });
 
   it("keeps the path as text when no viewer is mounted", () => {
-    renderBlock(call("read", { path: "src/app.ts" }));
+    renderBlock(call("read", { path: "src/app.ts" }, { text: "ok" }));
     expect(screen.getByText("src/app.ts").closest("button")).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -80,19 +90,7 @@ describe.skip("ToolBlock file links (W10.7)", () => {
   });
 });
 
-// CP3a-2: retype to contract rows
-describe.skip("ToolBlock copy (W10 item 8)", () => {
-  function result(text: string): ToolResultMessage {
-    return {
-      role: "toolResult",
-      toolCallId: "bash-1",
-      toolName: "bash",
-      content: [{ type: "text", text }],
-      isError: false,
-      timestamp: 0,
-    };
-  }
-
+describe("ToolBlock copy (W10 item 8)", () => {
   it("copies a shell call's command and its output once expanded", async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -102,8 +100,11 @@ describe.skip("ToolBlock copy (W10 item 8)", () => {
     render(
       <ThreadStoreContext value={createThreadSync("t1").store}>
         <ToolBlock
-          call={call("bash", { command: "git log --oneline -3" })}
-          result={result("abc123 first\ndef456 second")}
+          call={call(
+            "bash",
+            { command: "git log --oneline -3" },
+            { text: "abc123 first\ndef456 second" },
+          )}
         />
       </ThreadStoreContext>,
     );
@@ -125,7 +126,7 @@ describe.skip("ToolBlock copy (W10 item 8)", () => {
     const writeText = stubClipboard();
     render(
       <ThreadStoreContext value={createThreadSync("t1").store}>
-        <ToolBlock call={call("grep", { pattern: "auth" })} result={result("auth.ts:1")} />
+        <ToolBlock call={call("grep", { pattern: "auth" }, { text: "auth.ts:1" })} />
       </ThreadStoreContext>,
     );
     await userEvent.click(screen.getByRole("button", { expanded: false }));
@@ -140,8 +141,11 @@ describe.skip("ToolBlock copy (W10 item 8)", () => {
     render(
       <ThreadStoreContext value={createThreadSync("t1").store}>
         <ToolBlock
-          call={call("run_check", { command: "pnpm test", timeoutSeconds: 300 })}
-          result={{ ...result("fail: pnpm test"), isError: true }}
+          call={call(
+            "run_check",
+            { command: "pnpm test", timeoutSeconds: 300 },
+            { text: "fail: pnpm test", isError: true },
+          )}
         />
       </ThreadStoreContext>,
     );
@@ -157,9 +161,7 @@ describe.skip("ToolBlock copy (W10 item 8)", () => {
   });
 });
 
-// CP3a-2: retype to contract rows
-describe.skip("ToolBlock edit preview", () => {
-  const EDIT = call("edit", { path: "src/app.ts" });
+describe("ToolBlock edit preview", () => {
   const PATCH = [
     "--- src/app.ts",
     "+++ src/app.ts",
@@ -171,28 +173,24 @@ describe.skip("ToolBlock edit preview", () => {
     "",
   ].join("\n");
 
-  function edited(isError = false): ToolResultMessage {
-    return {
-      role: "toolResult",
-      toolCallId: "edit-1",
-      toolName: "edit",
-      content: [{ type: "text", text: isError ? "oldText not found" : "ok" }],
-      details: isError ? undefined : { patch: PATCH },
-      isError,
-      timestamp: 0,
-    };
+  /** The edit call: running, finished with the patch, or failed. */
+  function edit(state: "running" | "done" | "failed"): ToolCallView {
+    const args = { path: "src/app.ts" };
+    if (state === "running") return call("edit", args);
+    if (state === "failed") return call("edit", args, { text: "oldText not found", isError: true });
+    return call("edit", args, { text: "ok" }, { patch: PATCH });
   }
 
-  function renderEdit(result: ToolResultMessage | undefined) {
+  function renderEdit(part: ToolCallView) {
     render(
       <ThreadStoreContext value={createThreadSync("t1").store}>
-        <ToolBlock call={EDIT} result={result} />
+        <ToolBlock call={part} />
       </ThreadStoreContext>,
     );
   }
 
   it("shows the first changed lines under a closed edit, numbered", () => {
-    renderEdit(edited());
+    renderEdit(edit("done"));
     const preview = screen.getByRole("figure", { name: "Changes in src/app.ts" });
     expect(preview).toHaveTextContent("10");
     expect(preview).toHaveTextContent("return rows;");
@@ -202,7 +200,7 @@ describe.skip("ToolBlock edit preview", () => {
   });
 
   it("opens the full diff from Show N more lines, and hides the preview", async () => {
-    renderEdit(edited());
+    renderEdit(edit("done"));
     await userEvent.click(screen.getByRole("button", { name: "Show 5 more lines" }));
     expect(screen.queryByRole("figure", { name: /^Changes in/ })).not.toBeInTheDocument();
     const full = screen.getByRole("figure", { name: "All changes in src/app.ts" });
@@ -213,7 +211,7 @@ describe.skip("ToolBlock edit preview", () => {
   });
 
   it("collapses the full diff back to the preview with Show less", async () => {
-    renderEdit(edited());
+    renderEdit(edit("done"));
     await userEvent.click(screen.getByRole("button", { name: "Show 5 more lines" }));
     await userEvent.click(screen.getByRole("button", { name: "Show less" }));
     expect(screen.queryByRole("figure", { name: /^All changes in/ })).not.toBeInTheDocument();
@@ -221,8 +219,8 @@ describe.skip("ToolBlock edit preview", () => {
   });
 
   it("has no preview while the edit runs or when it failed", () => {
-    renderEdit(undefined);
-    renderEdit(edited(true));
+    renderEdit(edit("running"));
+    renderEdit(edit("failed"));
     expect(screen.queryByRole("figure", { name: /^Changes in/ })).not.toBeInTheDocument();
   });
 });
