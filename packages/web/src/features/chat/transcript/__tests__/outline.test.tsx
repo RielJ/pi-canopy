@@ -1,7 +1,7 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
 import { createThreadSync } from "@/features/sync/thread-store";
-import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import { idleComposer, liveRow, textPart } from "@/mocks/row-builder";
+import { assistantEntry, snapshotMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Lexer } from "marked";
@@ -13,21 +13,13 @@ import {
   type TranscriptNav,
 } from "../scroll/transcript-nav";
 
-const plan = assistantMessage({
-  content: [
-    {
-      type: "text",
-      text: "# Plan\n\n## Step one\n\ntext\n\n```md\n# not a heading\n```\n\n## Step two",
-    },
-  ],
-});
-const plain = assistantMessage({ content: [{ type: "text", text: "Just an answer." }] });
+const PLAN_TEXT = "# Plan\n\n## Step one\n\ntext\n\n```md\n# not a heading\n```\n\n## Step two";
+const plan = assistantEntry(2, { parts: [textPart(PLAN_TEXT)] });
+const plain = assistantEntry(2, { parts: [textPart("Just an answer.")] });
 
-function setup(
-  entries: readonly unknown[] = [userEntry(1, "Make a plan"), assistantEntry(2, plan)],
-) {
+function setup(entries: readonly TranscriptRow[] = [userEntry(1, "Make a plan"), plan]) {
   const sync = createThreadSync("t1");
-  sync.applyValue(threadView({ entries }));
+  sync.applySnapshot(snapshotMessage("t1", threadView({ entries })));
   const real = createTranscriptNav();
   const nav: TranscriptNav = {
     ...real,
@@ -46,8 +38,7 @@ function renderOutline({ sync, nav }: ReturnType<typeof setup>) {
   );
 }
 
-// CP3a-2: retype to contract rows
-describe.skip("Outline", () => {
+describe("Outline", () => {
   it("lists each message and the headings under it, skipping code", () => {
     renderOutline(setup());
     const outline = screen.getByRole("navigation", { name: "Outline" });
@@ -109,38 +100,38 @@ describe.skip("Outline", () => {
   });
 
   it("lexes no streamed token, and lists a message's headings once it finishes", () => {
-    const state = setup([userEntry(1, "Make a plan")]);
+    const state = setup([
+      userEntry(1, "Make a plan"),
+      liveRow({ seq: 2, parts: [textPart("# Pl")] }),
+    ]);
     act(() =>
-      state.sync.applyOps([
-        ["s", ["docs", "pi.live"], { run: { taskId: "task-1", inputs: [], turns: 1 } }],
-        [
-          "s",
-          ["docs", "pi.live", "generation"],
-          { attempt: 0, message: assistantMessage({ content: [{ type: "text", text: "# Pl" }] }) },
-        ],
-      ]),
+      state.sync.applyComposer({
+        type: "thread.composer",
+        id: "t1",
+        composer: idleComposer({ running: true }),
+      }),
     );
     renderOutline(state);
     const lex = vi.spyOn(Lexer, "lex");
     try {
-      for (const token of ["an\n\n", "## Step one\n\n", "## Step two"]) {
+      for (const append of ["an\n\n", "## Step one\n\n", "## Step two"]) {
         act(() =>
-          state.sync.applyOps([
-            ["a", ["docs", "pi.live", "generation", "message", "content", 0, "text"], token],
-          ]),
+          state.sync.applyStream({ type: "thread.stream", id: "t1", key: "live", part: 0, append }),
         );
       }
       expect(lex).not.toHaveBeenCalled();
       expect(screen.queryByRole("button", { name: "Step one" })).not.toBeInTheDocument();
 
-      act(() =>
-        state.sync.applyOps([
-          ["d", ["docs", "pi.live", "run"]],
-          ["d", ["docs", "pi.live", "generation"]],
-          // A message object no other test has lexed, so the cache can't answer for it.
-          ["p", ["entries"], 1, 0, [assistantEntry(2, { ...plan })]],
-        ]),
-      );
+      act(() => {
+        // A row object no other test has lexed, so the cache can't answer for it.
+        state.sync.applyRows({
+          type: "thread.rows",
+          id: "t1",
+          upsert: [assistantEntry(2, { parts: [textPart(PLAN_TEXT)] })],
+          remove: ["live"],
+        });
+        state.sync.applyComposer({ type: "thread.composer", id: "t1", composer: idleComposer() });
+      });
       expect(lex).toHaveBeenCalledTimes(1);
       expect(screen.getByRole("button", { name: "Step one" })).toBeInTheDocument();
     } finally {
@@ -149,11 +140,10 @@ describe.skip("Outline", () => {
   });
 });
 
-// CP3a-2: retype to contract rows
-describe.skip("OutlineSheet", () => {
+describe("OutlineSheet", () => {
   it("opens as a dialog, and a pick closes it before scrolling", async () => {
     const user = userEvent.setup();
-    const state = setup([userEntry(1, "Make a plan"), assistantEntry(2, plain)]);
+    const state = setup([userEntry(1, "Make a plan"), plain]);
     render(
       <TranscriptNavContext value={state.nav}>
         <OutlineSheet store={state.sync.store} />
@@ -186,8 +176,7 @@ describe.skip("OutlineSheet", () => {
   });
 });
 
-// CP3a-2: retype to contract rows
-describe.skip("JumpBar", () => {
+describe("JumpBar", () => {
   it("puts Latest on an opaque band while the reader is scrolled up, and drops both at the bottom", async () => {
     const user = userEvent.setup();
     const state = setup();

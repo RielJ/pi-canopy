@@ -1,7 +1,6 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
 import { planAnchorId } from "@/features/plans/plan-card";
-import type { PlanView } from "@pi-canopy/shared/api/views";
+import { pendingPlan } from "@/mocks/plans-mock";
+import { assistantRow, toolCall } from "@/mocks/row-builder";
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { planIdFromHash, planScrollTop, toolCallRow, usePlanAnchor } from "../plan-anchor";
@@ -60,8 +59,7 @@ describe("planScrollTop", () => {
 });
 
 describe("usePlanAnchor", () => {
-  // CP3a-2: retype to contract rows
-  it.skip("scrolls to the row, then aligns the card below the header, from the bottom", () => {
+  it("scrolls to the row, then aligns the card below the header, from the bottom", () => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
     placed("header", { top: 0, bottom: 56 });
     // Pinned to the bottom of a long page, the card far above the view.
@@ -70,8 +68,8 @@ describe("usePlanAnchor", () => {
     const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
     const scrollToRow = vi.fn<(row: number) => void>();
     const nav: TranscriptNav = { ...createTranscriptNav(), scrollToRow };
-    const plans = [{ id: "p1", toolCallId: "c2" }] as unknown as PlanView[];
-    const rows = [assistant("a", ["c1"]), assistant("b", ["c2"])];
+    const plans = [pendingPlan({ id: "p1", toolCallId: "c2" })];
+    const rows = [assistant(1, ["c1"]), assistant(2, ["c2"])];
 
     renderHook(() => usePlanAnchor({ rows, plans, nav, hash: "#plan-p1" }));
     expect(scrollToRow).toHaveBeenCalledWith(1);
@@ -80,8 +78,7 @@ describe("usePlanAnchor", () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 5156 - 4000 - 56 - 8 });
   });
 
-  // CP3a-2: retype to contract rows
-  it.skip("aligns the card in the chat card's scroll, not the window's, from lg up", () => {
+  it("aligns the card in the chat card's scroll, not the window's, from lg up", () => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
     placed("header", { top: 0, bottom: 56 });
     const scroller = placed("div", { top: 73, bottom: 884 });
@@ -94,8 +91,8 @@ describe("usePlanAnchor", () => {
       ...createTranscriptNav(),
       scrollToRow: vi.fn<(row: number) => void>(),
     };
-    const plans = [{ id: "p1", toolCallId: "c2" }] as unknown as PlanView[];
-    const rows = [assistant("a", ["c1"]), assistant("b", ["c2"])];
+    const plans = [pendingPlan({ id: "p1", toolCallId: "c2" })];
+    const rows = [assistant(1, ["c1"]), assistant(2, ["c2"])];
 
     renderHook(() => usePlanAnchor({ rows, plans, nav, hash: "#plan-p1", scroller }));
     vi.advanceTimersToNextFrame();
@@ -109,42 +106,19 @@ describe("usePlanAnchor", () => {
       ...createTranscriptNav(),
       scrollToRow: vi.fn<(row: number) => void>(),
     };
-    const plans = [{ id: "p1", toolCallId: "c1", state: "pending" }] as unknown as PlanView[];
-    const rows = [assistant("a", ["c1"]), assistant("b", ["c2"]), assistant("c", [])];
+    const plans = [pendingPlan({ id: "p1", toolCallId: "c1" })];
+    const rows = [assistant(1, ["c1"]), assistant(2, ["c2"]), assistant(3, [])];
 
     renderHook(() => usePlanAnchor({ rows, plans, nav, hash: "#plan-p1" }));
     expect(nav.scrollToRow).toHaveBeenCalledWith(2);
   });
 });
 
-function assistant(key: string, callIds: string[]): TranscriptRow {
-  return {
-    kind: "assistant",
-    key,
-    results: new Map(),
-    message: {
-      role: "assistant",
-      content: callIds.map((id) => ({
-        type: "toolCall",
-        id,
-        name: "propose_threads",
-        arguments: {},
-      })),
-      api: "anthropic-messages",
-      provider: "anthropic",
-      model: "m",
-      usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: "toolUse",
-      timestamp: 0,
-    },
-  };
+function assistant(seq: number, callIds: string[]): TranscriptRow {
+  return assistantRow({
+    seq,
+    parts: callIds.map((id) => toolCall({ id, name: "propose_threads", args: {} })),
+  });
 }
 
 describe("planIdFromHash", () => {
@@ -156,13 +130,12 @@ describe("planIdFromHash", () => {
   });
 });
 
-// CP3a-2: retype to contract rows
-describe.skip("toolCallRow", () => {
+describe("toolCallRow", () => {
   it("finds the row whose message holds the call", () => {
     const rows: TranscriptRow[] = [
-      { kind: "gap", key: "gap-1" },
-      assistant("a", ["c1"]),
-      assistant("b", ["c2", "c3"]),
+      { kind: "gap", key: "gap-1", seq: 1, before: "u1", after: "a2" },
+      assistant(2, ["c1"]),
+      assistant(3, ["c2", "c3"]),
     ];
     expect(toolCallRow(rows, "c3")).toBe(2);
     expect(toolCallRow(rows, "missing")).toBe(-1);
