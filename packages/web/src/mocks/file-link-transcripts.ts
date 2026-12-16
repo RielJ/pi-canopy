@@ -1,5 +1,5 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
-import { assistantEntry, assistantMessage, threadView, userEntry } from "./thread-fixtures";
+import { assistantRow, MOCK_USAGE, textPart, userRow } from "./row-builder";
+import { threadView, type ThreadView } from "./thread-fixtures";
 
 /**
  * A reply full of file paths for the dev mock (spec W10.7), modelled on a real summary: paths in
@@ -19,31 +19,22 @@ const SUMMARY = `**Changed:**
 - The deploy key \`deploy/server.pem\` stays out of the repo.
 - The new logo is \`assets/logo.png\`.`;
 
-const USAGE = { input: 12_000, output: 2_900, cacheRead: 2_100_000, totalTokens: 2_114_900 };
+const USAGE = { ...MOCK_USAGE, input: 12_000, output: 2_900, cacheRead: 2_100_000 };
 
-/** Wire `thread.value`s to merge over `sampleTranscripts()` in the dev mock. */
-export function fileLinkTranscripts(): Record<string, unknown> {
+/** `thread.snapshot` bodies to merge over `sampleTranscripts()` in the dev mock. */
+export function fileLinkTranscripts(): Record<string, ThreadView> {
   return {
     "root-docs": threadView({
       entries: [
-        userEntry(1, "The docs are out of date. Where do we start?"),
-        assistantEntry(
-          2,
-          assistantMessage({
-            content: [
-              {
-                type: "text",
-                text: "Start with the README quick start; the API reference can wait.",
-              },
-            ],
-            usage: USAGE,
-          }),
-        ),
-        userEntry(3, "What changed in the ship crate for map and set literals?"),
-        assistantEntry(
-          4,
-          assistantMessage({ content: [{ type: "text", text: SUMMARY }], usage: USAGE }),
-        ),
+        userRow({ seq: 1, text: "The docs are out of date. Where do we start?" }),
+        assistantRow({
+          seq: 2,
+          parts: [textPart("Start with the README quick start; the API reference can wait.")],
+          turnEnd: true,
+          usage: USAGE,
+        }),
+        userRow({ seq: 3, text: "What changed in the ship crate for map and set literals?" }),
+        assistantRow({ seq: 4, parts: [textPart(SUMMARY)], turnEnd: true, usage: USAGE }),
       ],
     }),
   };

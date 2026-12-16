@@ -13,10 +13,9 @@ import {
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { type AnyHandler } from "msw";
-import { z } from "zod";
 import { pullSummaryInto } from "./lineage-mock";
 import { mockError, mockRoute } from "./mock-route";
-import { threadView } from "./thread-fixtures";
+import { threadView, type ThreadView } from "./thread-fixtures";
 
 /** A fork group as the mock keeps it; the wire view is derived from it and the thread list. */
 export interface MockForkGroup {
@@ -33,7 +32,7 @@ export interface MockForkGroup {
 /** The part of the mock state the fork routes read and write. */
 export interface ForkMockState {
   threads: ChatListItem[];
-  threadViews: Record<string, unknown>;
+  threadViews: Record<string, ThreadView>;
   forkGroups: MockForkGroup[];
   /** Every valid fork-route call, in order: the route name, its path id and its body. */
   forkCalls: { route: ForkRoute; id: string; body: unknown }[];
@@ -132,13 +131,9 @@ export function forksMessage(state: ForkMockState, parentId: string): ThreadFork
   return { type: "thread.forks", id: parentId, groups };
 }
 
-const EntriesSchema = z.object({ entries: z.array(z.object({ id: z.number() })) });
-
-/** The parent's latest entry id: where a fork without an anchor, or a new group, attaches. */
-function latestEntryId(view: unknown): string {
-  const parsed = EntriesSchema.safeParse(view);
-  const last = parsed.success ? parsed.data.entries.at(-1) : undefined;
-  return String(last?.id ?? 0);
+/** The parent's latest row seq: where a fork without an anchor, or a new group, attaches. */
+function latestEntryId(view: ThreadView | undefined): string {
+  return String(view?.rows.at(-1)?.seq ?? 0);
 }
 
 /**
@@ -217,7 +212,7 @@ export function forkHandlers({
     anchorEntryId?: string;
     execution?: BuildExecution;
     mode?: ThreadMode;
-    view: unknown;
+    view: ThreadView;
   }) => {
     const earlier = created.get(requestId);
     if (earlier !== undefined) return { threadId: earlier };

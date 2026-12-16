@@ -1,5 +1,5 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 import type { ChatListItem, PlanView, RootSummary } from "@pi-canopy/shared/api/views";
+import type { JsonObject } from "@pi-canopy/shared/contract/json";
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import type { Task } from "@pi-canopy/shared/tasks/task";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
@@ -15,14 +15,8 @@ import {
   improveThread,
 } from "./improve-mock";
 import { pendingPlan, planBranch } from "./plans-mock";
-import {
-  assistantEntry,
-  assistantMessage,
-  nodeMessageEntry,
-  threadView,
-  toolResultEntry,
-  userEntry,
-} from "./thread-fixtures";
+import { assistantRow, finishedCall, pulledRow, textPart, toolCall, userRow } from "./row-builder";
+import { snapshotMessage, threadView, type ThreadView } from "./thread-fixtures";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -72,7 +66,7 @@ const DISPLAY_QUESTIONS = [
     ],
     multiSelect: false,
   },
-] as const;
+];
 
 function project(now: number): ProjectView {
   return {
@@ -197,124 +191,104 @@ function featureTree(now: number) {
   const threadViews: Record<string, DemoView> = {
     [DEMO_ROOT_ID]: threadView({
       entries: [
-        userEntry(1, "Coordinate the source reliability work and keep the branches narrow."),
-        assistantEntry(
+        userRow({
+          seq: 1,
+          text: "Coordinate the source reliability work and keep the branches narrow.",
+        }),
+        reply(
           2,
-          assistantMessage({
-            content: [
-              {
-                type: "text",
-                text: "Two contracts are settled. One branch needs your decision before the scheduler and fallback tests can continue.",
-              },
-            ],
-          }),
+          "Two contracts are settled. One branch needs your decision before the scheduler and fallback tests can continue.",
         ),
       ],
     }),
     [DEMO_THREAD_IDS.contract]: threadView({
       entries: [
-        userEntry(1, "Define one source result and health contract for every wallpaper provider."),
-        assistantEntry(
+        userRow({
+          seq: 1,
+          text: "Define one source result and health contract for every wallpaper provider.",
+        }),
+        reply(
           2,
-          assistantMessage({
-            content: [
-              {
-                type: "text",
-                text: "Done. Sources now return a common image result and typed health state. I sent the contract to the adapter node.",
-              },
-            ],
-          }),
+          "Done. Sources now return a common image result and typed health state. I sent the contract to the adapter node.",
         ),
       ],
     }),
     [DEMO_THREAD_IDS.adapters]: threadView({
       entries: [
-        userEntry(1, "Move Unsplash, APOD, and local folders behind the common source contract."),
-        nodeMessageEntry(2, {
+        userRow({
+          seq: 1,
+          text: "Move Unsplash, APOD, and local folders behind the common source contract.",
+        }),
+        pulledRow({
+          seq: 2,
+          via: "pull",
           fromThreadId: DEMO_THREAD_IDS.contract,
           title: "Lock the source contract",
           summary:
             "Use SourceResult for images and SourceHealth for retry state. Keep provider-specific errors inside adapters.",
         }),
-        assistantEntry(
+        reply(
           3,
-          assistantMessage({
-            content: [
-              {
-                type: "text",
-                text: "Adapters now share the contract. I sent display ownership constraints to the routing node.",
-              },
-            ],
-          }),
+          "Adapters now share the contract. I sent display ownership constraints to the routing node.",
         ),
       ],
     }),
     [DEMO_THREAD_IDS.display]: threadView({
       entries: [
-        userEntry(1, "Make rotation correct when Kakemono spans more than one display."),
-        nodeMessageEntry(2, {
+        userRow({
+          seq: 1,
+          text: "Make rotation correct when Kakemono spans more than one display.",
+        }),
+        pulledRow({
+          seq: 2,
+          via: "pull",
           fromThreadId: DEMO_THREAD_IDS.adapters,
           title: "Unify source adapters",
           summary:
             "Adapters are stateless now. The routing layer must own display queues and tell the scheduler which queue advanced.",
         }),
-        assistantEntry(
-          3,
-          assistantMessage({
-            stopReason: "toolUse",
-            content: [
-              {
-                type: "text",
-                text: "The adapter contract is clear. Two product choices determine the routing shape.",
-              },
-              {
-                type: "toolCall",
+        assistantRow({
+          seq: 3,
+          parts: [
+            textPart(
+              "The adapter contract is clear. Two product choices determine the routing shape.",
+            ),
+            finishedCall(
+              toolCall({
                 id: ASK_CALL_ID,
                 name: "ask_user_question",
-                arguments: { questions: DISPLAY_QUESTIONS },
+                kind: "ask",
+                args: { questions: DISPLAY_QUESTIONS },
+              }),
+              {
+                text: "The user sees your question. Stop here and do not answer it yourself.",
               },
-            ],
-          }),
-        ),
-        toolResultEntry(4, {
-          toolCallId: ASK_CALL_ID,
-          toolName: "ask_user_question",
-          text: "The user sees your question. Stop here and do not answer it yourself.",
-          details: { questions: DISPLAY_QUESTIONS },
+            ),
+          ],
+          turnEnd: true,
         }),
       ],
     }),
     [DEMO_THREAD_IDS.scheduler]: schedulerView(false),
     [DEMO_THREAD_IDS.fallback]: threadView({
       entries: [
-        userEntry(1, "Cover source timeouts, retries, and fallback without network calls."),
-        assistantEntry(
+        userRow({
+          seq: 1,
+          text: "Cover source timeouts, retries, and fallback without network calls.",
+        }),
+        reply(
           2,
-          assistantMessage({
-            content: [
-              {
-                type: "text",
-                text: "Waiting for the scheduler contract. Fixtures are ready; all tests stay local and deterministic.",
-              },
-            ],
-          }),
+          "Waiting for the scheduler contract. Fixtures are ready; all tests stay local and deterministic.",
         ),
       ],
     }),
     [DEMO_THREAD_IDS.menu]: threadView({
       entries: [
-        userEntry(1, "Show source health and the next refresh in the menu without adding clutter."),
-        assistantEntry(
-          2,
-          assistantMessage({
-            content: [
-              {
-                type: "text",
-                text: "Labels are implemented. Running the focused UI checks now.",
-              },
-            ],
-          }),
-        ),
+        userRow({
+          seq: 1,
+          text: "Show source health and the next refresh in the menu without adding clutter.",
+        }),
+        reply(2, "Labels are implemented. Running the focused UI checks now."),
       ],
     }),
   };
@@ -335,43 +309,34 @@ function featureTree(now: number) {
   return { root, threads, threadViews, forkGroups };
 }
 
-function schedulerView(answered: boolean) {
+/** A finished assistant reply with one text part. */
+function reply(seq: number, text: string) {
+  return assistantRow({ seq, parts: [textPart(text)], turnEnd: true });
+}
+
+function schedulerView(answered: boolean): ThreadView {
   return threadView({
     entries: [
-      userEntry(1, "Move timer ownership out of views and into one refresh scheduler."),
+      userRow({
+        seq: 1,
+        text: "Move timer ownership out of views and into one refresh scheduler.",
+      }),
       ...(answered
         ? [
-            nodeMessageEntry(2, {
+            pulledRow({
+              seq: 2,
+              via: "pull",
               fromThreadId: DEMO_THREAD_IDS.display,
               title: "Route wallpapers per display",
               summary:
                 "Use independent per-display queues. SourceHealth owns fallback; the scheduler only advances healthy queues.",
             }),
-            assistantEntry(
+            reply(
               3,
-              assistantMessage({
-                content: [
-                  {
-                    type: "text",
-                    text: "Contract received from the display node. Scheduler work is running with one timer per display.",
-                  },
-                ],
-              }),
+              "Contract received from the display node. Scheduler work is running with one timer per display.",
             ),
           ]
-        : [
-            assistantEntry(
-              2,
-              assistantMessage({
-                content: [
-                  {
-                    type: "text",
-                    text: "Waiting for the display node to choose queue and fallback ownership.",
-                  },
-                ],
-              }),
-            ),
-          ]),
+        : [reply(2, "Waiting for the display node to choose queue and fallback ownership.")]),
     ],
   });
 }
@@ -438,35 +403,26 @@ function demoPlan(): PlanView {
   });
 }
 
-function driverTranscript(plan: PlanView) {
+function driverTranscript(plan: PlanView): ThreadView {
+  // The plan's branches as JSON, as the tool call's arguments carry them.
+  const args: JsonObject = JSON.parse(JSON.stringify({ branches: plan.branches }));
   return threadView({
     entries: [
-      userEntry(
-        1,
-        "Improve Kakemono's wallpaper source pipeline. Rotation should stay reliable across displays and recover cleanly when a source fails.",
-      ),
-      assistantEntry(
-        2,
-        assistantMessage({
-          stopReason: "toolUse",
-          content: [
-            {
-              type: "text",
-              text: "I mapped the source, display, and refresh boundaries. This tree keeps ownership narrow and puts every waiter beneath the node it needs.",
-            },
-            {
-              type: "toolCall",
-              id: plan.toolCallId,
-              name: PROPOSE_THREADS_TOOL_NAME,
-              arguments: { branches: plan.branches },
-            },
-          ],
-        }),
-      ),
-      toolResultEntry(3, {
-        toolCallId: plan.toolCallId,
-        toolName: PROPOSE_THREADS_TOOL_NAME,
-        text: "Plan proposed. The user reviews it before any thread starts.",
+      userRow({
+        seq: 1,
+        text: "Improve Kakemono's wallpaper source pipeline. Rotation should stay reliable across displays and recover cleanly when a source fails.",
+      }),
+      assistantRow({
+        seq: 2,
+        parts: [
+          textPart(
+            "I mapped the source, display, and refresh boundaries. This tree keeps ownership narrow and puts every waiter beneath the node it needs.",
+          ),
+          finishedCall(toolCall({ id: plan.toolCallId, name: PROPOSE_THREADS_TOOL_NAME, args }), {
+            text: "Plan proposed. The user reviews it before any thread starts.",
+          }),
+        ],
+        turnEnd: true,
       }),
     ],
   });
@@ -477,7 +433,7 @@ function historicalRoot(
   id: string,
   title: string,
   age: number,
-): { root: RootSummary; thread: ChatListItem; view: unknown } {
+): { root: RootSummary; thread: ChatListItem; view: ThreadView } {
   const root: RootSummary = {
     id,
     title,
@@ -502,13 +458,7 @@ function historicalRoot(
       lastActivityAt: root.lastActivityAt,
     }),
     view: threadView({
-      entries: [
-        userEntry(1, title),
-        assistantEntry(
-          2,
-          assistantMessage({ content: [{ type: "text", text: "Merged into main." }] }),
-        ),
-      ],
+      entries: [userRow({ seq: 1, text: title }), reply(2, "Merged into main.")],
     }),
   };
 }
@@ -556,7 +506,7 @@ function tasks(now: number): Task[] {
   ];
 }
 
-type DemoView = ReturnType<typeof threadView>;
+type DemoView = ThreadView;
 type FeatureTree = ReturnType<typeof featureTree>;
 type LaunchedPlan = Extract<PlanView, { state: "launched" }>;
 
@@ -577,20 +527,16 @@ type TreeStep = Record<string, NodeStage | "final">;
 
 function demoSteps(tree: FeatureTree): TreeStep[] {
   const view = (id: string, count: number) =>
-    threadView({ entries: (tree.threadViews[id]?.entries ?? []).slice(0, count) });
+    threadView({ entries: (tree.threadViews[id]?.rows ?? []).slice(0, count) });
   const headView = threadView({
     entries: [
-      userEntry(1, "Coordinate the source reliability work and keep the branches narrow."),
-      assistantEntry(
+      userRow({
+        seq: 1,
+        text: "Coordinate the source reliability work and keep the branches narrow.",
+      }),
+      reply(
         2,
-        assistantMessage({
-          content: [
-            {
-              type: "text",
-              text: "Six branches launched. The source contract builds first; every other branch waits on the node it needs.",
-            },
-          ],
-        }),
+        "Six branches launched. The source contract builds first; every other branch waits on the node it needs.",
       ),
     ],
   });
@@ -659,7 +605,7 @@ function applyStep(state: MockApi["state"], tree: FeatureTree, step: TreeStep) {
       ...thread,
       status: structuredClone(next.status),
       lifecycle: next.lifecycle,
-      messageCount: stage === "final" ? final.messageCount : stage.view.entries.length,
+      messageCount: stage === "final" ? final.messageCount : stage.view.rows.length,
       lastActivityAt: now,
     }));
     if (next.view !== undefined) state.threadViews[id] = structuredClone(next.view);
@@ -708,9 +654,11 @@ function advanceTree(
   applyStep(state, tree, step);
   Object.keys(step).forEach((id) => {
     const view = state.threadViews[id];
+    if (view === undefined) return;
+    const item = state.threads.find((thread) => thread.id === id);
     state.sockets
       .filter((socket) => socket.subscribed.has(id))
-      .forEach((socket) => socket.send({ type: "thread.value", id, value: view }));
+      .forEach((socket) => socket.send(snapshotMessage(id, view, item)));
   });
   push.plans(DEMO_DRIVER_ID);
   push.rootGraph(DEMO_ROOT_ID);

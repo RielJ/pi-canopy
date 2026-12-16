@@ -158,7 +158,7 @@ describe("kakemonoDemo", () => {
     expect(display).toContain("ask_user_question");
     expect(display).toContain("Independent per display");
     expect(display).not.toContain("Source health layer");
-    expect(adapters).toContain("canopy.node_message");
+    expect(adapters).toContain('"kind":"pulled"');
     expect(adapters).toContain("Lock the source contract");
   });
 
@@ -182,7 +182,7 @@ describe("kakemonoDemo", () => {
       total: 6,
     });
     const scheduler = JSON.stringify(mock.state.threadViews[DEMO_THREAD_IDS.scheduler]);
-    expect(scheduler).toContain("canopy.node_message");
+    expect(scheduler).toContain('"kind":"pulled"');
     expect(scheduler).toContain("Route wallpapers per display");
     expect(scheduler).toContain("independent per-display queues");
   });

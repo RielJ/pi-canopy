@@ -1,20 +1,20 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 import type { PlanView } from "@pi-canopy/shared/api/views";
+import type { AssistantPart } from "@pi-canopy/shared/contract/transcript/transcript-parts";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { launchPlan, pendingPlan, planBranch } from "./plans-mock";
-import {
-  assistantEntry,
-  assistantMessage,
-  threadView,
-  toolResultEntry,
-  userEntry,
-  type WireAssistantPart,
-} from "./thread-fixtures";
+import { assistantRow, finishedCall, textPart, toolCall, userRow } from "./row-builder";
+import { threadView, type ThreadView } from "./thread-fixtures";
 
 /** The dev-mock chat that shows each plan card state and thread links (W12.2–5). */
 export const PLAN_THREAD_ID = "t-theme";
 
-const USAGE = { input: 4_200, output: 610, cacheRead: 88_000, totalTokens: 92_810 };
+const USAGE = {
+  model: "claude-opus-5-5",
+  input: 4_200,
+  output: 610,
+  cacheRead: 88_000,
+  cacheWrite: 0,
+};
 
 const LINKS = `The three branches are running. Two older chats matter here:
 
@@ -24,22 +24,14 @@ const LINKS = `The three branches are running. Two older chats matter here:
 
 See the [TanStack Router docs](https://tanstack.com/router) for the typed search params.`;
 
-const call = (id: string): WireAssistantPart => ({
-  type: "toolCall",
-  id,
-  name: PROPOSE_THREADS_TOOL_NAME,
-  arguments: { branches: [] },
-});
-
-const result = (id: number, toolCallId: string) =>
-  toolResultEntry(id, {
-    toolCallId,
-    toolName: PROPOSE_THREADS_TOOL_NAME,
+/** A `propose_threads` call with its result joined in. */
+const call = (id: string): AssistantPart =>
+  finishedCall(toolCall({ id, name: PROPOSE_THREADS_TOOL_NAME, args: { branches: [] } }), {
     text: "Plan proposed. The user reviews it before any thread starts.",
   });
 
-const reply = (id: number, content: readonly WireAssistantPart[]) =>
-  assistantEntry(id, assistantMessage({ content, usage: USAGE }));
+const reply = (seq: number, parts: readonly AssistantPart[]) =>
+  assistantRow({ seq, parts, turnEnd: true, usage: USAGE });
 
 /**
  * A pending plan in an Improve chat (`/improve/t/<threadId>`, no root in the route) (F48). Its
@@ -48,7 +40,7 @@ const reply = (id: number, content: readonly WireAssistantPart[]) =>
  * thread of another project, which no list here holds, so it reads by the title stored in the plan.
  */
 export function improvePlanTranscript(threadId: string): {
-  threadViews: Record<string, unknown>;
+  threadViews: Record<string, ThreadView>;
   threadPlans: Record<string, PlanView[]>;
 } {
   const plan = pendingPlan({
@@ -83,9 +75,8 @@ export function improvePlanTranscript(threadId: string): {
     threadViews: {
       [threadId]: threadView({
         entries: [
-          userEntry(1, "Keyboard shortcut for Next"),
-          reply(2, [{ type: "text", text: "Three branches." }, call(plan.toolCallId)]),
-          result(3, plan.toolCallId),
+          userRow({ seq: 1, text: "Keyboard shortcut for Next" }),
+          reply(2, [textPart("Three branches."), call(plan.toolCallId)]),
         ],
       }),
     },
@@ -98,7 +89,7 @@ export function improvePlanTranscript(threadId: string): {
  * pending plan, then a reply with a route link, a short-id link, a deleted target and a web link.
  */
 export function planTranscripts(): {
-  threadViews: Record<string, unknown>;
+  threadViews: Record<string, ThreadView>;
   threadPlans: Record<string, PlanView[]>;
 } {
   const authDependency = {
@@ -162,17 +153,14 @@ export function planTranscripts(): {
     threadViews: {
       [PLAN_THREAD_ID]: threadView({
         entries: [
-          userEntry(1, "Split the dark theme into threads."),
-          reply(2, [{ type: "text", text: "Here is a first split." }, call("call-plan-1")]),
-          result(3, "call-plan-1"),
-          userEntry(4, "Too broad. Tokens first, then the contrast audit."),
+          userRow({ seq: 1, text: "Split the dark theme into threads." }),
+          reply(2, [textPart("Here is a first split."), call("call-plan-1")]),
+          userRow({ seq: 4, text: "Too broad. Tokens first, then the contrast audit." }),
           reply(5, [call("call-plan-2")]),
-          result(6, "call-plan-2"),
-          userEntry(7, "Now the follow-ups."),
+          userRow({ seq: 7, text: "Now the follow-ups." }),
           reply(8, [call("call-plan-3")]),
-          result(9, "call-plan-3"),
-          userEntry(10, "Which older chats should I look at?"),
-          reply(11, [{ type: "text", text: LINKS }]),
+          userRow({ seq: 10, text: "Which older chats should I look at?" }),
+          reply(11, [textPart(LINKS)]),
         ],
       }),
     },

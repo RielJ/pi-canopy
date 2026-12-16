@@ -1,13 +1,15 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
+import type { JsonObject } from "@pi-canopy/shared/contract/json";
 import {
-  assistantEntry,
-  assistantMessage,
-  threadView,
-  toolResultEntry,
-  userEntry,
-} from "./thread-fixtures";
+  assistantRow,
+  finishedCall,
+  idleComposer,
+  textPart,
+  toolCall,
+  userRow,
+} from "./row-builder";
+import { threadView, type ThreadView } from "./thread-fixtures";
 
-const QUESTIONS = [
+const QUESTIONS: JsonObject[] = [
   {
     question: "Which date library should the scheduler use?",
     header: "Library",
@@ -52,33 +54,27 @@ const QUESTIONS = [
  * Dev mock (`?ask-user` on any page): `root-docs` becomes a chat whose agent asks three questions
  * (single-select, multi-select, single-select) with answer options through `ask_user_question`, to judge the card at 390 px and on desktop.
  */
-export function askUserTranscripts(): Record<string, unknown> {
+export function askUserTranscripts(): Record<string, ThreadView> {
+  const ask = finishedCall(
+    toolCall({
+      id: "ask-dates",
+      name: "ask_user_question",
+      kind: "ask",
+      args: { questions: QUESTIONS },
+    }),
+    { text: "The user sees your question. Stop here and do not answer it yourself." },
+  );
   return {
     "root-docs": threadView({
       entries: [
-        userEntry(1, "Add date handling to the booking scheduler."),
-        assistantEntry(
-          2,
-          assistantMessage({
-            content: [
-              { type: "text", text: "Two decisions before I start." },
-              {
-                type: "toolCall",
-                id: "ask-dates",
-                name: "ask_user_question",
-                arguments: { questions: QUESTIONS },
-              },
-            ],
-            stopReason: "toolUse",
-          }),
-        ),
-        toolResultEntry(3, {
-          toolCallId: "ask-dates",
-          toolName: "ask_user_question",
-          text: "The user sees your question. Stop here and do not answer it yourself.",
-          details: { questions: QUESTIONS },
+        userRow({ seq: 1, text: "Add date handling to the booking scheduler." }),
+        assistantRow({
+          seq: 2,
+          parts: [textPart("Two decisions before I start."), ask],
+          turnEnd: true,
         }),
       ],
+      composer: idleComposer(),
     }),
   };
 }

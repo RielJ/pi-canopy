@@ -1,17 +1,11 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 import {
   memberThreadId,
   type BackgroundMemberView,
   type BackgroundRunView,
 } from "@pi-canopy/shared/background-runs/background-run";
 import { memberFileKey, type BackgroundRunsMockOptions } from "./background-runs-mock";
-import {
-  assistantEntry,
-  assistantMessage,
-  threadView,
-  toolResultEntry,
-  userEntry,
-} from "./thread-fixtures";
+import { assistantRow, finishedCall, textPart, toolCall, userRow } from "./row-builder";
+import { threadView, type ThreadView } from "./thread-fixtures";
 
 const THREAD = "root-docs";
 const RUN_ID = "plan-m1abc";
@@ -43,7 +37,7 @@ const PLANNERS: readonly {
  * two running and one failed, to judge the run card, the status line and the peek overlay.
  */
 export function backgroundRunsScenario(now: number): BackgroundRunsMockOptions & {
-  threadViews: Record<string, unknown>;
+  threadViews: Record<string, ThreadView>;
 } {
   const members = PLANNERS.map((planner, index): BackgroundMemberView => ({
     key: planner.key,
@@ -90,30 +84,23 @@ export function backgroundRunsScenario(now: number): BackgroundRunsMockOptions &
       memberThreadId({ owner: THREAD, runId: RUN_ID, key: member.key }),
       threadView({
         entries: [
-          userEntry(
-            1,
-            `You are planner ${member.key}. Plan the task below in thin vertical slices.`,
-          ),
-          assistantEntry(
-            2,
-            assistantMessage({
-              model: member.model.split("/")[1] ?? member.model,
-              content: [
-                { type: "text", text: "I'll read the session registry first." },
-                {
-                  type: "toolCall",
+          userRow({
+            seq: 1,
+            text: `You are planner ${member.key}. Plan the task below in thin vertical slices.`,
+          }),
+          assistantRow({
+            seq: 2,
+            parts: [
+              textPart("I'll read the session registry first."),
+              finishedCall(
+                toolCall({
                   id: `r-${member.key}`,
                   name: "read",
-                  arguments: { path: "packages/host/src/features/sessions/session-registry.ts" },
-                },
-              ],
-              stopReason: "toolUse",
-            }),
-          ),
-          toolResultEntry(3, {
-            toolCallId: `r-${member.key}`,
-            toolName: "read",
-            text: "export class SessionRegistry { … }",
+                  args: { path: "packages/host/src/features/sessions/session-registry.ts" },
+                }),
+                { text: "export class SessionRegistry { … }" },
+              ),
+            ],
           }),
         ],
       }),
@@ -126,39 +113,34 @@ export function backgroundRunsScenario(now: number): BackgroundRunsMockOptions &
       ...memberViews,
       [THREAD]: threadView({
         entries: [
-          userEntry(1, "Get a second opinion on the host rewrite before we split it."),
-          assistantEntry(
-            2,
-            assistantMessage({
-              content: [
-                { type: "text", text: "I'll ask four planners in the background." },
-                {
-                  type: "toolCall",
+          userRow({
+            seq: 1,
+            text: "Get a second opinion on the host rewrite before we split it.",
+          }),
+          assistantRow({
+            seq: 2,
+            parts: [
+              textPart("I'll ask four planners in the background."),
+              finishedCall(
+                toolCall({
                   id: "plan-call",
                   name: "plan_multi",
-                  arguments: { task: run.task },
-                },
-              ],
-              stopReason: "toolUse",
-            }),
-          ),
-          toolResultEntry(3, {
-            toolCallId: "plan-call",
-            toolName: "plan_multi",
-            text: `Started ${RUN_ID} in the background. The plans arrive as one follow-up message.`,
-            details: { run: RUN_ID },
-          }),
-          assistantEntry(
-            4,
-            assistantMessage({
-              content: [
+                  args: { task: run.task },
+                  backgroundRunId: RUN_ID,
+                }),
                 {
-                  type: "text",
-                  text: "The planners are running. I'll compare their plans when they arrive.",
+                  text: `Started ${RUN_ID} in the background. The plans arrive as one follow-up message.`,
                 },
-              ],
-            }),
-          ),
+              ),
+            ],
+          }),
+          assistantRow({
+            seq: 4,
+            parts: [
+              textPart("The planners are running. I'll compare their plans when they arrive."),
+            ],
+            turnEnd: true,
+          }),
         ],
       }),
     },

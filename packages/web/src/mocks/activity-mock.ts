@@ -1,12 +1,16 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
+import type { JsonObject } from "@pi-canopy/shared/contract/json";
+import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
 import {
-  assistantEntry,
-  assistantMessage,
-  threadView,
-  toolResultEntry,
-  userEntry,
-  type WireAssistantPart,
-} from "./thread-fixtures";
+  assistantRow,
+  finishedCall,
+  idleComposer,
+  MOCK_EPOCH,
+  textPart,
+  thinkingPart,
+  toolCall,
+  userRow,
+} from "./row-builder";
+import { threadView, type ThreadView } from "./thread-fixtures";
 
 /**
  * FR-30a in the dev mock: the archived "Old API reference draft" (`t-old`) with six tool calls in
@@ -16,10 +20,11 @@ import {
  */
 type Call = {
   name: string;
-  args: Record<string, unknown>;
+  args: JsonObject;
   result?: string;
   isError?: boolean;
-  details?: Record<string, unknown>;
+  exitCode?: number;
+  patch?: string;
 };
 
 const SEARCH: readonly Call[] = [
@@ -61,13 +66,13 @@ const CHECK: readonly Call[] = [
     args: { command: "node scripts/check-examples.mjs" },
     result: "docs/api.md:42  POST /api/threads: body is missing projectId\n1 of 14 examples failed",
     isError: true,
-    details: { exitCode: 1 },
+    exitCode: 1,
   },
   {
     name: "edit",
     args: { path: "docs/api.md", edits: [{ oldText: "Body:", newText: "Body:" }] },
     result: "Edited docs/api.md",
-    details: { patch: EXAMPLE_PATCH },
+    patch: EXAMPLE_PATCH,
   },
   {
     name: "write",
@@ -97,30 +102,24 @@ runs, files, plans and settings.
 
 Each route gets one request and one response example.`;
 
-/** Entries for one reply per call, each followed by its result when it has one. */
-function calls(first: number, list: readonly Call[], prefix: string): unknown[] {
-  let id = first;
-  return list.flatMap((call, index) => {
-    const callId = `${prefix}${index}`;
-    const part: WireAssistantPart = {
-      type: "toolCall",
-      id: callId,
+/** One reply per call, `seq` counting up from `first`; a call with a result is finished. */
+function calls(first: number, list: readonly Call[], prefix: string): TranscriptRow[] {
+  return list.map((call, index) => {
+    const started = toolCall({
+      id: `${prefix}${index}`,
       name: call.name,
-      arguments: call.args,
-    };
-    const entries: unknown[] = [assistantEntry(id++, assistantMessage({ content: [part] }))];
-    if (call.result !== undefined) {
-      entries.push(
-        toolResultEntry(id++, {
-          toolCallId: callId,
-          toolName: call.name,
-          text: call.result,
-          isError: call.isError,
-          details: call.details,
-        }),
-      );
-    }
-    return entries;
+      args: call.args,
+      ...(call.patch === undefined ? {} : { patch: call.patch }),
+    });
+    const part =
+      call.result === undefined
+        ? started
+        : finishedCall(started, {
+            text: call.result,
+            ...(call.isError === undefined ? {} : { isError: call.isError }),
+            ...(call.exitCode === undefined ? {} : { exitCode: call.exitCode }),
+          });
+    return assistantRow({ seq: first + index, parts: [part] });
   });
 }
 
@@ -128,54 +127,53 @@ const THINKING = `**Finding the route table**
 The server registers its routes per feature; the shared package names each one in apiRoutes.
 Search both, then read the endpoint list and the view types.`;
 
-/** The wire message as pi-ai records it: `durationMs` is the whole response's time. */
-const thinkingReply = {
-  ...assistantMessage({
-    content: [
-      { type: "thinking", thinking: THINKING },
-      { type: "text", text: "I'll find every route first." },
-    ],
-  }),
-  durationMs: 8_200,
-};
-
-/** Wire `thread.value`s to merge over the sample transcripts in the dev mock. */
-export function activityTranscripts(search: string): Record<string, unknown> {
+/** `thread.snapshot` bodies to merge over the sample transcripts in the dev mock. */
+export function activityTranscripts(search: string): Record<string, ThreadView> {
   const running = new URLSearchParams(search).get("activity") === "running";
-  const entries: unknown[] = [
-    userEntry(1, "Draft the API reference from the server's routes."),
-    assistantEntry(2, thinkingReply),
-    ...calls(3, SEARCH, "s"),
-    assistantEntry(20, assistantMessage({ content: [{ type: "text", text: ANSWER }] })),
-    userEntry(21, "Check that the examples still parse."),
-    ...calls(22, CHECK, "c"),
-    assistantEntry(40, {
-      ...assistantMessage({
-        content: [
-          {
-            type: "text",
-            text: "All 14 parse. One was missing `projectId`; I fixed it and added its JSON file.",
-          },
-        ],
+  const entries: TranscriptRow[] = [
+    userRow({ seq: 1, text: "Draft the API reference from the server's routes." }),
+    {
+      ...assistantRow({
+        seq: 2,
+        parts: [thinkingPart(THINKING), textPart("I'll find every route first.")],
       }),
-      // 52 s after the question (entry 21), so the "Worked for" line has a time.
-      timestamp: 1_700_000_052_021,
-    }),
+      // The whole response took 8.2 s.
+      durationMs: 8_200,
+    },
+    ...calls(3, SEARCH, "s"),
+    assistantRow({ seq: 20, parts: [textPart(ANSWER)], turnEnd: true }),
+    userRow({ seq: 21, text: "Check that the examples still parse." }),
+    ...calls(22, CHECK, "c"),
+    {
+      ...assistantRow({
+        seq: 40,
+        parts: [
+          textPart(
+            "All 14 parse. One was missing `projectId`; I fixed it and added its JSON file.",
+          ),
+        ],
+        turnEnd: true,
+      }),
+      // 52 s after the question (row 21), so the "Worked for" line has a time.
+      at: MOCK_EPOCH + 21 + 52_000,
+    },
   ];
   if (running) {
-    entries.push(userEntry(41, "Now add the error codes."), ...calls(42, RUNNING, "r"));
+    entries.push(
+      userRow({ seq: 41, text: "Now add the error codes." }),
+      ...calls(42, RUNNING, "r"),
+    );
   }
   return {
     "t-old": threadView({
       entries,
-      docs: running
+      ...(running
         ? {
-            "pi.live": {
-              run: { taskId: "task-activity", inputs: [], turns: 1 },
-              tools: [{ callId: "r4", name: "edit", status: "running", output: [] }],
-            },
+            composer: idleComposer({ running: true, busyOptions: ["steer", "followUp"] }),
+            // The last call (`r4`, the edit) has no result yet.
+            toolOutput: [{ callId: "r4", text: "", droppedLines: 0 }],
           }
-        : {},
+        : {}),
     }),
   };
 }

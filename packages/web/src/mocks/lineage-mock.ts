@@ -1,24 +1,21 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 import { type PullSummaryRequest } from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
 import { formatDependsOnError, validateDependsOn } from "@pi-canopy/shared/threads/dependencies";
-import { z } from "zod";
 import { graphEdge, graphPatch } from "./graph-mock";
 import { mockError, mockRoute } from "./mock-route";
-import { pulledSummaryEntry } from "./thread-fixtures";
+import { pulledRow } from "./row-builder";
+import type { ThreadView } from "./thread-fixtures";
 
 /** What the W10.2 lineage routes read and write. */
 export interface LineageMockState {
   threads: ChatListItem[];
   /** Every valid `POST /api/threads/:id/pull`, in order. */
   pulls: (PullSummaryRequest & { threadId: string })[];
-  threadViews: Record<string, unknown>;
+  threadViews: Record<string, ThreadView>;
   /** Done threads' summaries by thread id; a pull copies the source's. */
   summaries: Record<string, string>;
 }
-
-const EntriesSchema = z.looseObject({ entries: z.array(z.looseObject({ id: z.number() })) });
 
 /**
  * The server's FR-11 check on a PATCH's `dependsOn`: a 400 (`cycle` for a cycle, else
@@ -60,7 +57,7 @@ export function dependsOnGraphPatch(
 
 /**
  * Pulls `source`'s summary into `threadId` like the server: adds it to `pulledFrom` and appends
- * one `canopy.pulled_summary` entry, pushed to subscribers. A source already pulled adds nothing.
+ * one `pulled` row, pushed to subscribers as `thread.rows`. A source already pulled adds nothing.
  */
 export function pullSummaryInto({
   state,
@@ -78,23 +75,19 @@ export function pullSummaryInto({
   state.threads = state.threads.map((t) =>
     t.id === threadId ? { ...t, pulledFrom: [...t.pulledFrom, source.id] } : t,
   );
-  const view = EntriesSchema.safeParse(state.threadViews[threadId]);
-  if (!view.success) return;
-  const { entries } = view.data;
-  const data = {
+  const view = state.threadViews[threadId];
+  if (view === undefined) return;
+  const row = pulledRow({
+    seq: Math.max(0, ...view.rows.map((r) => r.seq)) + 1,
+    via: "pull",
     fromThreadId: source.id,
     title: source.title,
     summary:
       state.summaries[source.id] ??
       `“${source.title}” is done. Its findings hold; build on them rather than repeat them.`,
-  };
-  const entry = pulledSummaryEntry(Math.max(0, ...entries.map((e) => e.id)) + 1, data);
-  state.threadViews[threadId] = { ...view.data, entries: [...entries, entry] };
-  broadcast(threadId, {
-    type: "thread.ops",
-    id: threadId,
-    ops: [["p", ["entries"], entries.length, 0, [entry]]],
   });
+  state.threadViews[threadId] = { ...view, rows: [...view.rows, row] };
+  broadcast(threadId, { type: "thread.rows", id: threadId, upsert: [row], remove: [] });
 }
 
 /**

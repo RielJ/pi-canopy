@@ -1,85 +1,61 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 import {
   OUTSIDE_READ_REQUEST_KIND,
   type DecideOutsideReadRequest,
 } from "@pi-canopy/shared/api/endpoints";
-import { z } from "zod";
+import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
 import { mockError, mockRoute } from "./mock-route";
-import {
-  assistantEntry,
-  assistantMessage,
-  threadView,
-  toolResultEntry,
-  userEntry,
-} from "./thread-fixtures";
-
-const ViewSchema = z.looseObject({ entries: z.array(z.looseObject({ id: z.number() })) });
+import { assistantRow, finishedCall, textPart, toolCall, userRow } from "./row-builder";
+import { threadView, type ThreadView } from "./thread-fixtures";
 
 export type OutsideReadCall = DecideOutsideReadRequest & { threadId: string };
 
-/** A `read` call whose result is an outside-read request, as the server stores it. */
-function requestEntries(id: number, callId: string, path: string, dir: string) {
-  return [
-    assistantEntry(
-      id,
-      assistantMessage({
-        content: [{ type: "toolCall", id: callId, name: "read", arguments: { path } }],
-        stopReason: "toolUse",
-      }),
-    ),
-    toolResultEntry(id + 1, {
-      toolCallId: callId,
-      toolName: "read",
-      text: `${path} is outside the repo. The user sees a request to allow reading ${dir}. Stop here.`,
-      details: { kind: OUTSIDE_READ_REQUEST_KIND, path, dir },
+/**
+ * A `read` call that got an outside-read request back. Until CP3b the web reads the request from
+ * the call's arguments (`outsideReadRequest`), so they carry `kind` and `dir` next to `path`.
+ */
+function requestCall(callId: string, path: string, dir: string): ToolCallView {
+  return finishedCall(
+    toolCall({
+      id: callId,
+      name: "read",
+      args: { kind: OUTSIDE_READ_REQUEST_KIND, path, dir },
     }),
-  ];
+    {
+      text: `${path} is outside the repo. The user sees a request to allow reading ${dir}. Stop here.`,
+    },
+  );
 }
 
 /**
  * Dev mock (`?outside-read` on any page): `root-docs` becomes a discuss chat with one allowed
  * request and one still waiting, with a long path, to judge the card at 390 px.
  */
-export function outsideReadTranscripts(): Record<string, unknown> {
+export function outsideReadTranscripts(): Record<string, ThreadView> {
   const sdk = "/Users/dev/code/payments-sdk";
   const deep =
     "/Users/dev/code/billing-service/node_modules/@acme/payments-sdk-internal/dist/esm/transport/retry";
   return {
     "root-docs": threadView({
       entries: [
-        userEntry(
-          1,
-          "How does the payments SDK retry a failed charge? It lives next to this repo.",
-        ),
-        ...requestEntries(2, "read-sdk", `${sdk}/src/client.ts`, sdk),
-        userEntry(4, `Allowed reading ${sdk}.`),
-        assistantEntry(
-          5,
-          assistantMessage({
-            content: [
-              {
-                type: "text",
-                text: "`client.ts` hands retries to the transport layer. The built copy in billing-service may differ, so I want to compare it.",
-              },
-              {
-                type: "toolCall",
-                id: "read-built",
-                name: "read",
-                arguments: { path: `${deep}/backoff-policy.js` },
-              },
-            ],
-            stopReason: "toolUse",
-          }),
-        ),
-        toolResultEntry(6, {
-          toolCallId: "read-built",
-          toolName: "read",
-          text: `${deep}/backoff-policy.js is outside the repo. Stop here.`,
-          details: {
-            kind: OUTSIDE_READ_REQUEST_KIND,
-            path: `${deep}/backoff-policy.js`,
-            dir: deep,
-          },
+        userRow({
+          seq: 1,
+          text: "How does the payments SDK retry a failed charge? It lives next to this repo.",
+        }),
+        assistantRow({
+          seq: 2,
+          parts: [requestCall("read-sdk", `${sdk}/src/client.ts`, sdk)],
+          turnEnd: true,
+        }),
+        userRow({ seq: 4, text: `Allowed reading ${sdk}.` }),
+        assistantRow({
+          seq: 5,
+          parts: [
+            textPart(
+              "`client.ts` hands retries to the transport layer. The built copy in billing-service may differ, so I want to compare it.",
+            ),
+            requestCall("read-built", `${deep}/backoff-policy.js`, deep),
+          ],
+          turnEnd: true,
         }),
       ],
     }),
@@ -100,7 +76,7 @@ export function outsideReadHandlers({
 }: {
   /** Every valid request, in order, replays included. */
   calls: OutsideReadCall[];
-  views: Record<string, unknown>;
+  views: Record<string, ThreadView>;
   wait: () => Promise<void>;
   broadcast: (threadId: string, frame: unknown) => void;
 }) {
@@ -113,20 +89,15 @@ export function outsideReadHandlers({
       );
       calls.push({ ...body, threadId });
       if (replay) return { ok: true };
-      const view = ViewSchema.safeParse(views[threadId]);
-      if (!view.success) {
+      const view = views[threadId];
+      if (view === undefined) {
         return mockError({ status: 404, code: "not_found", message: "No such thread" });
       }
-      const { entries } = view.data;
-      const id = Math.max(0, ...entries.map((entry) => entry.id)) + 1;
+      const seq = Math.max(0, ...view.rows.map((row) => row.seq)) + 1;
       const text = `${body.decision === "allow" ? "Allowed" : "Denied"} reading ${body.dir}.`;
-      const user = userEntry(id, text);
-      views[threadId] = { ...view.data, entries: [...entries, user] };
-      broadcast(threadId, {
-        type: "thread.ops",
-        id: threadId,
-        ops: [["p", ["entries"], entries.length, 0, [user]]],
-      });
+      const user = userRow({ seq, text });
+      views[threadId] = { ...view, rows: [...view.rows, user] };
+      broadcast(threadId, { type: "thread.rows", id: threadId, upsert: [user], remove: [] });
       return { ok: true };
     }),
   ];

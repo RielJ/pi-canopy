@@ -1,14 +1,9 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import type { JsonObject } from "@pi-canopy/shared/contract/json";
+import type { AssistantPart } from "@pi-canopy/shared/contract/transcript/transcript-parts";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
-import {
-  assistantEntry,
-  assistantMessage,
-  threadView,
-  toolResultEntry,
-  userEntry,
-  type WireAssistantPart,
-} from "./thread-fixtures";
+import { assistantRow, finishedCall, MOCK_USAGE, textPart, toolCall, userRow } from "./row-builder";
+import { threadView, type ThreadView } from "./thread-fixtures";
 // Large samples live as plain text files so their code needs no escaping here.
 import BIG_GO from "./big-files/cache.go.txt?raw";
 import BIG_PY from "./big-files/pipeline.py.txt?raw";
@@ -284,76 +279,97 @@ function delay(policy: Backoff, attempt: number): number {
 
 Sources: \`examples/python/retry.py\` and \`examples/go/retry/retry.go\`.`;
 
-const USAGE = { input: 9_200, output: 1_850, cacheRead: 48_000, totalTokens: 59_050 };
+const USAGE = { ...MOCK_USAGE, input: 9_200, output: 1_850, cacheRead: 48_000 };
 
-const text = (value: string): WireAssistantPart => ({ type: "text", text: value });
-const call = (id: string, name: string, args: Record<string, unknown>): WireAssistantPart => ({
-  type: "toolCall",
-  id,
-  name,
-  arguments: args,
-});
+/** The `edit` call's diff of `main.ts`, as the server writes it. */
+const MAIN_PATCH = `--- examples/ts/main.ts
++++ examples/ts/main.ts
+@@ -1,5 +1,6 @@
+ import { fetchJson } from "./http";
++import { retry } from "./retry";
+ 
+-export async function loadUser(id: string) {
+-  return fetchJson(\`/api/users/\${id}\`);
++export async function loadUser(id: string, signal?: AbortSignal) {
++  return retry((s) => fetchJson(\`/api/users/\${id}\`, { signal: s }), { signal });
+ }`;
 
-function transcript() {
-  let id = 0;
-  const next = () => ++id;
-  const assistant = (content: readonly WireAssistantPart[]) =>
-    assistantEntry(next(), assistantMessage({ content, usage: USAGE, stopReason: "toolUse" }));
+/** A finished tool call. */
+function done(
+  id: string,
+  name: string,
+  args: JsonObject,
+  text: string,
+  patch?: string,
+): AssistantPart {
+  return finishedCall(toolCall({ id, name, args, ...(patch === undefined ? {} : { patch }) }), {
+    text,
+  });
+}
+
+function transcript(): ThreadView {
   return threadView({
     entries: [
-      userEntry(
-        next(),
-        "Port the retry helper from examples/python/retry.py and the Go package to TypeScript, then use it in main.ts.",
-      ),
-      assistant([
-        text("I'll read both versions first."),
-        call("r-py", "read", { path: "examples/python/retry.py" }),
-        call("r-go", "read", { path: "examples/go/retry/retry.go" }),
-      ]),
-      toolResultEntry(next(), { toolCallId: "r-py", toolName: "read", text: PY_RETRY }),
-      toolResultEntry(next(), { toolCallId: "r-go", toolName: "read", text: GO_RETRY }),
-      assistant([
-        text("Writing the port, then wiring it into `loadUser`."),
-        call("w-ts", "write", { path: "examples/ts/retry.ts", content: TS_RETRY }),
-        call("e-ts", "edit", {
-          path: "examples/ts/main.ts",
-          oldText: TS_MAIN_BEFORE,
-          newText: TS_MAIN_AFTER,
-        }),
-      ]),
-      toolResultEntry(next(), {
-        toolCallId: "w-ts",
-        toolName: "write",
-        text: "Wrote 47 lines to examples/ts/retry.ts.",
+      userRow({
+        seq: 1,
+        text: "Port the retry helper from examples/python/retry.py and the Go package to TypeScript, then use it in main.ts.",
       }),
-      toolResultEntry(next(), {
-        toolCallId: "e-ts",
-        toolName: "edit",
-        text: "Replaced 1 block in examples/ts/main.ts.",
+      assistantRow({
+        seq: 2,
+        parts: [
+          textPart("I'll read both versions first."),
+          done("r-py", "read", { path: "examples/python/retry.py" }, PY_RETRY),
+          done("r-go", "read", { path: "examples/go/retry/retry.go" }, GO_RETRY),
+        ],
       }),
-      assistant([
-        call("b-test", "bash", {
-          command:
-            "pnpm exec tsc --noEmit -p examples/ts && go test ./examples/go/... && python3 examples/python/retry.py",
-        }),
-      ]),
-      toolResultEntry(next(), {
-        toolCallId: "b-test",
-        toolName: "bash",
-        text: "ok  \texample.com/examples/go/retry\t0.412s\nok",
+      assistantRow({
+        seq: 3,
+        parts: [
+          textPart("Writing the port, then wiring it into `loadUser`."),
+          done(
+            "w-ts",
+            "write",
+            { path: "examples/ts/retry.ts", content: TS_RETRY },
+            "Wrote 47 lines to examples/ts/retry.ts.",
+          ),
+          done(
+            "e-ts",
+            "edit",
+            { path: "examples/ts/main.ts", oldText: TS_MAIN_BEFORE, newText: TS_MAIN_AFTER },
+            "Replaced 1 block in examples/ts/main.ts.",
+            MAIN_PATCH,
+          ),
+        ],
       }),
-      assistantEntry(next(), assistantMessage({ content: [text(ANSWER)], usage: USAGE })),
-      userEntry(next(), "Show me much bigger files with complex code in all three languages."),
-      assistant([
-        text("Reading the three large samples."),
-        call("big-ts", "read", { path: BIG_PATHS.ts }),
-        call("big-py", "read", { path: BIG_PATHS.py }),
-        call("big-go", "read", { path: BIG_PATHS.go }),
-      ]),
-      toolResultEntry(next(), { toolCallId: "big-ts", toolName: "read", text: BIG_TS }),
-      toolResultEntry(next(), { toolCallId: "big-py", toolName: "read", text: BIG_PY }),
-      toolResultEntry(next(), { toolCallId: "big-go", toolName: "read", text: BIG_GO }),
-      assistantEntry(next(), assistantMessage({ content: [text(BIG_ANSWER)], usage: USAGE })),
+      assistantRow({
+        seq: 4,
+        parts: [
+          done(
+            "b-test",
+            "bash",
+            {
+              command:
+                "pnpm exec tsc --noEmit -p examples/ts && go test ./examples/go/... && python3 examples/python/retry.py",
+            },
+            "ok  \texample.com/examples/go/retry\t0.412s\nok",
+          ),
+        ],
+      }),
+      assistantRow({ seq: 5, parts: [textPart(ANSWER)], turnEnd: true, usage: USAGE }),
+      userRow({
+        seq: 6,
+        text: "Show me much bigger files with complex code in all three languages.",
+      }),
+      assistantRow({
+        seq: 7,
+        parts: [
+          textPart("Reading the three large samples."),
+          done("big-ts", "read", { path: BIG_PATHS.ts }, BIG_TS),
+          done("big-py", "read", { path: BIG_PATHS.py }, BIG_PY),
+          done("big-go", "read", { path: BIG_PATHS.go }, BIG_GO),
+        ],
+      }),
+      assistantRow({ seq: 8, parts: [textPart(BIG_ANSWER)], turnEnd: true, usage: USAGE }),
     ],
   });
 }
@@ -362,7 +378,7 @@ function transcript() {
 export function polyglotRoot(now: number): {
   root: RootSummary;
   threads: ChatListItem[];
-  threadViews: Record<string, unknown>;
+  threadViews: Record<string, ThreadView>;
 } {
   const rootId = POLYGLOT_ROOT_ID;
   const title = "Polyglot: retry helper in TypeScript, Python and Go";

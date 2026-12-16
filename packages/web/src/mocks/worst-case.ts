@@ -1,9 +1,9 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { MockForkGroup } from "./fork-mock";
-import { assistantEntry, assistantMessage, threadView, userEntry } from "./thread-fixtures";
+import { assistantRow, textPart, userRow } from "./row-builder";
+import { threadView, type ThreadView } from "./thread-fixtures";
 
 /** The worst-case root: `/r/worst-case`, only with `?data=worst` (break-ui, slice E). */
 export const WORST_CASE_ROOT_ID = "worst-case";
@@ -46,7 +46,7 @@ const BRANCH_COUNT = 40;
 export function worstCase(now: number): {
   root: RootSummary;
   threads: ChatListItem[];
-  threadViews: Record<string, unknown>;
+  threadViews: Record<string, ThreadView>;
   group: MockForkGroup;
   summaries: Record<string, string>;
 } {
@@ -70,19 +70,18 @@ export function worstCase(now: number): {
       lastActivityAt: now - 60_000,
     },
   ];
-  const threadViews: Record<string, unknown> = {
+  const threadViews: Record<string, ThreadView> = {
     [rootId]: threadView({
       entries: [
-        userEntry(
-          1,
-          `Split this into branches. The stack trace points at ${PNPM_PATH}:1287:31 and https://github.com/earendil-works/pi-durable/blob/9f8e7d6c5b4a39281706f5e4d3c2b1a0/src/conversation/fork-group-settlement.ts#L1287`,
-        ),
-        assistantEntry(
-          2,
-          assistantMessage({
-            content: [{ type: "text", text: "Here are 40 branches, one per area." }],
-          }),
-        ),
+        userRow({
+          seq: 1,
+          text: `Split this into branches. The stack trace points at ${PNPM_PATH}:1287:31 and https://github.com/earendil-works/pi-durable/blob/9f8e7d6c5b4a39281706f5e4d3c2b1a0/src/conversation/fork-group-settlement.ts#L1287`,
+        }),
+        assistantRow({
+          seq: 2,
+          parts: [textPart("Here are 40 branches, one per area.")],
+          turnEnd: true,
+        }),
       ],
     }),
   };
@@ -110,8 +109,8 @@ export function worstCase(now: number): {
     });
     threadViews[id] = threadView({
       entries: [
-        userEntry(1, title),
-        assistantEntry(2, assistantMessage({ content: [{ type: "text", text: "On it." }] })),
+        userRow({ seq: 1, text: title }),
+        assistantRow({ seq: 2, parts: [textPart("On it.")], turnEnd: true }),
       ],
     });
     // The first two Done branches (every 8th from the second): a long summary and a short one.
