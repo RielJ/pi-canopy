@@ -1,6 +1,6 @@
 ---
 name: verify-pi-canopy
-description: Drive the real pi-canopy web app in a browser (agent-browser) against `just start-faux` on a throwaway HOME, and return screenshots plus a pass/fail list. Use after M1 to prove a user-facing change end to end with a named journey: core (pairing, a chat on a git repo, streaming, the outline, images), fork (Fork conversation, Split with AI, side quest), lineage (breadcrumbs, Lineage & dependencies, completion and pull), file-viewer (file links and the viewer), pair-dialog (⋯ → Pair a device and its QR code), terminal (a Terminal tab on a real pi host), decisions (decision-mode stepper, markers and receipts on a pi chat). Skip for logic a unit test covers.
+description: Drive the real pi-canopy web app in a browser (agent-browser) against `just start-faux` on a throwaway HOME, and return screenshots plus a pass/fail list. Use after M1 to prove a user-facing change end to end with a named journey: core (pairing, a chat on a git repo, streaming, the outline, images), fork (Fork conversation, Split with AI, side quest), lineage (breadcrumbs, Lineage & dependencies, completion and pull), file-viewer (file links and the viewer), pair-dialog (⋯ → Pair a device and its QR code), terminal (a Terminal tab on a real pi host), decisions (decision-mode stepper, markers and receipts on a pi chat), bg-run (a background run's card, graph badge, peek and Compare on a pi chat). Skip for logic a unit test covers.
 ---
 
 # Verify pi-canopy
@@ -33,6 +33,28 @@ What it does:
 `$RUN/state.env` records `PORT`, `ORIGIN`, `PGID`, `SCRATCH_HOME`, `BROWSER_SESSION`. Two runs can
 go side by side: each gets its own port, HOME, data dir and agent-browser session.
 
+### Keep one instance while fixing
+
+Launching and pairing is most of a journey's time. While you fix what a journey found, keep one
+instance and rerun the journey against it:
+
+1. Launch it outside the agent's shell. The Bash tool kills the instance's process group when the
+   call returns, so launch through the `service` tool with `keep: true`:
+   `RUN=$(.agents/skills/verify-pi-canopy/scripts/driver.sh launch) && echo "$RUN" > /tmp/verify.run && exec tail -f /dev/null`.
+   Remove `/tmp/verify.run` first; the run dir is ready once the file holds a path.
+2. After each fix, reload only what changed:
+
+   | You changed      | Do this                                                                 |
+   | ---------------- | ----------------------------------------------------------------------- |
+   | a journey script | nothing                                                                 |
+   | `packages/web`   | `pnpm --dir packages/web run build` (about 8 s); the server serves `dist` from disk |
+   | server or host   | `driver.sh cleanup "$RUN"`, then launch again                           |
+
+3. Rerun with `PI_CHECK_FORCE=1 journey.sh "$(cat /tmp/verify.run)" <name>`. The `pi-check`
+   wrapper reuses an earlier result when the command and files look the same, so a rebuilt
+   bundle or a relaunched server needs the force.
+4. When the journey passes, `driver.sh cleanup "$RUN"` and stop the service.
+
 ## Doctor
 
 ```bash
@@ -64,6 +86,7 @@ Run named journeys. Never improvise a browser session for something a journey co
 | `pair-dialog` | Pair a device | `pair`, `add-project`, `open-dialog` (⋯ → Pair a device), `loopback-warning`, `qr-visible`, `fresh-link`, `link-pairs` (the dialog's link pairs a new session), `phone-fit` (375px); see `features/pairing.md`             |
 | `terminal`    | Terminal tab  | `pair`, `add-project`, `open-tab` (New tab on a pi host), `send`, `confirm-card` (an extension's confirm dialog in the card stepper, answered Yes), `switch-model` (s1 → s2), `reload` (tab, transcript and model kept); installs the host's scripted extension in the throwaway agent dir (`journeys/terminal.sh`) |
 | `decisions`   | Decision mode (S42c) | `pair`, `add-project`, `engine-pi` (Settings → Engine → pi), `stepper` (a new chat's confirm card replaces the composer), `marker` (one-line marker after the last row), `write-instead` (composer and "1 waiting on you", Review reopens), `answer` (Yes: receipt, tool resumes), `phone` (stepper fits 390 px); uses the scripted extension like `terminal` (`journeys/decisions.sh`) |
+| `bg-run`      | Background runs (S42b) | `pair`, `add-project`, `engine-pi`, `card` (the scripted `plan_multi` call becomes a run card with two member rows; status line segment), `graph-badge` (`plan_multi n/2` on the node's graph card), `peek` (Plan B's transcript, then its Prompt tab), `compare` (both outputs once the members exit), `settled` (card reads 2 done; status line lets go), `phone` (card fits 390 px) (`journeys/bg-run.sh`) |
 
 - No name runs `core`. Several names run in one instance and one browser session; `core` goes
   first because it proves pairing from the one-time link. The others reuse the paired cookie.
