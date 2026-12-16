@@ -4,7 +4,7 @@ import type { GraphNode } from "@pi-canopy/shared/api/views";
 import type { GraphSync } from "@/features/sync/graph-store";
 import { toast } from "sonner";
 import { rootsQueryKey } from "@/features/threads/queries";
-import { apiRequest } from "@/lib/api/client";
+import { apiRequest, contractRequest } from "@/lib/api/client";
 import { useRequestId } from "@/lib/use-request-id";
 
 /** Roots and threads carry the merge state and the node status: refetch both after an action. */
@@ -60,7 +60,7 @@ export function useFeatureRootActions(rootId: string) {
   const cleanupId = useRequestId();
   const merge = useMutation({
     mutationFn: (mergeState: string) =>
-      apiRequest("mergeFeature", {
+      contractRequest("mergeFeature", {
         params: { id: rootId },
         body: {},
         requestId: mergeId({ rootId, mergeState }),
@@ -69,7 +69,7 @@ export function useFeatureRootActions(rootId: string) {
   });
   const cleanup = useMutation({
     mutationFn: (keep: boolean) =>
-      apiRequest("cleanupFeature", {
+      contractRequest("cleanupFeature", {
         params: { id: rootId },
         body: { keep },
         requestId: cleanupId({ rootId, keep }),
@@ -91,7 +91,7 @@ export function useResolveIntegration(threadId: string) {
   const requestId = useRequestId();
   return useMutation({
     mutationFn: () =>
-      apiRequest("resolveIntegration", {
+      contractRequest("resolveIntegration", {
         params: { id: threadId },
         body: {},
         requestId: requestId({ threadId }),
@@ -112,7 +112,7 @@ export function useAgentResolveIntegration(threadId: string) {
   const requestId = useRequestId();
   return useMutation({
     mutationFn: () =>
-      apiRequest("agentResolveIntegration", {
+      contractRequest("agentResolveIntegration", {
         params: { id: threadId },
         body: {},
         requestId: requestId({ threadId, agent: true }),

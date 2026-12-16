@@ -1,7 +1,7 @@
 import type { ChatListItem, FeatureRootView, RootSummary } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { type AnyHandler } from "msw";
-import { mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 import { threadView, userEntry } from "./thread-fixtures";
 
 /** The dev mock's feature roots (`?feature=sample`), all in `p-canopy`. */
@@ -189,7 +189,7 @@ export function featureRootsHandlers({
   };
 
   return [
-    mockRoute("mergeFeature", async ({ params }) => {
+    mockContractRoute("mergeFeature", async ({ params }) => {
       await wait();
       const found = featureRoot(params.id);
       if (found === undefined) return notFeatureRoot();
@@ -214,7 +214,7 @@ export function featureRootsHandlers({
       return { result: "merged", sha: "9c0ffee" };
     }),
 
-    mockRoute("cleanupFeature", async ({ body, params }) => {
+    mockContractRoute("cleanupFeature", async ({ body, params }) => {
       await wait();
       const found = featureRoot(params.id);
       if (found === undefined) return notFeatureRoot();
@@ -236,7 +236,7 @@ export function featureRootsHandlers({
       };
     }),
 
-    mockRoute("resolveIntegration", async ({ params }) => {
+    mockContractRoute("resolveIntegration", async ({ params }) => {
       await wait();
       const thread = state.threads.find((t) => t.id === params.id);
       if (
@@ -263,7 +263,7 @@ export function featureRootsHandlers({
     }),
 
     // FR-M2 "Let agent resolve": the node's own agent takes the conflict; the mock only answers.
-    mockRoute("agentResolveIntegration", async ({ params }) => {
+    mockContractRoute("agentResolveIntegration", async ({ params }) => {
       await wait();
       const thread = state.threads.find((t) => t.id === params.id);
       if (
