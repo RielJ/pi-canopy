@@ -86,6 +86,8 @@ export const TreeNodeSchema = ThreadSummarySchema.extend({
    * `Approved`. Absent on other nodes and on trees that cannot graft.
    */
   reviewState: ReviewStateSchema.optional(),
+  /** Open asks for the user in a HEAD's or sub-head's subtree (pi-kit NY-1). Absent at zero. */
+  needsYou: z.number().int().positive().optional(),
 });
 export type TreeNode = z.infer<typeof TreeNodeSchema>;
 

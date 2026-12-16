@@ -6,6 +6,8 @@ import { growRoutes } from "./grow/grow-routes";
 import { installRoutes } from "./installs/install-routes";
 import { metricsRoutes } from "./metrics/metrics-routes";
 import { previewRoutes } from "./previews/preview-routes";
+import { needsYouRoutes } from "./needs-you/needs-you-routes";
+import { projectSetupRoutes } from "./project-setup/project-setup-routes";
 import { projectRoutes } from "./projects/project-routes";
 import { reviewRoutes } from "./review/review-routes";
 import type { ContractRoute } from "./route";
@@ -48,6 +50,8 @@ export const contractRoutes = {
   ...metricsRoutes,
   ...changesRoutes,
   ...reviewRoutes,
+  ...needsYouRoutes,
+  ...projectSetupRoutes,
 } as const satisfies Record<string, ContractRoute>;
 
 export type ContractRouteName = keyof typeof contractRoutes;

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { DecisionCardSchema } from "../cards/cards";
 import { ForkGroupViewSchema } from "../cards/fork-group";
 import { KeySchema, ThreadIdSchema, TreeIdSchema } from "../keys";
+import { ThreadNeedsYouMessageSchema } from "../needs-you/needs-you";
 import { PlanViewSchema } from "../plans/plan-view";
 import { ProjectNeedsYouSchema } from "../projects/project";
 import { TaskIdSchema, TaskRowSchema } from "../tasks/task";
@@ -230,6 +231,7 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
   ThreadCardsMessageSchema,
   ThreadForksMessageSchema,
   ThreadPlansMessageSchema,
+  ThreadNeedsYouMessageSchema,
   TreePatchMessageSchema,
   TreesPatchMessageSchema,
   NextRowsMessageSchema,
