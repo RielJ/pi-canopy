@@ -52,9 +52,9 @@ import type { ProjectService } from "@/features/projects/project-service";
 import { createRunsFeature } from "@/features/runs/feature";
 import { createTreeCloseFeature } from "@/features/tree-close/feature";
 import { createSyncFeature } from "@/features/sync/feature";
-import { createEngineFeature } from "@/features/engine/feature";
+import { createEngineFeature, type EngineFeature } from "@/features/engine/feature";
 import { createTerminalFeature } from "@/features/terminal/feature";
-import { createPiTreesFeature } from "@/features/pi-trees/feature";
+import { createPiTreesFeature, type PiTreesFeature } from "@/features/pi-trees/feature";
 import { createSkillsFeature } from "@/features/skills/feature";
 import { createStatusFeature } from "@/features/status/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
@@ -227,6 +227,8 @@ export function composeFeatures({
   readonly projects: ProjectsFeature;
   /** The tracker's tasks (tracker spec FR-T*). */
   readonly tasks: TasksFeature;
+  readonly piTrees: PiTreesFeature;
+  readonly engine: EngineFeature;
   /** The feature-merge service, read per call (it exists once `routes` built it). */
   readonly featureMerge: Pick<FeatureMerge, "idle" | "integrationConflict">;
   /** The driver auto-wake (FR-I8), once `routes` built it. */
@@ -366,6 +368,10 @@ export function composeFeatures({
     threads,
     projects,
     defaultModel: (projectId) => projects.settings.defaultModel(projectId),
+    piNodeExists: (nodeId) => {
+      const node = piTrees.rows().node(nodeId);
+      return node !== undefined && node.status !== "closed";
+    },
     ...(modelTitles ? { fieldsGenerator: createModelTaskFieldsGenerator } : {}),
   });
   const improve = createImproveFeature({
@@ -486,6 +492,8 @@ export function composeFeatures({
     threads,
     projects,
     tasks,
+    piTrees,
+    engine,
     featureMerge: {
       idle: () => featureMerge.service().idle(),
       integrationConflict: (nodeId) => featureMerge.service().integrationConflict(nodeId),

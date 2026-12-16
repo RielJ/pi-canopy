@@ -31,6 +31,10 @@ import { createTaskNamer, type GenerateTaskFields } from "./task-fields";
 import { createTaskStartSection } from "./task-start-section";
 import { createTaskStore, type TaskStore } from "./task-store";
 import { createTaskTools } from "./task-tools";
+import { durablePorts } from "@/features/engine/ports/durable-ports";
+import { toDurableTool } from "@/features/engine/tools/to-durable-tool";
+import type { CanopyTool } from "@/features/engine/tools/canopy-tool";
+import { isPiThreadId } from "@/features/pi-trees/ids";
 
 /** The extension with the agent's task tools (FR-A1–A4), on by default like `canopy-threads`. */
 export const TASKS_EXTENSION = "canopy-tasks";
@@ -43,6 +47,8 @@ export type TasksFeature = ServerFeature & {
   service(): TaskService;
   /** The task store. Throws before `routes` built it. */
   store(): TaskStore;
+  /** The agent's task tools, for any engine. */
+  tools(): readonly CanopyTool[];
 };
 
 const STATUS = {
@@ -88,8 +94,11 @@ export function createTasksFeature({
   projects,
   fieldsGenerator,
   defaultModel,
+  piNodeExists,
 }: {
   threads: Pick<ThreadsFeature, "projection">;
+  /** Whether a pi node with this `pt_` id exists and may take a task. Absent: none may. */
+  piNodeExists?: (nodeId: string) => boolean;
   projects: { readonly service: () => Pick<ProjectService, "get" | "ready"> };
   /**
    * FR-R10: the model call that sets title, kind and tags of a task filed from text. Absent (tests
@@ -102,17 +111,21 @@ export function createTasksFeature({
   const service = late<TaskService>("tasks service");
   const store = late<TaskStore>("tasks store");
   let stopStore: (() => void) | undefined;
+  const taskTools = createTaskTools({ service: service.get });
 
   return {
     name: "tasks",
     requires: ["threads", "projects"],
     service: service.get,
     store: store.get,
+    tools: () => taskTools,
     harness: () => ({
       extensions: [
         defineExtension({
           name: TASKS_EXTENSION,
-          tools: createTaskTools({ service: service.get, projection: threads.projection }),
+          tools: taskTools.map((tool) =>
+            toDurableTool(tool, { ports: () => durablePorts({ projection: threads.projection }) }),
+          ),
           sections: [createTaskStartSection()],
         }),
       ],
@@ -141,7 +154,15 @@ export function createTasksFeature({
           const project = projects.service().get(projectId);
           return project !== undefined && project.removedAt === undefined;
         },
-        thread: (threadId) => projection.thread(threadId)?.doc,
+        taker: (threadId) => {
+          if (isPiThreadId(threadId)) {
+            return piNodeExists?.(threadId) === true ? { kind: "node" } : undefined;
+          }
+          const row = projection.thread(threadId)?.doc;
+          return row === undefined || row.deletedAt !== undefined
+            ? undefined
+            : { kind: "thread", row };
+        },
         nameTask,
       });
       service.set(tasks);

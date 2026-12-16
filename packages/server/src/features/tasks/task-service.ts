@@ -44,6 +44,14 @@ export type TaskErrorCode =
   /** The task is Done or Dropped, so no thread can take it. */
   | "task_closed";
 
+/**
+ * Who takes a task. The task store records the holder either way; a Durable thread also mirrors
+ * the task's id on its doc (`row` seeds that write), a pi node does not.
+ */
+export type TaskTaker =
+  | { readonly kind: "thread"; readonly row: ThreadDoc }
+  | { readonly kind: "node" };
+
 export type TaskFailure = {
   readonly kind: "error";
   readonly code: TaskErrorCode;
@@ -186,7 +194,7 @@ export function distinctFooter(reason: string): string {
 export function createTaskService({
   store,
   projectExists,
-  thread,
+  taker,
   nameTask,
   now = Date.now,
   newId = randomUUID,
@@ -194,8 +202,8 @@ export function createTaskService({
   store: TaskStore;
   /** Whether `projectId` names a project that is not removed. */
   projectExists: (projectId: string) => boolean;
-  /** A live thread's row, the seed when `takeTask` writes it; undefined for an unknown thread. */
-  thread: (threadId: string) => ThreadDoc | undefined;
+  /** Who `threadId` is when it takes a task; undefined for an unknown or deleted id. */
+  taker: (threadId: string) => TaskTaker | undefined;
   /** FR-R10: starts the background model call for a task `createFromText` made. */
   nameTask?: NameTask | undefined;
   now?: () => number;
@@ -212,6 +220,18 @@ export function createTaskService({
     const fields = awaitingModel.get(taskId);
     if (fields === undefined) return;
     for (const field of MODEL_FIELDS) if (edit[field] !== undefined) fields.delete(field);
+  }
+
+  /** Points a Durable thread's doc at the task it took; a pi node has no doc to point. */
+  async function mirrorTaken(
+    writer: TaskWriter,
+    threadId: string,
+    takes: TaskTaker,
+    taskId: string,
+  ): Promise<void> {
+    if (takes.kind === "node") return;
+    const doc = await writer.tx.doc(ThreadDocs, threadId, takes.row);
+    doc.taskId = taskId;
   }
 
   function rowOf(id: string): TaskResult {
@@ -268,7 +288,7 @@ export function createTaskService({
     blockedBy: string[];
     filedBy: TaskFiledBy;
     /** `file_task` `take: true`: the thread takes the task in the creating commit (FR-G1). */
-    takenBy?: { readonly threadId: string; readonly row: ThreadDoc };
+    takenBy?: { readonly threadId: string; readonly taker: TaskTaker };
   }): Promise<TaskResult> {
     const slugs = new Set(store.list(input.projectId).map((task) => task.slug));
     const at = now();
@@ -294,25 +314,24 @@ export function createTaskService({
     await store.write(async (writer) => {
       await writer.put(task);
       if (input.takenBy !== undefined) {
-        const doc = await writer.tx.doc(ThreadDocs, input.takenBy.threadId, input.takenBy.row);
-        doc.taskId = task.id;
+        await mirrorTaken(writer, input.takenBy.threadId, input.takenBy.taker, task.id);
       }
       await writer.remember({ requestId: input.requestId, taskId: task.id, outcome: "task" });
     });
     return rowOf(task.id);
   }
 
-  /** The live row of a thread about to take a task, or why it cannot take one. */
-  function taker(threadId: string): { readonly kind: "ok"; readonly row: ThreadDoc } | TaskFailure {
-    const row = thread(threadId);
-    if (row === undefined || row.deletedAt !== undefined) {
-      return fail("not_found", "No such thread");
-    }
+  /** Who is about to take a task, or why it cannot take one. */
+  function takerOf(
+    threadId: string,
+  ): { readonly kind: "ok"; readonly taker: TaskTaker } | TaskFailure {
+    const found = taker(threadId);
+    if (found === undefined) return fail("not_found", "No such thread");
     const held = store.takenBy(threadId);
     if (held !== undefined) {
       return fail("has_task", `This thread has already taken task ${held.slug}`);
     }
-    return { kind: "ok", row };
+    return { kind: "ok", taker: found };
   }
 
   /** Why no thread may take `task` now (FR-T3), or null when one may. */
@@ -428,7 +447,7 @@ export function createTaskService({
           if (blocker === undefined) return fail("unknown_task", `No task with slug ${slug}`);
           if (!blockedBy.includes(blocker.id)) blockedBy.push(blocker.id);
         }
-        const takes = input.take === true ? taker(input.threadId) : undefined;
+        const takes = input.take === true ? takerOf(input.threadId) : undefined;
         if (takes?.kind === "error") return takes;
         const distinct = input.distinct === true && input.reason !== undefined;
         if (!distinct) {
@@ -449,7 +468,9 @@ export function createTaskService({
           priority: input.priority,
           blockedBy,
           filedBy: { kind: "thread", threadId: input.threadId },
-          ...(takes === undefined ? {} : { takenBy: { threadId: input.threadId, row: takes.row } }),
+          ...(takes === undefined
+            ? {}
+            : { takenBy: { threadId: input.threadId, taker: takes.taker } }),
         });
         return created.kind === "ok" ? { kind: "filed", task: created.task } : created;
       });
@@ -582,17 +603,15 @@ export function createTaskService({
         if (task.takenBy === threadId) return rowOf(taskId);
         const refused = takeRefusal(task);
         if (refused !== null) return refused;
-        const takes = taker(threadId);
+        const takes = takerOf(threadId);
         if (takes.kind === "error") return takes;
-        const { row } = takes;
         const late = await store.write(async (writer): Promise<TaskFailure | null> => {
           const fresh = await writer.current(taskId);
           if (fresh === undefined) return fail("not_found", "No such task");
           const lateRefusal = takeRefusal(fresh);
           if (lateRefusal !== null) return lateRefusal;
           await writer.put(takenTask(fresh, threadId));
-          const doc = await writer.tx.doc(ThreadDocs, threadId, row);
-          doc.taskId = taskId;
+          await mirrorTaken(writer, threadId, takes.taker, taskId);
           return null;
         });
         return late ?? rowOf(taskId);

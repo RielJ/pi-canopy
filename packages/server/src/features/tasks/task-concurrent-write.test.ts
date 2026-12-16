@@ -77,7 +77,7 @@ describe("a task write that overlaps another feature's commit", () => {
     const service = createTaskService({
       store: booted.tasks.service().store,
       projectExists: () => true,
-      thread: () => undefined,
+      taker: () => undefined,
       nameTask: () => ({ done: Promise.resolve() }),
     });
     const filed = await service.createFromText({

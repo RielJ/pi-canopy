@@ -54,7 +54,7 @@ async function serviceWith(generate: GenerateTaskFields) {
   service = createTaskService({
     store: booted.tasks.store(),
     projectExists: () => true,
-    thread: () => undefined,
+    taker: () => undefined,
     nameTask: (input) => {
       const run = namer(input);
       runs.push(run.done);
