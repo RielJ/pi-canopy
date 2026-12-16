@@ -3,6 +3,7 @@ import { BackgroundRunBadgeSchema } from "../background-runs/background-runs";
 import { FeatureViewSchema } from "../grow/grow";
 import { TreeHarnessSchema } from "../harness";
 import { ThreadIdSchema, TreeIdSchema, TsSchema } from "../keys";
+import { ReviewStateSchema } from "../review/review";
 import { GateViewSchema } from "../threads/gate";
 import { RepoSchema } from "../threads/thread-fields";
 
@@ -80,6 +81,11 @@ export const TreeNodeSchema = ThreadSummarySchema.extend({
   ask: NodeAskSchema.optional(),
   gate: GateViewSchema.optional(),
   backgroundRuns: z.array(BackgroundRunBadgeSchema).min(1).optional(),
+  /**
+   * A feature root's review gate (pi-kit RS-5): the HEAD card band shows `Ready for review` or
+   * `Approved`. Absent on other nodes and on trees that cannot graft.
+   */
+  reviewState: ReviewStateSchema.optional(),
 });
 export type TreeNode = z.infer<typeof TreeNodeSchema>;
 

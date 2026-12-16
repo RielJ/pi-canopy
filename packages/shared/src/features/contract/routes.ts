@@ -1,11 +1,13 @@
 import { backgroundRunRoutes } from "./background-runs/background-run-routes";
 import { cardRoutes } from "./cards/card-routes";
+import { changesRoutes } from "./changes/changes-routes";
 import { deviceRoutes } from "./devices/device-routes";
 import { growRoutes } from "./grow/grow-routes";
 import { installRoutes } from "./installs/install-routes";
 import { metricsRoutes } from "./metrics/metrics-routes";
 import { previewRoutes } from "./previews/preview-routes";
 import { projectRoutes } from "./projects/project-routes";
+import { reviewRoutes } from "./review/review-routes";
 import type { ContractRoute } from "./route";
 import { modelRoutes } from "./settings/model-routes";
 import { settingsRoutes } from "./settings/settings-routes";
@@ -44,6 +46,8 @@ export const contractRoutes = {
   ...previewRoutes,
   ...growRoutes,
   ...metricsRoutes,
+  ...changesRoutes,
+  ...reviewRoutes,
 } as const satisfies Record<string, ContractRoute>;
 
 export type ContractRouteName = keyof typeof contractRoutes;

@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { backgroundRunRoutes } from "../background-runs/background-run-routes";
 import { cardRoutes } from "../cards/card-routes";
+import { changesRoutes } from "../changes/changes-routes";
 import { deviceRoutes } from "../devices/device-routes";
 import { growRoutes } from "../grow/grow-routes";
 import { installRoutes } from "../installs/install-routes";
 import { metricsRoutes } from "../metrics/metrics-routes";
 import { previewRoutes } from "../previews/preview-routes";
 import { projectRoutes } from "../projects/project-routes";
-import { contractRoutes } from "../routes";
+import { reviewRoutes } from "../review/review-routes";
+import { contractRoutes, type ContractRouteName } from "../routes";
 import { modelRoutes } from "../settings/model-routes";
 import { settingsRoutes } from "../settings/settings-routes";
 import { sidePanelRoutes } from "../side-panel/side-panel-routes";
@@ -41,7 +43,19 @@ const featureRoutes = {
   previewRoutes,
   growRoutes,
   metricsRoutes,
+  changesRoutes,
+  reviewRoutes,
 };
+
+/** The pi-kit routes (CP3b-K0), all deferred until their slice ships. */
+const PI_KIT_ROUTE_NAMES = [
+  "approveReview",
+  "changes",
+  "getReviewDraft",
+  "putReviewDraft",
+  "sendReview",
+  "treeChanges",
+] as const satisfies readonly ContractRouteName[];
 
 /** The route names before the table was split by feature, sorted. */
 const ROUTE_NAMES_BEFORE_SPLIT = [
@@ -184,7 +198,14 @@ describe("contractRoutes", () => {
   });
 
   it("keeps the route names it had before the split", () => {
-    expect(Object.keys(contractRoutes).sort()).toEqual(ROUTE_NAMES_BEFORE_SPLIT);
+    expect(Object.keys(contractRoutes).sort()).toEqual(
+      [...ROUTE_NAMES_BEFORE_SPLIT, ...PI_KIT_ROUTE_NAMES].sort(),
+    );
+  });
+
+  it("marks every pi-kit route deferred", () => {
+    const built = PI_KIT_ROUTE_NAMES.filter((name) => !("deferred" in contractRoutes[name]));
+    expect(built).toEqual([]);
   });
 
   it("gives every mutating route a body", () => {
