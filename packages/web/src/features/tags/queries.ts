@@ -1,5 +1,5 @@
 import { storeThreadRow } from "@/features/chat-list/queries";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -29,11 +29,15 @@ export function useTagEdit(threadId: string) {
       const params = { id: threadId };
       switch (edit.kind) {
         case "set":
-          return apiRequest("patchThread", { params, body: { tags: [...edit.tags] }, requestId });
+          return contractRequest("patchThread", {
+            params,
+            body: { tags: [...edit.tags] },
+            requestId,
+          });
         case "accept":
-          return apiRequest("acceptTag", { params, body: { tag: edit.tag }, requestId });
+          return contractRequest("acceptTag", { params, body: { tag: edit.tag }, requestId });
         case "dismiss":
-          return apiRequest("dismissTag", { params, body: { tag: edit.tag }, requestId });
+          return contractRequest("dismissTag", { params, body: { tag: edit.tag }, requestId });
       }
     },
     onSuccess: ({ thread }) => {

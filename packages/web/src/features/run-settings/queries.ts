@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { apiRequest, contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -23,7 +23,7 @@ export function usePatchRunSettings(threadId: string) {
   return useMutation({
     mutationKey: ["runSettings", threadId],
     mutationFn: ({ requestId, ...body }: RunSettingsBody & { requestId: string }) =>
-      apiRequest("patchThread", { params: { id: threadId }, body, requestId }),
+      contractRequest("patchThread", { params: { id: threadId }, body, requestId }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["threads"] }),
     onError: (error) =>
       toast.error("Couldn't save the run settings", { description: errorMessage(error) }),
@@ -49,7 +49,7 @@ export function useStartBuild(threadId: string) {
       sendRequestId: string;
     }) => {
       if (body !== undefined) {
-        await apiRequest("patchThread", {
+        await contractRequest("patchThread", {
           params: { id: threadId },
           body,
           requestId: patchRequestId,

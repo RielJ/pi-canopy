@@ -2,9 +2,9 @@ import {
   type CreateRootRequest,
   type ListBranchesResponse,
   type ListModelsResponse,
-  type PatchThreadRequest,
   type SendMessageRequest,
 } from "@pi-canopy/shared/api/endpoints";
+import type { PatchThreadRequest } from "@pi-canopy/shared/contract/threads/thread-requests";
 import type { ChatListItem, NextRow, PlanView, RootSummary } from "@pi-canopy/shared/api/views";
 import {
   ClientMessageSchema,
@@ -15,6 +15,7 @@ import {
 } from "@pi-canopy/shared/sync/messages";
 import {
   defaultRunSettingsView,
+  ThinkingLevelSchema,
   type RunSettingsView,
 } from "@pi-canopy/shared/threads/run-settings";
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
@@ -41,7 +42,8 @@ import { interruptMockRun } from "./live-mock";
 import { previewsHandlers } from "./previews-mock";
 import { threadStatsHandlers } from "./thread-stats-mock";
 import { diffHandlers } from "./diff-mock";
-import { mockError, mockRoute } from "./mock-route";
+import { chatRowOf } from "./chat-row";
+import { mockContractRoute, mockError, mockRoute } from "./mock-route";
 import { plansHandlers } from "./plans-mock";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import { approvalHandlers, withApprovals, type ApprovalCall } from "./approval-mock";
@@ -978,7 +980,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return { ok: true };
     }),
 
-    mockRoute("patchThread", async ({ body, params }) => {
+    mockContractRoute("patchThread", async ({ body, params }) => {
       await wait();
       const threadId = String(params.id);
       const current = state.threads.find((t) => t.id === threadId);
@@ -1018,7 +1020,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       ) {
         pushRootGraph(updated.rootId);
       }
-      return { thread: updated };
+      return { thread: chatRowOf(updated) };
     }),
 
     // Accept or dismiss a suggested tag (FR-11a).
@@ -1173,7 +1175,13 @@ function patchThread(thread: ChatListItem, patch: PatchThreadRequest): ChatListI
   // `undefined` keeps the thread's value; `null` clears the override.
   const settings: RunSettingsView = {
     model: c.model === undefined ? t.model : c.model,
-    thinkingLevel: c.thinkingLevel === undefined ? t.thinkingLevel : c.thinkingLevel,
+    // The contract's level is a harness-named string; the mock's view still holds the old enum.
+    thinkingLevel:
+      c.thinkingLevel === undefined
+        ? t.thinkingLevel
+        : c.thinkingLevel === null
+          ? null
+          : (ThinkingLevelSchema.safeParse(c.thinkingLevel).data ?? t.thinkingLevel),
     needsYouMode:
       c.needsYouMode === undefined ? t.needsYouMode : (c.needsYouMode ?? d.needsYouMode),
     buildExecution:

@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { storeThreadRow } from "@/features/chat-list/queries";
 import { useArchiveThread } from "@/features/thread-actions/archive";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { copyLink } from "@/lib/copy-link";
 import { useRequestId } from "@/lib/use-request-id";
@@ -33,7 +33,7 @@ function useTitleEdit(threadId: string) {
   return useMutation({
     mutationKey: ["thread-title", threadId],
     mutationFn: ({ edit, requestId }: { edit: TitleEdit; requestId: string }) =>
-      apiRequest("patchThread", {
+      contractRequest("patchThread", {
         params: { id: threadId },
         body: { title: edit.title },
         requestId,

@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { apiRequest, contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -30,7 +30,7 @@ export function usePatchDependsOn(threadId: string) {
   return useMutation({
     mutationKey: ["dependsOn", threadId],
     mutationFn: ({ dependsOn, requestId }: { dependsOn: string[]; requestId: string }) =>
-      apiRequest("patchThread", { params: { id: threadId }, body: { dependsOn }, requestId }),
+      contractRequest("patchThread", { params: { id: threadId }, body: { dependsOn }, requestId }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["threads"] }),
   });
 }

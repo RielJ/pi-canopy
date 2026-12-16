@@ -2,6 +2,7 @@ import { useActiveProjectId } from "@/features/projects/active-project";
 import { apiRequest } from "@/lib/api/client";
 import type { CreateRootRequest } from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import { useGraphSubscription } from "@/features/sync/sync-provider";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -14,8 +15,13 @@ import throttle from "throttleit";
 export const threadsQueryKey = (projectId: string | undefined, archived: boolean) =>
   ["threads", { archived, projectId: projectId ?? null }] as const;
 
-/** Writes the server's updated row into every cached thread list, so chips change at once. */
-export function storeThreadRow(queryClient: QueryClient, row: ChatListItem) {
+/**
+ * Writes the server's updated row into every cached thread list, so chips change at once. A
+ * `ChatRow` carries fewer fields than a cached list item (no settings, no suggested tags): its
+ * fields replace the item's and the rest stay until the list refetches. A tag the row now holds
+ * leaves `suggestedTags`.
+ */
+export function storeThreadRow(queryClient: QueryClient, row: ChatRow) {
   // Only the list keys, in every project (`threadsQueryKey`): `["threads", id, "files", …]` holds
   // file bodies. The cache holds the raw `listThreads` body; `useThreads` sorts it in `select`.
   for (const archived of [false, true]) {
@@ -24,7 +30,18 @@ export function storeThreadRow(queryClient: QueryClient, row: ChatListItem) {
       (data) =>
         data === undefined
           ? undefined
-          : { ...data, threads: data.threads.map((item) => (item.id === row.id ? row : item)) },
+          : {
+              ...data,
+              threads: data.threads.map((item) =>
+                item.id === row.id
+                  ? {
+                      ...item,
+                      ...row,
+                      suggestedTags: item.suggestedTags?.filter((tag) => !row.tags.includes(tag)),
+                    }
+                  : item,
+              ),
+            },
     );
   }
 }

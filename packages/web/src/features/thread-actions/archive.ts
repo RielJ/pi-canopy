@@ -1,5 +1,5 @@
 import { storeThreadRow } from "@/features/chat-list/queries";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -15,7 +15,7 @@ type ArchiveInput = { readonly id: string; readonly archived: boolean; readonly 
  * the chat rows (`tracker`) and the root picker refetch, since an archived root leaves All roots.
  */
 async function setArchived(queryClient: QueryClient, input: ArchiveInput): Promise<void> {
-  const { thread } = await apiRequest("patchThread", {
+  const { thread } = await contractRequest("patchThread", {
     params: { id: input.id },
     body: { archived: input.archived },
     requestId: input.requestId,
