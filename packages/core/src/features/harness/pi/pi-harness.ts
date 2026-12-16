@@ -5,27 +5,32 @@
  * session a host still holds, else resumes its file on a new host.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type {
-  HostToServer,
-  ParamsIn,
-  ParamsOut,
-  ResultIn,
-  ServerToHost,
-  SessionStatus,
-  ToolDescriptor,
+import {
+  type HostToServer,
+  type ParamsIn,
+  type ParamsOut,
+  type ResultIn,
+  type ServerToHost,
+  type SessionStatus,
+  ThinkingLevel as PiThinkingLevel,
+  type ToolDescriptor,
 } from "@pi-canopy/host/protocol/messages";
 import type { Models } from "@earendil-works/pi-ai";
 import { readSessionFile } from "@pi-canopy/host/protocol/read-session";
+import type { OrdinalEntry } from "@pi-canopy/host/protocol/session-entries";
 import {
   defaultAgentDir,
   type ReleaseChoice,
   resolveRelease,
 } from "@pi-canopy/host/protocol/release";
 import { JsonObjectSchema } from "@pi-canopy/shared/json";
-import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
+import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-settings";
+import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
 import type { Logger } from "pino";
+import { z } from "zod";
+import type { CapabilityGrants } from "../port/capabilities";
 import type {
   AttachRequest,
   CanopyTool,
@@ -39,11 +44,12 @@ import type {
   Unsubscribe,
 } from "../port/harness";
 import type { HarnessEventListener } from "../port/events";
-import { BackgroundRunIdSchema, type SessionId, type TurnId, TurnIdSchema } from "../port/ids";
+import { BackgroundRunIdSchema, RequestIdSchema, type SessionId, TurnIdSchema } from "../port/ids";
 import type { OneShotRequest, OneShotResult } from "../port/one-shot";
 import { err, ok, type Result, UNKNOWN_SESSION, type UnknownSession } from "../port/result";
 import type { TranscriptEntry } from "../port/transcript";
 import { BackgroundRuns } from "./background/background-runs";
+import { PiEventMapper } from "./events/event-mapper";
 import { checkInstalled, checkLoggedIn } from "./health";
 import { HostClient } from "./hosts/host-client";
 import { HostManager, type HostLostReason } from "./hosts/host-manager";
@@ -52,6 +58,7 @@ import { createKeyedLock } from "./keyed-lock";
 import { runOneShot } from "./models/one-shot";
 import { createPiModels } from "./models/pi-models";
 import { decodeSessionId, encodeSessionId, type PiSessionRef } from "./session-id";
+import { piSettingsView } from "./settings/settings-view";
 import { transcriptFromEntries } from "./transcript/pi-transcript";
 
 export interface PiHarnessOptions {
@@ -71,23 +78,29 @@ export interface PiHarnessOptions {
   readonly models?: Pick<Models, "getAvailable" | "getModel" | "completeSimple">;
 }
 
-/** The port, less the identity and capability grants (slice C sets those with the events). */
-type Grant = Omit<Harness, "id" | "capabilities">;
-
 interface LiveSession {
   /** `file` is empty until the first open returns it. */
   ref: PiSessionRef;
   readonly systemPrompt: string;
   tools: readonly CanopyTool[];
-  /** The host session's status, as the host last reported it (or as a prompt implies). */
+  /** The host session's status, as the host last reported it. */
   status: SessionStatus;
-  /** The port turn the running pi run carries. */
-  turnId: TurnId | undefined;
   readonly listeners: Set<HarnessEventListener>;
-  /** Woken on every status change. */
+  /** Woken on every status change and every turn start or end. */
   readonly statusWaiters: Set<() => void>;
+  /** pi events → port events; it owns the running turn. Set while the session is open. */
+  mapper: PiEventMapper | undefined;
+  /** Background runs last reported busy, by run id. */
+  readonly busyRuns: Set<string>;
+  /** Background changes apply one at a time. */
+  backgroundSync: Promise<void>;
   open: { readonly host: HostClient; readonly unregister: () => void } | undefined;
 }
+
+/** The turn a running pi run carries, saved beside the prompt so a restart keeps its id (F52). */
+const SavedTurn = z.object({ turnId: TurnIdSchema, requestId: RequestIdSchema });
+
+const NOT_BUILT = "The pi adapter does not offer this yet.";
 
 type HostConnection = HostClient["connection"];
 type HostRequest<M extends keyof typeof ServerToHost> = ParamsIn<typeof ServerToHost, M>;
@@ -95,8 +108,25 @@ type HostRequest<M extends keyof typeof ServerToHost> = ParamsIn<typeof ServerTo
 /** The session key `health` reserves a host slot under while it checks a host starts. */
 const HEALTH_PROBE_KEY = "pi-health-probe";
 
-export class PiHarness implements Grant {
+export class PiHarness implements Harness {
   readonly id = "pi" as const;
+  readonly capabilities: CapabilityGrants = {
+    abort: { on: true },
+    steer: { on: true },
+    followUp: { on: true },
+    fork: { on: false, reason: NOT_BUILT },
+    setModel: { on: true, setModel: (args) => this.setModel(args) },
+    setThinking: { on: true, setThinking: (args) => this.setThinking(args) },
+    compact: { on: false, reason: NOT_BUILT },
+    retry: { on: false, reason: NOT_BUILT },
+    backgroundWork: { on: true },
+    usage: { on: true },
+    terminal: { on: false, reason: NOT_BUILT },
+    setupSteps: { on: false, reason: "pi needs no setup in a project." },
+    settingsPanel: { on: true, settingsView: () => this.settingsView() },
+    toolApprovals: { on: false, reason: "pi runs tools without asking." },
+    nativeAsks: { on: false, reason: "pi has no ask of its own; canopy's ask tool covers it." },
+  };
   private readonly router: SessionRouter;
   private readonly manager: HostManager;
   private started: Promise<void> | undefined;
@@ -108,10 +138,12 @@ export class PiHarness implements Grant {
   private readonly background: BackgroundRuns;
   private readonly agentDir: string;
   private piModels: Pick<Models, "getAvailable" | "getModel" | "completeSimple"> | undefined;
+  private readonly turnWrites = new Map<string, Promise<void>>();
 
   constructor(private readonly options: PiHarnessOptions) {
     this.agentDir = options.agentDir ?? defaultAgentDir(options.env);
     this.background = new BackgroundRuns({ dataDir: options.dataDir, log: options.log });
+    this.background.onBadgesChange((key) => this.backgroundChanged(key));
     this.router = new SessionRouter({ log: options.log, background: this.background });
     this.manager = new HostManager({
       dataDir: options.dataDir,
@@ -154,9 +186,11 @@ export class PiHarness implements Grant {
       systemPrompt: request.systemPrompt,
       tools: request.tools,
       status: "idle",
-      turnId: undefined,
       listeners: new Set(),
       statusWaiters: new Set(),
+      mapper: undefined,
+      busyRuns: new Set(),
+      backgroundSync: Promise.resolve(),
       open: undefined,
     };
     try {
@@ -195,9 +229,11 @@ export class PiHarness implements Grant {
       systemPrompt,
       tools: request.tools,
       status: "idle",
-      turnId: undefined,
       listeners: new Set(),
       statusWaiters: new Set(),
+      mapper: undefined,
+      busyRuns: new Set(),
+      backgroundSync: Promise.resolve(),
       open: undefined,
     };
     try {
@@ -220,24 +256,28 @@ export class PiHarness implements Grant {
     });
     if (found) return ok({ kind: "duplicate" });
     const message = toMessage(delivery);
-    const running = live.status === "running" || live.status === "waiting";
-    if (running && live.turnId !== undefined && delivery.whenBusy !== "interrupt") {
+    const { mapper } = live;
+    if (mapper === undefined) return err(UNKNOWN_SESSION);
+    const running = mapper.turnId;
+    if (running !== undefined && delivery.whenBusy !== "interrupt") {
+      // Noted first: pi's user entry can arrive before the prompt's answer.
+      mapper.expect({
+        requestId: delivery.requestId,
+        text: message.text,
+        whenBusy: delivery.whenBusy,
+      });
       await connection.request("session.prompt", { ...message, whenBusy: delivery.whenBusy });
       return ok(
-        delivery.whenBusy === "steer"
-          ? { kind: "steered", turnId: live.turnId }
-          : { kind: "queued" },
+        delivery.whenBusy === "steer" ? { kind: "steered", turnId: running } : { kind: "queued" },
       );
     }
-    if (running) await this.stopRun(live, connection);
+    if (running !== undefined) await this.stopRun(live, connection);
     const turnId = TurnIdSchema.parse(`turn-${randomUUID()}`);
-    live.turnId = turnId;
-    this.setStatus(live, "running");
+    mapper.begin({ turnId, requestId: delivery.requestId, text: message.text });
     try {
       await connection.request("session.prompt", message);
     } catch (error) {
-      live.turnId = undefined;
-      this.setStatus(live, "idle");
+      mapper.failStart(messageOf(error));
       throw error;
     }
     return ok({ kind: "started", turnId });
@@ -259,7 +299,7 @@ export class PiHarness implements Grant {
   async abort(args: { readonly sessionId: SessionId }): Promise<Result<void, UnknownSession>> {
     const live = await this.ensureOpen(args.sessionId);
     if (live?.open === undefined) return err(UNKNOWN_SESSION);
-    if (live.status !== "running" && live.status !== "waiting") return ok(undefined);
+    if (live.mapper?.turnId === undefined) return ok(undefined);
     await this.stopRun(live, live.open.host.connection);
     return ok(undefined);
   }
@@ -269,8 +309,8 @@ export class PiHarness implements Grant {
   }): Promise<Result<SessionActivity, UnknownSession>> {
     const live = this.known(args.sessionId);
     if (live === undefined) return err(UNKNOWN_SESSION);
-    const running = live.status === "running" || live.status === "waiting";
-    if (running && live.turnId !== undefined) return ok({ kind: "running", turnId: live.turnId });
+    const turnId = live.mapper?.turnId;
+    if (turnId !== undefined) return ok({ kind: "running", turnId });
     const runs = (await this.background.liveRuns(live.ref.key)).map((run) => ({
       runId: BackgroundRunIdSchema.parse(run.runId),
       kind: run.kind,
@@ -372,7 +412,8 @@ export class PiHarness implements Grant {
         await this.open(live, { cwd: live.ref.cwd, file: live.ref.file });
         return;
       }
-      live.open = { host: holder, unregister: this.register(live) };
+      const saved = await readSessionFile(live.ref.file);
+      live.open = { host: holder, unregister: this.register(live, saved.entries) };
       const now = await holder.connection.request("session.replay", {
         sessionKey: live.ref.key,
         sinceSeq: Number.MAX_SAFE_INTEGER,
@@ -380,10 +421,9 @@ export class PiHarness implements Grant {
       // The run folders of a child that outlived the server are noted again.
       if (now.children !== undefined) await this.background.children(live.ref.key, now.children);
       if (now.status !== undefined && now.status !== "closed") {
-        // A run that outlived the server gets a fresh turn id: the old one died with the server.
-        if (now.status === "running" || now.status === "waiting") {
-          live.turnId = TurnIdSchema.parse(`turn-${randomUUID()}`);
-        }
+        // A run that outlived the server keeps the turn id `deliver` returned (F52).
+        const turn = await this.loadTurn(live.ref.key);
+        if (now.status === "running" && turn !== undefined) live.mapper?.adopt(turn);
         this.setStatus(live, now.status);
       }
     });
@@ -395,7 +435,8 @@ export class PiHarness implements Grant {
     source: Pick<HostRequest<"session.open">, "cwd" | "file" | "sessionDir" | "model">,
   ): Promise<string> {
     const hosts = await this.hosts();
-    const unregister = this.register(live);
+    const saved = source.file === undefined ? [] : (await readSessionFile(source.file)).entries;
+    const unregister = this.register(live, saved);
     try {
       const host = await hosts.acquire("tree", live.ref.key);
       const opened = await this.hostLock(host.hostId, () =>
@@ -422,9 +463,23 @@ export class PiHarness implements Grant {
     }
   }
 
-  private register(live: LiveSession): () => void {
+  private register(live: LiveSession, entries: readonly OrdinalEntry[]): () => void {
+    const mapper = new PiEventMapper({
+      sessionId: () => encodeSessionId(live.ref),
+      cwd: live.ref.cwd,
+      entries,
+      emit: (event) => {
+        for (const listener of live.listeners) listener(event);
+      },
+      onTurn: (turn) => {
+        this.persistTurn(live.ref.key, turn);
+        for (const wake of live.statusWaiters) wake();
+      },
+      warn: (fields, message) => this.options.log.warn({ key: live.ref.key, ...fields }, message),
+    });
+    live.mapper = mapper;
     return this.router.register(live.ref.key, {
-      event: () => {},
+      event: (event) => mapper.handle(event.event),
       status: (status) => this.setStatus(live, status),
       lost: (reason) => this.onLost(live, reason),
       tool: (request, signal) => runTool(live.tools, request, signal),
@@ -437,7 +492,6 @@ export class PiHarness implements Grant {
 
   private setStatus(live: LiveSession, status: SessionStatus): void {
     live.status = status;
-    if (status !== "running" && status !== "waiting") live.turnId = undefined;
     for (const wake of live.statusWaiters) wake();
   }
 
@@ -445,14 +499,16 @@ export class PiHarness implements Grant {
     this.options.log.warn({ key: live.ref.key, reason }, "pi session's host went away");
     live.open?.unregister();
     live.open = undefined;
+    live.mapper?.failStart(`The pi host went away (${reason}).`);
+    live.mapper = undefined;
     this.setStatus(live, "closed");
   }
 
-  /** Aborts the running pi run and waits until the session reports it ended. */
+  /** Aborts the running pi run and waits until its turn ended. */
   private async stopRun(live: LiveSession, connection: HostConnection): Promise<void> {
     const ended = new Promise<void>((resolve) => {
       const check = () => {
-        if (live.status === "running" || live.status === "waiting") return;
+        if (live.mapper?.turnId !== undefined) return;
         live.statusWaiters.delete(check);
         resolve();
       };
@@ -460,6 +516,106 @@ export class PiHarness implements Grant {
     });
     await connection.request("session.abort", { sessionKey: live.ref.key });
     await ended;
+  }
+
+  private async setModel(args: {
+    readonly sessionId: SessionId;
+    readonly model: ModelRef;
+  }): Promise<Result<void, UnknownSession>> {
+    const live = await this.ensureOpen(args.sessionId);
+    if (live?.open === undefined) return err(UNKNOWN_SESSION);
+    await live.open.host.connection.request("session.setModel", {
+      sessionKey: live.ref.key,
+      model: { provider: args.model.provider, modelId: args.model.id },
+    });
+    return ok(undefined);
+  }
+
+  private async setThinking(args: {
+    readonly sessionId: SessionId;
+    readonly level: ThinkingLevel;
+  }): Promise<Result<void, UnknownSession>> {
+    const live = await this.ensureOpen(args.sessionId);
+    if (live?.open === undefined) return err(UNKNOWN_SESSION);
+    const level = PiThinkingLevel.safeParse(args.level);
+    if (!level.success) throw new Error(`pi has no thinking level "${args.level}"`);
+    await live.open.host.connection.request("session.setThinking", {
+      sessionKey: live.ref.key,
+      level: level.data,
+    });
+    return ok(undefined);
+  }
+
+  private async settingsView(): Promise<HarnessSettingsView> {
+    const release = (this.options.resolveRelease ?? (() => resolveRelease(this.agentDir)))();
+    const health = await this.health();
+    const hosts = await this.hosts();
+    return piSettingsView({
+      installed: checkInstalled(release) === undefined,
+      health,
+      smallModel: this.options.smallModel?.(),
+      release: hosts.release(),
+      hosts: hosts.list(),
+    });
+  }
+
+  /** Busy and idle events for the session's background runs, from the badge change. */
+  private backgroundChanged(key: string): void {
+    const live = this.sessions.get(key);
+    if (live === undefined) return;
+    live.backgroundSync = live.backgroundSync
+      .then(async () => {
+        const runs = await this.background.liveRuns(key);
+        const sessionId = encodeSessionId(live.ref);
+        const emit = (event: Parameters<HarnessEventListener>[0]) => {
+          for (const listener of live.listeners) listener(event);
+        };
+        const now = new Set(runs.map((run) => run.runId));
+        for (const runId of live.busyRuns) {
+          if (now.has(runId)) continue;
+          live.busyRuns.delete(runId);
+          emit({ type: "backgroundIdle", sessionId, runId: BackgroundRunIdSchema.parse(runId) });
+        }
+        for (const run of runs) {
+          if (live.busyRuns.has(run.runId)) continue;
+          live.busyRuns.add(run.runId);
+          emit({
+            type: "backgroundBusy",
+            sessionId,
+            runId: BackgroundRunIdSchema.parse(run.runId),
+            kind: run.kind,
+            label: run.label,
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        this.options.log.warn({ err: error, key }, "pi background runs did not read");
+      });
+  }
+
+  /** Saves or clears the running turn beside the prompt (F52); writes apply in order. */
+  private persistTurn(key: string, turn: z.infer<typeof SavedTurn> | undefined): void {
+    const file = join(this.options.dataDir, "prompts", `${key}.turn.json`);
+    const previous = this.turnWrites.get(key) ?? Promise.resolve();
+    const next = previous
+      .then(() =>
+        turn === undefined ? rm(file, { force: true }) : writeFile(file, JSON.stringify(turn)),
+      )
+      .catch((error: unknown) => {
+        this.options.log.warn({ err: error, key }, "pi turn id did not save");
+      });
+    this.turnWrites.set(key, next);
+  }
+
+  private async loadTurn(key: string): Promise<z.infer<typeof SavedTurn> | undefined> {
+    await this.turnWrites.get(key);
+    const text = await readFile(
+      join(this.options.dataDir, "prompts", `${key}.turn.json`),
+      "utf8",
+    ).catch(() => undefined);
+    if (text === undefined) return undefined;
+    const parsed = SavedTurn.safeParse(parseJson(text));
+    return parsed.success ? parsed.data : undefined;
   }
 
   private async savePrompt(key: string, systemPrompt: string): Promise<void> {
@@ -506,6 +662,14 @@ async function runTool(
     };
   } catch (error) {
     return { content: [{ type: "text", text: messageOf(error) }], isError: true };
+  }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
   }
 }
 

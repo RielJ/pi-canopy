@@ -159,6 +159,26 @@ function endOf(reason: z.infer<typeof StopReason> | undefined): ReplyEnd | undef
   }
 }
 
+const ToolResult = z.looseObject({ content: Content.catch([]), details: z.unknown() });
+
+/**
+ * A live tool result (`tool_execution_end`'s `result`), shaped the way the saved tool result entry
+ * reads back, so a live call and its saved copy agree.
+ */
+export function liveToolOutcome(args: {
+  readonly result: unknown;
+  readonly isError: boolean;
+}): ToolOutcome {
+  const parsed = ToolResult.safeParse(args.result);
+  const content = parsed.success ? parsed.data.content : [];
+  return {
+    text: textOf(content),
+    images: imagesOf(content),
+    isError: args.isError,
+    details: parsed.success ? parsed.data.details : undefined,
+  };
+}
+
 /** Every tool result in the branch, by the call it answers. */
 function outcomesOf(branch: readonly Entry[]): Map<string, ToolOutcome> {
   const outcomes = new Map<string, ToolOutcome>();
