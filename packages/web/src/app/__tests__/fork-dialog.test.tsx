@@ -149,7 +149,7 @@ describe("fork conversation dialog", () => {
     const bodies = app.mock.state.forkCalls.map((call) => SplitRequestSchema.parse(call.body));
     expect(bodies).toEqual([
       { hint: "Routers", execution: "queued", requestId: expect.any(String) },
-      { hint: "Routers", execution: "queued", anchorEntryId: "2", requestId: expect.any(String) },
+      { hint: "Routers", execution: "queued", anchorEntryId: "a2", requestId: expect.any(String) },
     ]);
     expect(bodies[1]?.requestId).not.toBe(bodies[0]?.requestId);
   });
@@ -220,7 +220,7 @@ describe("fork conversation dialog", () => {
         {
           id: "g1",
           parentId: ROOT,
-          anchorEntryId: "2",
+          anchorKey: "a2",
           state: "open",
           branchIds: ["t-a", "t-b"],
         },

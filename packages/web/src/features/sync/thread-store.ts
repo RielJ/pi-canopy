@@ -1,4 +1,5 @@
-import type { ForkGroupView, PlanView } from "@pi-canopy/shared/api/views";
+import type { PlanView } from "@pi-canopy/shared/api/views";
+import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
 import type { DecisionCard } from "@pi-canopy/shared/contract/cards/cards";
 import {
   ListRowsResponseSchema,

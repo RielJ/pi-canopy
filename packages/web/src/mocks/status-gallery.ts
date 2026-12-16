@@ -217,6 +217,6 @@ export function statusGallery(now: number): {
     root,
     threads,
     threadViews,
-    group: { id: `g-${rootId}`, parentId: rootId, anchorEntryId: "2", state: "open", branchIds },
+    group: { id: `g-${rootId}`, parentId: rootId, anchorKey: "a2", state: "open", branchIds },
   };
 }

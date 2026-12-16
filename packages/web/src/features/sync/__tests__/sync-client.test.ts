@@ -126,7 +126,7 @@ describe("sync client", () => {
     await vi.waitFor(() => expect(connections[0]?.messages).toHaveLength(1));
     const group = {
       id: "g1",
-      anchorEntryId: "4",
+      anchorKey: "a4",
       state: "open",
       settled: 0,
       total: 1,

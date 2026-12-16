@@ -1,10 +1,9 @@
+import type { ChatListItem, SplitView } from "@pi-canopy/shared/api/views";
 import {
   ForkGroupViewSchema,
-  type ChatListItem,
   type ForkGroupView,
-  type SplitView,
-} from "@pi-canopy/shared/api/views";
-import type { ThreadForksMessage } from "@pi-canopy/shared/sync/messages";
+} from "@pi-canopy/shared/contract/cards/fork-group";
+import type { ThreadForksMessage } from "@pi-canopy/shared/contract/sync/sync";
 import type { ForkGroupState } from "@pi-canopy/shared/threads/fork-group";
 import {
   defaultRunSettingsView,
@@ -21,7 +20,8 @@ import { threadView, type ThreadView } from "./thread-fixtures";
 export interface MockForkGroup {
   id: string;
   parentId: string;
-  anchorEntryId: string;
+  /** The key of the parent row the card sits under, such as `a2`. */
+  anchorKey: string;
   state: ForkGroupState;
   /** Branch thread ids, in group order. */
   branchIds: string[];
@@ -120,7 +120,7 @@ export function forksMessage(state: ForkMockState, parentId: string): ThreadFork
       });
       return ForkGroupViewSchema.parse({
         id: group.id,
-        anchorEntryId: group.anchorEntryId,
+        anchorKey: group.anchorKey,
         state: group.state,
         settled: branches.filter((branch) => SETTLED.has(branch.status.kind)).length,
         total: branches.length,
@@ -131,9 +131,9 @@ export function forksMessage(state: ForkMockState, parentId: string): ThreadFork
   return { type: "thread.forks", id: parentId, groups };
 }
 
-/** The parent's latest row seq: where a fork without an anchor, or a new group, attaches. */
-function latestEntryId(view: ThreadView | undefined): string {
-  return String(view?.rows.at(-1)?.seq ?? 0);
+/** The key of the parent's latest row: where a fork without an anchor, or a new group, attaches. */
+function latestRowKey(view: ThreadView | undefined): string {
+  return view?.rows.at(-1)?.key ?? "earlier";
 }
 
 /**
@@ -198,7 +198,7 @@ export function forkHandlers({
     title,
     lifecycle,
     status,
-    anchorEntryId,
+    anchorKey,
     execution,
     mode,
     view,
@@ -209,7 +209,7 @@ export function forkHandlers({
     title: string;
     lifecycle: ChatListItem["lifecycle"];
     status: ThreadStatus;
-    anchorEntryId?: string;
+    anchorKey?: string;
     execution?: BuildExecution;
     mode?: ThreadMode;
     view: ThreadView;
@@ -252,7 +252,7 @@ export function forkHandlers({
       state.forkGroups.push({
         id: `g-${state.forkGroups.length + 1}-${Date.now()}`,
         parentId,
-        anchorEntryId: anchorEntryId ?? latestEntryId(state.threadViews[parentId]),
+        anchorKey: anchorKey ?? latestRowKey(state.threadViews[parentId]),
         state: "open",
         branchIds: [id],
       });
@@ -277,7 +277,8 @@ export function forkHandlers({
           title: body.title,
           lifecycle: "active",
           status: { kind: "idle" },
-          anchorEntryId: body.anchorEntryId,
+          // The request body still calls the row key `anchorEntryId`; CP3b renames it.
+          anchorKey: body.anchorEntryId,
           execution: body.execution,
           mode: body.mode,
           // The child shares the parent's history; the mock copies it whole.
@@ -353,7 +354,7 @@ export function forkHandlers({
         group = {
           id: `g-${state.forkGroups.length + 1}-${Date.now()}`,
           parentId,
-          anchorEntryId: body.anchorEntryId ?? latestEntryId(state.threadViews[parentId]),
+          anchorKey: body.anchorEntryId ?? latestRowKey(state.threadViews[parentId]),
           state: "open",
           branchIds: [],
         };

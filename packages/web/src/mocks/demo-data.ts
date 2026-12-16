@@ -301,7 +301,7 @@ function featureTree(now: number) {
   const forkGroups: MockForkGroup[] = [...parents].map(([parentId, branchIds]) => ({
     id: `demo-group-${parentId}`,
     parentId,
-    anchorEntryId: "2",
+    anchorKey: "a2",
     state: "open",
     branchIds,
   }));

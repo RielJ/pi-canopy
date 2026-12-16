@@ -142,7 +142,7 @@ export function worstCase(now: number): {
     group: {
       id: `g-${rootId}`,
       parentId: rootId,
-      anchorEntryId: "2",
+      anchorKey: "a2",
       state: "open",
       branchIds: ids,
     },

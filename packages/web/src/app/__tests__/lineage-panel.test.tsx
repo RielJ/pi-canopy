@@ -7,7 +7,8 @@ import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem, GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
-import type { ServerMessage, ThreadForksMessage } from "@pi-canopy/shared/sync/messages";
+import type { ThreadForksMessage } from "@pi-canopy/shared/contract/sync/sync";
+import type { ServerMessage } from "@pi-canopy/shared/sync/messages";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -219,7 +220,7 @@ describe("lineage panel", () => {
       groups: [
         forkGroup({
           id: "g1",
-          anchorEntryId: "1",
+          anchorKey: "u1",
           branches: [forkBranch("match"), forkBranch("literal", { status: { kind: "done" } })],
         }),
       ],
@@ -306,7 +307,7 @@ describe("lineage panel", () => {
     const message: ThreadForksMessage = {
       type: "thread.forks",
       id: "syntax",
-      groups: [forkGroup({ id: "g1", anchorEntryId: "1", branches: [forkBranch("match")] })],
+      groups: [forkGroup({ id: "g1", anchorKey: "u1", branches: [forkBranch("match")] })],
     };
     act(() => app.mock.state.sockets.forEach((socket) => socket.send(message)));
     const graph = await screen.findByRole("navigation", { name: "Canopy" });

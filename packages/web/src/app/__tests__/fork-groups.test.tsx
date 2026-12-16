@@ -1,8 +1,8 @@
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import { textPart } from "@/mocks/row-builder";
 import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { ForkGroupView } from "@pi-canopy/shared/api/views";
-import type { ThreadForksMessage } from "@pi-canopy/shared/sync/messages";
+import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
+import type { ThreadForksMessage } from "@pi-canopy/shared/contract/sync/sync";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
@@ -54,7 +54,7 @@ async function openParent() {
 const group = (state: ForkGroupView["state"], settledFirst: boolean) =>
   forkGroup({
     id: "g1",
-    anchorEntryId: "2",
+    anchorKey: "a2",
     state,
     branches: [
       forkBranch("b1", {
@@ -97,7 +97,7 @@ describe("fork groups in the parent chat", () => {
     pushForks([
       forkGroup({
         id: "g1",
-        anchorEntryId: "2",
+        anchorKey: "a2",
         state: "settled",
         branches: [
           forkBranch("b1", { title: "TanStack", status: { kind: "done" }, canComplete: false }),
@@ -114,16 +114,12 @@ describe("fork groups in the parent chat", () => {
     expect(settled).toBeVisible();
   });
 
-  // BUG (CP3a-2a leftover): contract rows are keyed `u2`/`a2`, but `placeGroups` in
-  // chat/transcript/fork-placement.ts still reads `Number(row.key)`, so no row matches and a
-  // settled card falls above the first row. The message menu likewise sends `u1` as the anchor.
-  // oxlint-disable-next-line vitest/no-disabled-tests -- see the BUG note above
-  it.skip("draws a settled group at the row of its anchor", async () => {
+  it("draws a settled group at the row of its anchor", async () => {
     const { pushForks } = await openParent();
     pushForks([
       forkGroup({
         id: "g1",
-        anchorEntryId: "2",
+        anchorKey: "a2",
         state: "settled",
         branches: [
           forkBranch("b1", { title: "TanStack", status: { kind: "done" }, canComplete: false }),

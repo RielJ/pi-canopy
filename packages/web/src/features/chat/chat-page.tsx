@@ -24,11 +24,8 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { ModelChip } from "@/features/run-settings/model-chip";
 import { ModeChip, RunSettingsPanel } from "@/features/run-settings/run-settings-panel";
 import { usePanelState } from "@/components/ui/responsive-panel";
-import {
-  composerBanner,
-  formatComposerBanner,
-  type ForkGroupView,
-} from "@pi-canopy/shared/api/views";
+import { formatComposerBanner } from "@pi-canopy/shared/api/views";
+import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
 import { FileViewerProvider } from "@/features/files/file-viewer-provider";
@@ -194,7 +191,16 @@ function ChatBody({
   const rootId = rootIdProp ?? params.rootId ?? threadId;
   const groups = useThreadForks(threadId);
   const hash = useLocation({ select: (location) => location.hash });
-  const banner = composerBanner(groups);
+  // FR-10: while a group is open, the composer says how many of its branches are still open.
+  const openGroup = groups.find((group) => group.state === "open");
+  const banner =
+    openGroup === undefined
+      ? null
+      : ({
+          kind: "waiting_on_branches",
+          groupId: openGroup.id,
+          openBranches: openGroup.total - openGroup.settled,
+        } as const);
   const origin = useOriginNotice(threadId);
   const queued = useQueuedBubble({ threadId, rootId, store: sync.store });
   const thread = useThreadItem(threadId);
@@ -234,7 +240,6 @@ function ChatBody({
   const renderGroup = (group: ForkGroupView) => (
     <ForkGroupCardWithActions group={group} rootId={rootId} />
   );
-  const openGroup = groups.find((group) => group.state === "open");
   const menu = (
     <ComposerThreadActionsMenu
       thread={thread}

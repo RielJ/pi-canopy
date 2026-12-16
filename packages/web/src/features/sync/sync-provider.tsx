@@ -11,13 +11,8 @@ import {
   type SyncClientOptions,
   type SyncState,
 } from "./sync-client";
-import type {
-  ForkGroupView,
-  GraphEdge,
-  GraphNode,
-  NextRow,
-  PlanView,
-} from "@pi-canopy/shared/api/views";
+import type { GraphEdge, GraphNode, NextRow, PlanView } from "@pi-canopy/shared/api/views";
+import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
 import type { GraphState, GraphSync } from "./graph-store";
 import type { ThreadSync } from "./thread-store";
 

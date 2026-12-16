@@ -7,6 +7,7 @@ import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import { graphNode, graphPatch } from "@/mocks/graph-mock";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ThreadForksMessage } from "@pi-canopy/shared/contract/sync/sync";
 import type { ServerMessage } from "@pi-canopy/shared/sync/messages";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { act, screen, waitFor, within } from "@testing-library/react";
@@ -73,7 +74,7 @@ describe("chat header status", () => {
     );
 
     // The server sends both when the branch settles: the fork card's list and the graph patch.
-    const push = (message: ServerMessage) =>
+    const push = (message: ServerMessage | ThreadForksMessage) =>
       act(() => app.mock.state.sockets.forEach((socket) => socket.send(message)));
     push({
       type: "thread.forks",
@@ -81,7 +82,7 @@ describe("chat header status", () => {
       groups: [
         forkGroup({
           id: "g1",
-          anchorEntryId: "1",
+          anchorKey: "u1",
           state: "settled",
           branches: [forkBranch("b1", { title: "TanStack", status: { kind: "done" } })],
         }),

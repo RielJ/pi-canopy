@@ -25,7 +25,7 @@ function state(threads: ChatListItem[], summaries: Record<string, string>): Fork
     threads,
     threadViews: {},
     forkGroups: [
-      { id: "g", parentId: "p", anchorEntryId: "1", state: "open", branchIds: ["a", "b", "c"] },
+      { id: "g", parentId: "p", anchorKey: "u1", state: "open", branchIds: ["a", "b", "c"] },
     ],
     forkCalls: [],
     splitMs: 0,

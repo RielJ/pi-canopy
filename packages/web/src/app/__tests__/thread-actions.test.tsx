@@ -223,7 +223,7 @@ describe("fork group card actions", () => {
         thread("t-b", { title: "Branch B" }),
       ],
       forkGroups: [
-        { id: "g1", parentId: ROOT, anchorEntryId: "2", state: "open", branchIds: ["t-a", "t-b"] },
+        { id: "g1", parentId: ROOT, anchorKey: "a2", state: "open", branchIds: ["t-a", "t-b"] },
       ],
     });
 
@@ -251,7 +251,7 @@ describe("fork group card actions", () => {
         thread("t-b", { title: "Branch B" }),
       ],
       forkGroups: [
-        { id: "g1", parentId: ROOT, anchorEntryId: "2", state: "open", branchIds: ["t-a", "t-b"] },
+        { id: "g1", parentId: ROOT, anchorKey: "a2", state: "open", branchIds: ["t-a", "t-b"] },
       ],
       completeMs: 300,
     });
@@ -274,7 +274,7 @@ describe("fork group card actions", () => {
         {
           id: "g1",
           parentId: ROOT,
-          anchorEntryId: "2",
+          anchorKey: "a2",
           state: "settled",
           branchIds: ["t-a", "t-b"],
         },
@@ -300,7 +300,7 @@ describe("fork group card actions", () => {
         thread("t-b", { title: "Branch B" }),
       ],
       forkGroups: [
-        { id: "g1", parentId: ROOT, anchorEntryId: "2", state: "open", branchIds: ["t-a", "t-b"] },
+        { id: "g1", parentId: ROOT, anchorKey: "a2", state: "open", branchIds: ["t-a", "t-b"] },
       ],
     });
     const card = await screen.findByRole("region", { name: "Fork · 1/2 settled" });

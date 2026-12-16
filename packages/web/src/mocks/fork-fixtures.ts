@@ -1,8 +1,8 @@
+import type { ForkBranchView } from "@pi-canopy/shared/api/views";
 import {
   ForkGroupViewSchema,
-  type ForkBranchView,
   type ForkGroupView,
-} from "@pi-canopy/shared/api/views";
+} from "@pi-canopy/shared/contract/cards/fork-group";
 import type { ForkGroupState } from "@pi-canopy/shared/threads/fork-group";
 
 /** A branch row with defaults; override what the test or mock cares about. */
@@ -26,12 +26,13 @@ export function forkBranch(id: string, overrides: Partial<ForkBranchView> = {}):
  */
 export function forkGroup({
   id,
-  anchorEntryId,
+  anchorKey,
   state = "open",
   branches,
 }: {
   id: string;
-  anchorEntryId: string;
+  /** The key of the row the card sits under, such as `a2`. */
+  anchorKey: string;
   state?: ForkGroupState;
   branches: readonly ForkBranchView[];
 }): ForkGroupView {
@@ -40,7 +41,7 @@ export function forkGroup({
   ).length;
   return ForkGroupViewSchema.parse({
     id,
-    anchorEntryId,
+    anchorKey,
     state,
     settled,
     total: branches.length,

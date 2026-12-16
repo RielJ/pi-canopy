@@ -218,14 +218,14 @@ export function sampleData(now: number): {
     {
       id: "g-canopy",
       parentId: rootId,
-      anchorEntryId: "6",
+      anchorKey: "a6",
       state: "open",
       branchIds: ["t-router", "t-auth", "t-build-list", "t-theme"],
     },
     {
       id: "g-router",
       parentId: "t-router",
-      anchorEntryId: "2",
+      anchorKey: "a2",
       state: "open",
       branchIds: ["t-msw"],
     },

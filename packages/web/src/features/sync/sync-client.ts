@@ -9,6 +9,7 @@ import {
 import {
   ThreadCardsMessageSchema,
   ThreadComposerMessageSchema,
+  ThreadForksMessageSchema,
   ThreadRowsMessageSchema,
   ThreadSnapshotMessageSchema,
   ThreadStreamMessageSchema,
@@ -99,6 +100,7 @@ const ThreadContractMessageSchema = z.discriminatedUnion("type", [
   ThreadToolOutputMessageSchema,
   ThreadComposerMessageSchema,
   ThreadCardsMessageSchema,
+  ThreadForksMessageSchema,
 ]);
 type ThreadContractMessage = z.infer<typeof ThreadContractMessageSchema>;
 
@@ -116,6 +118,8 @@ function applyThreadMessage(sync: ThreadSync, message: ThreadContractMessage): v
       return sync.applyComposer(message);
     case "thread.cards":
       return sync.applyCards(message);
+    case "thread.forks":
+      return sync.applyForks(message.groups);
     default: {
       const exhaustive: never = message;
       return exhaustive;
@@ -253,8 +257,8 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
       case "thread.value":
       case "thread.ops":
         return;
+      // The contract schema above takes `thread.forks`; one with the old `anchorEntryId` is dropped.
       case "thread.forks":
-        threadFor(message.id)?.applyForks(message.groups);
         return;
       case "thread.plans":
         threadFor(message.id)?.applyPlans(message.plans);

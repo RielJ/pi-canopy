@@ -1,5 +1,5 @@
 import { ForkGroupCard } from "@/features/threads/fork-group-card";
-import type { ForkGroupView } from "@pi-canopy/shared/api/views";
+import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
 import { useThreadActions } from "./actions-context";
 import {
   useCompleteBranch,
@@ -58,7 +58,8 @@ export function ForkGroupCardWithActions({
       onRetrySplit={(target) =>
         split.mutate({
           ...lastSplit,
-          anchorEntryId: target.anchorEntryId,
+          // The request body still names an entry; CP3b moves it to `anchorKey`.
+          anchorEntryId: target.anchorKey,
           requestId: crypto.randomUUID(),
         })
       }

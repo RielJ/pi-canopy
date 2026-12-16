@@ -1,5 +1,6 @@
 import type { TreeTarget } from "@/features/tree-close/close-tree";
-import type { ChatListItem, ForkGroupView } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
 import { createContext, use } from "react";
 
 /** A branch as the dialogs name it. */

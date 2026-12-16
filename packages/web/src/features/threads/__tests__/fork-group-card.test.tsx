@@ -1,5 +1,6 @@
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
-import type { ForkBranchView, ForkGroupView } from "@pi-canopy/shared/api/views";
+import type { ForkBranchView } from "@pi-canopy/shared/api/views";
+import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
 import { renderInProject, TEST_PROJECT_ID, testThreadHref } from "@/test/project-router";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,7 +16,7 @@ async function renderInRouter(ui: ReactNode) {
 
 const openGroup = forkGroup({
   id: "g1",
-  anchorEntryId: "4",
+  anchorKey: "a4",
   branches: [
     forkBranch("b1", { title: "Try TanStack Router", status: { kind: "done" } }),
     forkBranch("b2", {
@@ -84,7 +85,7 @@ describe("ForkGroupCard", () => {
   });
 
   it("shows the In progress chip while an open group has nothing done", async () => {
-    const group = forkGroup({ id: "g3", anchorEntryId: "4", branches: [forkBranch("b1")] });
+    const group = forkGroup({ id: "g3", anchorKey: "a4", branches: [forkBranch("b1")] });
     await renderInRouter(card(group));
     expect(screen.getByText("In progress")).toBeVisible();
   });
@@ -99,7 +100,7 @@ describe("ForkGroupCard", () => {
   it("links a dropped branch to the fresh branch that replaced it (FR-R4)", async () => {
     const group = forkGroup({
       id: "gr",
-      anchorEntryId: "4",
+      anchorKey: "a4",
       branches: [
         forkBranch("b1", {
           title: "Wire the API",
@@ -122,7 +123,7 @@ describe("ForkGroupCard", () => {
   it("renders Waits on from waitsOn, in order, and a closed Summary from summary", async () => {
     const group = forkGroup({
       id: "gw",
-      anchorEntryId: "4",
+      anchorKey: "a4",
       branches: [
         forkBranch("b1", {
           title: "Pick a router",
@@ -158,7 +159,7 @@ describe("ForkGroupCard", () => {
   it("renders a branch summary's markdown", async () => {
     const group = forkGroup({
       id: "gm",
-      anchorEntryId: "4",
+      anchorKey: "a4",
       branches: [
         forkBranch("b1", {
           title: "Pick a router",
@@ -176,7 +177,7 @@ describe("ForkGroupCard", () => {
     const onReopen = vi.fn<(branch: ForkBranchView) => void>();
     const group = forkGroup({
       id: "gr",
-      anchorEntryId: "4",
+      anchorKey: "a4",
       branches: [
         forkBranch("b1", { title: "Done one", status: { kind: "done" }, canReopen: true }),
         forkBranch("b2", { title: "Done two", status: { kind: "done" } }),
@@ -191,7 +192,7 @@ describe("ForkGroupCard", () => {
   it("disables Reopen while its request is in flight", async () => {
     const group = forkGroup({
       id: "gr",
-      anchorEntryId: "4",
+      anchorKey: "a4",
       branches: [
         forkBranch("b1", { title: "Done one", status: { kind: "done" }, canReopen: true }),
       ],
@@ -210,7 +211,7 @@ describe("ForkGroupCard", () => {
     const onPullCompleted = vi.fn<(group: ForkGroupView) => void>();
     const group = forkGroup({
       id: "gp",
-      anchorEntryId: "4",
+      anchorKey: "a4",
       state: "settled",
       branches: [
         forkBranch("b1", { status: { kind: "done" } }),
@@ -227,7 +228,7 @@ describe("ForkGroupCard", () => {
   it("hides Pull when every Done branch was pulled", async () => {
     const pulled = forkGroup({
       id: "gp",
-      anchorEntryId: "4",
+      anchorKey: "a4",
       branches: [forkBranch("b1", { status: { kind: "done" }, pulled: true }), forkBranch("b2")],
     });
     await renderInRouter(
@@ -239,7 +240,7 @@ describe("ForkGroupCard", () => {
   it("hides Pull without a handler", async () => {
     const group = forkGroup({
       id: "gp",
-      anchorEntryId: "4",
+      anchorKey: "a4",
       branches: [forkBranch("b1", { status: { kind: "done" } })],
     });
     await renderInRouter(card(group));
@@ -249,7 +250,7 @@ describe("ForkGroupCard", () => {
   it("disables Pull while its request is in flight", async () => {
     const group = forkGroup({
       id: "gp",
-      anchorEntryId: "4",
+      anchorKey: "a4",
       branches: [forkBranch("b1", { status: { kind: "done" } })],
     });
     await renderInRouter(
@@ -277,7 +278,7 @@ describe("ForkGroupCard", () => {
   it("shows Completing… while the summary turn runs, even before its run starts", async () => {
     const group = forkGroup({
       id: "gc",
-      anchorEntryId: "4",
+      anchorKey: "a4",
       branches: [
         forkBranch("b1", {
           title: "Summing up",
@@ -301,7 +302,7 @@ describe("ForkGroupCard", () => {
     });
     const handlers = actions();
     await renderInRouter(
-      card(forkGroup({ id: "gf", anchorEntryId: "4", branches: [failedBranch] }), handlers),
+      card(forkGroup({ id: "gf", anchorKey: "a4", branches: [failedBranch] }), handlers),
     );
     const row = screen.getByRole("listitem");
     const chip = within(row).getByText("Summary failed");
@@ -334,7 +335,7 @@ describe("ForkGroupCard", () => {
   it("orders the footer Add branch, Pull, Cancel fork", async () => {
     const group = forkGroup({
       id: "gf",
-      anchorEntryId: "4",
+      anchorKey: "a4",
       branches: [forkBranch("b1", { status: { kind: "done" } }), forkBranch("b2")],
     });
     await renderInRouter(
@@ -357,7 +358,7 @@ describe("ForkGroupCard", () => {
               : { kind: "idle" },
       }),
     );
-    await renderInRouter(card(forkGroup({ id: "g40", anchorEntryId: "4", branches })));
+    await renderInRouter(card(forkGroup({ id: "g40", anchorKey: "a4", branches })));
     const list = screen.getByRole("list", { name: "Branches" });
     const titles = () =>
       within(list)
@@ -380,7 +381,7 @@ describe("ForkGroupCard", () => {
 
   it("lists every row of a group of 8 with no Show all control", async () => {
     const branches = Array.from({ length: 8 }, (_, i) => forkBranch(`b${i + 1}`));
-    await renderInRouter(card(forkGroup({ id: "g8", anchorEntryId: "4", branches })));
+    await renderInRouter(card(forkGroup({ id: "g8", anchorKey: "a4", branches })));
     expect(
       within(screen.getByRole("list", { name: "Branches" })).getAllByRole("listitem"),
     ).toHaveLength(8);
@@ -411,7 +412,7 @@ describe("ForkGroupCard", () => {
     async (state) => {
       const group = forkGroup({
         id: "g2",
-        anchorEntryId: "4",
+        anchorKey: "a4",
         state,
         branches: [forkBranch("b1", { status: { kind: "dropped" }, canComplete: false })],
       });
