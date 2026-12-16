@@ -85,7 +85,16 @@ import {
   lineageHandlers,
   type LineageMockState,
 } from "./lineage-mock";
-import { snapshotMessage, type ThreadView, threadView, userEntry } from "./thread-fixtures";
+import {
+  BUILD_QUEUED_KEY,
+  buildQueuedRows,
+  composerOf,
+  snapshotMessage,
+  threadHeader,
+  type ThreadView,
+  threadView,
+  userEntry,
+} from "./thread-fixtures";
 import {
   updateHandlers,
   updateMockState,
@@ -459,11 +468,42 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     const edges = (patch.upsertEdges ?? []).filter((e) => ids.has(e.source));
     return { ...patch, upsertNodes: nodes, upsertEdges: edges };
   };
+  /** What each thread's header, composer and waiting build message looked like when last sent. */
+  const threadSent = new Map<string, string>();
+  /**
+   * The server pushes `thread.header`, `thread.composer` and the waiting build message's `queued`
+   * row after a write. The mock re-derives them from the thread's chat-list row and sends them when
+   * they changed since the last send.
+   */
+  function pushThread(threadId: string) {
+    const view = state.threadViews[threadId];
+    if (view === undefined) return;
+    const item = state.threads.find((t) => t.id === threadId);
+    const header = threadHeader(threadId, item);
+    const composer = composerOf(view.composer, item);
+    const queued = buildQueuedRows(item);
+    const signature = JSON.stringify([header, composer, queued]);
+    if (threadSent.get(threadId) === signature) return;
+    threadSent.set(threadId, signature);
+    state.sockets
+      .filter((s) => s.subscribed.has(threadId))
+      .forEach((s) => {
+        s.send({ type: "thread.header", id: threadId, header });
+        s.send({ type: "thread.composer", id: threadId, composer });
+        s.send({
+          type: "thread.rows",
+          id: threadId,
+          upsert: queued,
+          remove: queued.length === 0 ? [BUILD_QUEUED_KEY] : [],
+        });
+      });
+  }
   /**
    * The server pushes a node's new mode or lifecycle to its graph; the mock resends the root, and
    * resets each all-roots or project topic, which hold the same node (the Improve badge reads it).
    */
   const pushRootGraph = (rootId: string) => {
+    state.threads.filter((t) => t.rootId === rootId).forEach((t) => pushThread(t.id));
     const patch = withAsks(
       withRunBadges(
         withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.approvals),
@@ -661,7 +701,12 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         } else {
           socket.subscribed.add(subscription.id);
           const item = state.threads.find((thread) => thread.id === subscription.id);
-          socket.send(snapshotMessage(subscription.id, view, item));
+          const snapshot = snapshotMessage(subscription.id, view, item);
+          threadSent.set(
+            subscription.id,
+            JSON.stringify([snapshot.header, snapshot.composer, buildQueuedRows(item)]),
+          );
+          socket.send(snapshot);
           view.toolOutput.forEach((tail) =>
             socket.send({
               type: "thread.toolOutput",

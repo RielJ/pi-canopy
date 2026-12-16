@@ -9,11 +9,13 @@ import type { Key } from "@pi-canopy/shared/contract/keys";
 import type {
   ThreadCardsMessage,
   ThreadComposerMessage,
+  ThreadHeaderMessage,
   ThreadRowsMessage,
   ThreadSnapshotMessage,
   ThreadStreamMessage,
   ThreadToolOutputMessage,
 } from "@pi-canopy/shared/contract/sync/sync";
+import type { ThreadHeader } from "@pi-canopy/shared/contract/threads/thread-header";
 import type { ComposerState } from "@pi-canopy/shared/contract/transcript/composer";
 import type {
   AssistantPart,
@@ -38,6 +40,8 @@ export type ThreadState = {
   readonly streamed: ReadonlyMap<Key, readonly AssistantPart[]>;
   /** Output tails of running tools, by call id (Q17). */
   readonly toolOutput: ReadonlyMap<string, ToolOutputTail>;
+  /** The chat header (`thread.snapshot`, `thread.header`); undefined until the first snapshot. */
+  readonly header: ThreadHeader | undefined;
   /** The composer's run state and settings; undefined until the first snapshot. */
   readonly composer: ComposerState | undefined;
   /** The thread's open decision cards (contract shape). */
@@ -56,13 +60,17 @@ export type ThreadSync = {
   readonly id: string;
   readonly store: StoreApi<ThreadState>;
   /** Take a `thread.snapshot`: its rows, composer and cards replace the loaded ones. */
-  applySnapshot(message: Pick<ThreadSnapshotMessage, "rows" | "composer" | "cards">): void;
+  applySnapshot(
+    message: Pick<ThreadSnapshotMessage, "header" | "rows" | "composer" | "cards">,
+  ): void;
   /** Take a `thread.rows`: upsert by key, delete removed keys. */
   applyRows(message: ThreadRowsMessage): void;
   /** Take a `thread.stream`: append text to one part of one row. */
   applyStream(message: ThreadStreamMessage): void;
   /** Take a `thread.toolOutput`: append to a running tool's tail, or replace it. */
   applyToolOutput(message: ThreadToolOutputMessage): void;
+  /** Take a `thread.header`: it replaces the header. */
+  applyHeader(message: ThreadHeaderMessage): void;
   /** Take a `thread.composer`. */
   applyComposer(message: ThreadComposerMessage): void;
   /** Take a `thread.cards`: upsert cards by key, delete removed keys. */
@@ -162,6 +170,7 @@ export function createThreadSync(id: string): ThreadSync {
     rows: NO_ROWS,
     streamed: NO_STREAMED,
     toolOutput: NO_OUTPUT,
+    header: undefined,
     composer: undefined,
     cards: NO_CARDS,
     loaded: false,
@@ -212,6 +221,7 @@ export function createThreadSync(id: string): ThreadSync {
         rows: [...message.rows].sort(bySeq),
         streamed: NO_STREAMED,
         toolOutput: NO_OUTPUT,
+        header: message.header,
         composer: message.composer,
         cards: message.cards.length === 0 ? NO_CARDS : message.cards,
         loaded: true,
@@ -235,6 +245,9 @@ export function createThreadSync(id: string): ThreadSync {
       store.setState({
         toolOutput: new Map(toolOutput).set(callId, { callId, text, droppedLines }),
       });
+    },
+    applyHeader(message) {
+      store.setState({ header: message.header });
     },
     applyComposer(message) {
       store.setState({ composer: message.composer });

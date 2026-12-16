@@ -10,6 +10,7 @@ import {
   ThreadCardsMessageSchema,
   ThreadComposerMessageSchema,
   ThreadForksMessageSchema,
+  ThreadHeaderMessageSchema,
   ThreadRowsMessageSchema,
   ThreadSnapshotMessageSchema,
   ThreadStreamMessageSchema,
@@ -98,6 +99,7 @@ const ThreadContractMessageSchema = z.discriminatedUnion("type", [
   ThreadRowsMessageSchema,
   ThreadStreamMessageSchema,
   ThreadToolOutputMessageSchema,
+  ThreadHeaderMessageSchema,
   ThreadComposerMessageSchema,
   ThreadCardsMessageSchema,
   ThreadForksMessageSchema,
@@ -114,6 +116,8 @@ function applyThreadMessage(sync: ThreadSync, message: ThreadContractMessage): v
       return sync.applyStream(message);
     case "thread.toolOutput":
       return sync.applyToolOutput(message);
+    case "thread.header":
+      return sync.applyHeader(message);
     case "thread.composer":
       return sync.applyComposer(message);
     case "thread.cards":

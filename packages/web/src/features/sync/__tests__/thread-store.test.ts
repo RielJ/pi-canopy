@@ -1,3 +1,4 @@
+import { threadHeader } from "@/mocks/thread-fixtures";
 import type { ComposerState } from "@pi-canopy/shared/contract/transcript/composer";
 import type {
   AssistantRow,
@@ -62,9 +63,23 @@ function keys(rows: readonly TranscriptRow[]): string[] {
 
 function snapshot(rows: TranscriptRow[]) {
   const sync = createThreadSync("t1");
-  sync.applySnapshot({ rows, composer: COMPOSER, cards: [] });
+  sync.applySnapshot({ header: threadHeader("t1"), rows, composer: COMPOSER, cards: [] });
   return sync;
 }
+
+describe("thread store header", () => {
+  it("keeps the snapshot's header and replaces it on thread.header", () => {
+    const sync = snapshot([]);
+    expect(sync.store.getState().header).toMatchObject({ id: "t1", title: "t1" });
+
+    sync.applyHeader({
+      type: "thread.header",
+      id: "t1",
+      header: { ...threadHeader("t1"), title: "Renamed" },
+    });
+    expect(sync.store.getState().header?.title).toBe("Renamed");
+  });
+});
 
 describe("thread store", () => {
   it("loads a snapshot sorted by seq, then upserts and removes rows by key", () => {

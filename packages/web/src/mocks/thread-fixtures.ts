@@ -5,8 +5,11 @@ import type { ThreadSnapshotMessage } from "@pi-canopy/shared/contract/sync/sync
 import type { ThreadHeader } from "@pi-canopy/shared/contract/threads/thread-header";
 import type { ComposerState } from "@pi-canopy/shared/contract/transcript/composer";
 import type { ToolOutputTail } from "@pi-canopy/shared/contract/transcript/transcript-parts";
-import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
-import { assistantRow, idleComposer, MOCK_EPOCH, userRow } from "./row-builder";
+import type {
+  QueuedRow,
+  TranscriptRow,
+} from "@pi-canopy/shared/contract/transcript/transcript-rows";
+import { assistantRow, idleComposer, MOCK_EPOCH, queuedRow, userRow } from "./row-builder";
 
 /**
  * What the mock sends a subscriber of one thread: the contract's `thread.snapshot` body (rows,
@@ -103,7 +106,49 @@ export function threadHeader(id: string, item?: ChatListItem): ThreadHeader {
     ...(item?.archivedAncestor === undefined ? {} : { archivedAncestor: item.archivedAncestor }),
     ...(item?.closed === undefined ? {} : { closed: item.closed }),
     ...(item?.taskId === undefined ? {} : { taskId: item.taskId }),
+    ...(item?.driver === undefined
+      ? {}
+      : {
+          driverRootId: item.driver.featureRootId,
+          grow: {
+            driver: {
+              autoWake: item.driver.autoWake,
+              ...(item.driver.featureRootId === undefined
+                ? {}
+                : { featureRootId: item.driver.featureRootId }),
+              ...(item.driver.progress === undefined ? {} : { progress: item.driver.progress }),
+              ...(item.driver.featureStatus === undefined
+                ? {}
+                : { featureStatus: item.driver.featureStatus }),
+              ...(item.driver.trees === undefined ? {} : { trees: item.driver.trees }),
+            },
+            ...(item.pendingCompletion === undefined
+              ? {}
+              : { pendingCompletion: item.pendingCompletion }),
+          },
+        }),
   };
+}
+
+/** The composer with the run settings of the thread's chat-list row, as the server sends them. */
+export function composerOf(base: ComposerState, item?: ChatListItem): ComposerState {
+  return item === undefined ? base : { ...base, settings: item.settings };
+}
+
+/** The key and place of the build message waiting in the queue (W7.2): after every saved row. */
+export const BUILD_QUEUED_KEY = "queued-build";
+const BUILD_QUEUED_SEQ = 1_000_000_000;
+
+/** The `queued` row of a build message waiting for a worktree; none when nothing waits. */
+export function buildQueuedRows(item?: ChatListItem): QueuedRow[] {
+  if (item?.queuedMessage === undefined) return [];
+  const row = queuedRow({
+    seq: BUILD_QUEUED_SEQ,
+    mode: "followUp",
+    text: item.queuedMessage.text,
+    imageCount: item.queuedMessage.imageCount,
+  });
+  return [{ ...row, key: BUILD_QUEUED_KEY }];
 }
 
 /**
@@ -119,8 +164,8 @@ export function snapshotMessage(
     type: "thread.snapshot",
     id,
     header: threadHeader(id, item),
-    composer: view.composer,
-    rows: [...view.rows],
+    composer: composerOf(view.composer, item),
+    rows: [...view.rows, ...buildQueuedRows(item)],
     more: view.more,
     cards: [...view.cards],
     forks: [],
