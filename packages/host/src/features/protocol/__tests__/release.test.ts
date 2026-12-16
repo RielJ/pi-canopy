@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BUNDLED_PI_VERSION } from "./versions";
-import { defaultAgentDir, releaseFromDir, resolveRelease, sdkEntry } from "./release";
+import { BUNDLED_PI_VERSION } from "../versions";
+import { defaultAgentDir, releaseFromDir, resolveRelease, sdkEntry } from "../release";
 
 /** An agent dir with `current-version` and, unless `sdkVersion` is null, an SDK in that release. */
 function agentDir(current: string | null, sdkVersion: string | null = current) {

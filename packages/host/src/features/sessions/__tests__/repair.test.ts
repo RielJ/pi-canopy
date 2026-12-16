@@ -1,7 +1,7 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
-import { INTERRUPTED_TOOL_TEXT, repairDanglingToolCalls } from "./repair";
+import { INTERRUPTED_TOOL_TEXT, repairDanglingToolCalls } from "../repair";
 
 const usage = {
   input: 1,

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createWriteWatch, type ReadStatus } from "./write-watch";
+import { createWriteWatch, type ReadStatus } from "../write-watch";
 
 const records = (...paths: string[]) => new Map(paths.map((path) => [path, `? ${path}`]));
 

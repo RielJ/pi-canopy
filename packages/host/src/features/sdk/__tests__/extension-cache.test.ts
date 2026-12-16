@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ORIGINAL_SNIPPET, PATCHED_SNIPPET, patchLoaderSource } from "./extension-cache-patch";
+import { ORIGINAL_SNIPPET, PATCHED_SNIPPET, patchLoaderSource } from "../extension-cache-patch";
 
-const CHILD = fileURLToPath(new URL("./fixtures/extension-cache-child.ts", import.meta.url));
+const CHILD = fileURLToPath(new URL("../fixtures/extension-cache-child.ts", import.meta.url));
 
 function runChild(mode: "bundled" | "hook" | "control" | "changed") {
   // Resolve tsx from this package: `--import tsx` resolves from the cwd.

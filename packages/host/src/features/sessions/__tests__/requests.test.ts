@@ -3,7 +3,7 @@ import type { SessionEvent } from "@/features/protocol/messages";
 import { readSessionFile } from "@/features/protocol/read-session";
 import { SCRIPTED_MODEL_REF } from "@/features/testing/scripted-provider";
 import { createTestHost, type TestHost } from "@/features/testing/test-host";
-import { REQUEST_MARKER } from "./requests";
+import { REQUEST_MARKER } from "../requests";
 
 const hosts: TestHost[] = [];
 afterEach(async () => {

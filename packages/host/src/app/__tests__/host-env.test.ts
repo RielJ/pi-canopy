@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeHostEnv } from "./host-env";
+import { sanitizeHostEnv } from "../host-env";
 
 describe("sanitizeHostEnv", () => {
   it("removes inherited tmux and pi-process variables and marks the env as a canopy host", () => {

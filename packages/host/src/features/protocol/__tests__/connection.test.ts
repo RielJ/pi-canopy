@@ -14,9 +14,9 @@ import {
   INVALID_PARAMS,
   ProtocolError,
   type ProtocolConnection,
-} from "./connection";
-import { HostToServer, type MethodTable, ServerToHost } from "./messages";
-import { PROTOCOL_SAMPLES } from "./samples";
+} from "../connection";
+import { HostToServer, type MethodTable, ServerToHost } from "../messages";
+import { PROTOCOL_SAMPLES } from "../samples";
 
 type HostEnd = ProtocolConnection<typeof HostToServer, typeof ServerToHost>;
 type ServerEnd = ProtocolConnection<typeof ServerToHost, typeof HostToServer>;

@@ -1,7 +1,7 @@
 import { ErrorCodes } from "vscode-jsonrpc/node";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProtocolError } from "@/features/protocol/connection";
-import { type DialogParams, HostDialogs } from "./host-dialogs";
+import { type DialogParams, HostDialogs } from "../host-dialogs";
 
 const ASK = { sessionKey: "s1", kind: "confirm", title: "Go?", message: "Really?" } as const;
 

@@ -6,8 +6,8 @@ import { Type } from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SCRIPTED_MODEL_REF } from "@/features/testing/scripted-provider";
 import { createTestHost, type TestHost } from "@/features/testing/test-host";
-import { isPiChild } from "./child-tracker";
-import type { StatusUpdate } from "./session-registry";
+import { isPiChild } from "../child-tracker";
+import type { StatusUpdate } from "../session-registry";
 
 /** How long the fake children live: long enough to see the session wait on them. */
 const CHILD_MS = 400;

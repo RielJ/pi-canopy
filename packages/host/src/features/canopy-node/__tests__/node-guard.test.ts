@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { NodePolicy } from "@/features/protocol/messages";
-import { checkToolCall, toolArguments } from "./node-guard";
+import { checkToolCall, toolArguments } from "../node-guard";
 
 const base = mkdtempSync(join(tmpdir(), "canopy-guard-"));
 const root = join(base, "worktree");

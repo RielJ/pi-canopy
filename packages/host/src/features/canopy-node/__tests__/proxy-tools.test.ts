@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ErrorCodes } from "vscode-jsonrpc/node";
 import { ProtocolError } from "@/features/protocol/connection";
-import { createProxyTools, RESTARTING_TEXT, type SendTool } from "./proxy-tools";
+import { createProxyTools, RESTARTING_TEXT, type SendTool } from "../proxy-tools";
 
 const descriptor = {
   name: "note",

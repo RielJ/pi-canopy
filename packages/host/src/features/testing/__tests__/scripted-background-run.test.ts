@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readSessionFile } from "@/features/protocol/read-session";
 import { ChildTracker } from "@/features/sessions/child-tracker";
 import { SessionScope } from "@/features/sessions/session-scope";
-import { memberPlan, startScriptedRun } from "./scripted-background-run";
+import { memberPlan, startScriptedRun } from "../scripted-background-run";
 
 let root: string;
 

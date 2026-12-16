@@ -9,7 +9,7 @@ import {
   writePackage,
   writeSettings,
 } from "@/features/testing/fixture-extensions";
-import { loadSessionSettings, packageName } from "./deny-list-loader";
+import { loadSessionSettings, packageName } from "../deny-list-loader";
 
 let root: string;
 let agentDir: string;

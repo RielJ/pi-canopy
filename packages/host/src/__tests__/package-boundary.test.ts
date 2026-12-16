@@ -16,7 +16,7 @@ const PackageJson = z.object({
 describe("host package boundary", () => {
   it("does not depend on @pi-canopy/server", () => {
     const pkg = PackageJson.parse(
-      JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")),
+      JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")),
     );
     const names = [...Object.keys(pkg.dependencies), ...Object.keys(pkg.devDependencies)];
     expect(names).not.toContain("@pi-canopy/server");
@@ -24,7 +24,7 @@ describe("host package boundary", () => {
 
   it("pins the bundled pi SDK to the release the tested range starts at", () => {
     const pkg = PackageJson.parse(
-      JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")),
+      JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")),
     );
     expect(pkg.dependencies["@earendil-works/pi-coding-agent"]).toBe(BUNDLED_PI_VERSION);
     expect(TESTED_PI_RANGE.startsWith(`>=${BUNDLED_PI_VERSION} `)).toBe(true);

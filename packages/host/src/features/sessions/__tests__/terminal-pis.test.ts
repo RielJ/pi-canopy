@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { claimFiles, findTerminalPis, parseElapsed, type TerminalPi } from "./terminal-pis";
+import { claimFiles, findTerminalPis, parseElapsed, type TerminalPi } from "../terminal-pis";
 
 describe("parseElapsed", () => {
   it("reads every ps etime form", () => {

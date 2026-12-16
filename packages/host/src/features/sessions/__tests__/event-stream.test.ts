@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EventStream } from "./event-stream";
+import { EventStream } from "../event-stream";
 
 function fill(stream: EventStream, count: number): void {
   for (let i = 0; i < count; i += 1) stream.push({ type: "message_update", i });

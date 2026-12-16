@@ -1,7 +1,7 @@
 import * as sdk from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
-import { HostDialogs } from "./host-dialogs";
-import { createUiContext } from "./ui-context";
+import { HostDialogs } from "../host-dialogs";
+import { createUiContext } from "../ui-context";
 
 /** Every member of pi's `ExtensionUIContext` (`core/extensions/types.d.ts`). */
 const MEMBERS = [

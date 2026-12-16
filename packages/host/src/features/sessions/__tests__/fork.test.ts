@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readSessionFile } from "@/features/protocol/read-session";
-import { ForkSourceError, writeSessionFork } from "./fork";
+import { ForkSourceError, writeSessionFork } from "../fork";
 
 let root: string;
 beforeEach(async () => {

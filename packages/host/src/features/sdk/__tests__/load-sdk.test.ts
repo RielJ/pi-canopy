@@ -5,8 +5,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const CHILD = fileURLToPath(new URL("./fixtures/load-sdk-child.ts", import.meta.url));
-const HOST_TSCONFIG = fileURLToPath(new URL("../../../tsconfig.json", import.meta.url));
+const CHILD = fileURLToPath(new URL("../fixtures/load-sdk-child.ts", import.meta.url));
+const HOST_TSCONFIG = fileURLToPath(new URL("../../../../tsconfig.json", import.meta.url));
 
 function runChild(agentDir: string) {
   const out = execFileSync(
