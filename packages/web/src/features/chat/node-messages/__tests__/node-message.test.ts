@@ -1,43 +1,28 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
+import { finishedCall, toolCall } from "@/mocks/row-builder";
+import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
 import { describe, expect, it } from "vitest";
-import type { ToolCallPart, ToolResultMessage } from "../../transcript/transcript-model";
 import { isNodeMessageTool, nodeMessageOf, userAskOf } from "../node-message";
 
-type Args = ToolCallPart["arguments"];
+type Args = ToolCallView["args"];
 
-function call(name: string, args: Args): ToolCallPart {
-  return { type: "toolCall", id: "c1", name, arguments: args };
+function call(name: string, args: Args): ToolCallView {
+  return toolCall({ id: "c1", name, args });
 }
 
-function result(text: string, extra: Partial<ToolResultMessage> = {}): ToolResultMessage {
-  return {
-    role: "toolResult",
-    toolCallId: "c1",
-    toolName: "ask",
-    content: [{ type: "text", text }],
-    details: undefined,
-    isError: false,
-    timestamp: 0,
-    ...extra,
-  };
+/** `call` with the result the server joined to it. */
+function answered(base: ToolCallView, text: string, isError = false): ToolCallView {
+  return finishedCall(base, { text, isError });
 }
 
 describe("nodeMessageOf", () => {
-  // CP3a-2: retype to contract rows
-  it.skip("reads an ask, its target and the answer it got", () => {
+  it("reads an ask, its target and the answer it got", () => {
     const ask = call("ask", { to: "Docs", kind: "code", question: "Where is the guide?" });
-    expect(nodeMessageOf(ask, undefined)).toEqual({
+    expect(nodeMessageOf(ask)).toEqual({
       label: "Asking Docs",
       text: "Where is the guide?",
     });
-    const answered = result('[Answer from "Docs" (thread:84a3)]\n\nUnder docs/guide.', {
-      details: {
-        answeredBy: { kind: "node", threadId: "t2", shortId: "84a3", title: "Docs" },
-        answer: "Under docs/guide.",
-      },
-    });
-    expect(nodeMessageOf(ask, answered)).toEqual({
+    const done = answered(ask, '[Answer from "Docs" (thread:84a3)]\n\nUnder docs/guide.');
+    expect(nodeMessageOf(done)).toEqual({
       label: "Asked Docs",
       text: "Where is the guide?",
       answer: "Under docs/guide.",
@@ -45,11 +30,10 @@ describe("nodeMessageOf", () => {
     });
   });
 
-  // CP3a-2: retype to contract rows
-  it.skip("reads who answered from the header of a result recorded before details", () => {
+  it("reads who answered from the header of the result", () => {
     const ask = call("ask", { to: { ownerOf: "src/a.ts" }, kind: "code", question: "Why?" });
     const digest = "\n\n[Tree journal since your last turn]\n- Docs finished";
-    const old = (text: string) => nodeMessageOf(ask, result(text));
+    const old = (text: string) => nodeMessageOf(answered(ask, text));
     expect(old(`[Answer from "03 Checkpoints" (thread:5899)]\n\nBecause.${digest}`)).toEqual({
       label: "Asked the owner of src/a.ts",
       text: "Why?",
@@ -76,38 +60,34 @@ describe("nodeMessageOf", () => {
     });
   });
 
-  // CP3a-2: retype to contract rows
-  it.skip("names the parent, the user and a file's owner in words", () => {
+  it("names the parent, the user and a file's owner in words", () => {
     const to = (target: Args[string]) =>
-      nodeMessageOf(call("send", { to: target, text: "FYI" }), result("Sent."))?.label;
+      nodeMessageOf(answered(call("send", { to: target, text: "FYI" }), "Sent."))?.label;
     expect(to("parent")).toBe("Sent to the parent");
     expect(to("you")).toBe("Sent to you");
     expect(to({ ownerOf: "src/a.ts" })).toBe("Sent to the owner of src/a.ts");
   });
 
-  // CP3a-2: retype to contract rows
-  it.skip("reads a reply", () => {
+  it("reads a reply", () => {
     expect(
-      nodeMessageOf(call("reply", { askId: "t1:c9", answer: "Yes." }), result("Delivered.")),
+      nodeMessageOf(answered(call("reply", { askId: "t1:c9", answer: "Yes." }), "Delivered.")),
     ).toEqual({ label: "Replied", text: "Yes." });
   });
 
   it("leaves failed calls, bad arguments and other tools to the tool block", () => {
     const send = call("send", { to: "Docs", text: "hi" });
-    expect(nodeMessageOf(send, result("No node named Docs", { isError: true }))).toBeUndefined();
-    expect(nodeMessageOf(call("send", { to: "Docs" }), undefined)).toBeUndefined();
-    expect(nodeMessageOf(call("read", { path: "a" }), undefined)).toBeUndefined();
+    expect(nodeMessageOf(answered(send, "No node named Docs", true))).toBeUndefined();
+    expect(nodeMessageOf(call("send", { to: "Docs" }))).toBeUndefined();
+    expect(nodeMessageOf(call("read", { path: "a" }))).toBeUndefined();
   });
 
-  // CP3a-2: retype to contract rows
-  it.skip("leaves an ask that went to the user to the question card", () => {
+  it("leaves an ask that went to the user to the question card", () => {
     const ask = call("ask", { to: "you", kind: "product", question: "Dark mode?" });
-    const routed = result("Asked the user.", {
-      details: { routedTo: "you", askId: "t1:c1", question: "Dark mode?" },
-    });
-    expect(nodeMessageOf(ask, routed)).toBeUndefined();
-    expect(userAskOf(ask, routed)).toEqual({ question: "Dark mode?" });
-    expect(userAskOf(ask, result("ok"))).toBeUndefined();
+    // The server marks an ask routed to the user `waiting`.
+    const routed: ToolCallView = { ...ask, status: "waiting" };
+    expect(nodeMessageOf(routed)).toBeUndefined();
+    expect(userAskOf(routed)).toEqual({ question: "Dark mode?" });
+    expect(userAskOf(answered(ask, "ok"))).toBeUndefined();
   });
 
   it("knows the messaging tools", () => {

@@ -1,12 +1,10 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
 import { ThreadStoreContext } from "@/features/chat/thread-context";
 import { AssistantParts } from "@/features/chat/transcript/message-rows";
 import { createThreadSync } from "@/features/sync/thread-store";
-import type { ToolResultMessage } from "@/features/chat/transcript/transcript-model";
 import { sampleTasks } from "@/mocks/fixtures";
 import { createMockApi } from "@/mocks/handlers";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
+import { finishedCall, toolCall } from "@/mocks/row-builder";
 import type { Task, TaskRef } from "@pi-canopy/shared/tasks/task";
 import type { FileTaskResult } from "@pi-canopy/shared/tasks/task-tools";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -46,43 +44,29 @@ const fresh: Task = {
   blockedBy: [],
 };
 
-type Details = ToolResultMessage["details"];
+/** What the tool returned; the call's result text is this as JSON. Undefined: no result yet. */
+type Details = FileTaskResult | { readonly outcome: "filed" } | undefined;
 
-function resultOf(details: Details): ToolResultMessage {
-  return {
-    role: "toolResult",
-    toolCallId: "c1",
-    toolName: "file_task",
-    content: [{ type: "text", text: "done" }],
-    details,
-    isError: false,
-    timestamp: 0,
-  };
+function callOf(details: Details) {
+  const call = toolCall({
+    id: "c1",
+    name: "file_task",
+    args: { title: "Graph cards overlap", body: "x", kind: "bug" },
+  });
+  return details === undefined ? call : finishedCall(call, { text: JSON.stringify(details) });
 }
 
 async function renderCall(details: Details, tasks: readonly Task[] = [...sampleTasks(0), fresh]) {
   const mock = createMockApi({ signedIn: true, tasks: [...tasks] });
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
-  const results = new Map(details === undefined ? [] : [["c1", resultOf(details)]]);
   const root = createRootRoute();
   const page = createRoute({
     getParentRoute: () => root,
     path: "/p/$projectId",
     component: () => (
       <ThreadStoreContext value={createThreadSync("t1").store}>
-        <AssistantParts
-          layout="answer"
-          content={[
-            {
-              type: "toolCall",
-              id: "c1",
-              name: "file_task",
-              arguments: { title: "Graph cards overlap", body: "x", kind: "bug" },
-            },
-          ]}
-          results={results}
-        />
+        <AssistantParts layout="answer" content={[callOf(details)]} />
       </ThreadStoreContext>
     ),
   });
@@ -100,8 +84,7 @@ async function renderCall(details: Details, tasks: readonly Task[] = [...sampleT
 
 const filed = (task: Task): FileTaskResult => ({ outcome: "filed", task: ref(task) });
 
-// CP3a-2: retype to contract rows
-describe.skip("FiledTaskCard", () => {
+describe("FiledTaskCard", () => {
   it("draws a filed task as one line with the kind, a Tracker link and Undo", async () => {
     await renderCall(filed(fresh));
     const link = await screen.findByRole("link", { name: fresh.title });

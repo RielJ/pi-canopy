@@ -1,51 +1,33 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
-import { createThreadSync } from "@/features/sync/thread-store";
-import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import { assistantRow, toolCall } from "@/mocks/row-builder";
+import { userEntry } from "@/mocks/thread-fixtures";
+import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
 import type { AskUserQuestion } from "@pi-canopy/shared/threads/ask-user";
 import { describe, expect, it } from "vitest";
 import { openQuestionId, questionAnswers } from "../ask-user";
 import { askedArgs, canSend, formatAnswers, parseAnswers, type Answer } from "../ask-user-answers";
-import {
-  toRows,
-  type ToolCallPart,
-  type ToolResultMessage,
-} from "../../transcript/transcript-model";
 
-function rowsOf(entries: readonly unknown[]) {
-  const sync = createThreadSync("t1");
-  sync.applyValue(threadView({ entries }));
-  return toRows(sync.store.getState().items);
+function ask(seq: number, callId: string, name = "ask_user") {
+  return assistantRow({
+    seq,
+    parts: [toolCall({ id: callId, name, args: { question: "Q?" } })],
+  });
 }
 
-function ask(id: number, callId: string, name = "ask_user") {
-  return assistantEntry(
-    id,
-    assistantMessage({
-      content: [{ type: "toolCall", id: callId, name, arguments: { question: "Q?" } }],
-    }),
-  );
-}
-
-// CP3a-2: retype to contract rows
-describe.skip("openQuestionId", () => {
+describe("openQuestionId", () => {
   it("is the newest ask_user or ask_user_question call with no user message after it", () => {
-    expect(openQuestionId(rowsOf([userEntry(1, "go"), ask(2, "a"), ask(3, "b")]))).toBe("b");
-    expect(openQuestionId(rowsOf([ask(1, "a", "ask_user_question")]))).toBe("a");
+    expect(openQuestionId([userEntry(1, "go"), ask(2, "a"), ask(3, "b")])).toBe("b");
+    expect(openQuestionId([ask(1, "a", "ask_user_question")])).toBe("a");
   });
 
   it("is undefined once the user replied, or when nothing asked", () => {
-    expect(openQuestionId(rowsOf([ask(1, "a"), userEntry(2, "yes")]))).toBeUndefined();
-    expect(openQuestionId(rowsOf([userEntry(1, "go")]))).toBeUndefined();
+    expect(openQuestionId([ask(1, "a"), userEntry(2, "yes")])).toBeUndefined();
+    expect(openQuestionId([userEntry(1, "go")])).toBeUndefined();
   });
 });
 
-// CP3a-2: retype to contract rows
-describe.skip("questionAnswers", () => {
+describe("questionAnswers", () => {
   it("maps each answered call to the next user message's text", () => {
-    const answers = questionAnswers(
-      rowsOf([ask(1, "a"), ask(2, "b"), userEntry(3, "both"), ask(4, "c")]),
-    );
+    const answers = questionAnswers([ask(1, "a"), ask(2, "b"), userEntry(3, "both"), ask(4, "c")]);
     expect([...answers]).toEqual([
       ["a", "both"],
       ["b", "both"],
@@ -53,32 +35,16 @@ describe.skip("questionAnswers", () => {
   });
 });
 
-// CP3a-2: retype to contract rows
-describe.skip("askedArgs", () => {
-  const call = (args: ToolCallPart["arguments"]): ToolCallPart => ({
-    type: "toolCall",
-    id: "c1",
-    name: "ask_user",
-    arguments: args,
-  });
-  const result = (details: ToolResultMessage["details"]): ToolResultMessage => ({
-    role: "toolResult",
-    toolCallId: "c1",
-    toolName: "ask_user",
-    content: [{ type: "text", text: "ok" }],
-    details,
-    isError: false,
-    timestamp: 0,
-  });
+describe("askedArgs", () => {
+  const call = (args: ToolCallView["args"]): ToolCallView =>
+    toolCall({ id: "c1", name: "ask_user", args });
 
-  it("reads the legacy question from the arguments or the details", () => {
-    expect(askedArgs(call({ question: "  Which host?  " }), undefined)).toEqual({
+  it("reads the legacy question from the arguments", () => {
+    expect(askedArgs(call({ question: "  Which host?  " }))).toEqual({
       question: "Which host?",
     });
-    expect(askedArgs(call({}), result({ question: "From details?" }))).toEqual({
-      question: "From details?",
-    });
-    expect(askedArgs(call({ question: 3 }), undefined)).toBeUndefined();
+    expect(askedArgs(call({}))).toBeUndefined();
+    expect(askedArgs(call({ question: 3 }))).toBeUndefined();
   });
 
   it("reads structured questions and refuses ones the tool would refuse", () => {
@@ -92,11 +58,11 @@ describe.skip("askedArgs", () => {
         ],
       },
     ];
-    expect(askedArgs(call({ questions }), undefined)).toEqual({
+    expect(askedArgs(call({ questions }))).toEqual({
       questions: [{ ...questions[0], multiSelect: false }],
     });
     const reserved = [{ ...questions[0], options: [{ label: "Other", description: "" }] }];
-    expect(askedArgs(call({ questions: reserved }), undefined)).toBeUndefined();
+    expect(askedArgs(call({ questions: reserved }))).toBeUndefined();
   });
 });
 
