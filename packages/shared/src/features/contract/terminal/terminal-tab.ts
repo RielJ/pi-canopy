@@ -1,9 +1,21 @@
 import { z } from "zod";
-import { TerminalSessionStatusSchema, TerminalTabIdSchema } from "../../terminal/terminal-api";
-import { ProjectIdSchema } from "../../projects/project";
-import { ModelRefSchema } from "../../threads/run-settings";
 import { HarnessIdSchema } from "../harness";
-import { TsSchema } from "../keys";
+import { ProjectIdSchema, TsSchema } from "../keys";
+import { ModelRefSchema } from "../threads/thread-requests";
+
+/** Server-made tab id. Opaque to the web. */
+export const TerminalTabIdSchema = z.string().min(1);
+export type TerminalTabId = z.infer<typeof TerminalTabIdSchema>;
+
+export const TerminalSessionStatusSchema = z.enum([
+  "opening",
+  "idle",
+  "running",
+  "waiting",
+  "closed",
+  "error",
+]);
+export type TerminalSessionStatus = z.infer<typeof TerminalSessionStatusSchema>;
 
 /** Who else writes the session: another process of the harness, or another canopy server. */
 export const TerminalSessionHolderSchema = z.discriminatedUnion("by", [

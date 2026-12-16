@@ -1,13 +1,11 @@
-// CP3b-2: move schema into the contract
-import { AckResponseSchema, ProjectParamsSchema } from "../../api/endpoints";
+import { AckResponseSchema, type ContractRoute, ProjectParamsSchema } from "../route";
 import {
   SetTerminalModelRequestSchema,
   TerminalActionRequestSchema,
   TerminalCommandsResponseSchema,
   TerminalSendRequestSchema,
   TerminalTabParamsSchema,
-} from "../../terminal/terminal-api";
-import type { ContractRoute } from "../route";
+} from "./terminal-requests";
 import {
   CreateTerminalTabRequestSchema,
   ListTerminalTabsResponseSchema,
@@ -60,14 +58,14 @@ export const terminalRoutes = {
     body: TerminalActionRequestSchema,
     response: AckResponseSchema,
   },
-  /** `/` autocomplete: pi's `get_commands` for the tab's session, then the TUI built-ins. */
+  /** `/` autocomplete: the harness's commands for the tab's session, then the built-ins. */
   terminalCommands: {
     method: "GET",
     path: "/terminal/:tabId/commands",
     params: TerminalTabParamsSchema,
     response: TerminalCommandsResponseSchema,
   },
-  /** Switches the tab's model; the tab comes back with the thinking level pi clamped to it. */
+  /** Switches the tab's model; the tab comes back with the thinking level the harness clamped to it. */
   setTerminalModel: {
     method: "POST",
     path: "/terminal/:tabId/model",

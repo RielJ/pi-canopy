@@ -1,18 +1,11 @@
 import { z } from "zod";
+import { BackgroundRunBadgeSchema } from "../background-runs/background-runs";
 import { FeatureViewSchema } from "../grow/grow";
 import { TreeHarnessSchema } from "../harness";
 import { ThreadIdSchema, TreeIdSchema, TsSchema } from "../keys";
 import { GateViewSchema } from "../threads/gate";
 import { RepoSchema } from "../threads/thread-fields";
 
-/** A background run on a node: `finished` of its `total` members are done. */
-export const BackgroundRunBadgeSchema = z.object({
-  runId: z.string().min(1),
-  kind: z.string().min(1),
-  finished: z.int().min(0),
-  total: z.int().positive(),
-});
-export type BackgroundRunBadge = z.infer<typeof BackgroundRunBadgeSchema>;
 import {
   ChainViewSchema,
   ClosedTreeViewSchema,

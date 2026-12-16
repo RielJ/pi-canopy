@@ -1,13 +1,11 @@
-// CP3b-2: move schema into the contract
-import { ThreadParamsSchema } from "../../api/endpoints";
+import { type ContractRoute, ThreadParamsSchema } from "../route";
 import {
   BackgroundMemberFileResponseSchema,
   BackgroundMemberParamsSchema,
-} from "../../background-runs/background-run";
-import type { ContractRoute } from "../route";
-import { ListBackgroundRunsResponseSchema } from "./background-runs";
+  ListBackgroundRunsResponseSchema,
+} from "./background-runs";
 
-/** Background runs a pi node or a Terminal tab started, and one member's prompt or output. */
+/** Background runs a node or a Terminal tab started, and one member's prompt or output. */
 export const backgroundRunRoutes = {
   /** Oldest first. Empty for a thread that started none. */
   listBackgroundRuns: {
