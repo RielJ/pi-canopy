@@ -20,6 +20,7 @@ import type { CanopyTool } from "@/features/engine/tools/canopy-tool";
 import { createNodeMessageTools } from "@/features/journal/node-messages/node-message-tools";
 import { createChildTools, LEAD_ROLES } from "../children/propose-children-tool";
 import { createTreeEditTools } from "../children/tree-edit-tools";
+import { EDITING_ROLES } from "../editing/start-editing";
 
 /** The subagents extension's tools (`~/.pi/agent/extensions/subagents`). */
 export const SUBAGENT_TOOLS = [
@@ -50,6 +51,8 @@ export function nodeWrites(role: ThreadRole): boolean {
 export interface PiToolListOptions {
   /** The task tools (`tasks` feature); read late, since that feature is composed after this one. */
   readonly tasks: () => readonly CanopyTool[];
+  /** `start_editing`, offered to Discuss children (`EDITING_ROLES`); omit to offer none. */
+  readonly startEditing?: CanopyTool;
 }
 
 export interface PiToolList {
@@ -60,20 +63,28 @@ export interface PiToolList {
     readonly role: ThreadRole;
     readonly parentId: string | undefined;
     readonly cwd: string;
-    /** A build node's branches: its own and the one it was cut from. */
+    /**
+     * The branches of a node whose folder is its own worktree: its own and the one it was cut
+     * from. Such a node writes whatever its role, since its folder is nobody else's.
+     */
     readonly git?: { readonly baseBranch: string; readonly nodeBranch: string };
   }): NodePolicy;
 }
 
-export function createPiToolList({ tasks }: PiToolListOptions): PiToolList {
+export function createPiToolList({ tasks, startEditing }: PiToolListOptions): PiToolList {
   const messaging = createNodeMessageTools();
   const children = [...createChildTools(), ...createTreeEditTools()];
   return {
-    canopyTools: (role) => [...messaging, ...tasks(), ...(LEAD_ROLES.has(role) ? children : [])],
+    canopyTools: (role) => [
+      ...messaging,
+      ...tasks(),
+      ...(LEAD_ROLES.has(role) ? children : []),
+      ...(startEditing !== undefined && EDITING_ROLES.has(role) ? [startEditing] : []),
+    ],
     policy: ({ role, parentId, cwd, git }) =>
       NodePolicy.parse({
         root: cwd,
-        writes: nodeWrites(role),
+        writes: nodeWrites(role) || git !== undefined,
         hiddenTools: parentId === undefined ? [] : [...SUBAGENT_TOOLS],
         ...(git === undefined ? {} : { git }),
       }),

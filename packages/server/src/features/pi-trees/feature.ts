@@ -67,6 +67,7 @@ import { NodeRuntime } from "./nodes/node-runtime";
 import { queueInterruptedNote } from "./nodes/node-recovery";
 import { sqliteToolCallLog } from "./tool-call-log";
 import { piNodeTooling } from "./tools/node-tooling";
+import { createStartEditingTool, moveIfPending } from "./editing/start-editing";
 import { createPiToolList } from "./tools/tool-list";
 import { sqliteTreeStore } from "./tree-store-sqlite";
 import { TreeRows, type NodeRow, type TreeRow } from "./tree-rows";
@@ -279,7 +280,10 @@ export function createPiTreesFeature({
       engines.set(new EngineSwitch(store, trees, now));
       registerEngineRoutes(api, engines.get);
       let nodeViews: PiNodeViews | undefined;
-      const toolList = createPiToolList({ tasks: taskTools });
+      const toolList = createPiToolList({
+        tasks: taskTools,
+        startEditing: createStartEditingTool({ rows: trees, dataDir: paths.dataDir }),
+      });
       const toolRouter = late<ToolRouter>("pi tool router");
       const treeStore = sqliteTreeStore({ store, rows: trees, now });
       // Pi build children land on branches no thread tree builds on, so their locks are their own.
@@ -322,26 +326,8 @@ export function createPiTreesFeature({
           nodeViews?.onEvent(nodeId, event);
         },
         onOpen: (nodeId) => nodeViews?.onOpen(nodeId),
-        // A child whose run ended and that waits on nothing is done; the next wave starts.
         onIdle: (nodeId) => {
-          settleWhenQuiet({
-            store: treeStore,
-            nodeId,
-            hasPendingDelivery: (id) => outbox.peek()?.hasPending(id) ?? false,
-            land: (id) => {
-              const parentId = trees.node(id)?.parentId;
-              const parentCwd = parentId === undefined ? undefined : trees.node(parentId)?.cwd;
-              return landAndNotify({
-                store: treeStore,
-                nodeId: id,
-                locks: landingLocks,
-                ...(parentCwd === undefined ? {} : { parentCwd }),
-                now,
-                onFailure: (failure) =>
-                  log.error({ failure, nodeId: id }, "landing a pi child failed"),
-              });
-            },
-          }).catch((err: unknown) => log.error({ err, nodeId }, "settling a pi child failed"));
+          void settle(nodeId);
         },
         // The host died mid-run: the next host repairs the file; this note resumes the node.
         onCrashed: (nodeId) => {
@@ -349,6 +335,40 @@ export function createPiTreesFeature({
           queueInterruptedNote({ store, nodeId, at: now() });
         },
       });
+      // A child whose run ended and that waits on nothing is done; the next wave starts. A Discuss
+      // child that asked to edit moves into its worktree first and runs on.
+      async function settle(nodeId: string): Promise<void> {
+        const moved = await moveIfPending({
+          nodeId,
+          rows: trees,
+          docs: treeStore,
+          store,
+          close: (id) => runtime.close(id),
+          now,
+        }).catch((err: unknown) => {
+          log.error({ err, nodeId }, "moving a pi node into its worktree failed");
+          return true;
+        });
+        if (moved) return;
+        await settleWhenQuiet({
+          store: treeStore,
+          nodeId,
+          hasPendingDelivery: (id) => outbox.peek()?.hasPending(id) ?? false,
+          land: (id) => {
+            const parentId = trees.node(id)?.parentId;
+            const parentCwd = parentId === undefined ? undefined : trees.node(parentId)?.cwd;
+            return landAndNotify({
+              store: treeStore,
+              nodeId: id,
+              locks: landingLocks,
+              ...(parentCwd === undefined ? {} : { parentCwd }),
+              now,
+              onFailure: (failure) =>
+                log.error({ failure, nodeId: id }, "landing a pi child failed"),
+            });
+          },
+        }).catch((err: unknown) => log.error({ err, nodeId }, "settling a pi child failed"));
+      }
       nodes.set(runtime);
       const builtViews = new PiNodeViews({
         rows: trees,

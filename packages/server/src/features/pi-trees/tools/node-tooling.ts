@@ -30,8 +30,10 @@ export function piNodeTooling({
       const node = await docs.node(row.id);
       const git =
         node === undefined ? undefined : await docs.read(PiGitDocs, gitKey(node.treeId, row.id));
+      // A Discuss child that moved into its own worktree (`start_editing`) has one; before the
+      // move its doc names a folder it is not in yet, and its folder is still its parent's.
       const branches =
-        git?.worktree === undefined
+        git?.worktree === undefined || git.worktree.path !== row.cwd
           ? undefined
           : { baseBranch: git.worktree.base, nodeBranch: git.branch };
       return list.policy({

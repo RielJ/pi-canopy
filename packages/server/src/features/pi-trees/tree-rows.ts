@@ -173,6 +173,23 @@ export class TreeRows {
     });
   }
 
+  /**
+   * A node moves into another folder (`start_editing`). Its next open forks `from` (its session so
+   * far) into the new folder under the same pi session id, like a forked node's first open.
+   * Call it only while the node's session is closed.
+   */
+  moveSession(id: string, move: { cwd: string; from: string }): void {
+    this.store.transaction((tx) => {
+      const result = tx.db
+        .prepare(
+          `UPDATE nodes SET cwd = ?, fork_from = ?, fork_leaf = NULL, session_file = NULL,
+             host_id = NULL WHERE id = ?`,
+        )
+        .run(move.cwd, move.from, id);
+      if (result.changes > 0) tx.changed({ table: "nodes", key: id, op: "update" });
+    });
+  }
+
   /** A move or rename, inside the caller's transaction; the tree store checks the move first. */
   updateNode(
     tx: StoreTx,

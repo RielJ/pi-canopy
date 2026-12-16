@@ -71,6 +71,25 @@ export async function prepareNodeFolder({
     return parent.cwd;
   }
 
+  const path = await cutNodeWorktree({ row, treeId, from: parentGit, store, dataDir, ensure });
+  rows.setCwd(row.id, path);
+  return path;
+}
+
+/**
+ * Cuts the node its own worktree on its own branch from `from`'s branch, with the branches of the
+ * done siblings it depends on merged in, and records it as the node's `pi.git` doc. Idempotent:
+ * a second call finds the worktree. Throws when git fails or a dependency conflicts.
+ */
+export async function cutNodeWorktree(input: {
+  readonly row: Pick<NodeRow, "id" | "title">;
+  readonly treeId: string;
+  readonly from: PiNodeGit;
+  readonly store: TreeStore;
+  readonly dataDir: string;
+  readonly ensure?: (input: EnsureWorktreeInput) => Promise<EnsureWorktreeResult>;
+}): Promise<string> {
+  const { row, treeId, from, store, dataDir, ensure = ensureWorktree } = input;
   const location = buildLocation({ dataDir, rootId: treeId, threadId: row.id, title: row.title });
   if (location.kind === "invalid") throw new Error(location.message);
   const child = await store.read(PiChildDocs, childKey(treeId, row.id));
@@ -82,10 +101,10 @@ export async function prepareNodeFolder({
     if (depGit?.worktree !== undefined) dependencies.push(depGit.branch);
   }
   const result = await ensure({
-    repoPath: parentGit.repoPath,
+    repoPath: from.repoPath,
     path: location.path,
     branch: location.branch,
-    base: parentGit.branch,
+    base: from.branch,
     dependencies,
   });
   if (result.kind === "failed") throw new Error(`worktree for ${row.id}: ${result.message}`);
@@ -96,12 +115,11 @@ export async function prepareNodeFolder({
   }
   await store.transact((tx) =>
     tx.put(PiGitDocs, gitKey(treeId, row.id), {
-      repoPath: parentGit.repoPath,
+      repoPath: from.repoPath,
       branch: result.branch,
-      worktree: { path: result.path, base: parentGit.branch, startSha: result.startSha },
+      worktree: { path: result.path, base: from.branch, startSha: result.startSha },
     }),
   );
-  rows.setCwd(row.id, result.path);
   return result.path;
 }
 
@@ -116,7 +134,7 @@ async function restoreWorktree(input: {
   readonly ensure: (input: EnsureWorktreeInput) => Promise<EnsureWorktreeResult>;
 }): Promise<void> {
   const { row, cwd, store, ensure } = input;
-  if (!OWN_WORKTREE_ROLES.has(row.role) || existsSync(cwd)) return;
+  if (existsSync(cwd)) return;
   const record = await store.node(row.id);
   if (record === undefined) return;
   const git = await store.read(PiGitDocs, gitKey(record.treeId, row.id));
@@ -135,7 +153,7 @@ async function restoreWorktree(input: {
 }
 
 /** The git of `nodeId` or of its nearest ancestor that has one. */
-async function nearestGit(
+export async function nearestGit(
   store: TreeStore,
   treeId: string,
   nodeId: string,

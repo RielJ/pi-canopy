@@ -12,6 +12,7 @@ import type { NodeRecord, TreeReader } from "@/features/engine/ports/tree-store"
 import { JournalDocs } from "@/features/journal/node-messages/node-message-docs";
 import { childKey, PiChildDocs, type PiChild } from "../children/children";
 import { LEAD_ROLES } from "../children/propose-children-tool";
+import { EDITING_ROLES } from "../editing/start-editing";
 import { piChildOwns } from "../owns/pi-owns";
 import { nodeWrites } from "../tools/tool-list";
 import { gitKey, PiGitDocs, type PiNodeGit } from "../worktrees/node-git";
@@ -56,12 +57,15 @@ function roleLine(input: NodePromptInput): string {
     return `a sub-head below ${named(parent)}. You lead the nodes below you and report to your parent`;
   }
   if (!nodeWrites(node.role)) {
-    return `a discuss node below ${named(parent)}. You read and answer; you change no files`;
+    return input.git?.worktree === undefined
+      ? `a discuss node below ${named(parent)}. You read and answer`
+      : `a discuss node below ${named(parent)}, editing in a worktree of your own`;
   }
   return `a build node below ${named(parent)}`;
 }
 
-function workspaceLine({ node, cwd, git }: NodePromptInput): string {
+function workspaceLine(input: NodePromptInput): string {
+  const { node, cwd, git } = input;
   if (git?.worktree !== undefined) {
     const { path, base, startSha } = git.worktree;
     return (
@@ -79,7 +83,10 @@ function workspaceLine({ node, cwd, git }: NodePromptInput): string {
         (git.mergeInto === undefined ? "" : ` The user merges it into ${git.mergeInto}.`);
   const writes = nodeWrites(node.role)
     ? ""
-    : " Your tools only read here: writes and edits are refused.";
+    : " Your tools only read here: writes and edits are refused." +
+      (EDITING_ROLES.has(node.role) && input.parent !== undefined
+        ? " To change files, call start_editing first: it gives you a worktree of your own."
+        : "");
   return `${where ?? "Workspace: your parent's folder."}${writes}`;
 }
 
@@ -178,7 +185,10 @@ export async function readNodePrompt(
   const head = byId.get(me.treeId);
   const parent = me.parentId === undefined ? undefined : byId.get(me.parentId);
   const child: PiChild | undefined = await reader.read(PiChildDocs, childKey(me.treeId, me.id));
-  const git = await reader.read(PiGitDocs, gitKey(me.treeId, me.id));
+  // A worktree the node has not moved into yet (`start_editing`) is not its workspace: the move
+  // happens between turns, and the text changes with it.
+  const ownGit = await reader.read(PiGitDocs, gitKey(me.treeId, me.id));
+  const git = ownGit?.worktree !== undefined && ownGit.worktree.path !== cwd ? undefined : ownGit;
   const depIds = child?.dependsOn ?? [];
   const reports =
     depIds.length === 0
