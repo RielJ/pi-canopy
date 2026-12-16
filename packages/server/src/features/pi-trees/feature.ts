@@ -35,6 +35,7 @@ import {
   PiClosedDocs,
   type PiTreeClose,
 } from "./close/pi-tree-close";
+import { registerEngineRoutes } from "./engine-routes";
 import { EngineSwitch } from "./engine-switch";
 import {
   createPiGraft,
@@ -225,7 +226,7 @@ export function createPiTreesFeature({
           now,
         }).head.id,
     }),
-    routes({ harness, paths, log }) {
+    routes({ api, harness, paths, log }) {
       const store = engine.store();
       const trees = new TreeRows(store, {
         legacyMaxTreeId: () => legacyMaxTreeId(threads.projection().threads()),
@@ -233,6 +234,7 @@ export function createPiTreesFeature({
       });
       rows.set(trees);
       engines.set(new EngineSwitch(store, trees, now));
+      registerEngineRoutes(api, engines.get);
       let nodeViews: PiNodeViews | undefined;
       const toolList = createPiToolList({ tasks: taskTools });
       const toolRouter = late<ToolRouter>("pi tool router");

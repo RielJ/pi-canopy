@@ -1,5 +1,7 @@
 import { apiRequest } from "@/lib/api/client";
 import type { DenyEntry, EngineStatus, HostClass } from "@pi-canopy/shared/engine/engine-status";
+import type { NewTreeEngine } from "@pi-canopy/shared/engine/tree-engine";
+import type { ProjectEngineResponse } from "@pi-canopy/shared/api/endpoints";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export const engineStatusKey = ["engine-status"] as const;
@@ -12,6 +14,27 @@ export function useEngineStatus() {
     queryKey: engineStatusKey,
     queryFn: ({ signal }) => apiRequest("engineStatus", { signal }),
     refetchInterval: REFRESH_MS,
+  });
+}
+
+export const projectEngineKey = (projectId: string) => ["project-engine", projectId] as const;
+
+/** The engine the project's next trees run on. */
+export function useProjectEngine(projectId: string) {
+  return useQuery({
+    queryKey: projectEngineKey(projectId),
+    queryFn: ({ signal }) => apiRequest("getProjectEngine", { params: { id: projectId }, signal }),
+  });
+}
+
+/** Changes it; trees that exist keep theirs. */
+export function usePutProjectEngine(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (engine: NewTreeEngine) =>
+      apiRequest("putProjectEngine", { params: { id: projectId }, body: { engine } }),
+    onSuccess: (response: ProjectEngineResponse) =>
+      queryClient.setQueryData(projectEngineKey(projectId), response),
   });
 }
 

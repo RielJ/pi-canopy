@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ThreadModeSchema } from "../threads/thread-fields";
 import { EngineStatusSchema, SetDenyListRequestSchema } from "../engine/engine-status";
+import { NewTreeEngineSchema } from "../engine/tree-engine";
 import { CloseOutcomeSchema, MAX_CLOSE_REASON_LENGTH } from "../threads/thread-doc";
 import { ImageAttachmentSchema, MAX_IMAGES_PER_MESSAGE } from "./image-attachment";
 import { RequestIdSchema } from "./request-id";
@@ -325,6 +326,17 @@ export const PutProjectSettingsRequestSchema = z.object({
   settings: ProjectSettingsSchema,
 });
 export type PutProjectSettingsRequest = z.infer<typeof PutProjectSettingsRequestSchema>;
+
+/** GET and PUT /projects/:id/engine: the engine the project's next trees run on (S41). */
+export const ProjectEngineResponseSchema = z.object({ engine: NewTreeEngineSchema });
+export type ProjectEngineResponse = z.infer<typeof ProjectEngineResponseSchema>;
+
+/** PUT /projects/:id/engine. Trees that exist keep their engine. */
+export const PutProjectEngineRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  engine: NewTreeEngineSchema,
+});
+export type PutProjectEngineRequest = z.infer<typeof PutProjectEngineRequestSchema>;
 
 /** Repo-local pi-check overrides. Missing fields inherit global pi-check rules. */
 export const PiCheckProjectConfigSchema = z.object({
@@ -1590,6 +1602,21 @@ export const apiRoutes = {
     params: ProjectParamsSchema,
     body: PutProjectSettingsRequestSchema,
     response: ProjectSettingsResponseSchema,
+  },
+  getProjectEngine: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects/:id/engine",
+    params: ProjectParamsSchema,
+    response: ProjectEngineResponseSchema,
+  },
+  putProjectEngine: {
+    milestone: "later",
+    method: "PUT",
+    path: "/projects/:id/engine",
+    params: ProjectParamsSchema,
+    body: PutProjectEngineRequestSchema,
+    response: ProjectEngineResponseSchema,
   },
   getProjectCheckConfig: {
     milestone: "later",

@@ -178,3 +178,12 @@ export function BranchChip({ className }: { className?: string }) {
     </Badge>
   );
 }
+
+/** On a tree that runs on pi rather than Pi Durable (option1-rewrite.md S41). */
+export function PiEngineChip({ className }: { className?: string }) {
+  return (
+    <Badge variant="outline" className={className} title="Runs on pi">
+      pi
+    </Badge>
+  );
+}

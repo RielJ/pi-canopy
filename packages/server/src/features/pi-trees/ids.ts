@@ -5,14 +5,12 @@
  */
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { PI_NODE_ID_PATTERN } from "@pi-canopy/shared/engine/tree-engine";
 import { z } from "zod";
 
 export const PI_NODE_PREFIX = "pt_";
 
-export const PiNodeIdSchema = z
-  .string()
-  .regex(/^pt_[0-9a-f-]{36}$/)
-  .brand<"PiNodeId">();
+export const PiNodeIdSchema = z.string().regex(PI_NODE_ID_PATTERN).brand<"PiNodeId">();
 export type PiNodeId = z.infer<typeof PiNodeIdSchema>;
 
 /** True for a pi-engine node's id; false for a Durable thread id or a Terminal tab. */

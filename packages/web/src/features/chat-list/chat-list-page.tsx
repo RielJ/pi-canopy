@@ -31,7 +31,8 @@ import { OUTCOME_LABEL } from "@/features/tree-close/close-tree";
 import { OutcomeChip } from "@/features/tree-close/outcome-chip";
 import { useReopenTreeAction } from "@/features/tree-close/queries";
 import { SearchField } from "@/features/threads/search-field";
-import { BranchChip, ThreadStatusChip } from "@/features/threads/status-chip";
+import { BranchChip, PiEngineChip, ThreadStatusChip } from "@/features/threads/status-chip";
+import { runsOnPi } from "@pi-canopy/shared/engine/tree-engine";
 import { MetaLine, ThreadRowLayout, type MetaPart } from "@/features/threads/thread-row";
 import {
   branchProgress,
@@ -194,9 +195,11 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
                   badge={
                     row.kind !== "head" ? (
                       <BranchChip />
-                    ) : closed === undefined ? undefined : (
+                    ) : closed !== undefined ? (
                       <OutcomeChip closed={closed} />
-                    )
+                    ) : runsOnPi(row.id) ? (
+                      <PiEngineChip />
+                    ) : undefined
                   }
                   meta={<MetaLine parts={metaParts(meta)} />}
                   status={<ThreadStatusChip status={row.status} className="whitespace-nowrap" />}

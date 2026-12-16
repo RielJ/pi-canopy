@@ -1,4 +1,5 @@
 import type { PiCheckProjectConfig } from "@pi-canopy/shared/api/endpoints";
+import { DEFAULT_NEW_TREE_ENGINE, type NewTreeEngine } from "@pi-canopy/shared/engine/tree-engine";
 import type { ExtensionView } from "@pi-canopy/shared/extensions/extension-view";
 import type { FsEntry } from "@pi-canopy/shared/projects/fs-entry";
 import type { LiveThreadRef, Project, ProjectView } from "@pi-canopy/shared/projects/project";
@@ -29,6 +30,8 @@ export interface SettingsMockState {
   projects: ProjectView[];
   projectSettings: Map<string, ProjectSettings>;
   projectCheckConfigs: Map<string, PiCheckProjectConfig>;
+  /** The engine each project's new trees run on (S41); a project not here is on Durable. */
+  projectEngines: Map<string, NewTreeEngine>;
   global: GlobalSettings;
   /** Absolute folder paths under the browse roots. Parents are implied by the paths. */
   folders: Map<string, MockFolder>;
@@ -104,6 +107,7 @@ export function createSettingsMockState(now: number = Date.now()): SettingsMockS
     projects: records.map((project) => projectView(folders, project)),
     projectSettings,
     projectCheckConfigs: new Map(records.map((project) => [project.id, {}])),
+    projectEngines: new Map(),
     global: GlobalSettingsSchema.parse({}),
     folders,
     liveThreads,
@@ -383,6 +387,19 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
         aborted: live.filter((thread) => thread.reason !== "queued").map((thread) => thread.id),
         dequeued: live.filter((thread) => thread.reason === "queued").map((thread) => thread.id),
       };
+    }),
+
+    mockRoute("getProjectEngine", ({ params }) => {
+      const project = findProject(state, params.id);
+      if (project === undefined) return noSuchProject();
+      return { engine: state.projectEngines.get(project.id) ?? DEFAULT_NEW_TREE_ENGINE };
+    }),
+
+    mockRoute("putProjectEngine", ({ body, params }) => {
+      const project = findProject(state, params.id);
+      if (project === undefined) return noSuchProject();
+      state.projectEngines.set(project.id, body.engine);
+      return { engine: body.engine };
     }),
 
     mockRoute("getProjectSettings", ({ params }) => {
