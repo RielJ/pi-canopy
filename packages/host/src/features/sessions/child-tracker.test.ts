@@ -42,10 +42,16 @@ function backgroundTools(fakePi: string, sessionFile: string): ExtensionFactory 
           stdio: "ignore",
         });
         child.once("close", () => {
-          pi.sendMessage(
-            { customType: "bg_result", content: "the plan", display: true },
-            { triggerTurn: true, deliverAs: "followUp" },
-          );
+          // A test that closes the session first leaves this pi stale, and sendMessage throws
+          // out of the listener as an unhandled error in whatever file runs next.
+          try {
+            pi.sendMessage(
+              { customType: "bg_result", content: "the plan", display: true },
+              { triggerTurn: true, deliverAs: "followUp" },
+            );
+          } catch (error) {
+            if (!(error instanceof Error && /stale/.test(error.message))) throw error;
+          }
         });
         return { content: [{ type: "text", text: "started" }], details: undefined };
       },
