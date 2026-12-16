@@ -1126,6 +1126,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
             state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
         });
       },
+      pushCards: (message) =>
+        state.sockets.filter((s) => s.subscribed.has(message.id)).forEach((s) => s.send(message)),
     }),
     // The update swaps the release `/api/status` reports, as the restarted server would.
     ...updateHandlers({

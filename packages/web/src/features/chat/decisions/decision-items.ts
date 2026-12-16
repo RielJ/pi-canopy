@@ -1,17 +1,17 @@
 /**
  * Decision mode (option1-rewrite.md, "Decision mode", slice 42c): what a thread's agent waits on,
  * as one list the stepper walks. Three sources block the agent: the node's ask to another node,
- * its tool calls waiting for approval, and a pi node's extension dialogs (the `canopy.cards` doc).
- * Pure functions; the stepper and the markers draw what these return.
+ * its tool calls waiting for approval, and the thread's answerable cards (`state.cards`: prompts
+ * and approvals). Pure functions; the stepper and the markers draw what these return.
  */
-import type { Card } from "@pi-canopy/shared/engine/cards";
+import type { AnswerableCard } from "@pi-canopy/shared/contract/cards/cards";
 import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 
 export type DecisionItem =
   | { kind: "ask"; key: string; ask: OpenAskView }
   | { kind: "approval"; key: string; approval: PendingApproval }
-  | { kind: "card"; key: string; card: Card };
+  | { kind: "card"; key: string; card: AnswerableCard };
 
 /** Oldest source first: the ask, then approvals by task, then dialogs by card id. */
 export function decisionItems({
@@ -21,7 +21,7 @@ export function decisionItems({
 }: {
   ask: OpenAskView | undefined;
   approvals: readonly PendingApproval[] | undefined;
-  cards: readonly Card[];
+  cards: readonly AnswerableCard[];
 }): DecisionItem[] {
   return [
     ...(ask === undefined ? [] : [{ kind: "ask" as const, key: `ask:${ask.askId}`, ask }]),
@@ -66,13 +66,12 @@ export function receiptOf(item: DecisionItem, outcome: Outcome, at: string): Rec
       return { key: item.key, text: `${word} ${item.approval.tool}`, quote, at };
     }
     case "card": {
-      const prompt = item.card.prompt;
-      if (prompt.kind === "approval") {
-        const { quote } = toolMarker(prompt.request);
-        return { key: item.key, text: `${word} ${prompt.request.tool}`, quote, at };
+      const { card } = item;
+      if (card.kind === "approval") {
+        const { quote } = toolMarker(card);
+        return { key: item.key, text: `${word} ${card.tool}`, quote, at };
       }
-      const title = prompt.kind === "ask_user" ? "a question" : clip(prompt.title);
-      return { key: item.key, text: `${word} ${title}`, at };
+      return { key: item.key, text: `${word} ${clip(card.prompt.title)}`, at };
     }
     default: {
       const exhaustive: never = item;
@@ -126,13 +125,10 @@ function toolMarker({ tool, argv, detail }: Pick<PendingApproval, "tool" | "argv
     : { text: `Wants to ${verb}`, quote: clip(subject) };
 }
 
-function cardMarker(card: Card): { text: string; quote?: string } {
+function cardMarker(card: AnswerableCard): { text: string; quote?: string } {
+  if (card.kind === "approval") return toolMarker(card);
   const prompt = card.prompt;
   switch (prompt.kind) {
-    case "approval":
-      return toolMarker(prompt.request);
-    case "ask_user":
-      return { text: "Asked a question" };
     case "select":
     case "confirm":
     case "input":

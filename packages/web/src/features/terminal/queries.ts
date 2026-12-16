@@ -1,5 +1,5 @@
 import { apiRequest } from "@/lib/api/client";
-import type { AnswerCardRequest, CardId } from "@pi-canopy/shared/engine/cards";
+import type { CardAnswer, CardId } from "@pi-canopy/shared/contract/cards/cards";
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/run-settings";
 import type { TerminalTab } from "@pi-canopy/shared/terminal/terminal-api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -125,7 +125,7 @@ export function useCompactTerminal(tabId: string) {
 export function useAnswerCard(cardId: CardId) {
   return useMutation({
     mutationKey: ["answerCard", cardId],
-    mutationFn: (answer: AnswerCardRequest["answer"]) =>
+    mutationFn: (answer: CardAnswer) =>
       apiRequest("answerCard", { params: { cardId }, body: { answer } }),
   });
 }

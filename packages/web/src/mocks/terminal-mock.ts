@@ -1,3 +1,5 @@
+import type { AnswerableCard } from "@pi-canopy/shared/contract/cards/cards";
+import type { ThreadCardsMessage } from "@pi-canopy/shared/contract/sync/sync";
 import type { Card, CardAnswer } from "@pi-canopy/shared/engine/cards";
 import type {
   TerminalCommand,
@@ -17,19 +19,12 @@ import { threadView, type ThreadView } from "./thread-fixtures";
 export type TerminalMockOptions = {
   /** Open Terminal tabs; each gets an empty transcript unless `threadViews` has one. */
   terminalTabs?: TerminalTab[];
-  /**
-   * Open cards of the tabs, served by `listProjectCards` and answered by `answerCard`. They do not
-   * show in a tab's snapshot until CP3b gives the thread a card message for them.
-   */
-  terminalCards?: Card[];
   /** The project's past sessions; History lists them for every project. */
   terminalHistory?: TerminalHistoryEntry[];
 };
 
 export type TerminalMockState = {
   terminalTabs: TerminalTab[];
-  /** Every card, open or answered. */
-  terminalCards: Card[];
   terminalHistory: TerminalHistoryEntry[];
   /** Every valid `POST /api/terminal/:tabId/send`, in order. */
   terminalSends: (TerminalSendRequest & { tabId: string })[];
@@ -41,10 +36,46 @@ export type TerminalMockState = {
   cardAnswers: { cardId: number; answer: CardAnswer }[];
 };
 
+/**
+ * The engine `Card` the old `answerCard` response carries, rebuilt from a contract card. CP3b-3
+ * moves the web to the contract route, whose response is `{ answer, delivery }`; this then goes.
+ */
+function oldCardOf({
+  card,
+  threadId,
+  tabs,
+  answer,
+}: {
+  card: AnswerableCard;
+  threadId: string;
+  tabs: readonly TerminalTab[];
+  answer: CardAnswer;
+}): Card {
+  const tab = tabs.find((open) => terminalThreadId(open.id) === threadId);
+  const owner: Card["owner"] =
+    tab === undefined
+      ? { type: "node", treeId: threadId, nodeId: threadId }
+      : { type: "terminal", projectId: tab.projectId, tabId: tab.id };
+  const status: Card["status"] = { state: "answered", answer, answeredAt: Date.now() };
+  const id = Number(card.id);
+  if (card.kind === "approval") {
+    const { callId, tool, reason, detail, argv } = card;
+    const request = { callId, tool, reason, detail, ...(argv === undefined ? {} : { argv }) };
+    return {
+      id,
+      owner,
+      source: "canopy",
+      prompt: { kind: "approval", request },
+      status,
+      createdAt: 0,
+    };
+  }
+  return { id, owner, source: "extension", prompt: card.prompt, status, createdAt: card.createdAt };
+}
+
 export function terminalMockState(options: TerminalMockOptions): TerminalMockState {
   return {
     terminalTabs: structuredClone(options.terminalTabs ?? []),
-    terminalCards: structuredClone(options.terminalCards ?? []),
     terminalHistory: structuredClone(options.terminalHistory ?? []),
     terminalSends: [],
     terminalAborts: [],
@@ -124,12 +155,15 @@ export function terminalHandlers({
   views,
   wait,
   reply,
+  pushCards,
 }: {
   state: TerminalMockState;
   views: Record<string, ThreadView>;
   wait: () => Promise<void>;
   /** Streams the mock reply to the thread id's subscribers. */
   reply: (threadId: string, message: Pick<TerminalSendRequest, "text" | "images">) => void;
+  /** Sends a `thread.cards` to the thread's subscribers. */
+  pushCards: (message: ThreadCardsMessage) => void;
 }) {
   const find = (tabId: string) => state.terminalTabs.find((tab) => tab.id === tabId);
   const missing = () => mockError({ status: 404, code: "not_found", message: "No such tab." });
@@ -234,33 +268,24 @@ export function terminalHandlers({
       state.terminalTabs = state.terminalTabs.filter((tab) => tab.id !== params.tabId);
       return { ok: true };
     }),
-    mockRoute("listProjectCards", async ({ params }) => {
-      await wait();
-      return {
-        cards: state.terminalCards.filter(
-          (card) =>
-            card.owner.type === "terminal" &&
-            card.owner.projectId === params.id &&
-            card.status.state === "open",
-        ),
-      };
-    }),
+    // A card is open while a thread view (`threadView({ cards })`) carries it; answering drops it.
     mockRoute("answerCard", async ({ params, body }) => {
       await wait();
-      const index = state.terminalCards.findIndex((card) => card.id === params.cardId);
-      const card = state.terminalCards[index];
-      if (card === undefined) {
+      const found = Object.entries(views).flatMap(([threadId, view]) =>
+        view.cards.flatMap((card) =>
+          (card.kind === "prompt" || card.kind === "approval") && card.id === String(params.cardId)
+            ? [{ threadId, view, card }]
+            : [],
+        ),
+      )[0];
+      if (found === undefined) {
         return mockError({ status: 404, code: "not_found", message: "No such card." });
       }
-      if (card.status.state === "withdrawn") {
-        return mockError({ status: 409, code: "conflict", message: "The card was withdrawn." });
-      }
-      state.cardAnswers.push({ cardId: card.id, answer: body.answer });
-      const answered: Card = {
-        ...card,
-        status: { state: "answered", answer: body.answer, answeredAt: Date.now() },
-      };
-      state.terminalCards[index] = answered;
+      const { threadId, view, card } = found;
+      state.cardAnswers.push({ cardId: params.cardId, answer: body.answer });
+      views[threadId] = { ...view, cards: view.cards.filter((open) => open.key !== card.key) };
+      pushCards({ type: "thread.cards", id: threadId, upsert: [], remove: [card.key] });
+      const answered = oldCardOf({ card, threadId, tabs: state.terminalTabs, answer: body.answer });
       return { card: answered, deliveredLive: true };
     }),
   ];

@@ -145,33 +145,35 @@ describe("Terminal page", () => {
     expect(textbox).toHaveValue("");
   });
 
-  // CP3b: terminal-page.tsx reads no cards until they arrive as `state.cards` (`cardsOf(undefined)`).
-  // oxlint-disable-next-line vitest/no-disabled-tests -- CP3b
-  it.skip("puts waiting cards in place of the composer, one at a time", async () => {
-    const owner = { type: "terminal", projectId: MOCK_PROJECT_ID, tabId: TAB.id } as const;
+  it("puts waiting cards in place of the composer, one at a time", async () => {
     const app = renderApp({
       path: inProject(`/terminal/${TAB.id}`),
       api: {
         signedIn: true,
         terminalTabs: [TAB],
-        terminalCards: [
-          {
-            id: 1,
-            owner,
-            source: "extension",
-            prompt: { kind: "select", title: "Which plan?", options: ["Plan A", "Plan B"] },
-            status: { state: "open" },
-            createdAt: 1,
-          },
-          {
-            id: 2,
-            owner,
-            source: "extension",
-            prompt: { kind: "confirm", title: "Push the branch?", message: "" },
-            status: { state: "open" },
-            createdAt: 2,
-          },
-        ],
+        threadViews: {
+          [terminalThreadId(TAB.id)]: threadView({
+            entries: [],
+            cards: [
+              {
+                kind: "prompt",
+                key: "card:1",
+                id: "1",
+                origin: "harness",
+                prompt: { kind: "select", title: "Which plan?", options: ["Plan A", "Plan B"] },
+                createdAt: 1,
+              },
+              {
+                kind: "prompt",
+                key: "card:2",
+                id: "2",
+                origin: "harness",
+                prompt: { kind: "confirm", title: "Push the branch?", message: "" },
+                createdAt: 2,
+              },
+            ],
+          }),
+        },
       },
     });
     server = app.server;

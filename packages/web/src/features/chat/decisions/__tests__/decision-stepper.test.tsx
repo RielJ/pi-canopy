@@ -1,7 +1,7 @@
 import { inProject, renderApp } from "@/app/render-app";
 import { sampleData } from "@/mocks/fixtures";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { Card } from "@pi-canopy/shared/engine/cards";
+import type { PromptCard } from "@pi-canopy/shared/contract/cards/cards";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,24 +15,22 @@ afterEach(() => {
 });
 
 const THREAD = "pt_00000000-0000-0000-0000-000000000002";
-const owner = { type: "node", treeId: "root-1", nodeId: THREAD } as const;
-const confirm: Card = {
-  id: 5,
-  owner,
-  source: "extension",
+const confirm: PromptCard = {
+  kind: "prompt",
+  key: "card:5",
+  id: "5",
+  origin: "harness",
   prompt: { kind: "confirm", title: "Push the branch?", message: "" },
-  status: { state: "open" },
   createdAt: 1,
 };
 
-function openThread(cards: readonly Card[]) {
+function openThread(cards: readonly PromptCard[]) {
   const app = renderApp({
     path: `/r/root-1/t/${THREAD}`,
     api: {
       signedIn: true,
-      // The mock answers cards from this list, whoever owns them.
-      terminalCards: [...cards],
-      threadViews: { [THREAD]: threadView({ entries: [userEntry(1, "ship it")] }) },
+      // The snapshot carries the cards; the mock answers any card a thread view holds.
+      threadViews: { [THREAD]: threadView({ entries: [userEntry(1, "ship it")], cards }) },
     },
   });
   server = app.server;
@@ -40,10 +38,7 @@ function openThread(cards: readonly Card[]) {
 }
 
 describe("a pi node's dialog cards", () => {
-  // CP3b: the stepper reads `state.cards` (contract DecisionCards), which a pi node's dialogs do
-  // not reach yet (`cardsOf(undefined)` in decision-stepper.tsx), so no card shows.
-  // oxlint-disable-next-line vitest/no-disabled-tests -- CP3b
-  it.skip("replace the composer and send the answer", async () => {
+  it("replace the composer and send the answer", async () => {
     const app = openThread([confirm]);
     const user = userEvent.setup();
     const stepper = await screen.findByRole("region", { name: "Agent is waiting" });
@@ -56,6 +51,8 @@ describe("a pi node's dialog cards", () => {
         { cardId: 5, answer: { kind: "confirm", value: true } },
       ]),
     );
+    // The answered card leaves and the composer comes back.
+    await screen.findByRole("textbox", { name: "Message text" });
   });
 
   it("leave the composer alone when the node waits on nothing", async () => {

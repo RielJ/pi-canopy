@@ -1,10 +1,18 @@
 import { z } from "zod";
-import { AskKindSchema } from "../../journal/journal";
 import { KeySchema, TsSchema } from "../keys";
+
+/** Who an ask is about, set by the asker. `product`, `secret` and `permission` go to the user. */
+export const ASK_KINDS = ["brief", "code", "product", "secret", "permission"] as const;
+export const AskKindSchema = z.enum(ASK_KINDS);
+export type AskKind = z.infer<typeof AskKindSchema>;
 
 export const GRANTS = ["15m", "untilDone"] as const;
 export const GrantSchema = z.enum(GRANTS);
 export type Grant = z.infer<typeof GrantSchema>;
+
+/** The id of a card the user answers through `answerCard`. The web never parses it. */
+export const CardIdSchema = z.string().min(1);
+export type CardId = z.infer<typeof CardIdSchema>;
 
 /** An agent's question to you, with options and free text. */
 export const AskCardSchema = z.object({
@@ -22,26 +30,53 @@ export type AskCard = z.infer<typeof AskCardSchema>;
 export const ApprovalCardSchema = z.object({
   kind: z.literal("approval"),
   key: KeySchema,
-  id: z.string().min(1),
+  id: CardIdSchema,
   callId: z.string().min(1),
   tool: z.string().min(1),
+  /** Why the guard asks, for the user. */
   reason: z.string(),
+  /** The command or path the call acts on. */
   detail: z.string(),
+  /** A `run` call's argv, so the user can save it to the project's allowlist. */
   argv: z.array(z.string()).optional(),
+  /** The grants the user may pick on approve; empty for a one-off step. */
   grants: z.array(GrantSchema),
 });
 export type ApprovalCard = z.infer<typeof ApprovalCardSchema>;
 
-/** A select or input prompt from an extension or from canopy. */
+/** The most characters a prompt's title or message carries. */
+export const CARD_TEXT_MAX = 4_000;
+/** The most options a `select` prompt carries. */
+export const CARD_MAX_OPTIONS = 100;
+
+const CardText = z.string().max(CARD_TEXT_MAX);
+
+/**
+ * What a prompt card asks. A harness's own dialogs and asks arrive in these shapes, so every
+ * harness draws the same card (pi-kit NY-1a).
+ */
+export const CardPromptSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("select"),
+    title: CardText,
+    options: z.array(CardText).min(1).max(CARD_MAX_OPTIONS),
+  }),
+  z.object({ kind: z.literal("confirm"), title: CardText, message: CardText }),
+  z.object({ kind: z.literal("input"), title: CardText, placeholder: CardText.optional() }),
+  z.object({ kind: z.literal("editor"), title: CardText, prefill: z.string().optional() }),
+]);
+export type CardPrompt = z.infer<typeof CardPromptSchema>;
+
+/**
+ * A select, confirm, input or editor prompt. `origin` says who asked: the agent's harness (an
+ * extension's dialog, a native ask) or canopy itself.
+ */
 export const PromptCardSchema = z.object({
   kind: z.literal("prompt"),
   key: KeySchema,
-  id: z.number().int(),
-  source: z.enum(["canopy", "extension"]),
-  prompt: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("select"), title: z.string(), options: z.array(z.string()) }),
-    z.object({ kind: z.literal("input"), title: z.string(), placeholder: z.string().optional() }),
-  ]),
+  id: CardIdSchema,
+  origin: z.enum(["harness", "canopy"]),
+  prompt: CardPromptSchema,
   createdAt: TsSchema,
 });
 export type PromptCard = z.infer<typeof PromptCardSchema>;
@@ -64,3 +99,28 @@ export const DecisionCardSchema = z.discriminatedUnion("kind", [
   OutsideReadCardSchema,
 ]);
 export type DecisionCard = z.infer<typeof DecisionCardSchema>;
+
+/** The cards `answerCard` answers: the ones with a `CardId`. */
+export const AnswerableCardSchema = z.discriminatedUnion("kind", [
+  ApprovalCardSchema,
+  PromptCardSchema,
+]);
+export type AnswerableCard = z.infer<typeof AnswerableCardSchema>;
+
+export function isAnswerableCard(card: DecisionCard): card is AnswerableCard {
+  return card.kind === "approval" || card.kind === "prompt";
+}
+
+/**
+ * The user's answer. `reject` fits every card: a prompt receives it as a refusal, an approval as
+ * a denial.
+ */
+export const CardAnswerSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("reject") }),
+  z.object({ kind: z.literal("select"), choice: z.string() }),
+  z.object({ kind: z.literal("confirm"), value: z.boolean() }),
+  /** For `input` and `editor`. */
+  z.object({ kind: z.literal("text"), text: z.string() }),
+  z.object({ kind: z.literal("approval"), approve: z.boolean(), grant: GrantSchema.optional() }),
+]);
+export type CardAnswer = z.infer<typeof CardAnswerSchema>;

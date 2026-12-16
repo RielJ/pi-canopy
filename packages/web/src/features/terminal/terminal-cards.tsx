@@ -11,25 +11,30 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/api/errors";
-import { type Card, type CardAnswer, CardSchema } from "@pi-canopy/shared/engine/cards";
+import {
+  type AnswerableCard,
+  type CardAnswer,
+  type CardId,
+  type DecisionCard,
+  isAnswerableCard,
+} from "@pi-canopy/shared/contract/cards/cards";
 import { PauseIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
-import { z } from "zod";
 import { useAnswerCard } from "./queries";
 
-const CardsDocSchema = z.object({ cards: z.array(CardSchema) });
-
-/** The open cards in the tab's `canopy.cards` doc, oldest first; none when absent or invalid. */
-export function cardsOf(doc: unknown): Card[] {
-  const parsed = CardsDocSchema.safeParse(doc);
-  return parsed.success ? parsed.data.cards.filter((card) => card.status.state === "open") : [];
+/** The thread's cards the user answers through `answerCard` (prompts and approvals), in order. */
+export function answerableCards(cards: readonly DecisionCard[]): AnswerableCard[] {
+  return cards.filter(isAnswerableCard);
 }
 
 /**
  * The stepper's cards: the open ones the user has not set aside. Write instead sets aside every
  * card open at that moment, so a card raised later still brings the stepper back.
  */
-export function stepperCards(cards: readonly Card[], skipped: ReadonlySet<number>): Card[] {
+export function stepperCards(
+  cards: readonly AnswerableCard[],
+  skipped: ReadonlySet<CardId>,
+): AnswerableCard[] {
   return cards.filter((card) => !skipped.has(card.id));
 }
 
@@ -41,10 +46,10 @@ export function CardStepper({
   onWrite,
 }: {
   /** The cards still to decide, current first. */
-  cards: readonly Card[];
+  cards: readonly AnswerableCard[];
   /** Every open card, for "1 of 3". */
   total: number;
-  onSkip: (card: Card) => void;
+  onSkip: (card: AnswerableCard) => void;
   onWrite: () => void;
 }) {
   const card = cards[0];
@@ -144,7 +149,7 @@ export function CardBody({
   card,
   onAnswered,
 }: {
-  card: Card;
+  card: AnswerableCard;
   onAnswered?: (answer: CardAnswer) => void;
 }) {
   const answer = useAnswerCard(card.id);
@@ -185,11 +190,14 @@ function PromptBody({
   send,
   reject,
 }: {
-  card: Card;
+  card: AnswerableCard;
   busy: boolean;
   send: (answer: CardAnswer) => void;
   reject: ReactNode;
 }) {
+  if (card.kind === "approval") {
+    return <ApprovalBody card={card} busy={busy} send={send} />;
+  }
   const { prompt } = card;
   switch (prompt.kind) {
     case "select":
@@ -254,55 +262,50 @@ function PromptBody({
           reject={reject}
         />
       );
-    case "approval":
-      return (
-        <>
-          <Title>Approve {prompt.request.tool}?</Title>
-          <p className="text-sm text-muted-foreground">{prompt.request.reason}</p>
-          <pre className="max-h-40 overflow-auto rounded-md bg-muted px-2.5 py-2 font-mono text-xs whitespace-pre-wrap">
-            {prompt.request.detail}
-          </pre>
-          <Actions busy={busy}>
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              onClick={() => send({ kind: "approval", approve: true })}
-            >
-              Approve
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() => send({ kind: "approval", approve: false })}
-            >
-              Deny
-            </Button>
-          </Actions>
-        </>
-      );
-    case "ask_user": {
-      // Only tree nodes ask through `ask_user`; their chat answers it. A tab can still reject.
-      const questions =
-        "questions" in prompt.args
-          ? prompt.args.questions.map((question) => question.question)
-          : [prompt.args.question];
-      return (
-        <>
-          {questions.map((question) => (
-            <Title key={question}>{question}</Title>
-          ))}
-          <Actions busy={busy}>{reject}</Actions>
-        </>
-      );
-    }
     default: {
       const unreachable: never = prompt;
       return unreachable;
     }
   }
+}
+
+function ApprovalBody({
+  card,
+  busy,
+  send,
+}: {
+  card: Extract<AnswerableCard, { kind: "approval" }>;
+  busy: boolean;
+  send: (answer: CardAnswer) => void;
+}) {
+  return (
+    <>
+      <Title>Approve {card.tool}?</Title>
+      <p className="text-sm text-muted-foreground">{card.reason}</p>
+      <pre className="max-h-40 overflow-auto rounded-md bg-muted px-2.5 py-2 font-mono text-xs whitespace-pre-wrap">
+        {card.detail}
+      </pre>
+      <Actions busy={busy}>
+        <Button
+          type="button"
+          size="sm"
+          disabled={busy}
+          onClick={() => send({ kind: "approval", approve: true })}
+        >
+          Approve
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => send({ kind: "approval", approve: false })}
+        >
+          Deny
+        </Button>
+      </Actions>
+    </>
+  );
 }
 
 function TextAnswer({

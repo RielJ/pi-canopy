@@ -10,7 +10,7 @@ import { markerParts } from "./decision-items";
 function isQuestion(item: DecisionItem): boolean {
   if (item.kind === "ask") return true;
   if (item.kind === "approval") return false;
-  return item.card.prompt.kind !== "approval";
+  return item.card.kind !== "approval";
 }
 
 function Quote({ text }: { text: string | undefined }) {

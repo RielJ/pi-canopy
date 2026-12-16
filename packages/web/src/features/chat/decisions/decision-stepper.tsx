@@ -5,12 +5,18 @@
  * reopens the stepper. Nothing is pinned under the transcript: each item leaves a one-line marker
  * there that opens the stepper on it, and a receipt once the user resolved it.
  */
-import type { CardAnswer } from "@pi-canopy/shared/engine/cards";
+import type { CardAnswer } from "@pi-canopy/shared/contract/cards/cards";
 import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import { type ReactNode, useMemo, useState } from "react";
+import { useStore } from "zustand";
 import type { ThreadSync } from "@/features/sync/thread-store";
-import { CardBody, cardsOf, DeferredHint, StepperFrame } from "@/features/terminal/terminal-cards";
+import {
+  answerableCards,
+  CardBody,
+  DeferredHint,
+  StepperFrame,
+} from "@/features/terminal/terminal-cards";
 import { ApprovalCard } from "../approvals/approval-card";
 import { AskCard } from "../asks/ask-card";
 import {
@@ -40,14 +46,15 @@ export function useDecisionStepper({
   threadId,
   ask,
   approvals,
+  store,
 }: {
   threadId: string;
   ask: OpenAskView | undefined;
   approvals: readonly PendingApproval[] | undefined;
   store: ThreadSync["store"];
 }): { instead: ReactNode; hint: ReactNode; markers: ReactNode } {
-  // CP3b: the cards come as contract DecisionCards in `state.cards`; the Durable doc is gone.
-  const cards = useMemo(() => cardsOf(undefined), []);
+  const decisionCards = useStore(store, (state) => state.cards);
+  const cards = useMemo(() => answerableCards(decisionCards), [decisionCards]);
   const items = useMemo(() => decisionItems({ ask, approvals, cards }), [ask, approvals, cards]);
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   // The item a marker opened; the stepper shows it first while it still waits.

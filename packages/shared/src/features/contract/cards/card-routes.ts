@@ -1,8 +1,11 @@
-// CP3b-2: move schema into the contract
-import { ProjectParamsSchema } from "../../api/endpoints";
-import { AnswerCardRequestSchema, CardParamsSchema } from "../../engine/cards";
 import type { ContractRoute } from "../route";
-import { AnswerProjectCardResponseSchema, ListProjectCardsResponseSchema } from "./project-cards";
+import { ProjectParamsSchema } from "../route";
+import {
+  AnswerCardRequestSchema,
+  AnswerCardResponseSchema,
+  CardParamsSchema,
+  ListProjectCardsResponseSchema,
+} from "./project-cards";
 
 /** The open cards of a project's Terminal tabs, and answering one. */
 export const cardRoutes = {
@@ -18,6 +21,6 @@ export const cardRoutes = {
     path: "/cards/:cardId/answer",
     params: CardParamsSchema,
     body: AnswerCardRequestSchema,
-    response: AnswerProjectCardResponseSchema,
+    response: AnswerCardResponseSchema,
   },
 } as const satisfies Record<string, ContractRoute>;

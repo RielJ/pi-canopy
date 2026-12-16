@@ -1,17 +1,27 @@
-import type { Card } from "@pi-canopy/shared/engine/cards";
+import type { ApprovalCard, PromptCard } from "@pi-canopy/shared/contract/cards/cards";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import { describe, expect, it } from "vitest";
 import { decisionItems, markerParts, pendingItems, receiptOf } from "../decision-items";
 
-const owner = { type: "node", treeId: "root-1", nodeId: "n" } as const;
-const card = (id: number, prompt: Card["prompt"]): Card => ({
+const card = (id: string, prompt: PromptCard["prompt"]): PromptCard => ({
+  kind: "prompt",
+  key: `card:${id}`,
   id,
-  owner,
-  source: "extension",
+  origin: "harness",
   prompt,
-  status: { state: "open" },
   createdAt: 1,
 });
+const approvalCard: ApprovalCard = {
+  kind: "approval",
+  key: "card:3",
+  id: "3",
+  callId: "c3",
+  tool: "run",
+  reason: "",
+  detail: "pnpm build",
+  argv: ["pnpm", "build"],
+  grants: [],
+};
 const approval = (over: Partial<PendingApproval>): PendingApproval => ({
   taskId: 1,
   callId: "c1",
@@ -26,7 +36,7 @@ describe("decisionItems", () => {
     const items = decisionItems({
       ask: { askId: "a1", kind: "code", toId: "n2", toTitle: "Auth", question: "Which port?" },
       approvals: [approval({ taskId: 4 })],
-      cards: [card(9, { kind: "confirm", title: "Push?", message: "" })],
+      cards: [card("9", { kind: "confirm", title: "Push?", message: "" })],
     });
     expect(items.map((item) => item.key)).toEqual(["ask:a1", "approval:4", "card:9"]);
     expect(pendingItems(items, new Set(["approval:4"])).map((item) => item.key)).toEqual([
@@ -62,18 +72,15 @@ describe("markerParts", () => {
     expect(markerParts(item).quote).toBe(`${"x".repeat(47)}…`);
   });
 
-  it("names a dialog by its title and an ask_user card as a question", () => {
+  it("names a prompt by its title and quotes an approval card's command", () => {
     const items = decisionItems({
       ask: undefined,
       approvals: undefined,
-      cards: [
-        card(1, { kind: "select", title: "Which tree?", options: ["a"] }),
-        card(2, { kind: "ask_user", args: { question: "Which port?" } }),
-      ],
+      cards: [card("1", { kind: "select", title: "Which tree?", options: ["a"] }), approvalCard],
     });
     expect(items.map(markerParts)).toEqual([
       { text: "Asked: Which tree?" },
-      { text: "Asked a question" },
+      { text: "Wants to run", quote: "pnpm build" },
     ]);
   });
 });

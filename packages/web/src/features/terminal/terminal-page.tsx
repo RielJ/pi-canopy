@@ -23,6 +23,8 @@ import { Navigate, useNavigate } from "@tanstack/react-router";
 import { FolderIcon, GitForkIcon, LockIcon } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { useStore } from "zustand";
+import type { CardId } from "@pi-canopy/shared/contract/cards/cards";
 import {
   useCloseTerminalTab,
   useCompactTerminal,
@@ -31,7 +33,7 @@ import {
   useTerminalTabs,
 } from "./queries";
 import { useTerminalSlashCommands } from "./slash-commands";
-import { CardStepper, cardsOf, DeferredHint, stepperCards } from "./terminal-cards";
+import { answerableCards, CardStepper, DeferredHint, stepperCards } from "./terminal-cards";
 import { TerminalHeader } from "./terminal-header";
 import { holderLabel, TerminalHistory } from "./terminal-history";
 import { TerminalModelPicker } from "./terminal-model-picker";
@@ -208,9 +210,9 @@ function TerminalChat({
       }),
   });
 
-  // CP3b: the cards come as contract DecisionCards in `state.cards`; the Durable doc is gone.
-  const cards = useMemo(() => cardsOf(undefined), []);
-  const [skipped, setSkipped] = useState<ReadonlySet<number>>(new Set());
+  const decisionCards = useStore(sync.store, (state) => state.cards);
+  const cards = useMemo(() => answerableCards(decisionCards), [decisionCards]);
+  const [skipped, setSkipped] = useState<ReadonlySet<CardId>>(new Set());
   const pending = stepperCards(cards, skipped);
   const deferred = cards.length - pending.length;
 

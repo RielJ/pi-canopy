@@ -1,31 +1,29 @@
 import { z } from "zod";
-import {
-  CardIdSchema,
-  CardPromptSchema,
-  CardSourceSchema,
-  CardStateSchema,
-} from "../../engine/cards";
-import { TsSchema } from "../keys";
+import { RequestIdSchema } from "../route";
+import { AnswerableCardSchema, CardAnswerSchema, CardIdSchema } from "./cards";
 
-/**
- * A card of a Terminal tab (extension dialog, approval, ask), without `owner` and `holdUntil`
- * (0 reads). The refinements of the old schema stay on the server, which builds the cards.
- */
-export const ProjectCardSchema = z.object({
-  id: CardIdSchema,
-  source: CardSourceSchema,
-  prompt: CardPromptSchema,
-  status: CardStateSchema,
-  createdAt: TsSchema,
-});
-export type ProjectCard = z.infer<typeof ProjectCardSchema>;
+/** `:cardId` of a card route. */
+export const CardParamsSchema = z.object({ cardId: CardIdSchema });
+export type CardParams = z.infer<typeof CardParamsSchema>;
 
-export const ListProjectCardsResponseSchema = z.object({ cards: z.array(ProjectCardSchema) });
+/** The open cards of a project's Terminal tabs, oldest first. */
+export const ListProjectCardsResponseSchema = z.object({ cards: z.array(AnswerableCardSchema) });
 export type ListProjectCardsResponse = z.infer<typeof ListProjectCardsResponseSchema>;
 
-export const AnswerProjectCardResponseSchema = z.object({
-  card: ProjectCardSchema,
-  /** False when the session had already parked: the answer starts a resume prompt instead. */
-  deliveredLive: z.boolean(),
+/** `POST` body that answers a card. */
+export const AnswerCardRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  answer: CardAnswerSchema,
 });
-export type AnswerProjectCardResponse = z.infer<typeof AnswerProjectCardResponseSchema>;
+export type AnswerCardRequest = z.infer<typeof AnswerCardRequestSchema>;
+
+/**
+ * `answer` is the stored one, so answering an answered card returns the first answer. `delivery`
+ * is `now` when the agent was still waiting and got it, `queued` when the agent had stopped
+ * waiting: the answer then starts its next turn.
+ */
+export const AnswerCardResponseSchema = z.object({
+  answer: CardAnswerSchema,
+  delivery: z.enum(["now", "queued"]),
+});
+export type AnswerCardResponse = z.infer<typeof AnswerCardResponseSchema>;
