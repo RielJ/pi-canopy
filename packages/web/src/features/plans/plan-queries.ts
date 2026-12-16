@@ -1,6 +1,6 @@
 import { contractRequest } from "@/lib/api/client";
 import { apiErrorCode, errorMessage } from "@/lib/api/errors";
-import type { PlanBranchInput } from "@pi-canopy/shared/threads/plan";
+import type { PlanBranchInput } from "@pi-canopy/shared/contract/plans/plan";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 

@@ -1,11 +1,10 @@
-import type { SplitView } from "@pi-canopy/shared/contract/cards/fork-group";
+import type { SplitView, ForkGroupState } from "@pi-canopy/shared/contract/cards/fork-group";
 import type { ChatListItem } from "./chat-list-item";
 import {
   ForkGroupViewSchema,
   type ForkGroupView,
 } from "@pi-canopy/shared/contract/cards/fork-group";
 import type { ThreadForksMessage } from "@pi-canopy/shared/contract/sync/sync";
-import type { ForkGroupState } from "@pi-canopy/shared/threads/fork-group";
 import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
 import type {
   BuildExecution,

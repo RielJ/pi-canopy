@@ -10,7 +10,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { contractRequest } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
-import type { GateView } from "@pi-canopy/shared/gate/gate";
+import type { GateView } from "@pi-canopy/shared/contract/threads/gate";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 

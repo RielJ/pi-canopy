@@ -7,7 +7,7 @@ import {
   planBranchKey,
   type PlanDependency,
   RECOMMENDED_PLAN_BRANCHES,
-} from "@pi-canopy/shared/threads/plan";
+} from "@pi-canopy/shared/contract/plans/plan";
 
 /**
  * Branch fields Edit plan has no control for (F52). Save sends them back as they came; only

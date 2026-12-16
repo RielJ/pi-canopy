@@ -10,8 +10,12 @@ import {
   type ProjectChecksView,
   type ProjectSettingsView,
 } from "@pi-canopy/shared/contract/settings/project-settings";
-import type { FsEntry } from "@pi-canopy/shared/projects/fs-entry";
-import type { LiveThreadRef, Project, ProjectView } from "@pi-canopy/shared/projects/project";
+import type {
+  FsEntry,
+  LiveThreadRef,
+  Project,
+  ProjectView,
+} from "@pi-canopy/shared/contract/projects/project";
 import { isExtensionEnabled, skillMode } from "@pi-canopy/shared/projects/settings";
 import { type AnyHandler } from "msw";
 import { mockContractRoute, mockError } from "./mock-route";

@@ -3,7 +3,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import type { ApprovalCard as ApprovalCardView } from "@pi-canopy/shared/contract/cards/cards";
-import type { ApprovalGrant } from "@pi-canopy/shared/threads/approval";
+import type { ApprovalGrant } from "@pi-canopy/shared/contract/threads/message-requests";
 import { SPLIT_REQUEST_TOOL_NAME, splitDetailParts } from "@pi-canopy/shared/threads/agent-tools";
 import { projectsKey } from "@/features/settings/queries";
 import { useMutation, useQueryClient } from "@tanstack/react-query";

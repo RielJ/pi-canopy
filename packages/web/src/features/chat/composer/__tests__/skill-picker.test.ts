@@ -1,4 +1,4 @@
-import type { SkillView } from "@pi-canopy/shared/skills/skill-view";
+import type { SkillView } from "@pi-canopy/shared/contract/installs/skills-extensions";
 import { describe, expect, it } from "vitest";
 import { insertSkillRef, matchSkills, skillPickRef, slashQuery } from "../skill-picker";
 

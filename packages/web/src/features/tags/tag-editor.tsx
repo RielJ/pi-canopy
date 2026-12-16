@@ -1,7 +1,7 @@
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useRequestId } from "@/lib/use-request-id";
-import { MAX_TAGS_PER_THREAD } from "@pi-canopy/shared/threads/tags";
+import { MAX_TAGS_PER_THREAD } from "@pi-canopy/shared/contract/keys";
 import { cn } from "cn";
 import { useId, useState, type KeyboardEvent } from "react";
 import { useTagEdit, type TagEdit } from "./queries";

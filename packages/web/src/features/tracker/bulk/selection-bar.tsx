@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useTaskWrites } from "@/features/tasks/queries";
-import { normalizeTag, TAG_PATTERN } from "@pi-canopy/shared/threads/tags";
+import { normalizeTag, TAG_PATTERN } from "@pi-canopy/shared/contract/keys";
 import {
   TASK_PRIORITIES,
   type TaskEdit,

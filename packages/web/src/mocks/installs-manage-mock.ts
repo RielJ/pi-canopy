@@ -9,7 +9,7 @@ import type {
   ExtensionView,
   SkillView,
 } from "@pi-canopy/shared/contract/installs/skills-extensions";
-import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
+import type { LiveThreadRef } from "@pi-canopy/shared/contract/projects/project";
 import { HttpResponse, type AnyHandler } from "msw";
 import { mockContractRoute, mockError, type MockErrorResponse } from "./mock-route";
 import type { SettingsMockState } from "./settings-mock";

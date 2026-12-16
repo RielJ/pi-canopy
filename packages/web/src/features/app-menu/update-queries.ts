@@ -1,5 +1,5 @@
 import { contractRequest } from "@/lib/api/client";
-import type { UpdateStatus } from "@pi-canopy/shared/update/update";
+import type { UpdateStatus } from "@pi-canopy/shared/contract/devices/server-update";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { isUpdateInFlight } from "./update-labels";

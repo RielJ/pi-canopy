@@ -1,5 +1,5 @@
 import type { SyncStatus } from "@/features/sync/sync-client";
-import type { StatusView } from "@pi-canopy/shared/projects/status-view";
+import type { StatusView } from "@pi-canopy/shared/contract/projects/project-requests";
 import { formatDistanceStrict } from "date-fns";
 
 /** The colour of a status dot, mapped to the `--status-*` tokens. */

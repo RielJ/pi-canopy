@@ -16,7 +16,7 @@ import {
   DEFAULT_BUILD_CAP,
   type ProjectSettingsView,
 } from "@pi-canopy/shared/contract/settings/project-settings";
-import type { ProjectView } from "@pi-canopy/shared/projects/project";
+import type { ProjectView } from "@pi-canopy/shared/contract/projects/project";
 import { useState } from "react";
 
 /**

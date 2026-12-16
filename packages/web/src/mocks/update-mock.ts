@@ -1,4 +1,4 @@
-import type { UpdateCommit, UpdateStatus } from "@pi-canopy/shared/update/update";
+import type { UpdateCommit, UpdateStatus } from "@pi-canopy/shared/contract/devices/server-update";
 import { type AnyHandler } from "msw";
 import { mockContractRoute, mockError } from "./mock-route";
 

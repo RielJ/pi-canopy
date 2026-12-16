@@ -6,7 +6,7 @@ import type {
   ExtensionLevel,
   ExtensionView,
 } from "@pi-canopy/shared/contract/installs/skills-extensions";
-import type { Switches } from "@pi-canopy/shared/projects/settings";
+import type { Switches } from "@pi-canopy/shared/contract/settings/project-settings";
 import { useState, type ComponentProps } from "react";
 import { useProjectExtensions, type SwitchChange } from "../queries";
 import { SettingsSection } from "../settings-section";

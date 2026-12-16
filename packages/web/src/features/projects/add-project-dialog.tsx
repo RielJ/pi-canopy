@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { ResponsivePanel } from "@/components/ui/responsive-panel";
 import { Spinner } from "@/components/ui/spinner";
 import { errorMessage } from "@/lib/api/errors";
-import type { ProjectView } from "@pi-canopy/shared/projects/project";
+import type { ProjectView } from "@pi-canopy/shared/contract/projects/project";
 import { useRef, useState } from "react";
 import { useAddProject } from "./add-project-queries";
 import { AddProjectSetup } from "./add-project-setup";

@@ -1,6 +1,6 @@
 import { errorMessage } from "@/lib/api/errors";
 import { createMockApi } from "@/mocks/handlers";
-import type { UpdateStatus } from "@pi-canopy/shared/update/update";
+import type { UpdateStatus } from "@pi-canopy/shared/contract/devices/server-update";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

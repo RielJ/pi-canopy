@@ -12,7 +12,7 @@ import {
   SkillModeSchema,
   type SkillMode,
   type SkillModes,
-} from "@pi-canopy/shared/projects/settings";
+} from "@pi-canopy/shared/contract/settings/project-settings";
 import type {
   DuplicateSkill,
   SkillView,

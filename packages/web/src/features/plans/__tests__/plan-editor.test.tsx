@@ -2,7 +2,7 @@ import { createMockApi } from "@/mocks/handlers";
 import { pendingPlan, planBranch } from "@/mocks/plans-mock";
 import { UpdatePlanRequestSchema } from "@pi-canopy/shared/contract/plans/plan-view";
 import type { PendingPlanView } from "@pi-canopy/shared/contract/plans/plan-view";
-import type { PlanBranchInput } from "@pi-canopy/shared/threads/plan";
+import type { PlanBranchInput } from "@pi-canopy/shared/contract/plans/plan";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

@@ -17,7 +17,7 @@ import type {
   PendingPlanView,
   PlanDependencyView,
 } from "@pi-canopy/shared/contract/plans/plan-view";
-import type { PlanDependency } from "@pi-canopy/shared/threads/plan";
+import type { PlanDependency } from "@pi-canopy/shared/contract/plans/plan";
 import { ThreadModeSchema } from "@pi-canopy/shared/contract/threads/thread-fields";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useId, useState } from "react";

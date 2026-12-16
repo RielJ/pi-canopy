@@ -1,6 +1,6 @@
 import { contractRequest } from "@/lib/api/client";
 import { apiErrorCode, apiErrorOutputTail } from "@/lib/api/errors";
-import type { InstallTarget } from "@pi-canopy/shared/installs/install";
+import type { InstallTarget } from "@pi-canopy/shared/contract/installs/install";
 import { setupServer, type SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
 import { createInstallsAddMockState, installsAddHandlers } from "../installs-add-mock";

@@ -1,6 +1,6 @@
 import { contractRequest } from "@/lib/api/client";
 import type { ListProjectsResponse } from "@pi-canopy/shared/contract/projects/project-requests";
-import type { ProjectNeedsYou, ProjectView } from "@pi-canopy/shared/projects/project";
+import type { ProjectNeedsYou, ProjectView } from "@pi-canopy/shared/contract/projects/project";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 export const projectsQueryKey = ["projects"] as const;
