@@ -158,6 +158,14 @@ export class TreeRows {
     tx.changed({ table: "nodes", key: id, op: "update" });
   }
 
+  /** Archives or unarchives a tree inside the caller's transaction (Close and Reopen). */
+  setArchived(tx: StoreTx, treeId: number, archived: boolean): void {
+    const result = tx.db
+      .prepare("UPDATE trees SET archived = ? WHERE id = ? AND archived <> ?")
+      .run(archived ? 1 : 0, treeId, archived ? 1 : 0);
+    if (result.changes > 0) tx.changed({ table: "trees", key: String(treeId), op: "update" });
+  }
+
   setStatus(id: string, status: NodeStatus): void {
     this.store.transaction((tx) => {
       const result = tx.db

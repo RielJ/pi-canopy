@@ -14,6 +14,7 @@ import {
 import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import type { ThreadsFeature } from "@/features/threads/feature";
+import type { PiTreeClose } from "@/features/pi-trees/close/pi-tree-close";
 import { late } from "@/lib/late";
 import { createTreeClose, type TreeClose } from "./tree-close";
 
@@ -28,11 +29,17 @@ function refusal(result: { readonly kind: "not_found" | "conflict"; readonly mes
     : apiErrorResponse({ status: 409, code: "conflict", message: result.message });
 }
 
+/** Close and Reopen of pi trees; the routes hand a root it owns to it. */
+export type PiTreeCloser = Pick<PiTreeClose, "owns" | "close" | "reopen">;
+
 export function createTreeCloseFeature({
   threads,
+  pi = () => undefined,
   context = BACKGROUND_CONTEXT,
 }: {
   threads: Pick<ThreadsFeature, "projection">;
+  /** Read per request: the pi trees feature builds it in its own `routes`. */
+  pi?: () => PiTreeCloser | undefined;
   context?: Context;
 }): TreeCloseFeature {
   const built = late<TreeClose>("tree close");
@@ -55,10 +62,19 @@ export function createTreeCloseFeature({
         zValidator("param", close.params, (r) => (r.success ? undefined : badRequest(r.error))),
         zValidator("json", close.body, (r) => (r.success ? undefined : badRequest(r.error))),
         async (c) => {
-          const result = await service.close({
-            threadId: c.req.valid("param").id,
-            ...c.req.valid("json"),
-          });
+          const threadId = c.req.valid("param").id;
+          const piClose = pi();
+          if (piClose?.owns(threadId) === true) {
+            const result = await piClose.close({ threadId, ...c.req.valid("json") });
+            if (result.kind !== "closed") return refusal(result);
+            const { kind: _kind, ...body } = result;
+            return c.json({
+              ...body,
+              wipCommits: [...body.wipCommits],
+              worktreeFailures: [...body.worktreeFailures],
+            } satisfies CloseTreeResponse);
+          }
+          const result = await service.close({ threadId, ...c.req.valid("json") });
           switch (result.kind) {
             case "closed": {
               const { kind: _kind, ...body } = result;
@@ -92,10 +108,15 @@ export function createTreeCloseFeature({
         zValidator("param", reopen.params, (r) => (r.success ? undefined : badRequest(r.error))),
         zValidator("json", reopen.body, (r) => (r.success ? undefined : badRequest(r.error))),
         async (c) => {
-          const result = await service.reopen({
+          const input = {
             threadId: c.req.valid("param").id,
             requestId: c.req.valid("json").requestId,
-          });
+          };
+          const piClose = pi();
+          const result =
+            piClose?.owns(input.threadId) === true
+              ? await piClose.reopen(input)
+              : await service.reopen(input);
           if (result.kind !== "reopened") return refusal(result);
           return c.json({ rootId: result.rootId } satisfies ReopenTreeResponse);
         },

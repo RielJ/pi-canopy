@@ -15,6 +15,7 @@
  * open runs it again and finds the worktree. A merge conflict or a git failure throws; the outbox
  * keeps the message and retries it.
  */
+import { existsSync } from "node:fs";
 import type { ThreadRole } from "@pi-canopy/shared/threads/thread-role";
 import type { TreeStore } from "@/features/engine/ports/tree-store";
 import { buildLocation } from "@/features/build/naming";
@@ -50,7 +51,10 @@ export async function prepareNodeFolder({
   dataDir,
   ensure = ensureWorktree,
 }: PrepareNodeFolderInput): Promise<string> {
-  if (row.cwd !== undefined) return row.cwd;
+  if (row.cwd !== undefined) {
+    await restoreWorktree({ row, cwd: row.cwd, store, ensure });
+    return row.cwd;
+  }
   if (row.parentId === undefined) throw new Error(`root ${row.id} has no folder`);
   const parent = rows.node(row.parentId);
   if (parent?.cwd === undefined) {
@@ -99,6 +103,35 @@ export async function prepareNodeFolder({
   );
   rows.setCwd(row.id, result.path);
   return result.path;
+}
+
+/**
+ * Close removed the node's worktree and kept its branch (`close/pi-tree-close.ts`). After Reopen
+ * the worktree is added back on that branch, so the node resumes where it stopped.
+ */
+async function restoreWorktree(input: {
+  readonly row: NodeRow;
+  readonly cwd: string;
+  readonly store: TreeStore;
+  readonly ensure: (input: EnsureWorktreeInput) => Promise<EnsureWorktreeResult>;
+}): Promise<void> {
+  const { row, cwd, store, ensure } = input;
+  if (!OWN_WORKTREE_ROLES.has(row.role) || existsSync(cwd)) return;
+  const record = await store.node(row.id);
+  if (record === undefined) return;
+  const git = await store.read(PiGitDocs, gitKey(record.treeId, row.id));
+  if (git?.worktree?.path !== cwd) return;
+  const result = await ensure({
+    repoPath: git.repoPath,
+    path: cwd,
+    branch: git.branch,
+    base: git.worktree.base,
+    dependencies: [],
+  });
+  if (result.kind !== "ready") {
+    const why = result.kind === "failed" ? result.message : `conflict in ${result.dependency}`;
+    throw new Error(`restoring the worktree of ${row.id}: ${why}`);
+  }
 }
 
 /** The git of `nodeId` or of its nearest ancestor that has one. */

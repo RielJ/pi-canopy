@@ -19,6 +19,13 @@ import { NodeCards } from "./cards/node-cards";
 import { PiChildDocs } from "./children/children";
 import { droppedAwareEngine } from "./children/dropped-engine";
 import { settleWhenQuiet } from "./children/settle";
+import {
+  closedKey,
+  closedView,
+  createPiTreeClose,
+  PiClosedDocs,
+  type PiTreeClose,
+} from "./close/pi-tree-close";
 import { EngineSwitch } from "./engine-switch";
 import { isPiThreadId } from "./ids";
 import { launchPiTree, type PiTreeLaunch } from "./nodes/launch";
@@ -54,6 +61,8 @@ export type PiTreesFeature = ServerFeature & {
   subscribe(listener: () => void): () => void;
   /** Pi nodes' approval and ask cards, or undefined before the routes are built. */
   cardsReady(): NodeCards | undefined;
+  /** Close and Reopen for pi trees, or undefined before the routes are built. */
+  closeReady(): PiTreeClose | undefined;
   /** A pi node's spend, or undefined for any other id. */
   nodeUsage(id: string): { summary: UsageSummary } | undefined;
 };
@@ -89,6 +98,7 @@ export function createPiTreesFeature({
   const outbox = late<OutboxRuntime>("outbox");
   const views = late<PiNodeViews>("pi node views");
   const nodeCards = late<NodeCards>("pi node cards");
+  const closer = late<PiTreeClose>("pi tree close");
   let docs: DocsRepo | undefined;
   const docsRepo = (): DocsRepo => (docs ??= createDocsRepo({ db: engine.store().db, now }));
   return {
@@ -99,6 +109,7 @@ export function createPiTreesFeature({
     nodes: nodes.get,
     views: views.get,
     cardsReady: nodeCards.peek,
+    closeReady: closer.peek,
     nodeUsage: (id) => {
       if (!isPiThreadId(id)) return undefined;
       if (rows.peek()?.node(id) === undefined) return undefined;
@@ -106,7 +117,15 @@ export function createPiTreesFeature({
     },
     graph: () => {
       const repo = docsRepo();
-      return buildPiGraph(rows.get(), (treeId) => repo.list(PiChildDocs, treeId), nodeCards.peek());
+      return buildPiGraph(
+        rows.get(),
+        (treeId) => repo.list(PiChildDocs, treeId),
+        nodeCards.peek(),
+        (rootId) => {
+          const closed = repo.read(PiClosedDocs, closedKey(rootId));
+          return closed === null ? undefined : closedView(rootId, closed.value);
+        },
+      );
     },
     projectOf: (rootId) => piProjectOf(rows.get(), rootId),
     subscribe: (listener) =>
@@ -115,7 +134,9 @@ export function createPiTreesFeature({
           change.table === "trees" ||
           change.table === "nodes" ||
           change.table === "cards" ||
-          (change.table === "docs" && change.key.startsWith(`${PiChildDocs.kind}/`));
+          (change.table === "docs" &&
+            (change.key.startsWith(`${PiChildDocs.kind}/`) ||
+              change.key.startsWith(`${PiClosedDocs.kind}/`)));
         if (changes.some(shown)) {
           listener();
         }
@@ -207,9 +228,23 @@ export function createPiTreesFeature({
         engine: createPiNodeEngine(runtime),
         reader: treeStore,
         withdrawCards: (nodeId) => engine.cards().withdraw(nodeId),
+        frozen: (nodeId) => {
+          const node = trees.node(nodeId);
+          return node !== undefined && trees.tree(node.treeId)?.archived === true;
+        },
         onSkip: (nodeId, requestId) =>
           log.info({ nodeId, requestId }, "skipped a message for a dropped pi node"),
       });
+      closer.set(
+        createPiTreeClose({
+          rows: trees,
+          store: treeStore,
+          engine: nodeEngine,
+          closeSession: (nodeId) => runtime.close(nodeId),
+          log,
+          now,
+        }),
+      );
       nodeCards.set(
         new NodeCards({
           cards: engine.cards(),

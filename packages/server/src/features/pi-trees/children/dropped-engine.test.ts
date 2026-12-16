@@ -69,6 +69,20 @@ describe("droppedAwareEngine", () => {
     expect(withdrawn).toEqual(["gone"]);
   });
 
+  it("swallows deliveries to any node of a closed tree", async () => {
+    const frozenEngine = droppedAwareEngine({
+      engine: inner,
+      reader: store,
+      withdrawCards: (nodeId) => withdrawn.push(nodeId),
+      onSkip: (_nodeId, requestId) => skipped.push(requestId),
+      frozen: (nodeId) => nodeId === "h",
+    });
+    await frozenEngine.deliver({ nodeId: "h", requestId: "r5", kind: "prompt", text: "hi" });
+    await frozenEngine.deliver({ nodeId: "live", requestId: "r6", kind: "prompt", text: "hi" });
+    expect(inner.delivered.map((sent) => sent.requestId)).toEqual(["r6"]);
+    expect(skipped).toEqual(["r5"]);
+  });
+
   it("passes deliveries for an unknown node on, so the outbox can give up on them", async () => {
     await engine.deliver({ nodeId: "nobody", requestId: "r4", kind: "prompt", text: "hi" });
     expect(inner.delivered.map((sent) => sent.requestId)).toEqual(["r4"]);

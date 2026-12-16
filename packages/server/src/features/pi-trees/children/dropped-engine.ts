@@ -8,6 +8,8 @@
  * - stopping a dropped node also withdraws its open cards, so a late answer is refused instead of
  *   resuming it.
  *
+ * A node in a closed tree (`frozen`) is treated the same way until the tree reopens.
+ *
  * Aborting a node that is not dropped (the user's Stop) leaves its cards alone.
  */
 import type { NodeEngine } from "@/features/engine/ports/node-engine";
@@ -21,11 +23,14 @@ export interface DroppedEngineOptions {
   readonly withdrawCards: (nodeId: string) => void;
   /** A delivery that was swallowed because its node is dropped. */
   readonly onSkip?: (nodeId: string, requestId: string) => void;
+  /** True while the node's tree is closed. */
+  readonly frozen?: (nodeId: string) => boolean;
 }
 
 export function droppedAwareEngine(options: DroppedEngineOptions): NodeEngine {
-  const { engine, reader, withdrawCards } = options;
+  const { engine, reader, withdrawCards, frozen = () => false } = options;
   async function dropped(nodeId: string): Promise<boolean> {
+    if (frozen(nodeId)) return true;
     const node = await reader.node(nodeId);
     return node !== undefined && (await isDropped(reader, node));
   }

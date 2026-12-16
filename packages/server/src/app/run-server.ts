@@ -430,7 +430,7 @@ export function composeFeatures({
       [projects.name],
     ),
     // Close reads run state through the runtime source the runs feature installs.
-    requiring(createTreeCloseFeature({ threads }), [runs.name]),
+    requiring(createTreeCloseFeature({ threads, pi: () => piTrees.closeReady() }), [runs.name]),
     // Previews (`.pi/plans/preview-spec.md`): a project's dev command for a thread, behind a
     // session-checking proxy. Where it runs comes from the runs feature, read per start.
     requiring(

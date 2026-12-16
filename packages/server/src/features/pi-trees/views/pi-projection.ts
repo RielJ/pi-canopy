@@ -9,7 +9,7 @@
  * approval cards as `approvals`. The rows hold no lifecycle or gates yet; those read as a fresh
  * active node until later slices store them.
  */
-import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
+import type { ClosedTreeView, GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { StoredEntry } from "@/features/engine/ports/tree-store";
@@ -25,6 +25,9 @@ export interface CardReader {
   needsYou(nodeId: string): "approval" | "ask_user" | undefined;
   pendingApprovals(nodeId: string): PendingApproval[];
 }
+
+/** A closed tree's Close record, by its root node id; undefined while it is open. */
+export type ClosedReader = (rootId: string) => ClosedTreeView | undefined;
 
 const NO_CARDS: CardReader = { needsYou: () => undefined, pendingApprovals: () => [] };
 
@@ -63,6 +66,7 @@ function graphNode(
     readonly queued?: number;
   },
   cards: CardReader,
+  closed: ClosedTreeView | undefined,
 ): GraphNode {
   const mode = BUILD_ROLES.has(node.role) ? "build" : "discuss";
   const head = node.nodeNo === 1;
@@ -106,6 +110,7 @@ function graphNode(
     lastActivityAt: node.createdAt,
     ...(waitingOn.length > 0 ? { waitingOn: [...waitingOn] } : {}),
     ...(approvals.length > 0 ? { approvals } : {}),
+    ...(closed === undefined ? {} : { closed }),
   };
 }
 
@@ -114,6 +119,7 @@ export function buildPiGraph(
   rows: Pick<TreeRows, "trees" | "nodes">,
   children: ChildReader = () => [],
   cards: CardReader = NO_CARDS,
+  closedOf: ClosedReader = () => undefined,
 ): PiGraph {
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
@@ -128,6 +134,7 @@ export function buildPiGraph(
       .filter(({ key, value }) => value.state === "waiting" && !links.get(key)?.waitingOn.length)
       .map(({ key }) => key);
     const present = new Set<string>(members.map((node) => node.id));
+    const closed = closedOf(root.id);
     for (const node of members) {
       const own = links.get(node.id);
       const doc = byId.get(node.id);
@@ -144,6 +151,7 @@ export function buildPiGraph(
             ...(queued === -1 ? {} : { queued: queued + 1 }),
           },
           cards,
+          closed,
         ),
       );
       if (node.parentId !== undefined) {
