@@ -190,9 +190,18 @@ importers:
 
   packages/core:
     dependencies:
+      '@earendil-works/pi-ai':
+        specifier: 1.6.0
+        version: 1.6.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.13.1)(ws@8.23.0)(zod@4.6.7)
+      '@earendil-works/pi-coding-agent':
+        specifier: 1.6.0
+        version: 1.6.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)(zod@4.6.7)
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.21)
+      '@pi-canopy/host':
+        specifier: workspace:*
+        version: link:../host
       '@pi-canopy/shared':
         specifier: workspace:*
         version: link:../shared
@@ -202,9 +211,15 @@ importers:
       close-with-grace:
         specifier: 2.5.0
         version: 2.5.0
+      diff:
+        specifier: 9.0.0
+        version: 9.0.0
       hono:
         specifier: ^4.13.21
         version: 4.13.21
+      p-queue:
+        specifier: 10.0.0
+        version: 10.0.0
       pino:
         specifier: ^10.4.0
         version: 10.4.0
@@ -214,6 +229,9 @@ importers:
       qrcode:
         specifier: 1.5.4
         version: 1.5.4
+      skills:
+        specifier: 1.9.0
+        version: 1.9.0
       write-file-atomic:
         specifier: 8.0.0
         version: 8.0.0
