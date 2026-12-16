@@ -48,9 +48,39 @@ export function CardStepper({
   onWrite: () => void;
 }) {
   const card = cards[0];
-  const labelId = useId();
   if (card === undefined) return null;
-  const position = total - cards.length + 1;
+  return (
+    <StepperFrame
+      position={total - cards.length + 1}
+      total={total}
+      onSkip={() => onSkip(card)}
+      onWrite={onWrite}
+    >
+      {/* A new card gets fresh form state. */}
+      <CardBody key={card.id} card={card} />
+    </StepperFrame>
+  );
+}
+
+/**
+ * The stepper's frame in place of the composer: "Agent is waiting · 1 of 3", Skip for now and
+ * Write instead, then the current item's body. The chat's decision stepper uses it too.
+ */
+export function StepperFrame({
+  position,
+  total,
+  onSkip,
+  onWrite,
+  children,
+}: {
+  /** 1-based place of the current item among `total`. */
+  position: number;
+  total: number;
+  onSkip: () => void;
+  onWrite: () => void;
+  children: ReactNode;
+}) {
+  const labelId = useId();
   return (
     <section
       aria-labelledby={labelId}
@@ -68,13 +98,7 @@ export function CardStepper({
           </span>
         ) : null}
         <span className="ml-auto flex shrink-0 items-center gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className="text-primary"
-            onClick={() => onSkip(card)}
-          >
+          <Button type="button" variant="ghost" size="xs" className="text-primary" onClick={onSkip}>
             Skip for now
           </Button>
           <Button
@@ -88,8 +112,7 @@ export function CardStepper({
           </Button>
         </span>
       </header>
-      {/* A new card gets fresh form state. */}
-      <CardBody key={card.id} card={card} />
+      {children}
     </section>
   );
 }
@@ -116,11 +139,21 @@ export function DeferredHint({ count, onReview }: { count: number; onReview: () 
   );
 }
 
-function CardBody({ card }: { card: Card }) {
+/** One card's prompt and its answer controls. `onAnswered` runs when the user sends an answer. */
+export function CardBody({
+  card,
+  onAnswered,
+}: {
+  card: Card;
+  onAnswered?: (answer: CardAnswer) => void;
+}) {
   const answer = useAnswerCard(card.id);
   const busy = answer.isPending || answer.isSuccess;
   const send = (value: CardAnswer) => {
-    if (!busy) answer.mutate(value);
+    if (busy) return;
+    // Not in `mutate`'s onSuccess: the card can unmount first, and its callbacks then never run.
+    onAnswered?.(value);
+    answer.mutate(value);
   };
   const reject = (
     <Button

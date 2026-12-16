@@ -287,11 +287,21 @@ function AfterRows({ context }: { context: ListContext }) {
           renderGroup={context.renderGroup}
           className=""
         />
-        <PendingPlans />
+        {/* The status line above the composer jumps to these two. */}
+        <div
+          data-decision-target="proposals"
+          className="flex flex-col gap-3 rounded-xl empty:hidden"
+        >
+          <PendingPlans />
+        </div>
         {context.actions}
       </ActionCards>
       {context.queued === undefined ? null : (
-        <div className="mx-auto w-full max-w-3xl px-4 py-3">{context.queued}</div>
+        <div className="mx-auto w-full max-w-3xl px-4 py-3">
+          <div data-decision-target="queued" className="rounded-xl">
+            {context.queued}
+          </div>
+        </div>
       )}
       <div aria-hidden className="h-12" />
     </>

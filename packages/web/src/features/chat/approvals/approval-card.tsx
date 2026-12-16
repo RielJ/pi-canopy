@@ -120,12 +120,20 @@ function splitPartsOf(approval: PendingApproval): SplitParts | undefined {
 export function ApprovalCard({
   threadId,
   approval,
+  onDecided,
 }: {
   threadId: string;
   approval: PendingApproval;
+  /** Runs when the user sends a decision, with whether it approves. */
+  onDecided?: (approved: boolean) => void;
 }) {
   const labelId = useId();
   const decide = useDecideApproval(threadId, approval.taskId);
+  const send = (decision: Decision) => {
+    // Not in `mutate`'s onSuccess: the card can unmount first, and its callbacks then never run.
+    onDecided?.(decision.approve);
+    decide.mutate(decision);
+  };
   const busy = decide.isPending || decide.isSuccess;
   /** Whether `decision` is the answer in flight, for its button's spinner. */
   const sending = (decision: Decision): boolean =>
@@ -135,7 +143,7 @@ export function ApprovalCard({
     <section
       aria-labelledby={labelId}
       data-role="approval"
-      className="flex min-w-0 flex-col gap-2 rounded-lg border border-primary/50 bg-muted/40 px-3.5 py-3"
+      className="flex min-w-0 flex-col gap-2 p-3"
     >
       {parts === undefined ? (
         <ToolSummary labelId={labelId} approval={approval} />
@@ -148,7 +156,7 @@ export function ApprovalCard({
           size="sm"
           disabled={busy}
           className="h-9 pointer-coarse:h-11"
-          onClick={() => decide.mutate({ approve: true })}
+          onClick={() => send({ approve: true })}
         >
           {sending({ approve: true }) ? <Spinner data-icon="inline-start" /> : null}
           {parts === undefined ? "Approve" : "Split"}
@@ -163,7 +171,7 @@ export function ApprovalCard({
                 disabled={busy}
                 title={`Approve every ${approval.tool} call in this tree ${title}`}
                 className="h-9 pointer-coarse:h-11"
-                onClick={() => decide.mutate({ approve: true, grant })}
+                onClick={() => send({ approve: true, grant })}
               >
                 {sending({ approve: true, grant }) ? <Spinner data-icon="inline-start" /> : null}
                 {label}
@@ -178,7 +186,7 @@ export function ApprovalCard({
             disabled={busy}
             title={`Approve, and run "${approval.argv.join(" ")}" in this project without asking from now on. Remove it in Settings.`}
             className="h-9 pointer-coarse:h-11"
-            onClick={() => decide.mutate(ALWAYS)}
+            onClick={() => send(ALWAYS)}
           >
             {sending(ALWAYS) ? <Spinner data-icon="inline-start" /> : null}
             Always allow
@@ -190,7 +198,7 @@ export function ApprovalCard({
           variant="outline"
           disabled={busy}
           className="h-9 pointer-coarse:h-11"
-          onClick={() => decide.mutate({ approve: false })}
+          onClick={() => send({ approve: false })}
         >
           {sending({ approve: false }) ? <Spinner data-icon="inline-start" /> : null}
           {parts === undefined ? "Deny" : "Keep as one"}
@@ -202,23 +210,5 @@ export function ApprovalCard({
         </p>
       ) : null}
     </section>
-  );
-}
-
-/** Every call the thread waits on, oldest first. Renders nothing when none waits. */
-export function ApprovalCards({
-  threadId,
-  approvals,
-}: {
-  threadId: string;
-  approvals: readonly PendingApproval[] | undefined;
-}) {
-  if (approvals === undefined || approvals.length === 0) return null;
-  return (
-    <div className="flex flex-col gap-2">
-      {approvals.map((approval) => (
-        <ApprovalCard key={approval.taskId} threadId={threadId} approval={approval} />
-      ))}
-    </div>
   );
 }

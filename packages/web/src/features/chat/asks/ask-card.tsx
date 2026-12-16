@@ -25,7 +25,16 @@ function useAnswerAsk(threadId: string, askId: string) {
  * The question this node asked another node and is parked on. The user can answer it in the other
  * node's place, for example when that node is slow or the user already knows the answer (C5b).
  */
-export function AskCard({ threadId, ask }: { threadId: string; ask: OpenAskView | undefined }) {
+export function AskCard({
+  threadId,
+  ask,
+  onAnswered,
+}: {
+  threadId: string;
+  ask: OpenAskView | undefined;
+  /** Runs when the user sends the answer. */
+  onAnswered?: () => void;
+}) {
   const labelId = useId();
   const answerId = useId();
   const [answer, setAnswer] = useState("");
@@ -34,11 +43,7 @@ export function AskCard({ threadId, ask }: { threadId: string; ask: OpenAskView 
   const busy = send.isPending || send.isSuccess;
   const text = answer.trim();
   return (
-    <section
-      aria-labelledby={labelId}
-      data-role="ask"
-      className="flex min-w-0 flex-col gap-2 rounded-lg border border-primary/50 bg-muted/40 px-3.5 py-3"
-    >
+    <section aria-labelledby={labelId} data-role="ask" className="flex min-w-0 flex-col gap-2 p-3">
       <p id={labelId} className="flex min-w-0 items-start gap-1.5 text-sm font-medium">
         <MessageCircleQuestionIcon
           aria-hidden
@@ -53,7 +58,9 @@ export function AskCard({ threadId, ask }: { threadId: string; ask: OpenAskView 
         className="flex min-w-0 flex-col gap-2 pl-5.5"
         onSubmit={(event) => {
           event.preventDefault();
-          if (text !== "" && !busy) send.mutate(text);
+          if (text === "" || busy) return;
+          onAnswered?.();
+          send.mutate(text);
         }}
       >
         <label htmlFor={answerId} className="sr-only">

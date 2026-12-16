@@ -84,13 +84,16 @@ describe("a tool call waiting for approval", () => {
       argv: ["pnpm", "--filter", "frontend", "test:unit"],
     };
     const app = open([run, { ...run, taskId: 9, callId: "c9", argv: undefined }]);
-    const cards = await screen.findAllByRole("region", { name: /Allow run\?/ });
-    expect(cards).toHaveLength(2);
-    const [first, second] = cards.map((each) => within(each));
-    expect(second?.queryByRole("button", { name: "Always allow" })).not.toBeInTheDocument();
-    const always = first?.getByRole("button", { name: "Always allow" });
-    if (always === undefined) throw new Error("no Always allow button");
-    await userEvent.click(always);
+    // The stepper shows one approval at a time; skip to the second, then come back.
+    const first = within(await screen.findByRole("region", { name: /Allow run\?/ }));
+    expect(first.getByRole("button", { name: "Always allow" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+    const second = within(await screen.findByRole("region", { name: /Allow run\?/ }));
+    expect(second.queryByRole("button", { name: "Always allow" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Review" }));
+    const again = within(await screen.findByRole("region", { name: /Allow run\?/ }));
+    await userEvent.click(again.getByRole("button", { name: "Always allow" }));
     await waitFor(() =>
       expect(app.mock.state.approvalCalls).toEqual([
         expect.objectContaining({ threadId: THREAD, taskId: 8, approve: true, allowAlways: true }),

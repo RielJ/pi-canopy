@@ -54,9 +54,8 @@ import { canStartBranch, useOriginNotice } from "./header/origin-notice";
 import { JumpBar, Outline, OutlineSheet, useHasOutline } from "./transcript/outline";
 import { useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
-import { ApprovalCards } from "./approvals/approval-card";
-import { useNodeCardStepper } from "./node-cards/node-card-stepper";
-import { AskCard } from "./asks/ask-card";
+import { useDecisionStepper } from "./decisions/decision-stepper";
+import { StatusLine } from "./decisions/status-line";
 import { QueuedBubble, useQueuedBubble } from "./queued/queued-bubble";
 import { RetryTurnButton } from "./transcript/retry-turn";
 import { ScrollerContext } from "./transcript/scroll/scroller";
@@ -222,7 +221,7 @@ function ChatBody({
         };
   const approvals = node?.approvals;
   const ask = node?.ask;
-  const dialogs = useNodeCardStepper(sync.store);
+  const decisions = useDecisionStepper({ threadId, ask, approvals, store: sync.store });
   const mode = path.at(-1)?.mode ?? thread?.mode ?? "discuss";
   const lineage = useLineagePanel();
   const runSettings = usePanelState();
@@ -290,14 +289,15 @@ function ChatBody({
               projectId={params.projectId}
               above={
                 <>
-                  {dialogs.above}
+                  {decisions.hint}
+                  <StatusLine store={sync.store} queued={queued !== undefined} />
                   <JumpBar />
                 </>
               }
               banner={banner === null ? undefined : formatComposerBanner(banner)}
               instead={
                 thread?.closed === undefined ? (
-                  dialogs.instead
+                  decisions.instead
                 ) : (
                   <ClosedTreeBanner closed={thread.closed} thread={thread} menu={menu} />
                 )
@@ -414,8 +414,7 @@ function ChatBody({
                 actions={
                   <>
                     <FeatureRootChatBar threadId={threadId} rootId={rootId} />
-                    <AskCard key={ask?.askId} threadId={threadId} ask={ask} />
-                    <ApprovalCards threadId={threadId} approvals={approvals} />
+                    {decisions.markers}
                   </>
                 }
                 queued={
