@@ -8,7 +8,7 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { errorMessage } from "@/lib/api/errors";
-import type { AskUserQuestion as Question } from "@pi-canopy/shared/threads/ask-user";
+import type { AskUserQuestion as Question } from "@pi-canopy/shared/contract/canopy-tools/ask-user";
 import { CheckIcon, ListIcon, SquareIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useSendMessage } from "../composer/queries";

@@ -1,6 +1,6 @@
 import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
 import type { AssistantPart } from "@pi-canopy/shared/contract/transcript/transcript-parts";
-import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/contract/canopy-tools/threads-tools";
 import { launchPlan, pendingPlan, planBranch } from "./plans-mock";
 import { assistantRow, finishedCall, textPart, toolCall, userRow } from "./row-builder";
 import { threadView, type ThreadView } from "./thread-fixtures";

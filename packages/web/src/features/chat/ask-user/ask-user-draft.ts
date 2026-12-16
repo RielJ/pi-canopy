@@ -3,7 +3,7 @@
  * `sessionStorage` under the tool call id, so a re-render or reload keeps it; and the view
  * preference (one question at a time or a list) in `localStorage`, shared by every card.
  */
-import type { AskUserQuestion } from "@pi-canopy/shared/threads/ask-user";
+import type { AskUserQuestion } from "@pi-canopy/shared/contract/canopy-tools/ask-user";
 import { z } from "zod";
 import { NO_ANSWER, type Answers } from "./ask-user-answers";
 

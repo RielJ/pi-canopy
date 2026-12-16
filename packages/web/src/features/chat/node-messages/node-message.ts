@@ -11,8 +11,8 @@ import {
   ReplyArgsSchema,
   SEND_TOOL_NAME,
   SendArgsSchema,
-} from "@pi-canopy/shared/journal/messaging";
-import type { AskUserArgs } from "@pi-canopy/shared/threads/ask-user";
+} from "@pi-canopy/shared/contract/canopy-tools/messaging";
+import type { AskUserArgs } from "@pi-canopy/shared/contract/canopy-tools/ask-user";
 import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
 import { toolResultText } from "../transcript/transcript-model";
 

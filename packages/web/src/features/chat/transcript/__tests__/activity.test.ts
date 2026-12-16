@@ -11,7 +11,7 @@ import type {
   AssistantPart,
   ToolCallView,
 } from "@pi-canopy/shared/contract/transcript/transcript-parts";
-import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/contract/canopy-tools/threads-tools";
 import { describe, expect, it } from "vitest";
 import {
   activityCounts,

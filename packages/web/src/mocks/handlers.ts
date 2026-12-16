@@ -48,7 +48,7 @@ import { mockContractRoute, mockError } from "./mock-route";
 import { plansHandlers } from "./plans-mock";
 import { approvalHandlers, withApprovals, type ApprovalCall } from "./approval-mock";
 import { askHandlers, withAsks, type AskAnswerCall } from "./ask-mock";
-import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
+import type { OpenAskView } from "@pi-canopy/shared/contract/canopy-tools/messaging";
 import { outsideReadHandlers, type OutsideReadCall } from "./outside-read-mock";
 import { settingsHandlers } from "./settings-mock";
 import {

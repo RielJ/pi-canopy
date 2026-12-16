@@ -1,5 +1,5 @@
 /**
- * The answers to an `ask_user` call (`@pi-canopy/shared/threads/ask-user`): what the card sends,
+ * The answers to an `ask_user` call (`@pi-canopy/shared/contract/canopy-tools/ask-user`): what the card sends,
  * and how it reads the user's reply back. The reply is a normal user message in the pi CLI
  * `ask_user_question` answer format (`@juicesharp/rpiv-ask-user-question`, `response-envelope.ts`):
  *
@@ -16,7 +16,7 @@ import {
   AskUserArgsSchema,
   type AskUserArgs,
   type AskUserQuestion,
-} from "@pi-canopy/shared/threads/ask-user";
+} from "@pi-canopy/shared/contract/canopy-tools/ask-user";
 import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
 
 /**
