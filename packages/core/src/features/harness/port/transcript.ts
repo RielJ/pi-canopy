@@ -1,5 +1,6 @@
 import type { AssistantPart, UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import type { UsageView } from "@pi-canopy/shared/usage";
+import type { NoticeKind, ReplyEnd } from "@pi-canopy/shared/transcript/transcript-rows";
 import type { EntryKey } from "./ids";
 
 /**
@@ -10,9 +11,30 @@ import type { EntryKey } from "./ids";
  * `key` is stable: the same entry has the same key on every read and after a re-attach.
  */
 export type TranscriptEntry =
-  | { readonly kind: "user"; readonly key: EntryKey; readonly parts: readonly UserPart[] }
-  | { readonly kind: "assistant"; readonly key: EntryKey; readonly parts: readonly AssistantPart[] }
-  | { readonly kind: "notice"; readonly key: EntryKey; readonly text: string }
+  | {
+      readonly kind: "user";
+      readonly key: EntryKey;
+      /** When the harness saved it, in ms since the epoch. Absent: the harness did not say. */
+      readonly at?: number;
+      readonly parts: readonly UserPart[];
+    }
+  | {
+      readonly kind: "assistant";
+      readonly key: EntryKey;
+      readonly at?: number;
+      readonly parts: readonly AssistantPart[];
+      /** How the reply ended. Absent: `done`. */
+      readonly end?: ReplyEnd;
+      /** The model request's error text, with `end: "error"`. */
+      readonly error?: string;
+    }
+  | {
+      readonly kind: "notice";
+      readonly key: EntryKey;
+      readonly text: string;
+      /** Which canopy notice it is. Absent: `compaction`, the only notice a harness writes today. */
+      readonly notice?: NoticeKind;
+    }
   /** Only when the harness reports usage (US-2). No entry means "not reported", never zero. */
   | { readonly kind: "usage"; readonly key: EntryKey; readonly usage: UsageView };
 

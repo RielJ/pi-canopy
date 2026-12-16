@@ -35,6 +35,8 @@ export type HarnessEvent =
       readonly turnId: TurnId;
       readonly requestId: RequestId;
       readonly parts: readonly UserPart[];
+      /** The saved user entry, with its stable `key`: it already exists in `transcript()`. */
+      readonly entry: Extract<TranscriptEntry, { readonly kind: "user" }>;
     }
   | {
       /** One assistant message begins. */

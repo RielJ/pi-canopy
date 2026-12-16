@@ -124,6 +124,7 @@ export class FakeHarness implements Harness {
   private readonly live = new Map<SessionId, LiveSession>();
   private readonly healthReport: HealthReport;
   private readonly smallModel: boolean;
+  private clock = 1_700_000_000_000;
 
   constructor(options: FakeHarnessOptions = {}) {
     this.store = options.store ?? createFakeStore();
@@ -454,7 +455,7 @@ export class FakeHarness implements Harness {
         index: record.entries.length,
         parts: [],
       };
-      record.entries.push({ kind: "assistant", key: opened.key, parts: [] });
+      record.entries.push({ kind: "assistant", key: opened.key, at: this.tick(), parts: [] });
       reply = opened;
       this.emit(live, { type: "replyStarted", sessionId, turnId, replyId: opened.replyId });
       return opened;
@@ -463,15 +464,19 @@ export class FakeHarness implements Harness {
       const current = open();
       const position = at ?? current.parts.length;
       current.parts[position] = part;
+      const saved = record.entries[current.index];
       record.entries[current.index] = {
-        kind: "assistant",
-        key: current.key,
+        ...(saved?.kind === "assistant" ? saved : { kind: "assistant", key: current.key }),
         parts: [...current.parts],
       };
       return position;
     };
-    const closeReply = (): void => {
+    const closeReply = (end?: "stopped"): void => {
       if (!reply) return;
+      const saved = record.entries[reply.index];
+      if (end && saved?.kind === "assistant") {
+        record.entries[reply.index] = { ...saved, end };
+      }
       const entry = record.entries[reply.index];
       if (entry?.kind === "assistant") {
         this.emit(live, {
@@ -518,7 +523,7 @@ export class FakeHarness implements Harness {
     let outcome: TurnOutcome;
     if (controller.signal.aborted) {
       outcome = { kind: "aborted" };
-      closeReply();
+      closeReply("stopped");
     } else {
       takeSteers();
       closeReply();
@@ -739,14 +744,28 @@ export class FakeHarness implements Harness {
     });
   }
 
+  /** A deterministic timestamp for the next saved entry: a second after the last one. */
+  private tick(): number {
+    this.clock += 1000;
+    return this.clock;
+  }
+
   private addUser(
     live: LiveSession,
     turnId: TurnId,
     requestId: RequestId,
     parts: readonly UserPart[],
   ): void {
-    live.record.entries.push({ kind: "user", key: nextEntryKey(live.record), parts });
-    this.emit(live, { type: "userMessage", sessionId: live.record.id, turnId, requestId, parts });
+    const entry = { kind: "user", key: nextEntryKey(live.record), at: this.tick(), parts } as const;
+    live.record.entries.push(entry);
+    this.emit(live, {
+      type: "userMessage",
+      sessionId: live.record.id,
+      turnId,
+      requestId,
+      parts,
+      entry,
+    });
   }
 
   private isOn(capability: OptionalCapability): boolean {
