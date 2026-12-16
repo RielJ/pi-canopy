@@ -9,17 +9,16 @@ import {
   type OutsideReadDecision,
   type OutsideReadRequestDetails,
 } from "@pi-canopy/shared/api/endpoints";
-import {
-  userText,
-  type ToolResultMessage,
-  type TranscriptRow,
-} from "../transcript/transcript-model";
+import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import { userText, type TranscriptRow } from "../transcript/transcript-model";
 
-/** The request in a tool result's `details`, or undefined when the result is not one. */
-export function outsideReadRequest(
-  result: ToolResultMessage | undefined,
-): OutsideReadRequestDetails | undefined {
-  const parsed = OutsideReadRequestDetailsSchema.safeParse(result?.details);
+/**
+ * The outside-read request a tool call made, or undefined when it made none. The contract carries
+ * the request as an `outsideRead` decision card, not in the tool result, so CP3b reads it from the
+ * thread's cards; until then the call's arguments are the only place one could show.
+ */
+export function outsideReadRequest(call: ToolCallView): OutsideReadRequestDetails | undefined {
+  const parsed = OutsideReadRequestDetailsSchema.safeParse(call.args);
   return parsed.success ? parsed.data : undefined;
 }
 
@@ -52,13 +51,13 @@ export function outsideReadDecisions(
   let waiting: { callId: string; dir: string }[] = [];
   for (const row of rows) {
     if (row.kind === "assistant") {
-      for (const part of row.message.content) {
+      for (const part of row.parts) {
         if (part.type !== "toolCall") continue;
-        const request = outsideReadRequest(row.results.get(part.id));
+        const request = outsideReadRequest(part);
         if (request !== undefined) waiting.push({ callId: part.id, dir: request.dir });
       }
     } else if (row.kind === "user" && waiting.length > 0) {
-      const text = userText(row.message.content);
+      const text = userText(row.parts);
       waiting = waiting.filter(({ callId, dir }) => {
         const decision = decisionOf(text, dir);
         if (decision === undefined) return true;

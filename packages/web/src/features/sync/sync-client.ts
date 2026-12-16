@@ -6,7 +6,17 @@ import {
   type ProjectsNeedsYouMessage,
   type TasksPatchMessage,
 } from "@pi-canopy/shared/sync/messages";
+import {
+  ThreadCardsMessageSchema,
+  ThreadComposerMessageSchema,
+  ThreadRowsMessageSchema,
+  ThreadSnapshotMessageSchema,
+  ThreadStreamMessageSchema,
+  ThreadToolOutputMessageSchema,
+  type ClientMessage as ContractClientMessage,
+} from "@pi-canopy/shared/contract/sync/sync";
 import ReconnectingWebSocket, { type CloseEvent } from "partysocket/ws";
+import { z } from "zod";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { createGraphSync, graphKey, type GraphSync } from "./graph-store";
 import { createThreadSync, type ThreadSync } from "./thread-store";
@@ -78,6 +88,41 @@ export type SyncClient = {
   close(): void;
 };
 
+/**
+ * The thread messages of the contract (CT-3): the transcript as rows, streamed text, tool output,
+ * composer state and cards. Every other message still parses with the older schema (CP3b).
+ */
+const ThreadContractMessageSchema = z.discriminatedUnion("type", [
+  ThreadSnapshotMessageSchema,
+  ThreadRowsMessageSchema,
+  ThreadStreamMessageSchema,
+  ThreadToolOutputMessageSchema,
+  ThreadComposerMessageSchema,
+  ThreadCardsMessageSchema,
+]);
+type ThreadContractMessage = z.infer<typeof ThreadContractMessageSchema>;
+
+function applyThreadMessage(sync: ThreadSync, message: ThreadContractMessage): void {
+  switch (message.type) {
+    case "thread.snapshot":
+      return sync.applySnapshot(message);
+    case "thread.rows":
+      return sync.applyRows(message);
+    case "thread.stream":
+      return sync.applyStream(message);
+    case "thread.toolOutput":
+      return sync.applyToolOutput(message);
+    case "thread.composer":
+      return sync.applyComposer(message);
+    case "thread.cards":
+      return sync.applyCards(message);
+    default: {
+      const exhaustive: never = message;
+      return exhaustive;
+    }
+  }
+}
+
 /** Close codes after which reconnecting cannot help (see `WS_CLOSE`). */
 const TERMINAL_CODES: ReadonlySet<number> = new Set([
   WS_CLOSE.unauthorized,
@@ -120,7 +165,7 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     return retained.has(id) ? known.get(id) : undefined;
   }
 
-  function send(message: ClientMessage): void {
+  function send(message: ClientMessage | ContractClientMessage): void {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
   }
 
@@ -128,7 +173,11 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     const from = sync.resumeFrom();
     send({
       type: "subscribe",
-      subscription: { topic: "thread", id: sync.id, ...(from === undefined ? {} : { from }) },
+      subscription: {
+        topic: "thread",
+        id: sync.id,
+        ...(from === undefined ? {} : { fromKey: from }),
+      },
     });
   }
 
@@ -190,15 +239,19 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     } catch {
       return;
     }
+    const contract = ThreadContractMessageSchema.safeParse(json);
+    if (contract.success) {
+      const sync = threadFor(contract.data.id);
+      if (sync !== undefined) applyThreadMessage(sync, contract.data);
+      return;
+    }
     const parsed = ServerMessageSchema.safeParse(json);
     if (!parsed.success) return;
     const message = parsed.data;
     switch (message.type) {
+      // The Durable relay; the contract sends `thread.snapshot` and `thread.rows` instead.
       case "thread.value":
-        threadFor(message.id)?.applyValue(message.value);
-        return;
       case "thread.ops":
-        threadFor(message.id)?.applyOps(message.ops);
         return;
       case "thread.forks":
         threadFor(message.id)?.applyForks(message.groups);

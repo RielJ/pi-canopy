@@ -1,21 +1,18 @@
 import { useMemo } from "react";
+import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
 import { z } from "zod";
-import type { ToolResultMessage, TranscriptRow } from "./transcript-model";
-
-/**
- * The `details` superpowers stores on `plan_multi` and `review_multi` results: the run id. A
- * follow-up (`plan_followup`, `review_followup`) also names the member `key`; it goes to the
- * same run, so it never anchors a card of its own.
- */
-const RunDetailsSchema = z.object({ run: z.string().min(1), key: z.string().optional() });
+import type { TranscriptRow } from "./transcript-model";
 
 /** Where a background run's card draws: the tool call that started it and that call's row. */
 export type RunAnchor = { readonly row: number; readonly toolCallId: string };
 
-/** The run a tool result started, or undefined for any other result (a follow-up included). */
-export function startedRun(result: ToolResultMessage | undefined): string | undefined {
-  const details = RunDetailsSchema.safeParse(result?.details);
-  return details.success && details.data.key === undefined ? details.data.run : undefined;
+/**
+ * The background run a tool call started, or undefined for any other call. The contract's
+ * `ToolCallView` does not carry the run id that pi kept in the result's `details`, so no call
+ * anchors a run card until the contract names it (contract gap, see the CP3a-1 report).
+ */
+export function startedRun(_call: ToolCallView): string | undefined {
+  return undefined;
 }
 
 /** Each run a call in `rows` started, by run id; the first call wins. */
@@ -23,9 +20,11 @@ export function runAnchors(rows: readonly TranscriptRow[]): ReadonlyMap<string, 
   const anchors = new Map<string, RunAnchor>();
   rows.forEach((row, index) => {
     if (row.kind !== "assistant") return;
-    for (const [toolCallId, result] of row.results) {
-      const run = startedRun(result);
-      if (run !== undefined && !anchors.has(run)) anchors.set(run, { row: index, toolCallId });
+    for (const part of row.parts) {
+      if (part.type !== "toolCall") continue;
+      const run = startedRun(part);
+      if (run !== undefined && !anchors.has(run))
+        anchors.set(run, { row: index, toolCallId: part.id });
     }
   });
   return anchors;

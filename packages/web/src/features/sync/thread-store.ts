@@ -1,23 +1,47 @@
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { applyImmutable } from "@earendil-works/chord/delta";
-import {
-  ConversationTranscript,
-  type ConversationView,
-  type EntryLoader,
-  type TranscriptItem,
-  type TranscriptView,
-} from "@earendil-works/pi-durable";
 import type { ForkGroupView, PlanView } from "@pi-canopy/shared/api/views";
+import type { DecisionCard } from "@pi-canopy/shared/contract/cards/cards";
+import {
+  ListRowsResponseSchema,
+  type ListRowsResponse,
+} from "@pi-canopy/shared/contract/endpoints";
+import type { Key } from "@pi-canopy/shared/contract/keys";
+import type {
+  ThreadCardsMessage,
+  ThreadComposerMessage,
+  ThreadRowsMessage,
+  ThreadSnapshotMessage,
+  ThreadStreamMessage,
+  ThreadToolOutputMessage,
+} from "@pi-canopy/shared/contract/sync/sync";
+import type { ComposerState } from "@pi-canopy/shared/contract/transcript/composer";
+import type {
+  AssistantPart,
+  ToolOutputTail,
+} from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type {
+  EarlierRow,
+  GapRow,
+  TranscriptRow,
+} from "@pi-canopy/shared/contract/transcript/transcript-rows";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { apiRequest } from "@/lib/api/client";
-import { parseEntries, parseThreadOps, parseThreadValue } from "./thread-view";
+import { API_BASE } from "@/lib/api/client";
+import { requestJson } from "@/lib/api/request-json";
 
 export type ThreadState = {
-  /** The client's whole transcript (`ConversationTranscript.merge`): entries, gaps, "earlier". */
-  readonly items: readonly TranscriptItem[];
-  /** The view's mounted docs (`pi.live`, `pi.inbox`, …); replaced only when a doc changed. */
-  readonly docs: ConversationView["docs"];
-  /** True once the first `thread.value` arrived. */
+  /** The loaded rows, ascending by `seq` (Q10). An unchanged row keeps its object. */
+  readonly rows: readonly TranscriptRow[];
+  /**
+   * Parts of rows that `thread.stream` appended to since their last upsert, by row key. Kept off
+   * `rows` so a streamed token re-renders only the row that reads it.
+   */
+  readonly streamed: ReadonlyMap<Key, readonly AssistantPart[]>;
+  /** Output tails of running tools, by call id (Q17). */
+  readonly toolOutput: ReadonlyMap<string, ToolOutputTail>;
+  /** The composer's run state and settings; undefined until the first snapshot. */
+  readonly composer: ComposerState | undefined;
+  /** The thread's open decision cards (contract shape). */
+  readonly cards: readonly DecisionCard[];
+  /** True once the first `thread.snapshot` arrived. */
   readonly loaded: boolean;
   /** A protocol or subscription error for this thread, readable as is. */
   readonly error: string | undefined;
@@ -30,98 +54,191 @@ export type ThreadState = {
 export type ThreadSync = {
   readonly id: string;
   readonly store: StoreApi<ThreadState>;
-  /** Take a `thread.value`: the view restarts from it and its window joins the transcript. */
-  applyValue(value: unknown): void;
-  /** Take a `thread.ops`: advance the last value, then merge it. */
-  applyOps(ops: unknown): void;
+  /** Take a `thread.snapshot`: its rows, composer and cards replace the loaded ones. */
+  applySnapshot(message: Pick<ThreadSnapshotMessage, "rows" | "composer" | "cards">): void;
+  /** Take a `thread.rows`: upsert by key, delete removed keys. */
+  applyRows(message: ThreadRowsMessage): void;
+  /** Take a `thread.stream`: append text to one part of one row. */
+  applyStream(message: ThreadStreamMessage): void;
+  /** Take a `thread.toolOutput`: append to a running tool's tail. */
+  applyToolOutput(message: ThreadToolOutputMessage): void;
+  /** Take a `thread.composer`. */
+  applyComposer(message: ThreadComposerMessage): void;
+  /** Take a `thread.cards`: upsert cards by key, delete removed keys. */
+  applyCards(message: ThreadCardsMessage): void;
   /** Take a `thread.forks`: its groups replace the previous list. */
   applyForks(groups: readonly ForkGroupView[]): void;
   /** Take a `thread.plans`: its plans replace the previous list. */
   applyPlans(plans: readonly PlanView[]): void;
   /** Record an error the server sent about this subscription. */
   fail(message: string): void;
-  /** The subscribe `from` that resumes this transcript (FR-29), or undefined for the newest window. */
-  resumeFrom(): string | undefined;
+  /** The subscribe `fromKey` that resumes this transcript: the newest saved row's key. */
+  resumeFrom(): Key | undefined;
   /**
-   * Fetch the page before the oldest entry held and merge it above the window. Once the history's
-   * start is reached the `earlier` item is gone. Rejects when the request fails; `items` then stay.
+   * Fetch the page before the `earlier` row and merge it above. Once the history's start is
+   * reached the `earlier` row is gone. Rejects when the request fails; `rows` then stay.
    */
   loadEarlier(): Promise<void>;
-  /** Fetch the next page of `gap`, an item of `items`, shrinking or removing it. Rejects like `loadEarlier`. */
-  fillGap(gap: Gap): Promise<void>;
+  /** Fetch the page above `gap`'s newer side, shrinking or removing it. Rejects like `loadEarlier`. */
+  fillGap(gap: GapRow): Promise<void>;
 };
 
-type Gap = Extract<TranscriptItem, { kind: "gap" }>;
+/** How many rows one page asks for. */
+const PAGE_LIMIT = 50;
 
-/**
- * The transcript's loader over `GET /threads/:id/entries`. The endpoint sends no cursor, only
- * `more`; the transcript never reads a cursor's contents, only whether `next` is set, so `more`
- * becomes an empty one.
- */
-function entriesEndpoint(threadId: string): EntryLoader {
-  return async ({ minEntryId, maxEntryId, order }, limit) => {
-    const page = await apiRequest("listEntries", {
-      params: { id: threadId },
-      query: {
-        ...(minEntryId === undefined ? {} : { minEntryId: String(minEntryId) }),
-        ...(maxEntryId === undefined ? {} : { maxEntryId: String(maxEntryId) }),
-        ...(order === undefined ? {} : { order }),
-        limit: String(limit),
-      },
-    });
-    const items = parseEntries(page.items);
-    return page.more ? { items, next: {} } : { items };
-  };
-}
-
-/** One empty list, so selectors on a thread without forks keep a stable reference. */
+/** One empty list per kind, so selectors on an empty thread keep a stable reference. */
+const NO_ROWS: readonly TranscriptRow[] = [];
 const NO_FORKS: readonly ForkGroupView[] = [];
 const NO_PLANS: readonly PlanView[] = [];
+const NO_CARDS: readonly DecisionCard[] = [];
+const NO_STREAMED: ReadonlyMap<Key, readonly AssistantPart[]> = new Map();
+const NO_OUTPUT: ReadonlyMap<string, ToolOutputTail> = new Map();
 
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function bySeq(a: TranscriptRow, b: TranscriptRow): number {
+  return a.seq - b.seq;
+}
+
+/** `rows` with `upsert` put in by key and `remove` taken out, sorted by `seq`. */
+export function mergeRows(
+  rows: readonly TranscriptRow[],
+  upsert: readonly TranscriptRow[],
+  remove: readonly Key[],
+): readonly TranscriptRow[] {
+  if (upsert.length === 0 && remove.length === 0) return rows;
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  for (const key of remove) byKey.delete(key);
+  for (const row of upsert) byKey.set(row.key, row);
+  return byKey.size === 0 ? NO_ROWS : [...byKey.values()].sort(bySeq);
+}
+
+/** `parts` with `append` added to `field` of part `index`; undefined when the part has no such field. */
+export function appendToPart(
+  parts: readonly AssistantPart[],
+  { part: index, field, append }: Pick<ThreadStreamMessage, "part" | "field" | "append">,
+): readonly AssistantPart[] | undefined {
+  const part = parts[index];
+  if (part === undefined) return undefined;
+  let next: AssistantPart;
+  if (field === "text" && part.type === "text") {
+    next = { ...part, markdown: part.markdown + append };
+  } else if ((field === "text" || field === "thinking") && part.type === "thinking") {
+    next = { ...part, text: part.text + append };
+  } else if (field === "argsSummary" && part.type === "toolCall") {
+    next = { ...part, argsSummary: part.argsSummary + append };
+  } else {
+    return undefined;
+  }
+  return parts.with(index, next);
+}
+
+/** Call ids of tools that are no longer running in `rows`, whose output tails can go. */
+function finishedCalls(rows: readonly TranscriptRow[]): Set<string> {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (row.kind !== "assistant" && row.kind !== "live") continue;
+    for (const part of row.parts) {
+      if (part.type === "toolCall" && part.status !== "running") ids.add(part.id);
+    }
+  }
+  return ids;
+}
+
+function fetchRows(threadId: string, before: Key): Promise<ListRowsResponse> {
+  const query = new URLSearchParams({ before, limit: String(PAGE_LIMIT) });
+  return requestJson({
+    url: `${API_BASE}/threads/${encodeURIComponent(threadId)}/rows?${query.toString()}`,
+    method: "GET",
+    schema: ListRowsResponseSchema,
+  });
 }
 
 export function createThreadSync(id: string): ThreadSync {
-  const transcript = new ConversationTranscript(entriesEndpoint(id));
-  let view: ConversationView | undefined;
   const store = createStore<ThreadState>()(() => ({
-    items: [],
-    docs: {},
+    rows: NO_ROWS,
+    streamed: NO_STREAMED,
+    toolOutput: NO_OUTPUT,
+    composer: undefined,
+    cards: NO_CARDS,
     loaded: false,
     error: undefined,
     forks: NO_FORKS,
     plans: NO_PLANS,
   }));
 
-  function show(merged: TranscriptView): void {
+  /** Merge rows; drop streamed copies the change replaces and tails of tools that finished. */
+  function change(upsert: readonly TranscriptRow[], remove: readonly Key[]): void {
     const state = store.getState();
-    if (state.loaded && state.items === merged.items && state.docs === merged.docs) return;
-    store.setState({ items: merged.items, docs: merged.docs, loaded: true, error: undefined });
+    const rows = mergeRows(state.rows, upsert, remove);
+    let { streamed, toolOutput } = state;
+    const touched = [...remove, ...upsert.map((row) => row.key)];
+    if (touched.some((key) => streamed.has(key))) {
+      const next = new Map(streamed);
+      for (const key of touched) next.delete(key);
+      streamed = next.size === 0 ? NO_STREAMED : next;
+    }
+    const done = finishedCalls(upsert);
+    if ([...done].some((callId) => toolOutput.has(callId))) {
+      const next = new Map(toolOutput);
+      for (const callId of done) next.delete(callId);
+      toolOutput = next.size === 0 ? NO_OUTPUT : next;
+    }
+    store.setState({ rows, streamed, toolOutput });
   }
 
-  function take(next: ConversationView): void {
-    view = next;
-    show(transcript.merge(next));
+  /**
+   * Merge a fetched page. `asker` (the `earlier` or `gap` row that asked for it) moves above the
+   * page, pointing at its oldest row, while more rows exist; otherwise it goes.
+   */
+  function mergePage(page: ListRowsResponse, asker: EarlierRow | GapRow): void {
+    const [first] = page.rows;
+    if (!page.more || first === undefined) {
+      change(page.rows, [asker.key]);
+      return;
+    }
+    const moved: TranscriptRow = { ...asker, seq: first.seq - 1, before: first.key };
+    change([...page.rows, moved], []);
   }
 
   return {
     id,
     store,
-    applyValue(value) {
-      try {
-        take(parseThreadValue(value));
-      } catch (error) {
-        store.setState({ error: describe(error) });
-      }
+    applySnapshot(message) {
+      store.setState({
+        rows: [...message.rows].sort(bySeq),
+        streamed: NO_STREAMED,
+        toolOutput: NO_OUTPUT,
+        composer: message.composer,
+        cards: message.cards.length === 0 ? NO_CARDS : message.cards,
+        loaded: true,
+        error: undefined,
+      });
     },
-    applyOps(ops) {
-      if (view === undefined) return;
-      try {
-        take(applyImmutable(view, parseThreadOps(ops)));
-      } catch (error) {
-        store.setState({ error: describe(error) });
-      }
+    applyRows(message) {
+      change(message.upsert, message.remove);
+    },
+    applyStream(message) {
+      const state = store.getState();
+      const row = state.rows.find((each) => each.key === message.key);
+      if (row?.kind !== "live" && row?.kind !== "assistant") return;
+      const parts = appendToPart(state.streamed.get(message.key) ?? row.parts, message);
+      if (parts === undefined) return;
+      store.setState({ streamed: new Map(state.streamed).set(message.key, parts) });
+    },
+    applyToolOutput({ callId, append, droppedLines }) {
+      const { toolOutput } = store.getState();
+      const text = (toolOutput.get(callId)?.text ?? "") + append;
+      store.setState({
+        toolOutput: new Map(toolOutput).set(callId, { callId, text, droppedLines }),
+      });
+    },
+    applyComposer(message) {
+      store.setState({ composer: message.composer });
+    },
+    applyCards({ upsert, remove }) {
+      const byKey = new Map(store.getState().cards.map((card) => [card.key, card]));
+      for (const key of remove) byKey.delete(key);
+      for (const card of upsert) byKey.set(card.key, card);
+      store.setState({ cards: byKey.size === 0 ? NO_CARDS : [...byKey.values()] });
     },
     applyForks(groups) {
       store.setState({ forks: groups.length === 0 ? NO_FORKS : groups });
@@ -133,14 +250,26 @@ export function createThreadSync(id: string): ThreadSync {
       store.setState({ error: message });
     },
     resumeFrom() {
-      const from = transcript.resume?.from;
-      return from === undefined ? undefined : String(from);
+      const { rows } = store.getState();
+      for (let index = rows.length - 1; index >= 0; index -= 1) {
+        const row = rows[index];
+        if (row !== undefined && row.kind !== "live" && row.kind !== "queued") return row.key;
+      }
+      return undefined;
     },
     async loadEarlier() {
-      show(await transcript.loadEarlier(BACKGROUND_CONTEXT));
+      const earlier = store.getState().rows.find((row) => row.kind === "earlier");
+      if (earlier === undefined) return;
+      mergePage(await fetchRows(id, earlier.before), earlier);
     },
     async fillGap(gap) {
-      show(await transcript.fillGap(gap, BACKGROUND_CONTEXT));
+      const page = await fetchRows(id, gap.before);
+      // The page reached the row below the gap: nothing is missing any more.
+      if (page.rows.some((row) => row.key === gap.after)) {
+        change(page.rows, [gap.key]);
+        return;
+      }
+      mergePage(page, gap);
     },
   };
 }

@@ -14,7 +14,8 @@ import { commandLabel, isReadOnlyCommand } from "../content/shell-read";
 import { isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
 import { isNodeMessageTool } from "../node-messages/node-message";
 import { outsideReadRequest } from "../outside-read/outside-read";
-import type { ToolCallPart, ToolResultMessage, TranscriptRow } from "./transcript-model";
+import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { TranscriptRow } from "./transcript-model";
 import type { RailEnds } from "./step";
 import { startedRun } from "./run-anchors";
 
@@ -54,7 +55,7 @@ export type ListItem =
       /** The first row's key: stays the same while later calls join the group. */
       readonly key: string;
       readonly rows: readonly AssistantRowItem[];
-      readonly calls: readonly ToolCallPart[];
+      readonly calls: readonly ToolCallView[];
       /** The first row's index in the transcript's rows. */
       readonly rowIndex: number;
       /** Tool calls so far in the run in flight; set on the run's last activity item only. */
@@ -74,8 +75,8 @@ export type GroupedRows = {
   readonly runFrom?: number;
 };
 
-function toolCalls(row: AssistantRowItem): ToolCallPart[] {
-  return row.message.content.filter((part) => part.type === "toolCall");
+function toolCalls(row: AssistantRowItem): ToolCallView[] {
+  return row.parts.filter((part) => part.type === "toolCall");
 }
 
 /**
@@ -86,11 +87,10 @@ function toolCalls(row: AssistantRowItem): ToolCallPart[] {
  */
 export function isActivityRow(row: TranscriptRow, hasCard: (key: string) => boolean): boolean {
   if (row.kind !== "assistant" || hasCard(row.key)) return false;
-  const { content, stopReason } = row.message;
-  if (stopReason === "error" || stopReason === "aborted") return false;
+  if (row.end === "error" || row.end === "stopped") return false;
   let calls = 0;
-  for (const part of content) {
-    if (part.type === "text" && part.text.trim() !== "") return false;
+  for (const part of row.parts) {
+    if (part.type === "text" && part.markdown.trim() !== "") return false;
     if (part.type === "toolCall") {
       if (
         part.name === PROPOSE_THREADS_TOOL_NAME ||
@@ -99,9 +99,9 @@ export function isActivityRow(row: TranscriptRow, hasCard: (key: string) => bool
       ) {
         return false;
       }
-      if (outsideReadRequest(row.results.get(part.id)) !== undefined) return false;
+      if (outsideReadRequest(part) !== undefined) return false;
       // A background run's card stays visible.
-      if (startedRun(row.results.get(part.id)) !== undefined) return false;
+      if (startedRun(part) !== undefined) return false;
       calls += 1;
     }
   }
@@ -109,7 +109,7 @@ export function isActivityRow(row: TranscriptRow, hasCard: (key: string) => bool
 }
 
 /** A shell call whose command only reads (`cat`, `rg`, `git log`). */
-function isShellRead(call: ToolCallPart): boolean {
+function isShellRead(call: ToolCallView): boolean {
   const command = shellCommand(call);
   return command !== undefined && isReadOnlyCommand(command);
 }
@@ -118,17 +118,14 @@ function isShellRead(call: ToolCallPart): boolean {
  * A call that only looks around. A tool error (not a non-zero exit, which `grep` uses for "no
  * match") keeps the call on its own line, where its error shows.
  */
-function isExploreCall(call: ToolCallPart, result: ToolResultMessage | undefined): boolean {
-  if (result?.isError === true) return false;
+function isExploreCall(call: ToolCallView): boolean {
+  if (call.status === "error") return false;
   return EXPLORE_TOOLS.has(call.name) || isShellRead(call);
 }
 
 /** A tool-only reply whose every call only looks around: it can join an "Explored …" group. */
 function isExploreRow(row: AssistantRowItem, hasCard: (key: string) => boolean): boolean {
-  return (
-    isActivityRow(row, hasCard) &&
-    toolCalls(row).every((call) => isExploreCall(call, row.results.get(call.id)))
-  );
+  return isActivityRow(row, hasCard) && toolCalls(row).every((call) => isExploreCall(call));
 }
 
 /** Tool calls in the run in flight: in replies after the last user input, before the live row. */
@@ -183,7 +180,7 @@ export function groupActivity(
   let index = 0;
   while (index < rows.length) {
     const run: AssistantRowItem[] = [];
-    const calls: ToolCallPart[] = [];
+    const calls: ToolCallView[] = [];
     for (let next = index; next < rows.length; next += 1) {
       const row = rows[next];
       if (row === undefined || row.kind !== "assistant" || !isExploreRow(row, hasCard)) break;
@@ -243,14 +240,14 @@ function markRunning(items: ListItem[], rows: readonly TranscriptRow[]): number 
 }
 
 function hasText(row: AssistantRowItem): boolean {
-  return row.message.content.some((part) => part.type === "text" && part.text.trim() !== "");
+  return row.parts.some((part) => part.type === "text" && part.markdown.trim() !== "");
 }
 
 /** True when the reply has a thinking block or a call before its first text. */
 function hasLeadingSteps(row: AssistantRowItem): boolean {
-  for (const part of row.message.content) {
-    if (part.type === "text" && part.text.trim() !== "") return false;
-    if (part.type === "toolCall" || (part.type === "thinking" && part.thinking.trim() !== "")) {
+  for (const part of row.parts) {
+    if (part.type === "text" && part.markdown.trim() !== "") return false;
+    if (part.type === "toolCall" || (part.type === "thinking" && part.text.trim() !== "")) {
       return true;
     }
   }
@@ -297,7 +294,7 @@ function plural(count: number, one: string, many: string): string {
  * What an exploring run looked at: "Explored 3 files, 2 searches, 4 commands". Files count
  * distinct paths, so reading one file in three slices is one file.
  */
-export function activityCounts(calls: readonly ToolCallPart[]): string {
+export function activityCounts(calls: readonly ToolCallView[]): string {
   const files = new Set<string>();
   let searches = 0;
   let listings = 0;
@@ -321,10 +318,10 @@ export function activityCounts(calls: readonly ToolCallPart[]): string {
 }
 
 /** What a call acts on, on one line: a command (without its leading `cd`), a path, a pattern. */
-export function callTarget(call: ToolCallPart): string {
+export function callTarget(call: ToolCallView): string {
   const command = shellCommand(call);
   if (command !== undefined) return commandLabel(command);
-  return summarizeArguments(call.arguments);
+  return summarizeArguments(call.args);
 }
 
 /** Chips an Explored line shows before `+N`. */
@@ -334,7 +331,7 @@ export const MAX_CHIPS = 4;
 const CHIP_CHARS = 40;
 
 /** A call as a chip: a read's file name, a command line, a search pattern. */
-function chipOf(call: ToolCallPart): string {
+function chipOf(call: ToolCallView): string {
   const target = callTarget(call);
   const short = call.name === "read" ? (target.split("/").at(-1) ?? target) : target;
   return short.length > CHIP_CHARS ? `${short.slice(0, CHIP_CHARS - 1)}…` : short;
@@ -344,7 +341,7 @@ function chipOf(call: ToolCallPart): string {
  * What an Explored line names: up to `MAX_CHIPS` distinct targets, in call order, and how many
  * more there are.
  */
-export function activityChips(calls: readonly ToolCallPart[]): {
+export function activityChips(calls: readonly ToolCallView[]): {
   readonly chips: readonly string[];
   readonly rest: number;
 } {
@@ -354,9 +351,7 @@ export function activityChips(calls: readonly ToolCallPart[]): {
 
 /** How long the run's replies took, summed; undefined when none has a duration. */
 export function activityDuration(rows: readonly AssistantRowItem[]): number | undefined {
-  const known = rows.flatMap((row) =>
-    row.message.durationMs === undefined ? [] : [row.message.durationMs],
-  );
+  const known = rows.flatMap((row) => (row.durationMs === undefined ? [] : [row.durationMs]));
   return known.length === 0 ? undefined : known.reduce((sum, ms) => sum + ms, 0);
 }
 

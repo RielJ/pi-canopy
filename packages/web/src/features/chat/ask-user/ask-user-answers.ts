@@ -17,20 +17,14 @@ import {
   type AskUserArgs,
   type AskUserQuestion,
 } from "@pi-canopy/shared/threads/ask-user";
-import type { ToolCallPart, ToolResultMessage } from "../transcript/transcript-model";
+import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
 
 /**
- * The call's parsed arguments: the stored `details` (the tool's parse) first, then the call's own
- * arguments. Undefined when neither parses, such as a call the tool refused; the transcript then
- * shows it as a plain tool row.
+ * The call's parsed arguments. Undefined when they don't parse, such as a call the tool refused;
+ * the transcript then shows it as a plain tool row.
  */
-export function askedArgs(
-  call: ToolCallPart,
-  result: ToolResultMessage | undefined,
-): AskUserArgs | undefined {
-  const fromResult = AskUserArgsSchema.safeParse(result?.details);
-  if (fromResult.success) return fromResult.data;
-  const fromCall = AskUserArgsSchema.safeParse(call.arguments);
+export function askedArgs(call: ToolCallView): AskUserArgs | undefined {
+  const fromCall = AskUserArgsSchema.safeParse(call.args);
   return fromCall.success ? fromCall.data : undefined;
 }
 

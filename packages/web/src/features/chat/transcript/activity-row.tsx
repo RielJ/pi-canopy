@@ -26,11 +26,10 @@ const ActivityParts = memo(function ActivityParts({
 }) {
   return (
     <AssistantParts
-      content={row.message.content}
-      results={row.results}
+      content={row.parts}
       layout="steps"
       running={running}
-      durationMs={row.message.durationMs}
+      durationMs={row.durationMs}
     />
   );
 });
@@ -102,10 +101,10 @@ export function ActivityRow({
       </Collapsible>
       {last === undefined ? null : (
         <>
-          <UsageFooter message={last.message} usage={item.turnEnd} />
+          <UsageFooter message={last} usage={item.turnEnd} />
           {item.turnEnd ? (
             <div className={MENU_AT_FOOTER}>
-              <MessageActionsMenu entryId={last.key} text={assistantText(last.message)} />
+              <MessageActionsMenu entryId={last.key} text={assistantText(last.parts)} />
             </div>
           ) : null}
         </>

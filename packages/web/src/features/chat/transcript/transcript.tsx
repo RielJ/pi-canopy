@@ -67,7 +67,7 @@ function failedTurnKey(rows: readonly TranscriptRow[]): string | undefined {
     const row = rows[i];
     if (row === undefined || row.kind === "queued") continue;
     if (row.kind === "failure") return row.key;
-    if (row.kind === "assistant" && row.message.stopReason === "error") return row.key;
+    if (row.kind === "assistant" && row.end === "error") return row.key;
     return undefined;
   }
   return undefined;
@@ -116,7 +116,7 @@ function MessageRow({
   work: TurnWork | undefined;
   running: boolean;
 }) {
-  const text = row.kind === "user" ? userText(row.message.content) : assistantText(row.message);
+  const text = row.kind === "user" ? userText(row.parts) : assistantText(row.parts);
   if (row.kind === "user") {
     return (
       <div className="group/row flex flex-row-reverse items-start gap-1">
@@ -127,8 +127,7 @@ function MessageRow({
       </div>
     );
   }
-  const footer =
-    turnEnd || row.message.stopReason === "error" || row.message.stopReason === "aborted";
+  const footer = turnEnd || row.end === "error" || row.end === "stopped";
   return (
     <div className="group/row relative">
       <StaticRow
@@ -165,7 +164,7 @@ function RowBody({
   work: TurnWork | undefined;
   running: boolean;
 }) {
-  if (row.kind === "live") return <LiveRow quiet={quietLive} />;
+  if (row.kind === "live") return <LiveRow row={row} quiet={quietLive} />;
   if (row.kind === "user" || row.kind === "assistant") {
     return (
       <MessageRow
@@ -247,7 +246,7 @@ function followsRunningGroup(items: readonly ListItem[]): boolean {
 function hasRunningCall(row: TranscriptRow): boolean {
   return (
     row.kind === "assistant" &&
-    row.message.content.some((part) => part.type === "toolCall" && !row.results.has(part.id))
+    row.parts.some((part) => part.type === "toolCall" && part.status === "running")
   );
 }
 

@@ -11,7 +11,7 @@ const HEAD_TITLE =
   "Migrate the authentication, session storage and websocket reconnect logic to the new Pi Durable conversation API without breaking existing paired devices";
 
 const PNPM_PATH =
-  "node_modules/.pnpm/@earendil-works+pi-durable@1.6.0_@types+node@24.3.0_typescript@5.9.3/node_modules/@earendil-works/pi-durable/dist/esm/conversation/fork-group-settlement.js";
+  "node_modules/.pnpm/@acme-labs+conversation-store@1.6.0_@types+node@24.3.0_typescript@5.9.3/node_modules/@acme-labs/conversation-store/dist/esm/conversation/fork-group-settlement.js";
 
 /** Realistic titles first, so the visible rows carry the different failures. */
 const TITLES: readonly string[] = [

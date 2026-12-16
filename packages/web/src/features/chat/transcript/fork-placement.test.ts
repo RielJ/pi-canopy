@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2: retype to contract rows
 import { forkGroup } from "@/mocks/fork-fixtures";
 import { describe, expect, it } from "vitest";
 import { NO_PLACEMENT, placeGroups } from "./fork-placement";

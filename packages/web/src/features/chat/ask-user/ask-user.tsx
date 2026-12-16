@@ -38,10 +38,7 @@ export const AskUserContext = createContext<AskUserState | undefined>(undefined)
 /** A row that answers the questions before it. Queued inputs have not reached the agent yet. */
 function answerText(row: TranscriptRow): string | undefined {
   if (row.kind === "user") {
-    const { content } = row.message;
-    return typeof content === "string"
-      ? content
-      : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+    return row.parts.flatMap((part) => (part.type === "text" ? [part.markdown] : [])).join("");
   }
   return row.kind === "synthesis" || row.kind === "pulled" ? "" : undefined;
 }
@@ -52,9 +49,8 @@ function answerText(row: TranscriptRow): string | undefined {
  */
 function askCallIds(row: TranscriptRow): string[] {
   if (row.kind !== "assistant") return [];
-  return row.message.content.flatMap((part) =>
-    part.type === "toolCall" &&
-    (isAskUserToolName(part.name) || userAskOf(part, row.results.get(part.id)) !== undefined)
+  return row.parts.flatMap((part) =>
+    part.type === "toolCall" && (isAskUserToolName(part.name) || userAskOf(part) !== undefined)
       ? [part.id]
       : [],
   );

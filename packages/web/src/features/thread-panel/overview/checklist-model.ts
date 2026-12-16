@@ -15,10 +15,10 @@ export function liveTodos(rows: readonly TranscriptRow[]): readonly TodoItem[] |
   for (let i = rows.length - 1; i >= 0; i -= 1) {
     const row = rows[i];
     if (row?.kind !== "assistant") continue;
-    for (let j = row.message.content.length - 1; j >= 0; j -= 1) {
-      const part = row.message.content[j];
+    for (let j = row.parts.length - 1; j >= 0; j -= 1) {
+      const part = row.parts[j];
       if (part?.type !== "toolCall" || part.name !== TODO_WRITE_TOOL_NAME) continue;
-      const args = TodoWriteArgsSchema.safeParse(part.arguments);
+      const args = TodoWriteArgsSchema.safeParse(part.args);
       if (args.success) return args.data.items;
     }
   }

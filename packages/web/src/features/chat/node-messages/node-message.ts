@@ -5,21 +5,16 @@
  */
 import {
   ASK_TOOL_NAME,
-  AskAnsweredDetailsSchema,
   AskArgsSchema,
   type MessageTarget,
   REPLY_TOOL_NAME,
   ReplyArgsSchema,
   SEND_TOOL_NAME,
   SendArgsSchema,
-  UserAskDetailsSchema,
 } from "@pi-canopy/shared/journal/messaging";
 import type { AskUserArgs } from "@pi-canopy/shared/threads/ask-user";
-import {
-  type ToolCallPart,
-  type ToolResultMessage,
-  toolResultText,
-} from "../transcript/transcript-model";
+import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import { toolResultText } from "../transcript/transcript-model";
 
 /** Who answered an ask: a node (linked by short id) or the user. */
 export type Answerer =
@@ -54,28 +49,9 @@ function cutAt(text: string, marker: string): string {
   return at === -1 ? text : text.slice(0, at);
 }
 
-/**
- * The answer and its answerer from an ask's result: its `details`, or for a result recorded before
- * the server wrote them, the header the server puts on the text.
- */
-function answerOf(result: ToolResultMessage): Pick<NodeMessage, "answer" | "answeredBy"> {
-  const details = AskAnsweredDetailsSchema.safeParse(result.details);
-  if (details.success) {
-    const { answeredBy, answer, fromRecords } = details.data;
-    return {
-      answer,
-      answeredBy:
-        answeredBy.kind === "you"
-          ? { kind: "you" }
-          : {
-              kind: "node",
-              shortId: answeredBy.shortId,
-              title: answeredBy.title,
-              fromRecords: fromRecords === true,
-            },
-    };
-  }
-  const text = cutAt(toolResultText(result), DIGEST_START);
+/** The answer and its answerer from an ask's result, read from the header the server puts on it. */
+function answerOf(call: ToolCallView): Pick<NodeMessage, "answer" | "answeredBy"> {
+  const text = cutAt(toolResultText(call), DIGEST_START);
   const records = RECORDS_HEADER.exec(text);
   if (records !== null) {
     const [header, title = "", shortId = ""] = records;
@@ -108,43 +84,37 @@ function targetName(to: MessageTarget): string {
 
 /**
  * An `ask` that went to the user ends the turn like `ask_user`, so it gets the same question card.
- * Undefined for any other call or result.
+ * The server marks such a call `waiting` (Q3). Undefined for any other call.
  */
-export function userAskOf(
-  call: ToolCallPart,
-  result: ToolResultMessage | undefined,
-): AskUserArgs | undefined {
-  if (call.name !== ASK_TOOL_NAME || result === undefined || result.isError) return undefined;
-  const routed = UserAskDetailsSchema.safeParse(result.details);
-  return routed.success ? { question: routed.data.question } : undefined;
+export function userAskOf(call: ToolCallView): AskUserArgs | undefined {
+  if (call.name !== ASK_TOOL_NAME || call.status !== "waiting") return undefined;
+  const args = AskArgsSchema.safeParse(call.args);
+  return args.success ? { question: args.data.question } : undefined;
 }
 
 /**
  * The line a messaging call shows. Undefined for other tools, unparsable arguments, a failed call
  * (its error stays visible in the tool block) and an ask that went to the user.
  */
-export function nodeMessageOf(
-  call: ToolCallPart,
-  result: ToolResultMessage | undefined,
-): NodeMessage | undefined {
-  if (result?.isError === true || userAskOf(call, result) !== undefined) return undefined;
+export function nodeMessageOf(call: ToolCallView): NodeMessage | undefined {
+  if (call.status === "error" || userAskOf(call) !== undefined) return undefined;
   switch (call.name) {
     case ASK_TOOL_NAME: {
-      const args = AskArgsSchema.safeParse(call.arguments);
+      const args = AskArgsSchema.safeParse(call.args);
       if (!args.success) return undefined;
       const to = targetName(args.data.to);
-      return result === undefined
+      return call.result === undefined
         ? { label: `Asking ${to}`, text: args.data.question }
-        : { label: `Asked ${to}`, text: args.data.question, ...answerOf(result) };
+        : { label: `Asked ${to}`, text: args.data.question, ...answerOf(call) };
     }
     case SEND_TOOL_NAME: {
-      const args = SendArgsSchema.safeParse(call.arguments);
+      const args = SendArgsSchema.safeParse(call.args);
       return args.success
         ? { label: `Sent to ${targetName(args.data.to)}`, text: args.data.text }
         : undefined;
     }
     case REPLY_TOOL_NAME: {
-      const args = ReplyArgsSchema.safeParse(call.arguments);
+      const args = ReplyArgsSchema.safeParse(call.args);
       return args.success ? { label: "Replied", text: args.data.answer } : undefined;
     }
     default:

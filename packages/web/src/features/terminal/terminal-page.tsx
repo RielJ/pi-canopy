@@ -15,7 +15,6 @@ import { HeaderSlot } from "@/lib/header-slot";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import {
-  TERMINAL_CARDS_DOC,
   terminalThreadId,
   type TerminalSessionHolder,
   type TerminalTab,
@@ -24,7 +23,6 @@ import { Navigate, useNavigate } from "@tanstack/react-router";
 import { FolderIcon, GitForkIcon, LockIcon } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { useStore } from "zustand";
 import {
   useCloseTerminalTab,
   useCompactTerminal,
@@ -210,8 +208,8 @@ function TerminalChat({
       }),
   });
 
-  const cardsDoc = useStore(sync.store, (state) => state.docs[TERMINAL_CARDS_DOC]);
-  const cards = useMemo(() => cardsOf(cardsDoc), [cardsDoc]);
+  // CP3b: the cards come as contract DecisionCards in `state.cards`; the Durable doc is gone.
+  const cards = useMemo(() => cardsOf(undefined), []);
   const [skipped, setSkipped] = useState<ReadonlySet<number>>(new Set());
   const pending = stepperCards(cards, skipped);
   const deferred = cards.length - pending.length;

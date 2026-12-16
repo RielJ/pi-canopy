@@ -25,7 +25,7 @@ export function toolCallRow(rows: readonly TranscriptRow[], toolCallId: string):
   return rows.findIndex(
     (row) =>
       row.kind === "assistant" &&
-      row.message.content.some((part) => part.type === "toolCall" && part.id === toolCallId),
+      row.parts.some((part) => part.type === "toolCall" && part.id === toolCallId),
   );
 }
 

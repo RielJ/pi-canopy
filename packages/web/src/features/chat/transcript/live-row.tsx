@@ -2,10 +2,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { RotateCwIcon } from "lucide-react";
 import { AssistantParts, answerStart } from "./message-rows";
 import { Step } from "./step";
-import { useLiveGeneration } from "../thread-context";
-import type { ToolResultMessage } from "./transcript-model";
-
-const NO_RESULTS: ReadonlyMap<string, ToolResultMessage> = new Map();
+import type { LiveRow as LiveRowView } from "@pi-canopy/shared/contract/transcript/transcript-rows";
+import { useStreamedParts } from "../thread-context";
 
 /**
  * The run in flight: its thinking and calls as the run's last steps, then the text streaming at
@@ -15,10 +13,9 @@ const NO_RESULTS: ReadonlyMap<string, ToolResultMessage> = new Map();
  * one spinner is enough. A call still being written hides it too: its row spins and says Writing….
  * Screen readers still hear the status.
  */
-export function LiveRow({ quiet = false }: { quiet?: boolean }) {
-  const generation = useLiveGeneration();
-  const content = generation?.message?.content ?? [];
-  const retry = generation?.retry;
+export function LiveRow({ row, quiet = false }: { row: LiveRowView; quiet?: boolean }) {
+  const content = useStreamedParts(row);
+  const { retry } = row;
   const split = answerStart(content);
   const streamingText = split < content.length;
   // The stream appends to the last part, so a call there is still being written.
@@ -47,7 +44,6 @@ export function LiveRow({ quiet = false }: { quiet?: boolean }) {
         <div>
           <AssistantParts
             content={content.slice(0, split)}
-            results={NO_RESULTS}
             layout="steps"
             streaming
             writingCallId={writingCallId}
@@ -59,7 +55,6 @@ export function LiveRow({ quiet = false }: { quiet?: boolean }) {
       {streamingText ? (
         <AssistantParts
           content={content.slice(split)}
-          results={NO_RESULTS}
           layout="answer"
           streaming
           writingCallId={writingCallId}
@@ -69,7 +64,7 @@ export function LiveRow({ quiet = false }: { quiet?: boolean }) {
       {retry === undefined ? null : (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
           <RotateCwIcon aria-hidden className="size-3.5" />
-          Retrying after an error (attempt {(generation?.attempt ?? 0) + 1}): {retry.error}
+          Retrying after an error (attempt {retry.attempt}): {retry.error}
         </p>
       )}
     </article>

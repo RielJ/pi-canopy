@@ -1,5 +1,6 @@
 import { AskUserArgsSchema, type AskUserArgs } from "@pi-canopy/shared/threads/ask-user";
-import type { ToolCallPart, ToolResultMessage, TranscriptRow } from "./transcript-model";
+import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { TranscriptRow } from "./transcript-model";
 import { userAskOf } from "../node-messages/node-message";
 
 /** The open `ask_user` call: the row it sits in and what it asks. */
@@ -19,15 +20,12 @@ export type JumpTargets = {
 export const NO_JUMP_TARGETS: JumpTargets = { question: undefined, failure: undefined };
 
 /** What a call asks the user: an `ask_user` call's questions, or an `ask` routed to the user. */
-function askedQuestions(
-  call: ToolCallPart,
-  result: ToolResultMessage | undefined,
-): readonly string[] {
-  const routed = userAskOf(call, result);
+function askedQuestions(call: ToolCallView): readonly string[] {
+  const routed = userAskOf(call);
   let asked: AskUserArgs;
   if (routed !== undefined) asked = routed;
   else {
-    const parsed = AskUserArgsSchema.safeParse(call.arguments);
+    const parsed = AskUserArgsSchema.safeParse(call.args);
     if (!parsed.success) return [];
     asked = parsed.data;
   }
@@ -44,11 +42,11 @@ export function jumpTargets(
   rows.forEach((row, index) => {
     if (row.kind === "failure") failure = index;
     if (row.kind !== "assistant") return;
-    if (row.message.stopReason === "error") failure = index;
+    if (row.end === "error") failure = index;
     if (openId === undefined) return;
-    const call = row.message.content.find((part) => part.type === "toolCall" && part.id === openId);
+    const call = row.parts.find((part) => part.type === "toolCall" && part.id === openId);
     if (call?.type !== "toolCall") return;
-    const questions = askedQuestions(call, row.results.get(call.id));
+    const questions = askedQuestions(call);
     question = { row: index, questions: questions.length > 0 ? questions : ["A question for you"] };
   });
   return { question, failure };

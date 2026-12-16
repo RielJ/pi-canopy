@@ -2,7 +2,6 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ImageZoom } from "@/features/files/image-zoom";
 import type { ThreadState } from "@/features/sync/thread-store";
-import { liveOf } from "@/features/sync/thread-view";
 import { apiErrorCode, errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import {
@@ -263,7 +262,7 @@ function Composer({
   const send = useChatSend(source);
   const abort = useChatAbort(source);
   // A boolean, so streamed tokens never re-render the composer.
-  const running = useStore(store, (state) => liveOf(state.docs).run !== undefined);
+  const running = useStore(store, (state) => state.composer?.running === true);
   // FR-22a: how a message typed during a run goes out; back to Steer after each send.
   const [whenBusy, setWhenBusy] = useState<WhenBusy>("steer");
 

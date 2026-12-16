@@ -25,15 +25,15 @@ function freshTally(start: number | undefined): Tally {
 }
 
 function hasText(row: Extract<TranscriptRow, { kind: "assistant" }>): boolean {
-  return row.message.content.some((part) => part.type === "text" && part.text.trim() !== "");
+  return row.parts.some((part) => part.type === "text" && part.markdown.trim() !== "");
 }
 
 function count(tally: Tally, row: Extract<TranscriptRow, { kind: "assistant" }>): void {
-  for (const part of row.message.content) {
+  for (const part of row.parts) {
     if (part.type !== "toolCall") continue;
     tally.calls += 1;
-    const stat = diffStat(part, row.results.get(part.id));
-    const path = part.arguments["path"];
+    const stat = diffStat(part);
+    const path = part.args["path"];
     if (stat === undefined) continue;
     if (typeof path === "string") tally.files.add(path);
     tally.added += stat.added;
@@ -53,7 +53,7 @@ export function turnWork(
   let tally = freshTally(undefined);
   for (const row of rows) {
     if (row.kind === "user") {
-      tally = freshTally(row.message.timestamp);
+      tally = freshTally(row.at);
       continue;
     }
     if (row.kind === "synthesis") {
@@ -66,7 +66,7 @@ export function turnWork(
       // The answer's own tool calls ran before its text was final: they count as work too.
       count(tally, row);
       if (tally.calls > 0) {
-        const ms = start === undefined ? undefined : row.message.timestamp - start;
+        const ms = start === undefined ? undefined : row.at - start;
         work.set(row.key, {
           ms: ms === undefined || ms < 0 ? undefined : ms,
           calls: tally.calls,

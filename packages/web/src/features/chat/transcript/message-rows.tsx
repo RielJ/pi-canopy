@@ -1,4 +1,10 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import type { AssistantPart } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type {
+  AssistantRow as AssistantRowView,
+  PulledRow as PulledRowView,
+  UserRow as UserRowView,
+} from "@pi-canopy/shared/contract/transcript/transcript-rows";
 import {
   ArchiveIcon,
   ArrowDownToLineIcon,
@@ -47,26 +53,32 @@ import { NoticeLine } from "./notice-line";
 import {
   formatCount,
   formatTokens,
-  usageOf,
   userImages,
   userText,
-  type AssistantMessage,
-  type AssistantPart,
   type Notice,
   type NoticeKind,
-  type PulledVia,
   type QuestionAnswer,
-  type ToolResultMessage,
   type TranscriptRow,
-  type UserMessage,
   OUTPUT_LIMIT_REPLY_TEXT,
 } from "./transcript-model";
 
-export const UserRow = memo(function UserRow({ message }: { message: UserMessage }) {
-  const text = userText(message.content);
+type PulledVia = PulledRowView["via"];
+
+/** A `file_task` result, parsed from the call's result text (JSON); undefined otherwise. */
+function filedTaskOf(text: string | undefined): ReturnType<typeof filedTaskResult> {
+  if (text === undefined) return undefined;
+  try {
+    return filedTaskResult(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
+}
+
+export const UserRow = memo(function UserRow({ message }: { message: UserRowView }) {
+  const text = userText(message.parts);
   return (
     <div className="flex flex-col items-end gap-2" data-role="user">
-      <InlineImages images={userImages(message.content)} label="from you" />
+      <InlineImages images={userImages(message.parts)} label="from you" />
       {text === "" ? null : (
         <div className="max-w-[85%] min-w-0 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground">
           <Markdown text={text} typed variant="transcript" />
@@ -157,7 +169,6 @@ function streamedCall(callId: string, writingCallId: string | undefined): Stream
  */
 export function AssistantParts({
   content,
-  results,
   layout,
   streaming = false,
   writingCallId,
@@ -165,7 +176,6 @@ export function AssistantParts({
   durationMs,
 }: {
   content: readonly AssistantPart[];
-  results: ReadonlyMap<string, ToolResultMessage>;
   layout: "steps" | "answer";
   streaming?: boolean;
   writingCallId?: string;
@@ -179,11 +189,11 @@ export function AssistantParts({
   return content.map((part, index) => {
     switch (part.type) {
       case "text": {
-        if (part.text === "") return null;
+        if (part.markdown === "") return null;
         const text = (
           <Markdown
             key={index}
-            text={part.text}
+            text={part.markdown}
             streaming={streaming && index === lastText}
             variant="transcript"
           />
@@ -197,28 +207,26 @@ export function AssistantParts({
         );
       }
       case "thinking":
-        return part.thinking === "" ? null : (
+        return part.text === "" ? null : (
           <Thinking
             key={index}
-            text={part.thinking}
+            text={part.text}
             durationMs={durationMs}
             running={running || streaming}
           />
         );
       case "toolCall": {
-        const asked = isAskUserToolName(part.name)
-          ? askedArgs(part, results.get(part.id))
-          : userAskOf(part, results.get(part.id));
+        const asked = isAskUserToolName(part.name) ? askedArgs(part) : userAskOf(part);
         if (asked !== undefined) {
           return asCard(<AskUserQuestion key={part.id} callId={part.id} asked={asked} />, part.id);
         }
         // C5b: this node's own ask, send or reply between nodes.
-        const message = nodeMessageOf(part, results.get(part.id));
+        const message = nodeMessageOf(part);
         if (message !== undefined) {
           return asCard(<NodeMessageRow key={part.id} message={message} />, part.id);
         }
         // A read tool asked for a folder outside the repo: the approval card stands for the call.
-        const outsideRead = outsideReadRequest(results.get(part.id));
+        const outsideRead = outsideReadRequest(part);
         if (outsideRead !== undefined) {
           return asCard(
             <OutsideReadCard key={part.id} callId={part.id} request={outsideRead} />,
@@ -226,17 +234,16 @@ export function AssistantParts({
           );
         }
         // FR-A5: a parsed `file_task` result is one Filed line; anything else stays a tool block.
+        // CP3a-2: the contract has no typed field for it yet, so the result text is parsed.
         const filed =
-          part.name === FILE_TASK_TOOL_NAME
-            ? filedTaskResult(results.get(part.id)?.details)
-            : undefined;
+          part.name === FILE_TASK_TOOL_NAME ? filedTaskOf(part.result?.text) : undefined;
         if (filed !== undefined) {
           return asCard(<FiledTaskCard key={part.id} result={filed} />, part.id);
         }
         const streamed = streaming ? streamedCall(part.id, writingCallId) : undefined;
         return part.name === PROPOSE_THREADS_TOOL_NAME ? (
           <Fragment key={part.id}>
-            <ToolBlock call={part} result={results.get(part.id)} streamed={streamed} />
+            <ToolBlock call={part} streamed={streamed} />
             <PlanAtToolCall
               toolCallId={part.id}
               frame={(card) => asCard(card, `${part.id}-plan`)}
@@ -248,7 +255,7 @@ export function AssistantParts({
             key={part.id}
             toolCallId={part.id}
             frame={(card) => asCard(card, `${part.id}-run`)}
-            fallback={<ToolBlock call={part} result={results.get(part.id)} streamed={streamed} />}
+            fallback={<ToolBlock call={part} streamed={streamed} />}
           />
         );
       }
@@ -274,44 +281,45 @@ export function UsageFooter({
   action,
   usage: showUsage = true,
 }: {
-  message: AssistantMessage;
+  message: AssistantRowView;
   /** Retry on a failed turn; shown beside the error. */
   action?: ReactNode;
   /** Show the usage line; only a turn's last reply does. An error or a stop shows either way. */
   usage?: boolean;
 }) {
-  const endedEarly =
-    message.stopReason === "error" ||
-    message.stopReason === "aborted" ||
-    message.stopReason === "length";
-  if (!showUsage && !endedEarly) return null;
-  const usage = usageOf(message);
-  const figures = (
-    [
-      ["in", "Input", usage.input],
-      ["cache write", "Cache write", usage.cacheWrite],
-      ["cache read", "Cache read", usage.cacheRead],
-      ["out", "Output", usage.output],
-    ] as const
-  ).filter(([, , value]) => value > 0);
+  const endedEarly = message.end !== "done";
+  // US-2: `null` usage (not reported) shows no line, like a reply that is not a turn end.
+  const usage = showUsage ? message.usage : undefined;
+  if (usage == null && !endedEarly) return null;
+  const figures =
+    usage == null
+      ? []
+      : (
+          [
+            ["in", "Input", usage.input],
+            ["cache write", "Cache write", usage.cacheWrite ?? 0],
+            ["cache read", "Cache read", usage.cacheRead ?? 0],
+            ["out", "Output", usage.output],
+          ] as const
+        ).filter(([, , value]) => value > 0);
   return (
     // Right padding clears the reply's ⋯ menu, which sits at the line's right end.
     <footer className="flex flex-col gap-1 pr-8 text-xs text-muted-foreground">
-      {message.stopReason === "error" ? (
-        <FailureBox action={action}>{modelFailureText(message.errorMessage)}</FailureBox>
-      ) : message.stopReason === "aborted" ? (
+      {message.end === "error" ? (
+        <FailureBox action={action}>{modelFailureText(message.error)}</FailureBox>
+      ) : message.end === "stopped" ? (
         <p className="flex items-center gap-1.5 text-destructive" role="status">
           <CircleAlertIcon aria-hidden className="size-3.5" />
           Stopped.
         </p>
-      ) : message.stopReason === "length" ? (
+      ) : message.end === "outputLimit" ? (
         <p className="flex items-center gap-1.5" role="status">
           <ScissorsIcon aria-hidden className="size-3.5" />
           {OUTPUT_LIMIT_REPLY_TEXT}.
         </p>
       ) : null}
       {/* A `<p>` cannot carry `aria-label` (axe aria-prohibited-attr), so the label is hidden text. */}
-      {showUsage ? (
+      {usage == null ? null : (
         <p className="tabular-nums">
           <span className="sr-only">Usage: </span>
           <span className="[overflow-wrap:anywhere]">{usage.model}</span>
@@ -326,14 +334,14 @@ export function UsageFooter({
             </Fragment>
           ))}
         </p>
-      ) : null}
+      )}
     </footer>
   );
 }
 
 /** Where a reply's text starts: its first non-empty text part, else the end. */
 export function answerStart(content: readonly AssistantPart[]): number {
-  const index = content.findIndex((part) => part.type === "text" && part.text.trim() !== "");
+  const index = content.findIndex((part) => part.type === "text" && part.markdown.trim() !== "");
   return index === -1 ? content.length : index;
 }
 
@@ -344,15 +352,13 @@ export function answerStart(content: readonly AssistantPart[]): number {
  */
 export const AssistantRow = memo(function AssistantRow({
   message,
-  results,
   action,
   usage = true,
   rail,
   work,
   running = false,
 }: {
-  message: AssistantMessage;
-  results: ReadonlyMap<string, ToolResultMessage>;
+  message: AssistantRowView;
   action?: ReactNode;
   /** Show the usage line: the turn's last reply only. */
   usage?: boolean;
@@ -360,7 +366,7 @@ export const AssistantRow = memo(function AssistantRow({
   work?: TurnWork;
   running?: boolean;
 }) {
-  const { content, durationMs } = message;
+  const { parts: content, durationMs } = message;
   const steps = rail?.mode === "steps";
   const split = rail?.mode === "answer" ? answerStart(content) : 0;
   return (
@@ -372,7 +378,6 @@ export const AssistantRow = memo(function AssistantRow({
         <div>
           <AssistantParts
             content={content.slice(0, split)}
-            results={results}
             layout="steps"
             running={running}
             durationMs={durationMs}
@@ -382,7 +387,6 @@ export const AssistantRow = memo(function AssistantRow({
       {work === undefined ? null : <WorkedDivider work={work} />}
       <AssistantParts
         content={split === 0 ? content : content.slice(split)}
-        results={results}
         layout={steps ? "steps" : "answer"}
         running={running}
         durationMs={durationMs}
@@ -439,7 +443,7 @@ function NoticeRow({ notice }: { notice: Notice }) {
           aria-label="Verdicts"
           className="mx-auto flex max-w-[85%] min-w-0 flex-col gap-1 text-sm text-foreground"
         >
-          {notice.verdicts.map((verdict, index) => (
+          {(notice.verdicts ?? []).map((verdict, index) => (
             // Verdicts never reorder, and two can share a tag and feedback.
             <li key={index} className="min-w-0 wrap-anywhere">
               <span className="font-medium">{verdict.tag}:</span> {verdict.feedback}
@@ -457,7 +461,7 @@ function NoticeRow({ notice }: { notice: Notice }) {
         aria-label="Conflicted files"
         className="mx-auto flex max-w-[85%] min-w-0 flex-wrap justify-center gap-x-3 gap-y-1 font-mono text-xs text-foreground"
       >
-        {notice.files.map((file) => (
+        {(notice.files ?? []).map((file) => (
           <li key={file} className="min-w-0 text-center wrap-anywhere">
             {file}
           </li>
@@ -664,12 +668,11 @@ function StaticRowBody({
 }) {
   switch (row.kind) {
     case "user":
-      return <UserRow message={row.message} />;
+      return <UserRow message={row} />;
     case "assistant":
       return (
         <AssistantRow
-          message={row.message}
-          results={row.results}
+          message={row}
           action={action}
           usage={usage}
           rail={rail}
@@ -690,7 +693,16 @@ function StaticRowBody({
     case "milestone":
       return <TreeMilestoneRow rootId={row.rootId} title={row.title} text={row.text} />;
     case "synthesis":
-      return <SynthesisRow branches={row.branches} text={row.text} />;
+      return (
+        <SynthesisRow
+          branches={row.branches.map(({ title, outcome, summary }) => ({
+            title,
+            outcome,
+            detail: summary.split("\n", 1)[0] ?? "",
+          }))}
+          text={row.text}
+        />
+      );
     case "pulled":
       return (
         <PulledSummaryRow

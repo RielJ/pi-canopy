@@ -1,4 +1,3 @@
-import { toRows } from "@/features/chat/transcript/transcript-model";
 import type { GraphSync } from "@/features/sync/graph-store";
 import { useThreadSync } from "@/features/sync/sync-provider";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
@@ -92,8 +91,8 @@ function BuildChecklist({
   stored: readonly TodoItem[] | null | undefined;
 }) {
   const sync = useThreadSync(threadId);
-  const transcript = useStore(sync.store, (state) => state.items);
-  const live = useMemo(() => liveTodos(toRows(transcript)), [transcript]);
+  const rows = useStore(sync.store, (state) => state.rows);
+  const live = useMemo(() => liveTodos(rows), [rows]);
   const items = checklistOf(live, stored);
   if (items.length === 0) return null;
   const done = items.filter((item) => item.status === "done").length;

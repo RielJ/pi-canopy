@@ -1,11 +1,14 @@
 import type { ThreadState } from "@/features/sync/thread-store";
-import { liveOf } from "@/features/sync/thread-view";
-import type { ToolSlot } from "@earendil-works/pi-durable";
+import type { Key } from "@pi-canopy/shared/contract/keys";
+import type {
+  AssistantPart,
+  ToolOutputTail,
+} from "@pi-canopy/shared/contract/transcript/transcript-parts";
 import { createContext, use } from "react";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
 
-/** The open thread's store, for the parts that read live state (the run in flight, tool slots). */
+/** The open thread's store, for the parts that read streamed state (live text, tool output). */
 export const ThreadStoreContext = createContext<StoreApi<ThreadState> | null>(null);
 
 function useThreadStore(): StoreApi<ThreadState> {
@@ -14,26 +17,18 @@ function useThreadStore(): StoreApi<ThreadState> {
   return store;
 }
 
-/** The in-flight generation; changes on every streamed token, so only the live row reads it. */
-export function useLiveGeneration() {
-  return useStore(useThreadStore(), (state) => liveOf(state.docs).generation);
+/**
+ * A row's parts with the text `thread.stream` appended since its last upsert. Changes on every
+ * streamed token, so only the row being streamed should read it.
+ */
+export function useStreamedParts(row: {
+  readonly key: Key;
+  readonly parts: readonly AssistantPart[];
+}): readonly AssistantPart[] {
+  return useStore(useThreadStore(), (state) => state.streamed.get(row.key) ?? row.parts);
 }
 
-function slotOf(state: ThreadState, callId: string): ToolSlot | undefined {
-  return liveOf(state.docs).tools?.find((slot) => slot.callId === callId);
-}
-
-/** A running tool's status; a string, so new output alone doesn't re-render the reader. */
-export function useToolSlotStatus(callId: string): ToolSlot["status"] | undefined {
-  return useStore(useThreadStore(), (state) => slotOf(state, callId)?.status);
-}
-
-/** A running tool's streamed output so far. */
-export function useToolSlotOutput(callId: string): string | undefined {
-  return useStore(useThreadStore(), (state) => slotOf(state, callId)?.output);
-}
-
-/** Lines a running tool's output bounds dropped from the start (0 when none). */
-export function useToolSlotDroppedLines(callId: string): number {
-  return useStore(useThreadStore(), (state) => slotOf(state, callId)?.droppedLines ?? 0);
+/** A running tool's output tail so far (Q17); undefined before its first output. */
+export function useToolOutput(callId: string): ToolOutputTail | undefined {
+  return useStore(useThreadStore(), (state) => state.toolOutput.get(callId));
 }

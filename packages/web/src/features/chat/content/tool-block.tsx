@@ -25,20 +25,20 @@ import {
 } from "./patch-preview";
 import { commandLabel } from "./shell-read";
 import { STEP_GRID, StepIcon } from "../transcript/step";
-import { diffStat, editPatch, isKnownTool, toolVerb, type DiffStat } from "./tool-summary";
-import { useToolSlotDroppedLines, useToolSlotOutput, useToolSlotStatus } from "../thread-context";
-import {
-  formatCount,
-  toolResultImages,
-  toolResultText,
-  type ToolCallPart,
-  type ToolResultMessage,
-} from "../transcript/transcript-model";
+import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import { diffStat, isKnownTool, toolVerb, type DiffStat } from "./tool-summary";
+import { useToolOutput } from "../thread-context";
+import { formatCount, toolResultImages, toolResultText } from "../transcript/transcript-model";
+
+/** The contract carries no unified patch for an edit (Q3); the diff view shows once it does. */
+function editPatch(_call: ToolCallView): string | undefined {
+  return undefined;
+}
 
 /**
  * Where a call stands. `writing`: the model is still streaming its arguments. `waiting`: its
  * arguments are written, and it runs once the reply ends. `exited` is a shell command that
- * finished with an exit code (the `run` tool's `details.exitCode`); `done` and `error` are every
+ * finished with an exit code (the call's typed `exitCode`, Q3); `done` and `error` are every
  * other finished call.
  */
 export type ToolState =
@@ -50,33 +50,31 @@ export type ToolState =
   | { readonly kind: "error" }
   | { readonly kind: "unanswered" };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** The exit code a shell tool put in its result's `details`, when it has one. */
-function exitCodeOf(result: ToolResultMessage): number | undefined {
-  const details: unknown = result.details;
-  if (!isRecord(details)) return undefined;
-  const code = details["exitCode"];
-  return typeof code === "number" ? code : undefined;
-}
-
 /** A call in a reply still streaming: the last part is being written, the rest wait to run. */
 export type StreamedCall = "writing" | "waiting";
 
-export function toolState(
-  result: ToolResultMessage | undefined,
-  slotStatus: string | undefined,
-  streamed?: StreamedCall,
-): ToolState {
-  if (result === undefined) {
-    if (slotStatus !== undefined && slotStatus !== "done") return { kind: "running" };
-    return streamed === undefined ? { kind: "unanswered" } : { kind: streamed };
+/** The server computes the status (Q3); `streamed` only marks a call in the live reply. */
+export function toolState(call: ToolCallView, streamed?: StreamedCall): ToolState {
+  switch (call.status) {
+    case "writing":
+    case "waiting":
+      return { kind: streamed ?? call.status };
+    case "running":
+    case "unanswered":
+      return { kind: call.status };
+    case "error":
+      return call.exitCode === undefined
+        ? { kind: "error" }
+        : { kind: "exited", exitCode: call.exitCode };
+    case "done":
+      return call.exitCode === undefined
+        ? { kind: "done" }
+        : { kind: "exited", exitCode: call.exitCode };
+    default: {
+      const exhaustive: never = call.status;
+      return exhaustive;
+    }
   }
-  const exitCode = exitCodeOf(result);
-  if (exitCode !== undefined) return { kind: "exited", exitCode };
-  return { kind: result.isError ? "error" : "done" };
 }
 
 function isFailure(state: ToolState): boolean {
@@ -142,9 +140,9 @@ function shellWord(word: string): string {
  * The command line a shell tool ran: `bash`'s `command` string, or `run`'s `argv` joined the way a
  * shell would read it. Undefined for any other tool or shape.
  */
-export function shellCommand(call: ToolCallPart): string | undefined {
+export function shellCommand(call: ToolCallView): string | undefined {
   if (!SHELL_TOOLS.has(call.name)) return undefined;
-  const { command, argv } = call.arguments;
+  const { command, argv } = call.args;
   if (typeof command === "string") return command;
   if (Array.isArray(argv) && argv.every((word) => typeof word === "string")) {
     return argv.map(shellWord).join(" ");
@@ -171,14 +169,14 @@ function positiveInteger(value: unknown): number | undefined {
  * The file a read, edit or write call names, with the lines a read's 1-based `offset` and `limit`
  * cover. Undefined for any other tool or shape.
  */
-function toolFileRef(call: ToolCallPart): FileRef | undefined {
+function toolFileRef(call: ToolCallView): FileRef | undefined {
   if (!FILE_TOOLS.has(call.name)) return undefined;
-  const { path, file_path: filePath } = call.arguments;
+  const { path, file_path: filePath } = call.args;
   const target = typeof path === "string" ? path : filePath;
   if (typeof target !== "string" || target.trim() === "") return undefined;
-  const start = positiveInteger(call.arguments["offset"]);
+  const start = positiveInteger(call.args["offset"]);
   if (call.name !== "read" || start === undefined) return { path: target };
-  const limit = positiveInteger(call.arguments["limit"]);
+  const limit = positiveInteger(call.args["limit"]);
   return { path: target, lines: { start, end: limit === undefined ? start : start + limit - 1 } };
 }
 
@@ -241,8 +239,9 @@ function CopyablePre({
  * note says how many earlier lines it dropped.
  */
 function LiveToolOutput({ callId }: { callId: string }) {
-  const output = useToolSlotOutput(callId);
-  const dropped = useToolSlotDroppedLines(callId);
+  const tail = useToolOutput(callId);
+  const output = tail?.text;
+  const dropped = tail?.droppedLines ?? 0;
   if (output === undefined || output === "") {
     return <p className="text-xs text-muted-foreground">No output yet.</p>;
   }
@@ -299,20 +298,18 @@ function StateColumn({
  */
 function ToolDetails({
   call,
-  result,
   state,
   command,
   path,
   onCollapse,
 }: {
-  call: ToolCallPart;
-  result: ToolResultMessage | undefined;
+  call: ToolCallView;
   state: ToolState;
   command: string | undefined;
   path: string;
   onCollapse: () => void;
 }) {
-  const patch = state.kind === "done" ? editPatch(result) : undefined;
+  const patch = state.kind === "done" ? editPatch(call) : undefined;
   if (patch !== undefined) {
     return (
       <DiffBox
@@ -324,17 +321,18 @@ function ToolDetails({
     );
   }
   const failed = isFailure(state);
-  const args = JSON.stringify(call.arguments, null, 2);
-  const output = result === undefined ? "" : toolResultText(result);
+  const args = JSON.stringify(call.args, null, 2);
+  const finished = call.result !== undefined || call.error !== undefined;
+  const output = toolResultText(call);
   return (
     <>
-      {command === undefined || result !== undefined ? null : <ShellCopyBar command={command} />}
+      {command === undefined || finished ? null : <ShellCopyBar command={command} />}
       {command === undefined && !isKnownTool(call.name) ? (
         <CopyablePre label="Arguments" copyLabel="Copy arguments" text={args}>
           {args}
         </CopyablePre>
       ) : null}
-      {result === undefined ? (
+      {!finished ? (
         <LiveToolOutput callId={call.id} />
       ) : (
         <CopyablePre
@@ -515,18 +513,15 @@ function GutterIcon({ state, name }: { state: ToolState; name: string }) {
  */
 export function ToolBlock({
   call,
-  result,
   streamed,
 }: {
-  call: ToolCallPart;
-  result: ToolResultMessage | undefined;
+  call: ToolCallView;
   /** Set while the reply holding the call still streams. */
   streamed?: StreamedCall;
 }) {
-  const slotStatus = useToolSlotStatus(call.id);
-  const state = toolState(result, slotStatus, streamed);
+  const state = toolState(call, streamed);
   const command = shellCommand(call);
-  const images = result === undefined ? [] : toolResultImages(result);
+  const images = toolResultImages(call);
   const failed = isFailure(state);
   // A failure opens itself, including one that fails after the line mounted, until the user
   // toggles it.
@@ -534,12 +529,12 @@ export function ToolBlock({
   const open = chosen ?? failed;
   const viewer = useFileViewer();
   const fileRef = toolFileRef(call);
-  const stat = diffStat(call, result);
+  const stat = diffStat(call);
   const { verb } = toolVerb(call.name);
   // A closed, finished edit previews its first change; opened, the full diff replaces it.
-  const patch = state.kind === "done" ? editPatch(result) : undefined;
+  const patch = state.kind === "done" ? editPatch(call) : undefined;
   const preview = open || patch === undefined ? undefined : patchPreview(patch);
-  const path = fileRef?.path ?? summarizeArguments(call.arguments);
+  const path = fileRef?.path ?? summarizeArguments(call.args);
 
   return (
     <Collapsible
@@ -565,7 +560,7 @@ export function ToolBlock({
             <span className="shrink-0 text-muted-foreground">{verb}</span>{" "}
             {command === undefined ? (
               <span className="min-w-0 flex-1 truncate font-mono text-xs">
-                {summarizeArguments(call.arguments)}
+                {summarizeArguments(call.args)}
               </span>
             ) : open ? (
               // Open, the line wraps to show the whole command, `cd` and all.
@@ -609,7 +604,6 @@ export function ToolBlock({
         <CollapsibleContent className="flex flex-col gap-2 pt-1 pb-2">
           <ToolDetails
             call={call}
-            result={result}
             state={state}
             command={command}
             path={path}

@@ -16,7 +16,7 @@ function withViewer(children: ReactNode) {
 
 // A pnpm store path: GFM reads `types+node@24.3.0_typescript` as an e-mail address.
 const STORE_PATH =
-  "node_modules/.pnpm/@earendil-works+pi-durable@1.6.0_@types+node@24.3.0_typescript@5.9.3/dist";
+  "node_modules/.pnpm/@acme-labs+conversation-store@1.6.0_@types+node@24.3.0_typescript@5.9.3/dist";
 
 describe("Markdown", () => {
   it("sets card size unless a transcript row asks for the reading size", () => {

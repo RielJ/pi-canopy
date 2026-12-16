@@ -17,7 +17,7 @@ export type QueuedBubbleView = QueuedMessage & { readonly position: number | und
 
 function lastUserText(rows: readonly TranscriptRow[]): string | undefined {
   const last = rows.findLast((row) => row.kind === "user");
-  return last?.kind === "user" ? userText(last.message.content) : undefined;
+  return last?.kind === "user" ? userText(last.parts) : undefined;
 }
 
 /**

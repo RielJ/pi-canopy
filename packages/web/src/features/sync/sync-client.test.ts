@@ -8,7 +8,6 @@ import { setupServer } from "msw/node";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSyncClient, type SyncClient, type SyncClientOptions } from "./sync-client";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
-import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 
 const URL = "ws://sync.test/ws";
 const link = ws.link(URL);
@@ -66,7 +65,7 @@ function start(
 }
 
 describe("sync client", () => {
-  it("subscribes on open and resubscribes with `from` after a drop", async () => {
+  it("subscribes on open and resubscribes with `fromKey` after a drop", async () => {
     const { client, connections } = start();
     const { thread } = client.subscribeThread("t1");
     await vi.waitFor(() =>
@@ -75,32 +74,26 @@ describe("sync client", () => {
       ]),
     );
 
-    connections[0]?.send({
-      type: "thread.value",
-      id: "t1",
-      value: threadView({ entries: [userEntry(1, "hi")] }),
+    const row = (seq: number) => ({
+      key: `u${seq}`,
+      seq,
+      kind: "user",
+      at: seq,
+      parts: [{ type: "text", markdown: "hi" }],
+      forkable: true,
     });
-    connections[0]?.send({
-      type: "thread.ops",
-      id: "t1",
-      ops: [
-        [
-          "p",
-          ["entries"],
-          1,
-          0,
-          [assistantEntry(4, assistantMessage({ content: [{ type: "text", text: "yo" }] }))],
-        ],
-      ],
-    });
-    await vi.waitFor(() => expect(thread.store.getState().items).toHaveLength(2));
+    connections[0]?.send({ type: "thread.rows", id: "t1", upsert: [row(5)], remove: [] });
+    connections[0]?.send({ type: "thread.rows", id: "t1", upsert: [row(1)], remove: [] });
+    await vi.waitFor(() =>
+      expect(thread.store.getState().rows.map((each) => each.key)).toEqual(["u1", "u5"]),
+    );
 
     const statuses: string[] = [];
     cleanup.push(client.state.subscribe((state) => statuses.push(state.status)));
     connections[0]?.close(WS_CLOSE.slowConsumer);
     await vi.waitFor(() =>
       expect(connections[1]?.messages).toEqual([
-        { type: "subscribe", subscription: { topic: "thread", id: "t1", from: "5" } },
+        { type: "subscribe", subscription: { topic: "thread", id: "t1", fromKey: "u5" } },
       ]),
     );
     expect(statuses).toEqual(["reconnecting", "open"]);
