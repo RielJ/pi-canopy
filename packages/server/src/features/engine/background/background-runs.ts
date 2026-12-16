@@ -6,9 +6,12 @@
  */
 import { dirname } from "node:path";
 import type { PiChild, SessionStatus } from "@pi-canopy/host/protocol/messages";
-import type { BackgroundRunView } from "@pi-canopy/shared/background-runs/background-run";
+import type {
+  BackgroundRunBadge,
+  BackgroundRunView,
+} from "@pi-canopy/shared/background-runs/background-run";
 import { MemberStatsCache } from "./member-stats";
-import type { RunMember } from "./multi-runs-reader";
+import type { MultiRun, RunMember } from "./multi-runs-reader";
 import { runView } from "./run-view";
 import { archiveSettled, listRuns, noteRun, type OwnedRun } from "./run-archive";
 import { markStale } from "./stale-runs";
@@ -33,9 +36,30 @@ export class BackgroundRuns {
   private readonly queues = new Map<string, Promise<void>>();
   private readonly now: () => number;
   private readonly stats = new MemberStatsCache();
+  /** Live runs per session, as the graph shows them; kept so the graph reads them in sync. */
+  private readonly liveBadges = new Map<string, readonly BackgroundRunBadge[]>();
+  private readonly listeners = new Set<(sessionKey: string) => void>();
+  private readonly regrace = new Map<string, NodeJS.Timeout>();
 
   constructor(private readonly options: BackgroundRunsOptions) {
     this.now = options.now ?? Date.now;
+  }
+
+  /** The runs `sessionKey` started that still have a member running; undefined when none. */
+  badges(sessionKey: string): readonly BackgroundRunBadge[] | undefined {
+    return this.liveBadges.get(sessionKey);
+  }
+
+  /** Calls `listener` with the session key whenever its `badges` change. */
+  onBadgesChange(listener: (sessionKey: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Stops the timers that re-read runs after a member's exit grace. */
+  dispose(): void {
+    for (const timer of this.regrace.values()) clearTimeout(timer);
+    this.regrace.clear();
   }
 
   /** A host's `session.children`: the full list each time. */
@@ -54,9 +78,14 @@ export class BackgroundRuns {
     for (const child of children) {
       if (child.sessionFile !== undefined) dirs.add(dirname(child.sessionFile));
     }
+    // A member that just exited still reads as running for EXIT_GRACE_MS (superpowers writes
+    // its final status a moment later), so read the runs again once the grace is over.
+    if (before.some((child) => child.sessionFile !== undefined && !still.has(child.sessionFile)))
+      this.readAfterGrace(sessionKey);
     return this.enqueue(sessionKey, async () => {
       for (const runDir of dirs)
         await noteRun({ dataDir: this.options.dataDir, owner: sessionKey, runDir });
+      await this.refreshBadges(sessionKey);
     });
   }
 
@@ -65,6 +94,7 @@ export class BackgroundRuns {
     if (status !== "idle") return Promise.resolve();
     return this.enqueue(sessionKey, async () => {
       await archiveSettled(this.options.dataDir, sessionKey);
+      await this.refreshBadges(sessionKey);
     });
   }
 
@@ -98,6 +128,30 @@ export class BackgroundRuns {
     return entry === undefined || member === undefined ? undefined : { entry, member };
   }
 
+  private readAfterGrace(sessionKey: string): void {
+    clearTimeout(this.regrace.get(sessionKey));
+    const timer = setTimeout(() => {
+      this.regrace.delete(sessionKey);
+      void this.enqueue(sessionKey, () => this.refreshBadges(sessionKey));
+    }, EXIT_GRACE_MS + 100);
+    timer.unref();
+    this.regrace.set(sessionKey, timer);
+  }
+
+  /** Runs inside the session's queue: `list` would wait on the queue it runs in. */
+  private async refreshBadges(sessionKey: string): Promise<void> {
+    const liveFiles = this.liveSessionFiles(sessionKey);
+    const runs = await listRuns(this.options.dataDir, sessionKey);
+    const next = runs
+      .map((entry) => badgeOf(entry.runId, markStale(entry.run, liveFiles)))
+      .filter((badge) => badge !== undefined);
+    const before = this.liveBadges.get(sessionKey) ?? [];
+    if (JSON.stringify(before) === JSON.stringify(next)) return;
+    if (next.length === 0) this.liveBadges.delete(sessionKey);
+    else this.liveBadges.set(sessionKey, next);
+    for (const listener of this.listeners) listener(sessionKey);
+  }
+
   private liveSessionFiles(sessionKey: string): Set<string> {
     const files = new Set<string>();
     for (const child of this.live.get(sessionKey) ?? []) {
@@ -122,4 +176,11 @@ export class BackgroundRuns {
     });
     return next;
   }
+}
+
+/** A run on its owner's graph card while any member runs; undefined once none does. */
+function badgeOf(runId: string, run: MultiRun): BackgroundRunBadge | undefined {
+  const total = run.members.length;
+  const finished = run.members.filter((m) => m.status !== "running").length;
+  return total === 0 || finished === total ? undefined : { runId, kind: run.kind, finished, total };
 }

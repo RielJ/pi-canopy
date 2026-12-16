@@ -7,12 +7,14 @@
  * `ok`, and a compaction's summary request gets `SUMMARY`. The `probe` tool returns `PROBE_OUTPUT`.
  * The `pick` tool asks `ctx.ui.select` for one of `PICK_OPTIONS` and returns `picked <choice>`, or
  * `picked nothing` when the dialog was refused. The `confirm` tool asks `ctx.ui.confirm` with
- * `CONFIRM_TITLE` and returns `confirmed yes` or `confirmed no`.
+ * `CONFIRM_TITLE` and returns `confirmed yes` or `confirmed no`. `plan_multi` starts a scripted
+ * background run (`scripted-background-run.ts`).
  * The server's golden live-view fixtures were captured from the same scenarios on Pi Durable
  * (`packages/server/src/features/engine/live/fixtures/`).
  */
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { BACKGROUND_TASK, registerScriptedPlanMulti } from "./scripted-background-run";
 import { ScriptedProvider, type ScriptStep } from "./scripted-provider";
 
 export const PROBE_OUTPUT = "PROBE OUTPUT";
@@ -44,6 +46,14 @@ export const SCENARIOS: Readonly<Record<string, readonly ScriptStep[]>> = {
       calls: [{ name: "canopy_echo", arguments: { text: "hi" }, id: "call_echo" }],
     },
     { kind: "text", text: "Echoed." },
+  ],
+  /** Starts two background planners (`scripted-background-run.ts`) and ends its turn. */
+  "plan in the background": [
+    {
+      kind: "tools",
+      calls: [{ name: "plan_multi", arguments: { task: BACKGROUND_TASK }, id: "call_plan" }],
+    },
+    { kind: "text", text: "The planners are running." },
   ],
   /** Busy for a moment, so a test can message a running session. */
   "wait a moment": [{ kind: "text", text: "Waited.", delayMs: 1_500 }],
@@ -102,6 +112,7 @@ export const registerTestTools: ExtensionFactory = (pi) => {
 const extension: ExtensionFactory = (pi) => {
   provider.factory(pi);
   registerTestTools(pi);
+  registerScriptedPlanMulti(pi);
 };
 
 export default extension;

@@ -79,15 +79,29 @@ describe("buildPiGraph", () => {
       detail: "/tmp/x",
       taskId: 4,
     };
-    const graph = buildPiGraph(rows, () => [], {
-      needsYou: (id) => (id === build.id ? "approval" : undefined),
-      pendingApprovals: (id) => (id === build.id ? [approval] : []),
+    const graph = buildPiGraph(rows, {
+      cards: {
+        needsYou: (id) => (id === build.id ? "approval" : undefined),
+        pendingApprovals: (id) => (id === build.id ? [approval] : []),
+      },
     });
     expect(graph.nodes.get(build.id)).toMatchObject({
       status: { kind: "needs_you", cause: "approval" },
       approvals: [approval],
     });
     expect(buildPiGraph(rows).nodes.get(build.id)?.approvals).toBeUndefined();
+  });
+
+  it("puts a node's live background runs on its card", async () => {
+    const { rows, root, build } = await rowsWithTree();
+    const badge = { runId: "plan-1", kind: "plan", finished: 1, total: 4 };
+
+    const graph = buildPiGraph(rows, {
+      backgroundRuns: (id) => (id === root.id ? [badge] : undefined),
+    });
+
+    expect(graph.nodes.get(root.id)?.backgroundRuns).toEqual([badge]);
+    expect(graph.nodes.get(build.id)).not.toHaveProperty("backgroundRuns");
   });
 
   it("draws dependencies from child documents; unblocks counts direct dependents only", async () => {
@@ -119,7 +133,9 @@ describe("buildPiGraph", () => {
       doc(q, 3, {}),
     ];
 
-    const graph = buildPiGraph(rows, (treeId) => (treeId === root.id ? children : []));
+    const graph = buildPiGraph(rows, {
+      children: (treeId) => (treeId === root.id ? children : []),
+    });
 
     expect(graph.nodes.get(a.id)).toMatchObject({ unblocks: 1 });
     expect(graph.nodes.get(a.id)?.waitingOn).toBeUndefined();
@@ -136,7 +152,7 @@ describe("buildPiGraph", () => {
 
     // Once A is done, B no longer waits and A unblocks nothing; C still waits on B.
     children[0] = doc(a, 0, { state: "done" });
-    const after = buildPiGraph(rows, () => children);
+    const after = buildPiGraph(rows, { children: () => children });
     expect(after.nodes.get(a.id)).toMatchObject({ unblocks: 0, status: { kind: "done" } });
     expect(after.nodes.get(b.id)?.waitingOn).toBeUndefined();
     expect(after.nodes.get(b.id)?.status).toEqual({ kind: "queued", position: 1 });
@@ -144,7 +160,7 @@ describe("buildPiGraph", () => {
 
     // A dropped B shows as dropped, unblocks nothing, and holds C up no longer.
     children[1] = doc(b, 1, { dependsOn: [a.id], state: "dropped" });
-    const dropped = buildPiGraph(rows, () => children);
+    const dropped = buildPiGraph(rows, { children: () => children });
     expect(dropped.nodes.get(b.id)).toMatchObject({
       lifecycle: "dropped",
       status: { kind: "dropped" },

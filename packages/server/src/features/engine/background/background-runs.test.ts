@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BackgroundRuns, EXIT_GRACE_MS } from "./background-runs";
 import type { MultiRun } from "./multi-runs-reader";
 import { GONE_FAILURE } from "./stale-runs";
@@ -27,6 +27,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  runs.dispose();
+  vi.useRealTimers();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -138,6 +140,40 @@ describe("BackgroundRuns", () => {
     writeFileSync(join(dir, "run.json"), '{"id": "plan-1", "kin');
 
     expect(await runs.list("pt_node")).toEqual([]);
+  });
+
+  it("keeps a badge per live run, and drops it once the exit grace says no member runs", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const dir = writeRun("plan-1", {
+      members: ["A", "B"].map((key) => ({
+        key,
+        label: `Plan ${key}`,
+        model: "m",
+        sessionFile: join(multiRuns, "plan-1", `${key}.session.jsonl`),
+        status: "running" as const,
+      })),
+    });
+    const changed: string[] = [];
+    runs.onBadgesChange((key) => changed.push(key));
+    const child = (key: string, pid: number) => ({
+      pid,
+      sessionFile: join(dir, `${key}.session.jsonl`),
+    });
+
+    await runs.children("pt_node", [child("A", 10), child("B", 11)]);
+    expect(runs.badges("pt_node")).toEqual([
+      { runId: "plan-1", kind: "plan", finished: 0, total: 2 },
+    ]);
+
+    // Both exit before superpowers writes their status: still running within the grace.
+    await runs.children("pt_node", []);
+    expect(runs.badges("pt_node")?.[0]?.finished).toBe(0);
+
+    clock += EXIT_GRACE_MS + 100;
+    vi.advanceTimersByTime(EXIT_GRACE_MS + 100);
+    await runs.list("pt_node");
+    expect(runs.badges("pt_node")).toBeUndefined();
+    expect(changed).toEqual(["pt_node", "pt_node"]);
   });
 
   it("logs, and keeps going, when a session key is not a safe path segment", async () => {

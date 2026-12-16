@@ -1,6 +1,9 @@
 import type { GraphNode } from "@pi-canopy/shared/api/views";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import type { BackgroundRunBadge } from "@pi-canopy/shared/background-runs/background-run";
+import { LayersIcon } from "lucide-react";
 import { useState, type KeyboardEvent, type Ref } from "react";
+import { runToolName } from "@/features/background-runs/run-model";
 import { StatusGlyph, statusTone } from "@/features/threads/status-chip";
 import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { formatRelativeTime } from "@/features/chat-list/relative-time";
@@ -173,7 +176,7 @@ function cardAriaLabel({
 }: {
   node: Pick<
     GraphNode,
-    "label" | "title" | "status" | "reopens" | "waitsFor" | "shortId" | "number"
+    "label" | "title" | "status" | "reopens" | "waitsFor" | "shortId" | "number" | "backgroundRuns"
   >;
   task: CardTask | undefined;
   waitingOn: string;
@@ -191,6 +194,7 @@ function cardAriaLabel({
     ...(unblocks > 0
       ? [unblocksIds === "" ? `unblocks ${unblocks}` : `unblocks ${unblocks}: ${unblocksIds}`]
       : []),
+    ...(node.backgroundRuns ?? []).map((run) => `${runBadgeText(run)} running in the background`),
     ...(nodeTag(node) === undefined ? [] : [`ID ${nodeTag(node)}`]),
   ].join(", ");
 }
@@ -409,6 +413,11 @@ function BandTime({ at }: { at: number }) {
   );
 }
 
+/** `plan_multi 1/4`: the run's tool and how many members finished. */
+function runBadgeText(run: BackgroundRunBadge): string {
+  return `${runToolName(run)} ${run.finished}/${run.total}`;
+}
+
 /** `mode · model`, then how many children need you (FR-G5), `reopened N` (FR-G6) and `unblocks N`. */
 function CardFooter({
   node,
@@ -436,6 +445,17 @@ function CardFooter({
           // FR-G6: how many times its parent reopened it.
           <span className="font-semibold text-foreground">reopened {node.reopens}</span>
         )}
+        {node.backgroundRuns?.map((run) => (
+          // Background runs it started; their members are never graph nodes (option1 S42b).
+          <span
+            key={run.runId}
+            data-testid="background-run-badge"
+            className="flex items-center gap-1 font-mono text-foreground"
+          >
+            <LayersIcon aria-hidden className="size-3 text-muted-foreground" />
+            {runBadgeText(run)}
+          </span>
+        ))}
         {unblocks > 0 ? (
           <span
             title={unblocksIds === "" ? undefined : `Unblocks ${unblocksIds}`}

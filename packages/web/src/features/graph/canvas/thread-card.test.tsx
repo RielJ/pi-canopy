@@ -302,6 +302,16 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     expect(card).toHaveAccessibleName(/, Looping, reopened 1$/);
   });
 
+  it("shows each live background run with how many of its members finished", () => {
+    const card = contentCard({
+      node: graphNode("c", {
+        backgroundRuns: [{ runId: "plan-1", kind: "plan", finished: 1, total: 4 }],
+      }),
+    });
+    expect(screen.getByTestId("background-run-badge")).toHaveTextContent("plan_multi 1/4");
+    expect(card).toHaveAccessibleName(/, plan_multi 1\/4 running in the background/);
+  });
+
   it("shows no reopen count at zero", () => {
     const card = contentCard({ node: graphNode("c"), needsYou: 0 });
     expect(card).not.toHaveTextContent("reopened");

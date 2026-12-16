@@ -48,6 +48,18 @@ export const BackgroundRunViewSchema = z.object({
 });
 export type BackgroundRunView = z.infer<typeof BackgroundRunViewSchema>;
 
+/**
+ * A live run on its node's graph card ("plan 3/4"): its kind, and how many members finished
+ * (done or failed) out of all.
+ */
+export const BackgroundRunBadgeSchema = z.object({
+  runId: z.string().min(1),
+  kind: z.string().min(1),
+  finished: z.int().min(0),
+  total: z.int().positive(),
+});
+export type BackgroundRunBadge = z.infer<typeof BackgroundRunBadgeSchema>;
+
 export const ListBackgroundRunsResponseSchema = z.object({
   /** Oldest first. */
   runs: z.array(BackgroundRunViewSchema),

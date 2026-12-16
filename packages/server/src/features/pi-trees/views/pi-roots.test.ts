@@ -50,9 +50,8 @@ function child(key: string, state: PiChild["state"], order: number): StoredEntry
 describe("piRootSummaries", () => {
   it("lists a feature tree with its branch, base, merge state and progress, and a plain tree without", async () => {
     const { rows, feature, plain, index, cache, stale } = await twoTrees();
-    const graph = buildPiGraph(
-      rows,
-      (rootId) =>
+    const graph = buildPiGraph(rows, {
+      children: (rootId) =>
         rootId === feature.root.id
           ? [
               child(index.id, "done", 1),
@@ -60,11 +59,11 @@ describe("piRootSummaries", () => {
               child(stale.id, "dropped", 3),
             ]
           : [],
-      {
+      cards: {
         needsYou: (id) => (id === cache.id ? "ask_user" : undefined),
         pendingApprovals: () => [],
       },
-    );
+    });
     const git: PiNodeGit = {
       repoPath: "/repo",
       branch: "canopy/feat-faster-search",
@@ -112,11 +111,12 @@ describe("piRootSummaries", () => {
   it("keeps only the asked project's trees and marks archived and closed trees", async () => {
     const { store, rows, feature, plain } = await twoTrees();
     store.transaction((tx) => rows.setArchived(tx, plain.tree.id, true));
-    const graph = buildPiGraph(rows, undefined, undefined, (rootId) =>
-      rootId === feature.root.id
-        ? { rootId, outcome: "abandoned" as const, reason: null, at: 9 }
-        : undefined,
-    );
+    const graph = buildPiGraph(rows, {
+      closedOf: (rootId) =>
+        rootId === feature.root.id
+          ? { rootId, outcome: "abandoned" as const, reason: null, at: 9 }
+          : undefined,
+    });
     const readers = { git: () => undefined, feature: () => undefined };
 
     expect(piRootSummaries(rows, graph, readers, { projectId: "p1" })).toEqual([

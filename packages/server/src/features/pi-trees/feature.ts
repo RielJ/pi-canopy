@@ -164,7 +164,7 @@ export function createPiTreesFeature({
     (kind) => `${kind.kind}/`,
   );
   function subscribe(listener: () => void): () => void {
-    return engine.store().subscribe((changes) => {
+    const stopStore = engine.store().subscribe((changes) => {
       const shown = (change: (typeof changes)[number]) =>
         change.table === "trees" ||
         change.table === "nodes" ||
@@ -174,18 +174,28 @@ export function createPiTreesFeature({
         listener();
       }
     });
+    // A node's live background runs show as a badge on its card.
+    const stopRuns = engine.background().onBadgesChange((sessionKey) => {
+      if (isPiThreadId(sessionKey)) listener();
+    });
+    return () => {
+      stopStore();
+      stopRuns();
+    };
   }
   function graph(): PiGraph {
     const repo = docsRepo();
-    return buildPiGraph(
-      rows.get(),
-      (treeId) => repo.list(PiChildDocs, treeId),
-      nodeCards.peek(),
-      (rootId) => {
+    const background = engine.background();
+    const cards = nodeCards.peek();
+    return buildPiGraph(rows.get(), {
+      children: (treeId) => repo.list(PiChildDocs, treeId),
+      ...(cards === undefined ? {} : { cards }),
+      closedOf: (rootId) => {
         const closed = repo.read(PiClosedDocs, closedKey(rootId));
         return closed === null ? undefined : closedView(rootId, closed.value);
       },
-    );
+      backgroundRuns: (nodeId) => background.badges(nodeId),
+    });
   }
   return {
     name: "pi-trees",

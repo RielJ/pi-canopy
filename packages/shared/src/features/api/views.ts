@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PendingApprovalSchema } from "../threads/approval";
+import { BackgroundRunBadgeSchema } from "../background-runs/background-run";
 import { OpenAskViewSchema } from "../journal/messaging";
 import { GateViewSchema } from "../gate/gate";
 import { ForkGroupStateSchema } from "../threads/fork-group";
@@ -351,6 +352,11 @@ export const GraphNodeSchema = z.object({
   ask: OpenAskViewSchema.optional(),
   /** Tree workflow U1: the latest code gate on `finish()`. Absent: none ran. */
   gate: GateViewSchema.optional(),
+  /**
+   * Background runs this node started that still have a member running (option1-rewrite.md
+   * S42b), oldest first. Members are never graph nodes. Absent when none is live.
+   */
+  backgroundRuns: z.array(BackgroundRunBadgeSchema).min(1).optional(),
   /**
    * Tree workflow U6: the node's place in a chain of Build nodes sharing one worktree, counted
    * from 1. `after`: the first earlier node that is not Done yet. Absent: not in a chain.

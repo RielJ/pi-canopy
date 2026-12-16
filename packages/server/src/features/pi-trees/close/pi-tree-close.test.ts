@@ -103,12 +103,9 @@ describe("pi tree Close", () => {
     expect(closeSession.mock.calls.map(([id]) => id)).toEqual([head.id, build.id]);
     expect(rows.tree(treeNo)?.archived).toBe(true);
     const doc = await trees.read(PiClosedDocs, closedKey(head.id));
-    const graph = buildPiGraph(
-      rows,
-      () => [],
-      undefined,
-      (rootId) => (doc === undefined ? undefined : closedView(rootId, doc)),
-    );
+    const graph = buildPiGraph(rows, {
+      closedOf: (rootId) => (doc === undefined ? undefined : closedView(rootId, doc)),
+    });
     expect(graph.nodes.get(build.id)?.closed).toEqual(result.closed);
   });
 

@@ -10,6 +10,7 @@
  * active node until later slices store them.
  */
 import type { ClosedTreeView, GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
+import type { BackgroundRunBadge } from "@pi-canopy/shared/background-runs/background-run";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { StoredEntry } from "@/features/engine/ports/tree-store";
@@ -29,7 +30,21 @@ export interface CardReader {
 /** A closed tree's Close record, by its root node id; undefined while it is open. */
 export type ClosedReader = (rootId: string) => ClosedTreeView | undefined;
 
-const NO_CARDS: CardReader = { needsYou: () => undefined, pendingApprovals: () => [] };
+/** What the graph reads besides the rows. Each one reads as "none" when left out. */
+export interface PiGraphReaders {
+  readonly children: ChildReader;
+  readonly cards: CardReader;
+  readonly closedOf: ClosedReader;
+  /** A node's live background runs (`engine/background`). */
+  readonly backgroundRuns: (nodeId: string) => readonly BackgroundRunBadge[] | undefined;
+}
+
+const NO_READERS: PiGraphReaders = {
+  children: () => [],
+  cards: { needsYou: () => undefined, pendingApprovals: () => [] },
+  closedOf: () => undefined,
+  backgroundRuns: () => undefined,
+};
 
 export type PiGraph = {
   readonly nodes: ReadonlyMap<string, GraphNode>;
@@ -65,9 +80,11 @@ function graphNode(
     /** 1-based place among ready children waiting for a wave slot. */
     readonly queued?: number;
   },
-  cards: CardReader,
+  readers: Pick<PiGraphReaders, "cards" | "backgroundRuns">,
   closed: ClosedTreeView | undefined,
 ): GraphNode {
+  const { cards } = readers;
+  const backgroundRuns = readers.backgroundRuns(node.id);
   const mode = BUILD_ROLES.has(node.role) ? "build" : "discuss";
   const head = node.nodeNo === 1;
   const waitingOn = child.links?.waitingOn ?? [];
@@ -110,6 +127,9 @@ function graphNode(
     lastActivityAt: node.createdAt,
     ...(waitingOn.length > 0 ? { waitingOn: [...waitingOn] } : {}),
     ...(approvals.length > 0 ? { approvals } : {}),
+    ...(backgroundRuns === undefined || backgroundRuns.length === 0
+      ? {}
+      : { backgroundRuns: [...backgroundRuns] }),
     ...(closed === undefined ? {} : { closed }),
   };
 }
@@ -117,10 +137,10 @@ function graphNode(
 /** Every pi tree's nodes, parent edges and dependency edges. */
 export function buildPiGraph(
   rows: Pick<TreeRows, "trees" | "nodes">,
-  children: ChildReader = () => [],
-  cards: CardReader = NO_CARDS,
-  closedOf: ClosedReader = () => undefined,
+  given: Partial<PiGraphReaders> = {},
 ): PiGraph {
+  const readers: PiGraphReaders = { ...NO_READERS, ...given };
+  const { children, closedOf } = readers;
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
   for (const tree of rows.trees()) {
@@ -150,7 +170,7 @@ export function buildPiGraph(
             ...(own === undefined ? {} : { links: own }),
             ...(queued === -1 ? {} : { queued: queued + 1 }),
           },
-          cards,
+          readers,
           closed,
         ),
       );

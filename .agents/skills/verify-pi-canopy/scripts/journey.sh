@@ -22,6 +22,8 @@
 #   decisions    decision mode on a pi chat: engine set to pi in Settings, the stepper in place
 #                of the composer, the marker, Write instead and Review, the receipt, phone
 #                (journeys/decisions.sh)
+#   bg-run       a background run on a pi chat: the run card and status line, the graph badge,
+#                the peek (transcript, prompt), Compare, the settled card, phone (journeys/bg-run.sh)
 #
 # Every journey works in one project: the scratch repo, added on first run through Add project.
 # A RUN_DIR whose instance already has other projects but not the scratch repo fails add-project.
@@ -43,12 +45,14 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
 # shellcheck source=journeys/decisions.sh
 source "$HERE/journeys/decisions.sh"
+# shellcheck source=journeys/bg-run.sh
+source "$HERE/journeys/bg-run.sh"
 
 usage() {
   echo "usage: journey.sh --list | journey.sh [RUN_DIR] [JOURNEY...]   (journeys: $JOURNEYS)" >&2
@@ -324,12 +328,11 @@ ensure_project() {
   fi
 }
 
-# new_chat MESSAGE [SHOT]: New chat in the project from its Chats page, started with MESSAGE (the
+# start_chat MESSAGE [SHOT]: New chat in the project from its Chats page, started with MESSAGE (the
 # dialog is only a composer; the repo is the project's). SHOT names a screenshot of the filled
-# dialog. True once the chat page shows and the faux model has answered MESSAGE, so a later send
-# is not queued behind that first run. The title starts as MESSAGE's first line; the server may
-# rename it in the background (the faux title echoes MESSAGE), so match titles with includes.
-new_chat() {
+# dialog. True once the chat page and its composer show; it does not wait for a reply. Use it
+# for scripted turns (journeys/decisions.sh, journeys/bg-run.sh), which never echo MESSAGE.
+start_chat() {
   [[ -n "${PROJECT_ID:-}" ]] || return 1
   ab open "$ORIGIN/p/$PROJECT_ID/chats" >/dev/null
   wait_js "location.pathname === $(json "/p/$PROJECT_ID/chats")" 10 || return 1
@@ -340,7 +343,15 @@ new_chat() {
   wait_js '!!document.querySelector("[role=dialog] button[aria-label=Send]:not(:disabled)")' 10 || return 1
   [[ -z "${2:-}" ]] || shot "$2"
   click_el 'return document.querySelector("[role=dialog] button[aria-label=Send]");' || return 1
-  wait_js '/^\/p\/[^/]+\/r\//.test(location.pathname) && !!document.querySelector("textarea[aria-label=\"Message text\"]")' 15 || return 1
+  wait_js '/^\/p\/[^/]+\/r\//.test(location.pathname) && !!document.querySelector("textarea[aria-label=\"Message text\"]")' 15
+}
+
+# new_chat MESSAGE [SHOT]: start_chat, then wait until the faux model has answered MESSAGE, so a
+# later send is not queued behind that first run. The title starts as MESSAGE's first line; the
+# server may rename it in the background (the faux title echoes MESSAGE), so match titles with
+# includes.
+new_chat() {
+  start_chat "$@" || return 1
   wait_jsf "return conversation().includes($(json "You said: \"$1\"")) && replies() >= 1;" 30
 }
 

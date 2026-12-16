@@ -11,7 +11,7 @@ const TOOL_OF_KIND: Record<string, string> = {
   subagent: "subagent",
 };
 
-export function runToolName(run: BackgroundRunView): string {
+export function runToolName(run: Pick<BackgroundRunView, "kind">): string {
   return TOOL_OF_KIND[run.kind] ?? run.kind;
 }
 

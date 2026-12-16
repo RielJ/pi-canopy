@@ -111,6 +111,7 @@ import {
 import {
   backgroundRunsHandlers,
   backgroundRunsMockState,
+  withRunBadges,
   type BackgroundRunsMockOptions,
   type BackgroundRunsMockState,
 } from "./background-runs-mock";
@@ -438,7 +439,10 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
   const graphPatchFor = (topic: string): GraphPatchMessage => {
     const rootId = topic === ALL_ROOTS || topic.startsWith(PROJECT_TOPIC) ? undefined : topic;
     const patch = withAsks(
-      withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.approvals),
+      withRunBadges(
+        withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.approvals),
+        state.backgroundRuns,
+      ),
       state.asks,
     );
     const projectId = projectOfTopic(topic);
@@ -454,7 +458,10 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
    */
   const pushRootGraph = (rootId: string) => {
     const patch = withAsks(
-      withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.approvals),
+      withRunBadges(
+        withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.approvals),
+        state.backgroundRuns,
+      ),
       state.asks,
     );
     state.sockets.forEach((socket) => {
