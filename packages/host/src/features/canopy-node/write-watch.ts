@@ -14,12 +14,7 @@
 import { execFile } from "node:child_process";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import {
-  changedPaths,
-  parseStatus,
-  STATUS_ARGS,
-  type StatusRecords,
-} from "@pi-canopy/shared/git/status-records";
+import { changedPaths, parseStatus, STATUS_ARGS, type StatusRecords } from "./status-records";
 import { toolArguments } from "./node-guard";
 
 const run = promisify(execFile);

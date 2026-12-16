@@ -19,7 +19,7 @@ import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkBuildCommand } from "@pi-canopy/shared/git/push-guard";
+import { checkBuildCommand } from "./push-guard";
 import type { NodePolicy } from "@/features/protocol/messages";
 
 export type GuardDecision =

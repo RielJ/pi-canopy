@@ -301,3 +301,6 @@ export type UninstallRequest = z.infer<typeof UninstallRequestSchema>;
 
 export const UninstallResponseSchema = z.object({ toolsNeedRestart: z.boolean() });
 export type UninstallResponse = z.infer<typeof UninstallResponseSchema>;
+
+/** The process exit code `scripts/relaunch.sh` treats as "start me again". */
+export const RESTART_EXIT_CODE = 75;
