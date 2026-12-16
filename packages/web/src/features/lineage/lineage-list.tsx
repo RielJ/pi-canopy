@@ -2,7 +2,8 @@ import { Button } from "@/components/ui/button";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import { statusTone } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
-import type { DriverView, GraphNode } from "@pi-canopy/shared/api/views";
+import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { DriverState } from "@pi-canopy/shared/contract/grow/grow";
 import { DriverLineage } from "./driver-lineage";
 import { LINK } from "./link-style";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
@@ -269,7 +270,7 @@ export function GraphSection({
   threadId: string;
   path: readonly GraphNode[];
   /** An Improve driver: standalone, so the section shows its feature instead of a lineage. */
-  driver?: DriverView;
+  driver?: DriverState;
   side: "left" | "right";
   onCollapse: () => void;
   className?: string;

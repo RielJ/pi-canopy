@@ -4,14 +4,14 @@ import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import { useMutation, useQueryClient, type Query } from "@tanstack/react-query";
 import { Markdown } from "@/features/chat/content/markdown";
 import { FlagIcon } from "lucide-react";
 import { useId } from "react";
 import { toast } from "sonner";
 
-type ThreadList = { threads: ChatListItem[] };
+type ThreadList = { chats: ChatRow[] };
 
 /**
  * The cached thread lists: `["threads", { … }]` (the chat list and the Improve list). Leaves out
@@ -22,16 +22,17 @@ const THREAD_LISTS = {
   predicate: (query: Query) => typeof query.queryKey[1] === "object",
 };
 
-/** The driver as the server leaves it after a confirm: Done, with no completion waiting. */
+/**
+ * The driver's row as the server leaves it after a confirm: Done. Its waiting completion is on its
+ * `thread.header`, which the server pushes.
+ */
 function markDone(data: ThreadList | undefined, threadId: string): ThreadList | undefined {
-  if (data === undefined || !Array.isArray(data.threads)) return data;
+  if (data === undefined || !Array.isArray(data.chats)) return data;
   return {
     ...data,
-    threads: data.threads.map((thread) => {
-      if (thread.id !== threadId) return thread;
-      const { pendingCompletion: _confirmed, ...rest } = thread;
-      return { ...rest, status: { kind: "done" } };
-    }),
+    chats: data.chats.map((chat) =>
+      chat.id === threadId ? { ...chat, status: { kind: "done" } } : chat,
+    ),
   };
 }
 

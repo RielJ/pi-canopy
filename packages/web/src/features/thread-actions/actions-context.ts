@@ -1,5 +1,5 @@
 import type { TreeTarget } from "@/features/tree-close/close-tree";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ThreadFacts } from "@/features/chat/header/thread-facts";
 import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
 import { createContext, use } from "react";
 
@@ -28,7 +28,7 @@ export type ForkTab = "multiBranch" | "sideQuest";
 /** What the Fork conversation dialog reads from the chat when it opens. */
 export type ForkContext = {
   /** The parent as the thread list has it; undefined until the list loads. */
-  readonly thread: ChatListItem | undefined;
+  readonly thread: ThreadFacts | undefined;
   /** "Branch n" for a Manual draft with no hint: one more than the open group's branches. */
   readonly nextBranchNumber: number;
   /** About how many tokens a fork at the anchor (or the latest entry) inherits, if known. */

@@ -12,7 +12,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api/errors";
 import { PencilLineIcon } from "lucide-react";
-import { DriverRow } from "./driver-row";
+import { DriverListRow } from "./driver-row";
 import { useImproveThreads } from "./queries";
 
 /**
@@ -73,7 +73,7 @@ export function ImproveList({
     >
       {rows.map((thread) => (
         <li key={thread.id}>
-          <DriverRow thread={thread} />
+          <DriverListRow row={thread} />
         </li>
       ))}
     </ul>

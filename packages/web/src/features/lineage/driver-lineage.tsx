@@ -1,4 +1,4 @@
-import type { DriverView } from "@pi-canopy/shared/api/views";
+import type { DriverState } from "@pi-canopy/shared/contract/grow/grow";
 import { Link } from "@tanstack/react-router";
 import { LINK } from "./link-style";
 
@@ -6,7 +6,7 @@ import { LINK } from "./link-style";
  * FR-I2: an Improve driver is a standalone discussion, so it has no Ancestors, Siblings or Waits
  * on. Before Launch it says so; after, it links to the feature root's graph, or to each tree's.
  */
-export function DriverLineage({ driver }: { driver: DriverView }) {
+export function DriverLineage({ driver }: { driver: DriverState }) {
   const featureRootId = driver.featureRootId;
   return (
     <section aria-label="Feature" className="flex flex-col gap-1 px-2 text-small">

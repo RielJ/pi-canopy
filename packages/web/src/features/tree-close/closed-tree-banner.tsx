@@ -1,7 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useRoots } from "@/features/threads/queries";
-import type { ChatListItem, ClosedTreeView } from "@pi-canopy/shared/api/views";
+import type { ThreadFacts } from "@/features/chat/header/thread-facts";
+import type { ClosedTreeView } from "@pi-canopy/shared/api/views";
 import { ArchiveIcon, RotateCcwIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { closedTreeKind, closedTreeLabel, OUTCOME_LABEL } from "./close-tree";
@@ -19,7 +20,7 @@ export function ClosedTreeBanner({
   menu,
 }: {
   closed: ClosedTreeView;
-  thread: Pick<ChatListItem, "driver"> | undefined;
+  thread: Pick<ThreadFacts, "driver"> | undefined;
   /** ⋯ Thread actions. */
   menu?: ReactNode;
 }) {

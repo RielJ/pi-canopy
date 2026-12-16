@@ -1,6 +1,7 @@
 import { ChatPage } from "@/features/chat/chat-page";
 import { FeatureCompleteCard } from "./feature-complete-card";
-import { useImproveRoot, useImproveThreads } from "./queries";
+import { useThreadFacts } from "@/features/chat/header/thread-facts";
+import { useImproveRoot } from "./queries";
 import { RestartNote } from "./restart-note";
 
 /** `$projectId` comes from the current URL: a link without params keeps the current ones. */
@@ -16,8 +17,7 @@ const BACK = { to: "/p/$projectId/improve", label: "Back to Improve" } as const;
 export function ImproveChat({ threadId }: { threadId: string }) {
   const { data } = useImproveRoot();
   const rootId = data ?? undefined;
-  const { data: threads } = useImproveThreads(rootId);
-  const thread = threads?.find((item) => item.id === threadId);
+  const thread = useThreadFacts(threadId);
   if (data === undefined) return null;
   return (
     <ChatPage

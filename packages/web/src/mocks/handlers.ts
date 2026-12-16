@@ -1076,6 +1076,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       ) {
         pushRootGraph(updated.rootId);
       }
+      // The server pushes the header and the composer's settings after every write.
+      pushThread(updated.id);
       return { thread: chatRowOf(updated) };
     }),
 

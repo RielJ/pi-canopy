@@ -12,7 +12,8 @@ import {
 import { errorMessage } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
-import type { DriverView, GraphNode } from "@pi-canopy/shared/api/views";
+import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { DriverState } from "@pi-canopy/shared/contract/grow/grow";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { CanopyIcon } from "@/lib/icons/canopy-icons";
 import { Link } from "@tanstack/react-router";
@@ -52,7 +53,7 @@ export function LineagePanel({
   /** Root → current thread, from the root graph topic. */
   path: readonly GraphNode[];
   /** An Improve driver (FR-I2): standalone, so the panel shows its feature, not a lineage. */
-  driver?: DriverView;
+  driver?: DriverState;
   /** Threads whose summaries this one pulled (`ChatListItem.pulledFrom`). */
   pulledFrom: readonly string[];
   children?: ReactNode;

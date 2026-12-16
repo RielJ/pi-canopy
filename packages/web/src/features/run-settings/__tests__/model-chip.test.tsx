@@ -1,11 +1,13 @@
 import { Toaster } from "@/components/ui/sonner";
-import { apiRequest } from "@/lib/api/client";
+import { useThreadFacts } from "@/features/chat/header/thread-facts";
+import { SyncProvider } from "@/features/sync/sync-provider";
 import { createMockApi, MOCK_MODELS } from "@/mocks/handlers";
+import { threadView } from "@/mocks/thread-fixtures";
 import type { ModelsView } from "@pi-canopy/shared/contract/settings/models";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setupServer, type SetupServer } from "msw/node";
@@ -62,30 +64,29 @@ function thread(status: ThreadStatus): ChatListItem {
 }
 
 /**
- * The chip fed from the thread list (`["threads"]`, which a PATCH invalidates), so it shows what
- * the server stored.
+ * The chip fed from the thread's sync store (`thread.header` and `thread.composer`, which the
+ * server pushes after a PATCH), so it shows what the server stored.
  */
 function Harness() {
-  const threads = useQuery({
-    queryKey: ["threads", "test"],
-    queryFn: ({ signal }) => apiRequest("listThreads", { query: {}, signal }),
-  });
-  const item = threads.data?.threads.find((t) => t.id === ID);
-  return item === undefined ? null : <ModelChip thread={item} />;
+  const facts = useThreadFacts(ID);
+  return facts === undefined ? null : <ModelChip thread={facts} />;
 }
 
 async function renderChip(status: ThreadStatus, models?: ModelsView) {
   const mock = createMockApi({
     signedIn: true,
     threads: [thread(status)],
+    threadViews: { [ID]: threadView({ entries: [] }) },
     ...(models === undefined ? {} : { models }),
   });
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <Harness />
-      <Toaster />
+      <SyncProvider>
+        <Harness />
+        <Toaster />
+      </SyncProvider>
     </QueryClientProvider>,
   );
   const chip = await screen.findByRole("button", { name: /^Model: .*\. Change model$/ });

@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { useRequestId } from "@/lib/use-request-id";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ThreadFacts } from "@/features/chat/header/thread-facts";
 import type { ModelOption as ListedModel } from "@pi-canopy/shared/contract/settings/models";
 import {
   ThinkingLevelSchema,
@@ -220,7 +220,7 @@ export function ModelChip({
   disabled,
   running,
 }: {
-  thread: ChatListItem;
+  thread: ThreadFacts;
   disabled?: boolean;
   /** A turn is running now. Pass the composer's live run state; default: from `thread.status`. */
   running?: boolean;

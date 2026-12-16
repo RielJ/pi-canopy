@@ -9,7 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ThreadFacts } from "@/features/chat/header/thread-facts";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArchiveIcon,
@@ -40,7 +40,7 @@ import { useCompleteBranch, useCompletingIds } from "./queries";
 
 /** The fields of a thread that decide which actions apply. */
 export type ThreadActionTarget = Pick<
-  ChatListItem,
+  ThreadFacts,
   "id" | "rootId" | "kind" | "title" | "status" | "archived" | "closed" | "driver"
 >;
 

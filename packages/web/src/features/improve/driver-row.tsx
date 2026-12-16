@@ -1,6 +1,8 @@
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
-import type { ChatListItem, DriverProgress, FeatureStatus } from "@pi-canopy/shared/api/views";
+import { type ThreadFacts, useThreadFacts } from "@/features/chat/header/thread-facts";
+import type { DriverProgress, FeatureStatus } from "@pi-canopy/shared/api/views";
+import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { Link } from "@tanstack/react-router";
 import { MessageSquareIcon, NetworkIcon, PauseIcon } from "lucide-react";
@@ -8,6 +10,11 @@ import { DriverTrees, driverProgressText, FEATURE_STATUS_LABEL } from "./driver-
 import { FeatureCompleteCard } from "./feature-complete-card";
 import { isSettled } from "./queries";
 import { RestartNote } from "./restart-note";
+
+/** A driver's list row with its `thread.header`, which carries the driver's fields. */
+export function DriverListRow({ row }: { row: ChatRow }) {
+  return <DriverRow row={row} facts={useThreadFacts(row.id)} />;
+}
 
 /**
  * One driver on the Improve page (FR-I12). Line one: the title and the status chip, so the chips
@@ -18,10 +25,18 @@ import { RestartNote } from "./restart-note";
  * inside a link. Done and Dropped rows dim the title to the muted text color, which keeps it
  * above 4.5:1 (a row-wide opacity took the meta line under it).
  */
-export function DriverRow({ thread }: { thread: ChatListItem }) {
+export function DriverRow({
+  row,
+  facts,
+}: {
+  row: ChatRow;
+  /** The driver's `thread.header` and run settings; undefined until its first snapshot. */
+  facts: ThreadFacts | undefined;
+}) {
+  const thread = { ...row, ...facts };
   const settled = isSettled(thread);
   const count = thread.messageCount;
-  const driver = thread.driver;
+  const driver = facts?.driver;
   const featureRootId = driver?.featureRootId;
   // Multi-tree Grow FR-V2: with several trees, each gets its own line instead of line two's
   // single-tree status, progress and links.
@@ -77,7 +92,7 @@ export function DriverRow({ thread }: { thread: ChatListItem }) {
  * driver's own status: the confirm section below asks the user to act, and an Idle chip beside it
  * said the opposite. The cause is `turn_finished`: the driver's turn ended on the completion.
  */
-function rowStatus(thread: ChatListItem): ThreadStatus {
+function rowStatus(thread: Pick<ThreadFacts, "status" | "pendingCompletion">): ThreadStatus {
   return thread.pendingCompletion === undefined
     ? thread.status
     : { kind: "needs_you", cause: "turn_finished" };

@@ -21,7 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ThreadFacts } from "@/features/chat/header/thread-facts";
 import { BuildExecutionSchema, NeedsYouModeSchema } from "@pi-canopy/shared/threads/run-settings";
 import { ThreadModeSchema, type ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { ChevronRightIcon, SlidersHorizontalIcon } from "lucide-react";
@@ -88,7 +88,7 @@ export function RunSettingsPanel({
 }: {
   panel: PanelState;
   /** Undefined until the thread list loads; the panel can't open before then. */
-  thread: ChatListItem | undefined;
+  thread: ThreadFacts | undefined;
   anchor: ReactNode;
 }) {
   return (
@@ -106,7 +106,7 @@ export function RunSettingsPanel({
 }
 
 /** Mounted on open, so every open starts from the thread as it is now. */
-function RunSettingsForm({ thread, onDone }: { thread: ChatListItem; onDone: () => void }) {
+function RunSettingsForm({ thread, onDone }: { thread: ThreadFacts; onDone: () => void }) {
   const [draft, setDraft] = useState<RunSettingsDraft>(() => draftOf(thread));
   const [advanced, setAdvanced] = useState(false);
   const save = usePatchRunSettings(thread.id);

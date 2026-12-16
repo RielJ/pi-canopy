@@ -1,10 +1,11 @@
 import { useActiveProjectId } from "@/features/projects/active-project";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import { rootsQueryKey } from "@/features/threads/queries";
-import { apiRequest, contractRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import type { StartProjectImproveRequest } from "@pi-canopy/shared/contract/grow/grow";
 import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
-import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
+import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
@@ -61,9 +62,9 @@ export function useImproveThreads(rootId: string | null | undefined) {
   return useQuery({
     queryKey: improveThreadsKey(rootId ?? NO_ROOT),
     queryFn: ({ signal }) =>
-      apiRequest("listThreads", { query: { rootId: rootId ?? NO_ROOT }, signal }),
+      contractRequest("listChats", { query: { rootId: rootId ?? NO_ROOT }, signal }),
     enabled: rootId != null,
-    select: (data) => orderImproveThreads(data.threads),
+    select: (data) => orderImproveThreads(data.chats),
   });
 }
 
@@ -75,7 +76,7 @@ const improveThreadsKey = (rootId: string) =>
   ["threads", { archived: false, rootId, improve: true }] as const;
 
 /** Done and Dropped go after the rest (W13.3). */
-export function isSettled(thread: ChatListItem): boolean {
+export function isSettled(thread: Pick<ChatRow, "status">): boolean {
   return thread.status.kind === "done" || thread.status.kind === "dropped";
 }
 
@@ -83,7 +84,7 @@ export function isSettled(thread: ChatListItem): boolean {
  * W13.3 order: open threads first, then Done and Dropped, each newest activity first. The Improve
  * root's HEAD is the container the server makes, not a requested change, so it is left out.
  */
-export function orderImproveThreads(threads: readonly ChatListItem[]): ChatListItem[] {
+export function orderImproveThreads(threads: readonly ChatRow[]): ChatRow[] {
   return threads
     .filter((thread) => thread.kind !== "head")
     .toSorted(
@@ -92,7 +93,7 @@ export function orderImproveThreads(threads: readonly ChatListItem[]): ChatListI
 }
 
 /** W13.5: Running (building, discussing, completing), Queued, or Needs you. */
-export function countsForImproveBadge(thread: Pick<ChatListItem, "status">): boolean {
+export function countsForImproveBadge(thread: Pick<ChatRow, "status">): boolean {
   switch (thread.status.kind) {
     case "building":
     case "discussing":

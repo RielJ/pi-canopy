@@ -35,7 +35,8 @@ import { useLocation, useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon, PanelRightOpenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { ChatBack } from "./header/back-target";
-import { ChatTopBar, useThreadItem } from "./header/chat-top-bar";
+import { ChatTopBar } from "./header/chat-top-bar";
+import { useThreadFacts } from "./header/thread-facts";
 import { FeatureRootChatBar } from "@/features/feature-roots/feature-root-chat-bar";
 import { useThreadChatSource } from "./chat-source";
 import { ChatDropzone } from "./composer/composer";
@@ -203,7 +204,7 @@ function ChatBody({
         } as const);
   const origin = useOriginNotice(threadId);
   const queued = useQueuedBubble({ threadId, rootId, store: sync.store });
-  const thread = useThreadItem(threadId);
+  const thread = useThreadFacts(threadId);
   const archivedRoots = useArchivedRootIds();
   const brief = thread?.brief;
   const outlineOpen = outlineChoice ?? (hasOutline || brief !== undefined);

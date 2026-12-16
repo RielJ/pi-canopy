@@ -3,28 +3,25 @@ import { Spinner } from "@/components/ui/spinner";
 import { apiRequest } from "@/lib/api/client";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import type { ThreadState } from "@/features/sync/thread-store";
-import type { QueuedMessage } from "@pi-canopy/shared/api/views";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useStore, type StoreApi } from "zustand";
-import { useThreadItem } from "../header/chat-top-bar";
+import { useThreadFacts } from "../header/thread-facts";
 import { rowsSelectorFor } from "../transcript/rows-selector";
-import { userText, type TranscriptRow } from "../transcript/transcript-model";
 
 /** The build message waiting in the queue (W7.2), with its place when the live status has one. */
-export type QueuedBubbleView = QueuedMessage & { readonly position: number | undefined };
-
-function lastUserText(rows: readonly TranscriptRow[]): string | undefined {
-  const last = rows.findLast((row) => row.kind === "user");
-  return last?.kind === "user" ? userText(last.parts) : undefined;
-}
+export type QueuedBubbleView = {
+  readonly text: string;
+  readonly imageCount: number;
+  readonly position: number | undefined;
+};
 
 /**
- * W7.2: the thread's waiting build message, or `undefined`. The message comes from `GET /threads`
- * (the graph topic does not carry it), so the list is refetched when the live status leaves
- * `queued`. Between the run starting and that refetch, the bubble stays until the transcript holds
- * the message, so it hands over to the real first message without a gap or a duplicate.
+ * W7.2: the thread's waiting build message, or `undefined`. The message is the thread's `queued`
+ * transcript row, which the server removes when the run starts and sends the real first message
+ * in its place, so the bubble hands over without a gap or a duplicate. The bubble stands for that
+ * row only while the thread's status is `queued` (a follow-up queued during a run stays a row in
+ * the transcript); the transcript skips the row it claims.
  */
 export function useQueuedBubble({
   threadId,
@@ -35,26 +32,12 @@ export function useQueuedBubble({
   rootId: string;
   store: StoreApi<ThreadState>;
 }): QueuedBubbleView | undefined {
-  const queryClient = useQueryClient();
-  const thread = useThreadItem(threadId);
+  const thread = useThreadFacts(threadId);
   const live = useGraphNode(useGraphSubscription(rootId), threadId);
   const status = live?.status ?? thread?.status;
-  const delivered = lastUserText(useStore(store, rowsSelectorFor(store)));
-
-  const kind = status?.kind;
-  const previous = useRef(kind);
-  useEffect(() => {
-    const was = previous.current;
-    previous.current = kind;
-    if (was === "queued" && kind !== "queued") {
-      void queryClient.invalidateQueries({ queryKey: ["threads"] });
-    }
-  }, [kind, queryClient]);
-
-  const queued = thread?.queuedMessage;
-  if (queued === undefined || status === undefined) return undefined;
-  if (status.kind === "queued") return { ...queued, position: status.position };
-  return delivered === queued.text ? undefined : { ...queued, position: undefined };
+  const queued = useStore(store, rowsSelectorFor(store)).findLast((row) => row.kind === "queued");
+  if (queued?.kind !== "queued" || status?.kind !== "queued") return undefined;
+  return { text: queued.text, imageCount: queued.imageCount, position: status.position };
 }
 
 /** Cancel removes the queue item and the waiting message (abort on a queued thread). */
@@ -62,7 +45,7 @@ function useCancelQueued(threadId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => apiRequest("abort", { params: { id: threadId }, body: {} }),
-    // The bubble leaves with the refetched list, so Cancel stays busy until then.
+    // The bubble leaves with the server's `thread.rows`, so Cancel stays busy until then.
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["threads"] }),
     onError: () => toast.error("Couldn't cancel the build"),
   });

@@ -2,8 +2,6 @@ import { useActiveProjectId } from "@/features/projects/active-project";
 import { contractRequest } from "@/lib/api/client";
 import type { CreateRootRequest } from "@pi-canopy/shared/contract/tree/tree-requests";
 import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
-import { apiRequest } from "@/lib/api/client";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { useGraphSubscription } from "@/features/sync/sync-provider";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -16,15 +14,9 @@ import throttle from "throttleit";
 export const threadsQueryKey = (projectId: string | undefined, archived: boolean) =>
   ["threads", { archived, projectId: projectId ?? null }] as const;
 
-/** The detail list (`useThreadDetails`), kept apart from the chat rows under `["threads"]`. */
-const threadDetailsQueryKey = (projectId: string | undefined, archived: boolean) =>
-  ["threads", "detail", { archived, projectId: projectId ?? null }] as const;
-
 /**
- * Writes the server's updated row into every cached thread list, so chips change at once. A
- * `ChatRow` carries fewer fields than a cached detail item (no settings, no suggested tags): its
- * fields replace the item's and the rest stay until the list refetches. A tag the row now holds
- * leaves `suggestedTags`.
+ * Writes the server's updated row into every cached thread list, so chips change at once. The
+ * thread's own header follows on its `thread.header`.
  */
 export function storeThreadRow(queryClient: QueryClient, row: ChatRow) {
   // Only the list keys, in every project: `["threads", id, "files", …]` holds file bodies. The
@@ -36,24 +28,6 @@ export function storeThreadRow(queryClient: QueryClient, row: ChatRow) {
         data === undefined
           ? undefined
           : { ...data, chats: data.chats.map((item) => (item.id === row.id ? row : item)) },
-    );
-    queryClient.setQueriesData<{ threads: ChatListItem[] }>(
-      { queryKey: ["threads", "detail", { archived }] },
-      (data) =>
-        data === undefined
-          ? undefined
-          : {
-              ...data,
-              threads: data.threads.map((item) =>
-                item.id === row.id
-                  ? {
-                      ...item,
-                      ...row,
-                      suggestedTags: item.suggestedTags?.filter((tag) => !row.tags.includes(tag)),
-                    }
-                  : item,
-              ),
-            },
     );
   }
 }
@@ -97,40 +71,6 @@ export function useThreads(
 }
 
 const POLL_MS = 2_000;
-
-/**
- * The thread list with the fields a `ChatRow` leaves out (settings, brief, driver, suggested tags),
- * for the chat header and the improve and run-settings views. It stays on `listThreads` until the
- * header (`threadHeader`) and the composer's run settings move to the contract.
- */
-export function useThreadDetails(
-  archived: boolean,
-  {
-    pollWhile,
-    enabled = true,
-  }: { pollWhile?: (threads: readonly ChatListItem[]) => boolean; enabled?: boolean } = {},
-) {
-  const projectId = useActiveProjectId();
-  return useQuery({
-    queryKey: threadDetailsQueryKey(projectId, archived),
-    enabled,
-    queryFn: ({ signal }) =>
-      apiRequest("listThreads", {
-        query: {
-          ...(archived ? { archived: "true" } : {}),
-          ...(projectId === undefined ? {} : { projectId }),
-        },
-        signal,
-      }),
-    select: (data) => data.threads.toSorted((a, b) => b.lastActivityAt - a.lastActivityAt),
-    refetchInterval: (query) => {
-      const threads = query.state.data?.threads;
-      return pollWhile !== undefined && threads !== undefined && pollWhile(threads)
-        ? POLL_MS
-        : false;
-    },
-  });
-}
 
 /** The client adds the `requestId`; a caller that retries passes the one it reuses. */
 export type CreateRootInput = Omit<CreateRootRequest, "requestId"> & {

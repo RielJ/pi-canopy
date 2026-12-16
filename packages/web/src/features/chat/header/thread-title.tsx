@@ -11,7 +11,7 @@ import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { copyLink } from "@/lib/copy-link";
 import { useRequestId } from "@/lib/use-request-id";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ThreadFacts } from "./thread-facts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArchiveIcon,
@@ -66,7 +66,7 @@ export function ThreadTitle({
 }: {
   threadId: string;
   title: string | undefined;
-  thread: ChatListItem | undefined;
+  thread: ThreadFacts | undefined;
   /** Opens the tag editor, returning focus to `trigger` when it closes. */
   onOpenTags: (trigger: HTMLElement | null) => void;
 }) {

@@ -1,4 +1,6 @@
-import { useThreadDetails } from "@/features/chat-list/queries";
+import { useThreadFacts } from "@/features/chat/header/thread-facts";
+import { SyncProvider } from "@/features/sync/sync-provider";
+import { threadView } from "@/mocks/thread-fixtures";
 import { sampleData } from "@/mocks/fixtures";
 import { createMockApi } from "@/mocks/handlers";
 import { renderInProject, TEST_PROJECT_ID } from "@/test/project-router";
@@ -18,16 +20,15 @@ afterEach(() => {
 const THREAD = "t-router";
 const EXISTING = ["web", "routing", "auth", "server", "web-perf", "design"];
 
-/** The editor on the thread list's row, as the header mounts it. */
+/** The editor on the thread's header, as the chat header mounts it. */
 function Harness() {
-  const { data } = useThreadDetails(false);
-  const thread = data?.find((t) => t.id === THREAD);
+  const thread = useThreadFacts(THREAD);
   if (thread === undefined) return null;
   return (
     <TagEditor
       threadId={THREAD}
-      tags={thread.tags ?? []}
-      suggestedTags={thread.suggestedTags ?? []}
+      tags={thread.tags}
+      suggestedTags={thread.suggestedTags}
       existing={EXISTING}
     />
   );
@@ -38,13 +39,17 @@ async function renderEditor(patch: Partial<ChatListItem> = {}) {
   const mock = createMockApi({
     signedIn: true,
     roots,
-    // `useThreadDetails` lists the active project's threads (FR-P4).
     rootProjects: Object.fromEntries(roots.map((root) => [root.id, TEST_PROJECT_ID])),
     threads: threads.map((t) => (t.id === THREAD ? { ...t, ...patch } : t)),
+    threadViews: { [THREAD]: threadView({ entries: [] }) },
   });
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
-  renderInProject(<Harness />);
+  renderInProject(
+    <SyncProvider>
+      <Harness />
+    </SyncProvider>,
+  );
   const input = await screen.findByRole("combobox", { name: "Tags" });
   return { mock, input, user: userEvent.setup() };
 }

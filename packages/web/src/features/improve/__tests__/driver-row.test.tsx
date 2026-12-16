@@ -2,8 +2,19 @@ import { improveThread } from "@/mocks/improve-mock";
 import { renderInProject, TEST_PROJECT_ID } from "@/test/project-router";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { DriverRow } from "../driver-row";
+import { chatRowOf } from "@/mocks/chat-row";
+import { composerOf, threadHeader } from "@/mocks/thread-fixtures";
+import { factsOf } from "@/features/chat/header/thread-facts";
+import { idleComposer } from "@/mocks/row-builder";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import { DriverRow as Row } from "../driver-row";
 import { driverProgressText } from "../driver-trees";
+
+/** The row for a chat-list fixture: its `ChatRow` and the facts its `thread.header` carries. */
+function DriverRow({ thread }: { thread: ChatListItem }) {
+  const facts = factsOf(threadHeader(thread.id, thread), composerOf(idleComposer(), thread));
+  return <Row row={chatRowOf(thread)} facts={facts} />;
+}
 
 const ROOT = "improve-root";
 

@@ -383,7 +383,12 @@ export function Transcript({
   /** Retry for a failed thread, drawn on its failed turn; undefined unless the thread failed. */
   retry?: ReactNode;
 }) {
-  const rows = useStore(sync.store, rowsSelectorFor(sync.store));
+  const allRows = useStore(sync.store, rowsSelectorFor(sync.store));
+  // The queued bubble draws the build message's `queued` row itself; those rows come last.
+  const rows = useMemo(
+    () => (queued === undefined ? allRows : allRows.filter((row) => row.kind !== "queued")),
+    [allRows, queued],
+  );
   const placement = useMemo(
     () => (renderGroup === undefined ? NO_PLACEMENT : placeGroups(rows, groups)),
     [renderGroup, rows, groups],

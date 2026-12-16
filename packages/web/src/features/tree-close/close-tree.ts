@@ -1,5 +1,6 @@
 import type { CloseTreeResponse } from "@pi-canopy/shared/api/endpoints";
-import type { ChatListItem, ClosedTreeView } from "@pi-canopy/shared/api/views";
+import type { ThreadFacts } from "@/features/chat/header/thread-facts";
+import type { ClosedTreeView } from "@pi-canopy/shared/api/views";
 import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
 import type { CloseOutcome } from "@pi-canopy/shared/threads/thread-doc";
 
@@ -19,8 +20,8 @@ export type TreeTarget = {
 };
 
 /** The fields of a thread that decide whether it can close or reopen its tree. */
-export type TreeActionThread = Pick<ChatListItem, "id" | "rootId" | "title" | "closed"> &
-  Partial<Pick<ChatListItem, "driver">>;
+export type TreeActionThread = Pick<ThreadFacts, "id" | "rootId" | "title" | "closed"> &
+  Partial<Pick<ThreadFacts, "driver">>;
 
 export const OUTCOME_LABEL = {
   done: "Done",
@@ -67,7 +68,7 @@ export function closeTreeTarget(
 }
 
 /** Multi-tree Grow FR-V1: the driver launched more than one tree. */
-function hasSeveralTrees(thread: Pick<ChatListItem, "driver">): boolean {
+function hasSeveralTrees(thread: Pick<ThreadFacts, "driver">): boolean {
   return (thread.driver?.trees?.length ?? 0) > 1;
 }
 
@@ -77,7 +78,7 @@ function hasSeveralTrees(thread: Pick<ChatListItem, "driver">): boolean {
  */
 export function closedTreeKind(
   closed: ClosedTreeView,
-  thread: Pick<ChatListItem, "driver"> | undefined,
+  thread: Pick<ThreadFacts, "driver"> | undefined,
   roots: readonly TreeSummary[] | undefined,
 ): TreeKind {
   if (thread?.driver?.featureRootId === closed.rootId) return "feature";

@@ -1,5 +1,5 @@
 import type { PatchThreadRequest, RunSettingsPatch } from "@pi-canopy/shared/api/endpoints";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ThreadFacts } from "@/features/chat/header/thread-facts";
 import type { ModelOption as ListedModel } from "@pi-canopy/shared/contract/settings/models";
 import type {
   BuildExecution,
@@ -23,7 +23,7 @@ export type RunSettingsDraft = {
   readonly extraInstructions: string;
 };
 
-export type RunSettingsThread = Pick<ChatListItem, "mode" | "settings">;
+export type RunSettingsThread = Pick<ThreadFacts, "mode" | "settings">;
 
 /** The panel's starting values: the thread as it is now. */
 export function draftOf({ mode, settings }: RunSettingsThread): RunSettingsDraft {

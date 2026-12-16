@@ -1,10 +1,9 @@
 import { usePanelState } from "@/components/ui/responsive-panel";
-import { useThreadDetails } from "@/features/chat-list/queries";
 import { HeaderTagRow, TagPanel } from "@/features/tags/header-tags";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import { useRoots } from "@/features/threads/queries";
 import { OutcomeChip } from "@/features/tree-close/outcome-chip";
-import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
+import type { GraphNode } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -14,6 +13,7 @@ import type { MouseEvent, ReactNode } from "react";
 import { backTarget, type ChatBack } from "./back-target";
 import { StatusJump, WaitingBar } from "./status-jump";
 import { ArchivedTreeBar } from "./archived-tree-bar";
+import { type ThreadFacts, useThreadFacts } from "./thread-facts";
 import { ChainLine } from "./chain-line";
 import { GateLine } from "./gate-line";
 import { ThreadCrumbs } from "./thread-crumbs";
@@ -24,29 +24,15 @@ import { TOP_BAR_ATTRIBUTE } from "./top-bars";
 const TOP_BAR = { [TOP_BAR_ATTRIBUTE]: "" };
 
 /**
- * The open thread's list item (title, kind, status), or undefined until the list loads. A thread
- * the open list leaves out is archived, or sits in an archived tree (spec §3); the archived list,
- * fetched only then, has its row with `archivedAncestor`.
- */
-export function useThreadItem(threadId: string): ChatListItem | undefined {
-  const open = useThreadDetails(false);
-  const fromOpen = open.data?.find((item) => item.id === threadId);
-  const putAway = useThreadDetails(true, {
-    enabled: open.data !== undefined && fromOpen === undefined,
-  });
-  return fromOpen ?? putAway.data?.find((item) => item.id === threadId);
-}
-
-/**
  * The chat's header, sticky at the top of the chat's scroll: under the app header while the window
  * scrolls (below lg), at the chat column's top from lg up. One quiet row: a back chevron, the mode
  * chip and the title, then the status chip. ⋯ Thread actions lives in the composer toolbar (spec
  * §1). The title opens the thread's menu (rename, tags, copy link, archive). Above the title, a
  * small line says where the thread comes from: its ancestors on a branch (W10.1), its base commit
  * on a root. Tags and the agent's suggestions sit under the title only when there are some
- * (W11.4). The title comes from the thread list, which most visits have loaded already. The status
- * and mode come from the root's graph topic, the live values the graph and the fork card show; the
- * list's (fetched once) are only the fallback until the graph lists the thread.
+ * (W11.4). The title comes from the thread's own header (`thread.header`). The status and mode
+ * come from the root's graph topic, the live values the graph and the fork card show; the
+ * header's are only the fallback until the graph lists the thread.
  */
 export function ChatTopBar({
   threadId,
@@ -75,7 +61,7 @@ export function ChatTopBar({
   /** False drops the execution from the mode chip (Improve: its chats never queue). */
   executionInSubline?: boolean;
 }) {
-  const thread = useThreadItem(threadId);
+  const thread = useThreadFacts(threadId);
   const live = useGraphNode(useGraphSubscription(rootId), threadId);
   const chip = useModeChip(live, thread, executionInSubline);
   const baseShortSha = useBaseShortSha(live, thread);
@@ -242,7 +228,7 @@ function BackButton({ path, back }: { path: readonly GraphNode[]; back: ChatBack
  */
 function useModeChip(
   live: GraphNode | undefined,
-  thread: ChatListItem | undefined,
+  thread: ThreadFacts | undefined,
   withExecution: boolean,
 ): (ModeChip & { readonly build: boolean }) | undefined {
   const mode = live?.mode ?? thread?.mode;
@@ -258,7 +244,7 @@ function useModeChip(
 /** A root's abbreviated base commit, shown above its title; undefined on a branch. */
 function useBaseShortSha(
   live: GraphNode | undefined,
-  thread: ChatListItem | undefined,
+  thread: ThreadFacts | undefined,
 ): string | undefined {
   const isRoot = (live?.kind ?? thread?.kind) === "head";
   const { data: roots } = useRoots({ enabled: isRoot });

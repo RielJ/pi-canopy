@@ -1,6 +1,6 @@
-import { useThreadDetails } from "@/features/chat-list/queries";
+import { useThreads } from "@/features/chat-list/queries";
 import { Spinner } from "@/components/ui/spinner";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import { type ThreadFacts, useThreadFacts } from "./thread-facts";
 import { Link } from "@tanstack/react-router";
 import { GitForkIcon, SignpostIcon } from "lucide-react";
 import { type ReactNode, useId } from "react";
@@ -14,7 +14,7 @@ import { Markdown } from "../content/markdown";
  */
 type BriefState = { kind: "text"; text: string } | { kind: "pending" } | { kind: "none" };
 
-function briefState(thread: ChatListItem): BriefState {
+function briefState(thread: ThreadFacts): BriefState {
   if (thread.brief !== undefined) return { kind: "text", text: thread.brief };
   if (thread.lifecycle !== "draft") return { kind: "none" };
   return thread.kind === "side_quest" ? { kind: "pending" } : { kind: "none" };
@@ -24,7 +24,7 @@ function briefState(thread: ChatListItem): BriefState {
  * W5.1: the composer offers **Start** on a draft branch, except an archived one (the server refuses
  * it) and a side quest whose brief is still being written (Start would run without it).
  */
-export function canStartBranch(thread: ChatListItem | undefined): boolean {
+export function canStartBranch(thread: ThreadFacts | undefined): boolean {
   if (thread === undefined || thread.lifecycle !== "draft" || thread.archived) return false;
   return briefState(thread).kind !== "pending";
 }
@@ -33,17 +33,12 @@ export function canStartBranch(thread: ChatListItem | undefined): boolean {
  * The system line at the top of a branch (spec §1): "Forked from <parent>" or "Side quest from
  * <parent>", the parent's title linking back to it, then the branch's brief (W5.1). One quiet
  * line with no divider rules, since the header's rule sits just above it. Undefined
- * for a HEAD, or while the thread list that names the parent is loading. While a brief is pending
- * the thread list is polled, because no socket message announces the brief.
+ * for a HEAD, or until the thread's header arrives. The parent's title comes from the thread list;
+ * the brief arrives with `thread.header` when the parent agent has written it.
  */
 export function useOriginNotice(threadId: string): ReactNode {
-  const { data: threads } = useThreadDetails(false, {
-    pollWhile: (list) => {
-      const thread = list.find((item) => item.id === threadId);
-      return thread !== undefined && briefState(thread).kind === "pending";
-    },
-  });
-  const thread = threads?.find((item) => item.id === threadId);
+  const thread = useThreadFacts(threadId);
+  const { data: threads } = useThreads(false);
   if (thread === undefined || thread.kind === "head" || thread.parentId === null) return undefined;
   const parentId = thread.parentId;
   const parent = threads?.find((item) => item.id === parentId);

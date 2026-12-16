@@ -1,6 +1,6 @@
 import type { FeatureRootView } from "@pi-canopy/shared/api/views";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
-import { useThreadItem } from "@/features/chat/header/chat-top-bar";
+import { useThreadFacts } from "@/features/chat/header/thread-facts";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import { useRoots } from "@/features/threads/queries";
 import { FeatureRootDetails } from "./feature-root-details";
@@ -23,7 +23,7 @@ export function FeatureRootChatBar({ threadId, rootId }: { threadId: string; roo
   const graph = useGraphSubscription(rootId);
   const live = useGraphNode(graph, threadId);
   useRootsFollowRootNode(graph, rootId);
-  const listed = useThreadItem(threadId);
+  const listed = useThreadFacts(threadId);
   if (feature === undefined) return null;
   if (threadId === rootId) return <FeatureRootStrip rootId={rootId} feature={feature} />;
   if (isIntegrationConflict(live?.status ?? listed?.status)) {

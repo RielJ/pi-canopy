@@ -1,6 +1,7 @@
+import { chatRowOf } from "@/mocks/chat-row";
 import { improveThread } from "@/mocks/improve-mock";
 import { renderInProject } from "@/test/project-router";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -32,7 +33,7 @@ const server = setupServer(
     return HttpResponse.json({ ok: true });
   }),
   // The lists refetch after the confirm settles; answer with the server's view.
-  http.get("/api/threads", () => HttpResponse.json({ threads: [] })),
+  http.get("/api/chats", () => HttpResponse.json({ chats: [] })),
 );
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
@@ -61,15 +62,15 @@ function seededClient() {
     status: { kind: "needs_you", cause: "ask_user" },
     pendingCompletion: { summary: SUMMARY },
   });
-  queryClient.setQueryData(LIST_KEY, { threads: [driver] });
+  queryClient.setQueryData(LIST_KEY, { chats: [chatRowOf(driver)] });
   queryClient.setQueryData(FILE_KEY, { path: "README.md", content: "# hi" });
   return queryClient;
 }
 
-function cachedDriver(queryClient: QueryClient): ChatListItem | undefined {
+function cachedDriver(queryClient: QueryClient): ChatRow | undefined {
   return queryClient
-    .getQueryData<{ threads: ChatListItem[] }>(LIST_KEY)
-    ?.threads.find((thread) => thread.id === "d-1");
+    .getQueryData<{ chats: ChatRow[] }>(LIST_KEY)
+    ?.chats.find((thread) => thread.id === "d-1");
 }
 
 describe("FeatureCompleteCard", () => {
@@ -104,9 +105,8 @@ describe("FeatureCompleteCard", () => {
     renderInProject(<FeatureCompleteCard threadId="d-1" summary={SUMMARY} />, { queryClient });
     await userEvent.click(await screen.findByRole("button", { name: "Confirm feature complete" }));
 
-    // Before the server answers, the cached row already reads Done with no pending card.
+    // Before the server answers, the cached row already reads Done.
     await waitFor(() => expect(cachedDriver(queryClient)?.status).toEqual({ kind: "done" }));
-    expect(cachedDriver(queryClient)?.pendingCompletion).toBeUndefined();
     expect(queryClient.getQueryData(FILE_KEY)).toEqual({ path: "README.md", content: "# hi" });
     expect(toast.success).not.toHaveBeenCalled();
 
@@ -127,7 +127,6 @@ describe("FeatureCompleteCard", () => {
     );
     expect(cachedDriver(queryClient)).toMatchObject({
       status: { kind: "needs_you", cause: "ask_user" },
-      pendingCompletion: { summary: SUMMARY },
     });
     expect(toast.success).not.toHaveBeenCalled();
   });
