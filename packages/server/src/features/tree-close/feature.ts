@@ -16,6 +16,7 @@ import type { ServerFeature } from "@/app/feature";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { PiTreeClose } from "@/features/pi-trees/close/pi-tree-close";
+import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
 import { late } from "@/lib/late";
 import { createTreeClose, type TreeClose } from "./tree-close";
 
@@ -28,6 +29,18 @@ function refusal(result: { readonly kind: "not_found" | "conflict"; readonly mes
   return result.kind === "not_found"
     ? apiErrorResponse({ status: 404, code: "not_found", message: result.message })
     : apiErrorResponse({ status: 409, code: "conflict", message: result.message });
+}
+
+function treeBusy(result: {
+  readonly message: string;
+  readonly liveThreads: readonly LiveThreadRef[];
+}) {
+  return Response.json(
+    {
+      error: { code: "tree_busy", message: result.message, liveThreads: [...result.liveThreads] },
+    } satisfies ApiError,
+    { status: 409 },
+  );
 }
 
 /** Close and Reopen of pi trees; the routes hand a root it owns to it. */
@@ -87,6 +100,7 @@ export function createTreeCloseFeature({
               threadId: piTree.rootId,
               ...c.req.valid("json"),
             });
+            if (result.kind === "busy") return treeBusy(result);
             if (result.kind !== "closed") return refusal(result);
             const { kind: _kind, ...body } = result;
             return c.json({
@@ -102,16 +116,7 @@ export function createTreeCloseFeature({
               return c.json(body satisfies CloseTreeResponse);
             }
             case "busy":
-              return Response.json(
-                {
-                  error: {
-                    code: "tree_busy",
-                    message: result.message,
-                    liveThreads: [...result.liveThreads],
-                  },
-                } satisfies ApiError,
-                { status: 409 },
-              );
+              return treeBusy(result);
             case "not_found":
             case "conflict":
               return refusal(result);

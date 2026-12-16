@@ -8,7 +8,9 @@
  * 3. shelves every build worktree with the same git code Durable Close uses (`shelveWorktree`):
  *    uncommitted work becomes a WIP commit on the node's branch, and the branch stays.
  *
- * Unlike Durable Close it does not refuse a running tree: a pi node's run is aborted instead.
+ * Unlike Durable Close it does not refuse a running tree: a pi node's run is aborted instead. It
+ * does refuse a tree whose nodes have background runs going (`plan_multi`, reviews, headless
+ * subagents) unless the request says `force`: closing a session kills those children.
  * The same `requestId` again repeats steps 2 and 3, so a worktree left behind is retried.
  *
  * Reopen clears the document and `archived`. A build node's worktree is recreated from its kept
@@ -22,6 +24,7 @@ import {
   WorktreeFailureSchema,
 } from "@pi-canopy/shared/api/endpoints";
 import type { ClosedTreeView } from "@pi-canopy/shared/api/views";
+import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
 import { z } from "zod";
 import type { Logger } from "pino";
 import type { NodeEngine } from "@/features/engine/ports/node-engine";
@@ -65,6 +68,11 @@ export type PiCloseResult =
       readonly wipCommits: readonly WipCommit[];
       readonly worktreeFailures: readonly WorktreeFailure[];
     }
+  | {
+      readonly kind: "busy";
+      readonly message: string;
+      readonly liveThreads: readonly LiveThreadRef[];
+    }
   | { readonly kind: "not_found" | "conflict"; readonly message: string };
 
 export type PiReopenResult =
@@ -73,6 +81,8 @@ export type PiReopenResult =
 
 export interface PiTreeCloseOptions {
   readonly rows: Pick<TreeRows, "node" | "nodes" | "setArchived">;
+  /** How many background runs' processes a node has alive now. */
+  readonly liveChildren?: (nodeId: string) => number;
   readonly store: SqliteTreeStore;
   readonly engine: Pick<NodeEngine, "abort">;
   /** Closes a node's session; its file stays. */
@@ -90,6 +100,7 @@ export interface PiTreeClose {
     readonly requestId: string;
     readonly outcome: CloseOutcome;
     readonly reason?: string | undefined;
+    readonly force?: boolean | undefined;
   }): Promise<PiCloseResult>;
   reopen(input: { readonly threadId: string; readonly requestId: string }): Promise<PiReopenResult>;
 }
@@ -103,7 +114,15 @@ export function createPiTreeClose(options: PiTreeCloseOptions): PiTreeClose {
     log,
     now = Date.now,
     shelve = shelveWorktree,
+    liveChildren = () => 0,
   } = options;
+
+  function backgroundBusy(rootId: string, treeNo: number): LiveThreadRef[] {
+    return rows
+      .nodes(treeNo)
+      .filter((node) => liveChildren(node.id) > 0)
+      .map((node) => ({ id: node.id, rootId, title: node.title, reason: "background_run" }));
+  }
 
   function rootRow(threadId: string) {
     const row = rows.node(threadId);
@@ -143,7 +162,7 @@ export function createPiTreeClose(options: PiTreeCloseOptions): PiTreeClose {
   return {
     owns: (rootId) => rootRow(rootId) !== undefined,
 
-    async close({ threadId, requestId, outcome, reason }) {
+    async close({ threadId, requestId, outcome, reason, force }) {
       const root = rootRow(threadId);
       if (root === undefined) {
         return { kind: "not_found", message: `${threadId} is not the HEAD of a pi tree.` };
@@ -152,6 +171,16 @@ export function createPiTreeClose(options: PiTreeCloseOptions): PiTreeClose {
       const before = await store.read(PiClosedDocs, key);
       if (before !== undefined && before.requestId !== requestId) {
         return { kind: "conflict", message: "This tree is already closed." };
+      }
+      if (before === undefined && force !== true) {
+        const busy = backgroundBusy(root.id, root.treeId);
+        if (busy.length > 0) {
+          return {
+            kind: "busy",
+            message: "Background runs are still going in this tree. Closing it stops them.",
+            liveThreads: busy,
+          };
+        }
       }
       const closed: PiClosed = before ?? {
         requestId,

@@ -131,7 +131,7 @@ export function createPiTreesFeature({
 }: {
   engine: Pick<
     EngineFeature,
-    "name" | "store" | "router" | "hosts" | "denyLists" | "cards" | "usage"
+    "name" | "store" | "router" | "background" | "hosts" | "denyLists" | "cards" | "usage"
   >;
   threads: Pick<ThreadsFeature, "name" | "projection">;
   /** The task tools; read when a node opens, since the tasks feature is composed after this one. */
@@ -421,6 +421,7 @@ export function createPiTreesFeature({
           store: treeStore,
           engine: nodeEngine,
           closeSession: (nodeId) => runtime.close(nodeId),
+          liveChildren: (nodeId) => engine.background().liveCount(nodeId),
           log,
           now,
         }),

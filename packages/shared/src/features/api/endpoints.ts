@@ -471,6 +471,8 @@ export const CloseTreeRequestSchema = z.object({
   requestId: RequestIdSchema,
   outcome: CloseOutcomeSchema,
   reason: z.string().trim().max(MAX_CLOSE_REASON_LENGTH).optional(),
+  /** Pi trees: close even while a node has background runs going; they are killed. */
+  force: z.boolean().optional(),
 });
 export type CloseTreeRequest = z.infer<typeof CloseTreeRequestSchema>;
 

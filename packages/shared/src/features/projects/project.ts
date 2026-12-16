@@ -54,7 +54,11 @@ export const LiveThreadRefSchema = z.object({
   id: z.string().min(1),
   rootId: z.string().min(1),
   title: z.string(),
-  reason: z.enum(["running", "queued", "merge_conflict", "driver_awake"]),
+  /**
+   * `background_run`: a pi node has a `plan_multi`, review or headless subagent going. Close
+   * refuses it unless the request says `force` (option1-rewrite.md S42a).
+   */
+  reason: z.enum(["running", "queued", "merge_conflict", "driver_awake", "background_run"]),
 });
 export type LiveThreadRef = z.infer<typeof LiveThreadRefSchema>;
 

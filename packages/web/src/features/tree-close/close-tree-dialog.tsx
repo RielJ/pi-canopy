@@ -40,6 +40,7 @@ const LIVE_REASON_LABEL = {
   queued: "Queued",
   merge_conflict: "Merge conflict",
   driver_awake: "Driver awake",
+  background_run: "Background run",
 } as const satisfies Record<ApiLiveThreads[number]["reason"], string>;
 
 function isCloseOutcome(value: string): value is CloseOutcome {
@@ -71,11 +72,18 @@ export function CloseTreeDialog({
   const noun = feature ? "feature" : "chat tree";
   const live = close.isError ? treeBusyLiveThreads(close.error) : null;
   const failure = close.isError && live === null ? errorMessage(close.error) : null;
+  // Only background runs block: Close can go ahead and stop them. A running thread must be stopped.
+  const forceable =
+    live !== null && live.length > 0 && live.every((t) => t.reason === "background_run");
 
-  const confirm = () => {
+  const confirm = (force: boolean) => {
     if (outcome === undefined) return;
     const trimmed = reason.trim();
-    const body = { outcome, ...(trimmed === "" ? {} : { reason: trimmed }) };
+    const body = {
+      outcome,
+      ...(trimmed === "" ? {} : { reason: trimmed }),
+      ...(force ? { force } : {}),
+    };
     close.mutate(
       { threadId: target.threadId, ...body, requestId: requestId(body) },
       {
@@ -136,7 +144,12 @@ export function CloseTreeDialog({
           />
         </Field>
         {live === null ? null : (
-          <LiveThreads threads={live} noun={noun} onOpen={() => onOpenChange(false)} />
+          <LiveThreads
+            threads={live}
+            noun={noun}
+            forceable={forceable}
+            onOpen={() => onOpenChange(false)}
+          />
         )}
         {failure === null ? null : (
           <p role="alert" className="text-sm text-pretty text-destructive">
@@ -145,10 +158,24 @@ export function CloseTreeDialog({
         )}
         <AlertDialogFooter>
           <AlertDialogCancel>Keep open</AlertDialogCancel>
-          <Button disabled={outcome === undefined || close.isPending} onClick={confirm}>
-            {close.isPending ? <Spinner data-icon="inline-start" /> : null}
-            {feature ? "Close feature" : "Close chat tree"}
-          </Button>
+          {forceable ? (
+            <Button
+              variant="destructive"
+              disabled={outcome === undefined || close.isPending}
+              onClick={() => confirm(true)}
+            >
+              {close.isPending ? <Spinner data-icon="inline-start" /> : null}
+              Stop runs and close
+            </Button>
+          ) : (
+            <Button
+              disabled={outcome === undefined || close.isPending}
+              onClick={() => confirm(false)}
+            >
+              {close.isPending ? <Spinner data-icon="inline-start" /> : null}
+              {feature ? "Close feature" : "Close chat tree"}
+            </Button>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -159,18 +186,27 @@ export function CloseTreeDialog({
 function LiveThreads({
   threads,
   noun,
+  forceable,
   onOpen,
 }: {
   threads: ApiLiveThreads;
   noun: string;
+  forceable: boolean;
   onOpen: () => void;
 }) {
   return (
     <div role="alert" className="flex flex-col gap-2 text-sm">
-      <p className="text-pretty">
-        {threads.length === 1 ? "1 thread is" : `${threads.length} threads are`} still working in
-        this {noun}. Stop {threads.length === 1 ? "it" : "them"} first, then close.
-      </p>
+      {forceable ? (
+        <p className="text-pretty">
+          {threads.length === 1 ? "1 node has" : `${threads.length} nodes have`} plans, reviews or
+          subagents still running in this {noun}. Closing stops them and their results are lost.
+        </p>
+      ) : (
+        <p className="text-pretty">
+          {threads.length === 1 ? "1 thread is" : `${threads.length} threads are`} still working in
+          this {noun}. Stop {threads.length === 1 ? "it" : "them"} first, then close.
+        </p>
+      )}
       <ul aria-label="Running threads" className="flex flex-col divide-y rounded-lg border">
         {threads.map((thread) => (
           <li key={thread.id} className="flex items-center justify-between gap-3 px-3 py-2">

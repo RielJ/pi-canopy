@@ -20,6 +20,7 @@ const REASON_LABEL: Record<LiveThreadRef["reason"], string> = {
   queued: "Queued",
   merge_conflict: "Merge conflict",
   driver_awake: "Driver awake",
+  background_run: "Background run",
 };
 
 /** The most recently used project other than `projectId`, or null when none is left (FR-P6). */

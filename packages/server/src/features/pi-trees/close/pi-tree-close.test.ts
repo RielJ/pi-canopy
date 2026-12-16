@@ -55,7 +55,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-const service = () =>
+const service = (liveChildren?: (nodeId: string) => number) =>
   createPiTreeClose({
     rows,
     store: trees,
@@ -63,6 +63,7 @@ const service = () =>
     closeSession,
     log: pino({ level: "silent" }),
     now: () => 50,
+    ...(liveChildren === undefined ? {} : { liveChildren }),
   });
 
 async function buildChild(): Promise<{ row: NodeRow; cwd: string }> {
@@ -120,6 +121,29 @@ describe("pi tree Close", () => {
       kind: "conflict",
       message: "This tree is already closed.",
     });
+  });
+
+  it("refuses while a node has background runs going, and closes when forced", async () => {
+    const { row: build } = await buildChild();
+    const close = service((nodeId) => (nodeId === build.id ? 2 : 0));
+
+    const refused = await close.close({ threadId: head.id, requestId: "r1", outcome: "done" });
+
+    expect(refused).toMatchObject({
+      kind: "busy",
+      liveThreads: [{ id: build.id, rootId: head.id, title: "API", reason: "background_run" }],
+    });
+    expect(abort).not.toHaveBeenCalled();
+    expect(rows.tree(treeNo)?.archived).toBe(false);
+
+    const forced = await close.close({
+      threadId: head.id,
+      requestId: "r2",
+      outcome: "done",
+      force: true,
+    });
+    expect(forced.kind).toBe("closed");
+    expect(closeSession.mock.calls.map(([id]) => id)).toEqual([head.id, build.id]);
   });
 
   it("refuses a node that is not a tree's HEAD", async () => {
