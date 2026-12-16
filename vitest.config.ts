@@ -34,7 +34,9 @@ const NODE_ONLY = { ...WORKERS, pool: "threads", isolate: false } as const;
  * The shared and host packages: their own config, plus the bench exclusion. The old server
  * (`packages/server`) is frozen for the rewrite and left out of every gate (2026-12-17).
  */
-function packageProject(name: "shared" | "server" | "host"): TestProjectInlineConfiguration {
+function packageProject(
+  name: "shared" | "server" | "host" | "core",
+): TestProjectInlineConfiguration {
   return {
     extends: `./packages/${name}/vitest.config.ts`,
     root: `./packages/${name}`,
@@ -60,6 +62,7 @@ export default defineConfig({
     projects: [
       packageProject("shared"),
       packageProject("host"),
+      packageProject("core"),
       webProject({
         name: "web-unit",
         include: ["src/**/*.test.ts"],
