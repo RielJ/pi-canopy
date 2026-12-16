@@ -1,0 +1,76 @@
+/**
+ * Node messaging: `ask` waits for an answer, `reply` answers an open ask, and `send` passes
+ * information without waking anyone. The server routes every message. Questions for the user still
+ * use `ask_user`.
+ */
+import { z } from "zod";
+import { AskKindSchema } from "../cards/cards";
+
+export const ASK_TOOL_NAME = "ask";
+export const REPLY_TOOL_NAME = "reply";
+export const SEND_TOOL_NAME = "send";
+
+/** Longest question, answer or message text. */
+export const MESSAGE_TEXT_MAX = 4_000;
+
+/** Longest `ownerOf` path; the tree journal keeps its text this short. */
+const OWNER_PATH_MAX = 400;
+
+const MessageText = z.string().trim().min(1).max(MESSAGE_TEXT_MAX);
+
+/**
+ * Who a message goes to: `"parent"`, `"you"` (the user), `"driver"` (a feature HEAD's driver), a
+ * node's id or title from the roster, or `{ ownerOf: path }` for the node that owns or last changed
+ * a file.
+ */
+export const MessageTargetSchema = z.union([
+  z.string().trim().min(1).max(200),
+  z.strictObject({ ownerOf: z.string().trim().min(1).max(OWNER_PATH_MAX) }),
+]);
+export type MessageTarget = z.infer<typeof MessageTargetSchema>;
+
+export const AskArgsSchema = z.strictObject({
+  to: MessageTargetSchema.describe(
+    'Who answers: "parent", "you" (the user), "driver" (a HEAD\'s driver), a node id or title ' +
+      "from the roster, or { ownerOf: <path> } for the node that owns or last changed that file.",
+  ),
+  kind: AskKindSchema.describe(
+    "brief: what your task means. code: how something another node built works. product, " +
+      "secret, permission: always go to the user.",
+  ),
+  question: MessageText.describe(
+    "Markdown. First line: the question in one sentence. Then only the context the answerer " +
+      "needs, as a few short bullets; paths, commands and ids in `code`.",
+  ),
+  escalate: z
+    .boolean()
+    .optional()
+    .describe("true after a cheap answer was not enough; say in the question what was missing."),
+});
+export type AskArgs = z.infer<typeof AskArgsSchema>;
+
+export const ReplyArgsSchema = z.strictObject({
+  askId: z.string().trim().min(1).max(300).describe("The ask id from the question you received."),
+  answer: MessageText.describe("Your answer. It cannot ask a question back."),
+});
+export type ReplyArgs = z.infer<typeof ReplyArgsSchema>;
+
+export const SendArgsSchema = z.strictObject({
+  to: MessageTargetSchema.describe(
+    'Who reads it: "parent", "you", "driver", a node id or title from the roster, or ' +
+      "{ ownerOf: <path> }.",
+  ),
+  text: MessageText.describe("What the other node should know. Nobody is woken for it."),
+});
+export type SendArgs = z.infer<typeof SendArgsSchema>;
+
+/** The ask a node is parked on, as its graph node carries it. */
+export const OpenAskViewSchema = z.object({
+  askId: z.string().min(1),
+  question: z.string(),
+  kind: AskKindSchema,
+  /** The node that answers now. */
+  toId: z.string().min(1),
+  toTitle: z.string(),
+});
+export type OpenAskView = z.infer<typeof OpenAskViewSchema>;
