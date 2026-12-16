@@ -18,6 +18,7 @@ import { createDocsRepo, type DocsRepo } from "@/features/store/docs-repo";
 import { NodeCards } from "./cards/node-cards";
 import { PiChildDocs } from "./children/children";
 import { droppedAwareEngine } from "./children/dropped-engine";
+import { settleWhenQuiet } from "./children/settle";
 import { EngineSwitch } from "./engine-switch";
 import { isPiThreadId } from "./ids";
 import { launchPiTree, type PiTreeLaunch } from "./nodes/launch";
@@ -144,6 +145,14 @@ export function createPiTreesFeature({
         waitsOnCard: (nodeId) => engine.cards().openFor(nodeId).length > 0,
         onEvent: (nodeId, event) => nodeViews?.onEvent(nodeId, event),
         onOpen: (nodeId) => nodeViews?.onOpen(nodeId),
+        // A child whose run ended and that waits on nothing is done; the next wave starts.
+        onIdle: (nodeId) => {
+          settleWhenQuiet({
+            store: treeStore,
+            nodeId,
+            hasPendingDelivery: (id) => outbox.peek()?.hasPending(id) ?? false,
+          }).catch((err: unknown) => log.error({ err, nodeId }, "settling a pi child failed"));
+        },
       });
       nodes.set(runtime);
       const builtViews = new PiNodeViews({

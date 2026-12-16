@@ -21,6 +21,8 @@ export interface OutboxRuntime {
    * was gone go out without waiting for their retry timer.
    */
   reconcile(): Promise<void>;
+  /** True while an unsent message is addressed to `nodeId`. */
+  hasPending(nodeId: string): boolean;
   stop(): void;
 }
 
@@ -39,6 +41,7 @@ export function startOutbox({
   return {
     dispatcher,
     reconcile: () => dispatcher.retryNow(),
+    hasPending: (nodeId) => outbox.hasPending(nodeId),
     stop: () => dispatcher.stop(),
   };
 }

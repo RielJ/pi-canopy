@@ -165,6 +165,27 @@ describe("NodeRuntime", () => {
     expect(file !== undefined && existsSync(file)).toBe(true);
   });
 
+  it("reports a node idle once its run ends, but not when it opens or waits on a card", async () => {
+    const idle: string[] = [];
+    let waits = false;
+    const nodes = runtime({ onIdle: (nodeId) => idle.push(nodeId), waitsOnCard: () => waits });
+    const engine = createPiNodeEngine(nodes);
+    const id = newNode();
+    await nodes.ensureOpen(id);
+    expect(idle).toEqual([]);
+
+    await engine.deliver({ nodeId: id, ...prompt("say hello") });
+    await vi.waitFor(() => expect(idle).toEqual([id]), { timeout: 15_000 });
+
+    waits = true;
+    await engine.deliver({ nodeId: id, ...prompt("echo once more") });
+    await vi.waitFor(() => expect(rows.node(id)?.status).toBe("waiting"), { timeout: 15_000 });
+    const before = rows.node(id)?.sessionFile;
+    await vi.waitFor(async () => expect(await nodes.state(id)).toBe("idle"), { timeout: 15_000 });
+    expect(rows.node(id)?.sessionFile).toBe(before);
+    expect(idle).toEqual([id]);
+  });
+
   it("parks a node on a card: closes its session once idle and shows it waiting", async () => {
     let waits = false;
     const nodes = runtime({ waitsOnCard: () => waits });

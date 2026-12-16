@@ -301,6 +301,18 @@ describe("outbox", () => {
     expect(rows(store)[0]).toEqual({ request_id: "r1", state: "sent", attempts: 1 });
   });
 
+  it("says whether a node still has an unsent row", async () => {
+    const store = await open(join(tempDir(), "canopy.sqlite"));
+    const outbox = createOutbox({ store });
+    enqueue(store, msg("a1"), msg("b1", "n2"));
+    expect(outbox.hasPending("n2")).toBe(true);
+    const b1 = outbox.pending().find((row) => row.delivery.nodeId === "n2");
+    if (b1 === undefined) throw new Error("no row for n2");
+    outbox.markSent(b1.id);
+    expect(outbox.hasPending("n2")).toBe(false);
+    expect(outbox.hasPending("nobody")).toBe(false);
+  });
+
   it("gives up on a row after the last attempt, or at once for an unknown node", async () => {
     const host = new HostSim();
     const store = await open(join(tempDir(), "canopy.sqlite"));

@@ -129,15 +129,16 @@ export async function unparkChild(tx: TreeTx, nodeId: string): Promise<void> {
 }
 
 /**
- * Marks a child done and starts the children that were waiting on it, or on a wave slot. Returns
- * the ids it started; nothing for a node that is not a child or is already done or dropped.
+ * Marks a started child done and starts the children that were waiting on it, or on a wave slot.
+ * Returns the ids it started; nothing for a node that is not a started child (a waiting child that
+ * ran for a message has not done its brief; a parked one waits on a card).
  */
 export async function settleChild(tx: TreeTx, nodeId: string): Promise<string[]> {
   const node = await tx.node(nodeId);
   if (node === undefined) return [];
   const key = childKey(node.treeId, nodeId);
   const child = await tx.read(PiChildDocs, key);
-  if (child === undefined || isSettled(child.state)) return [];
+  if (child?.state !== "started") return [];
   await tx.put(PiChildDocs, key, { ...child, state: "done" });
   return startReady(tx, node.treeId);
 }

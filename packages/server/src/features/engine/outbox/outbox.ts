@@ -46,6 +46,8 @@ function toRow(raw: unknown): OutboxRow {
 export interface Outbox {
   /** Unsent rows, oldest first. */
   pending(): OutboxRow[];
+  /** True while an unsent row is addressed to `nodeId`. */
+  hasPending(nodeId: string): boolean;
   markSent(id: number): void;
   /** Counts a failed send. `final` gives up on the row: it is never sent again. */
   recordFailure(id: number, error: string, options: { final: boolean }): void;
@@ -62,6 +64,9 @@ export function createOutbox({
     `SELECT id, node_id, request_id, kind, payload, attempts FROM outbox
      WHERE state = 'pending' ORDER BY id`,
   );
+  const selectPendingFor = store.db.prepare(
+    "SELECT 1 FROM outbox WHERE state = 'pending' AND node_id = ? LIMIT 1",
+  );
   const updateSent = store.db.prepare(
     "UPDATE outbox SET state = 'sent', updated_at = ? WHERE id = ? AND state = 'pending'",
   );
@@ -72,6 +77,7 @@ export function createOutbox({
 
   return {
     pending: () => selectPending.all().map(toRow),
+    hasPending: (nodeId) => selectPendingFor.get(nodeId) !== undefined,
     markSent(id) {
       store.transaction((tx) => {
         if (Number(updateSent.run(now(), id).changes) > 0) {

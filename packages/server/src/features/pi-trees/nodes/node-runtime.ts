@@ -59,6 +59,11 @@ export interface NodeRuntimeOptions {
   onOpen?: (nodeId: string) => void;
   /** The node waits on an open card: its row reads `waiting` whatever its session does. */
   waitsOnCard?: (nodeId: string) => boolean;
+  /**
+   * The node's session reported idle (its run ended, not on an error) and it waits on no card.
+   * Not called for the idle a fresh open starts in: no run has ended yet.
+   */
+  onIdle?: (nodeId: string) => void;
   idleMs?: number;
 }
 
@@ -154,7 +159,15 @@ export class NodeRuntime implements PiNodeSessions {
       ...options.handler?.(row),
       event: (event) => options.onEvent?.(row.id, event),
       status: (status, detail) => {
-        if (live !== undefined) this.onStatus(live, status, detail);
+        if (live === undefined) return;
+        this.onStatus(live, status, detail);
+        if (
+          status === "idle" &&
+          this.live.get(live.nodeId) === live &&
+          this.options.waitsOnCard?.(live.nodeId) !== true
+        ) {
+          options.onIdle?.(live.nodeId);
+        }
       },
       lost: () => this.onLost(row.id),
     });
