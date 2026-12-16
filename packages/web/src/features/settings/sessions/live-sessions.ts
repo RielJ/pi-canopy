@@ -1,4 +1,4 @@
-import { PAIRING_SESSION_MS } from "@pi-canopy/shared/auth/pair-link";
+import { PAIRING_SESSION_MS } from "@pi-canopy/shared/contract/devices/pairing";
 import type { DeviceSession } from "./device-sessions-api";
 
 export type DeviceRow = {

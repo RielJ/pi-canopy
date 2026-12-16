@@ -1,4 +1,4 @@
-import { shortIds } from "@pi-canopy/shared/threads/short-id";
+import { shortIds } from "@pi-canopy/shared/contract/threads/short-id";
 import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/contract/threads/thread-status";
 import { describe, expect, it } from "vitest";
 import { sampleData } from "../fixtures";

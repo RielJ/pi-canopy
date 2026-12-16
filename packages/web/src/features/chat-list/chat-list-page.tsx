@@ -33,7 +33,7 @@ import { OutcomeChip } from "@/features/tree-close/outcome-chip";
 import { useReopenTreeAction } from "@/features/tree-close/queries";
 import { SearchField } from "@/features/threads/search-field";
 import { BranchChip, PiEngineChip, ThreadStatusChip } from "@/features/threads/status-chip";
-import { runsOnPi } from "@pi-canopy/shared/engine/tree-engine";
+import { runsOnPi } from "@pi-canopy/shared/contract/threads/node-id";
 import { ArchivedChip } from "@/features/archive/archived-tree";
 import { useArchivedRootIds } from "@/features/archive/queries";
 import { MetaLine, ThreadRowLayout, type MetaPart } from "@/features/threads/thread-row";

@@ -4,7 +4,7 @@ import type {
   BackgroundRun,
 } from "@pi-canopy/shared/contract/background-runs/background-runs";
 import { isRunLive } from "@pi-canopy/shared/contract/background-runs/background-runs";
-import { money } from "@pi-canopy/shared/tree-metrics/tree-budget";
+import { money } from "@/lib/money";
 import { Columns3Icon, LayersIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatDuration } from "@/features/chat/transcript/thinking";

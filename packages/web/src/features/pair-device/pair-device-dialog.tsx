@@ -7,7 +7,7 @@ import { useNow } from "@/features/chat-list/use-now";
 import { CopyButton, copyText } from "@/features/files/copy-button";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
-import type { CreatePairLinkResponse } from "@pi-canopy/shared/auth/pair-link";
+import type { PairLinkView } from "@pi-canopy/shared/contract/devices/pairing";
 import { RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useId } from "react";
@@ -59,7 +59,7 @@ function PairDeviceBody({ pair }: { pair: PairDevice }) {
   return <PairLink key={mint.data.url} link={mint.data} onNewLink={pair.mintLink} />;
 }
 
-function PairLink({ link, onNewLink }: { link: CreatePairLinkResponse; onNewLink: () => void }) {
+function PairLink({ link, onNewLink }: { link: PairLinkView; onNewLink: () => void }) {
   const now = useNow(1000);
   const inputId = useId();
   const remaining = Date.parse(link.expiresAt) - now;

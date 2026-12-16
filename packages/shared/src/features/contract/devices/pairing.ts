@@ -1,5 +1,16 @@
 import { z } from "zod";
 
+/** Pairing one-time-token lifetime, in minutes: how long a pair link works. */
+export const PAIRING_TOKEN_MINUTES = 5;
+
+/**
+ * How long the session behind a pairing link lives before it is used. It outlives its token
+ * ({@link PAIRING_TOKEN_MINUTES}) by 5 minutes so a slow verify still finds it. A used link turns
+ * it into a full-length session on its first `get-session`, so a session this short was never
+ * opened: the Devices list hides it.
+ */
+export const PAIRING_SESSION_MS = (PAIRING_TOKEN_MINUTES + 5) * 60 * 1000;
+
 /**
  * The pair-device dialog's link: a fresh single-use pairing link for the signed-in owner, to show
  * as a QR code. `url` is a credential until used or expired: show it, never log or store it.

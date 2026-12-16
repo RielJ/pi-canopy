@@ -4,7 +4,7 @@ import type {
   BackgroundRun,
   BackgroundRunKind,
 } from "@pi-canopy/shared/contract/background-runs/background-runs";
-import { money } from "@pi-canopy/shared/tree-metrics/tree-budget";
+import { money } from "@/lib/money";
 import { formatTokens } from "@/features/chat/transcript/transcript-model";
 
 /** The tool that starts a run of this kind, as the agent called it. */

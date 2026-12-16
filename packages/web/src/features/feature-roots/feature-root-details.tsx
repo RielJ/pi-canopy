@@ -1,6 +1,6 @@
 import type { FeatureView } from "@pi-canopy/shared/contract/grow/grow";
-import { featureMergeBlocker } from "@pi-canopy/shared/feature-roots/feature-root";
-import { spendLine } from "@pi-canopy/shared/tree-metrics/tree-budget";
+import { featureMergeBlocker } from "@pi-canopy/shared/contract/grow/feature-merge";
+import { spendLine } from "@/features/feature-roots/spend-line";
 import { Link } from "@tanstack/react-router";
 import { CircleCheckIcon, GitBranchIcon } from "lucide-react";
 import type { ReactNode } from "react";

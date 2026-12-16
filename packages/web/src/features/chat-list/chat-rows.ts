@@ -1,5 +1,4 @@
 import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
-import { isSettledLifecycle } from "@pi-canopy/shared/threads/fork-group";
 import { z } from "zod";
 import { matchesFilter } from "@/features/graph/filter/filter";
 import { formatRelativeTime } from "./relative-time";
@@ -106,6 +105,11 @@ export function foldedCounts(rows: readonly ChatRow[]): ReadonlyMap<string, numb
   return counts;
 }
 
+/** A branch is settled when it is completed or dropped. */
+function isSettled(row: ChatRow): boolean {
+  return row.lifecycle === "completed" || row.lifecycle === "dropped";
+}
+
 export interface BranchProgress {
   readonly settled: number;
   readonly total: number;
@@ -123,7 +127,7 @@ export function branchProgress(rows: readonly ChatRow[]): ReadonlyMap<string, Br
     if (row.parentId === null || !heads.has(row.parentId) || row.kind === "head") continue;
     const current = progress.get(row.parentId) ?? { settled: 0, total: 0 };
     progress.set(row.parentId, {
-      settled: current.settled + (isSettledLifecycle(row.lifecycle) ? 1 : 0),
+      settled: current.settled + (isSettled(row) ? 1 : 0),
       total: current.total + 1,
     });
   }

@@ -1,6 +1,6 @@
 import { Markdown } from "@/features/chat/content/markdown";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { splitAttachedFiles } from "@pi-canopy/shared/threads/brief-attachments";
+import { splitAttachedFiles } from "@pi-canopy/shared/contract/plans/brief-attachments";
 import { ChevronDownIcon, PaperclipIcon } from "lucide-react";
 
 /**
