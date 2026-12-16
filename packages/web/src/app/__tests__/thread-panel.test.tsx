@@ -140,12 +140,7 @@ async function openHead(
   router = app.router;
   app.server.use(
     mockContractRoute("overview", () => stats),
-    mockRoute("diff", () => ({
-      branch: "canopy/head-1",
-      startSha: "a",
-      headSha: patch === "" ? null : "b",
-      patch,
-    })),
+    mockContractRoute("diff", () => ({ patch })),
     ...extra,
   );
   await screen.findByRole("form", { name: "Message" });
@@ -190,12 +185,7 @@ async function openDiscussHead() {
   router = app.router;
   app.server.use(
     mockContractRoute("overview", () => STATS),
-    mockRoute("diff", ({ params }) => ({
-      branch: `canopy/${String(params.id)}`,
-      startSha: "a",
-      headSha: "b",
-      patch: patches[String(params.id)] ?? "",
-    })),
+    mockContractRoute("diff", ({ params }) => ({ patch: patches[String(params.id)] ?? "" })),
   );
   await screen.findByRole("form", { name: "Message" });
   return within(await screen.findByRole("navigation", { name: "Canopy" }));
@@ -430,7 +420,7 @@ describe("thread side panel", () => {
       ].join(""),
     );
     server?.use(
-      mockRoute("file", () => ({
+      mockContractRoute("file", () => ({
         path: "src/app/one.ts",
         source: "worktree",
         content: "y\nz\nkept\n",

@@ -1,5 +1,5 @@
-import type { FileView } from "@pi-canopy/shared/api/endpoints";
-import { mockError, mockRoute } from "./mock-route";
+import type { FileView } from "@pi-canopy/shared/contract/side-panel/side-panel";
+import { mockContractRoute, mockError } from "./mock-route";
 import { POLYGLOT_FILES } from "./polyglot-mock";
 
 /** Where the dev mock pretends every thread's checkout lives (absolute paths resolve under it). */
@@ -161,7 +161,7 @@ function byteLength(text: string): number {
 /** `GET /api/threads/:id/files` for the dev mock (spec W10.7), serving `FILES` for every thread. */
 export function fileHandlers() {
   return [
-    mockRoute("file", ({ params, query }) => {
+    mockContractRoute("file", ({ params, query }) => {
       const raw = query.path;
       const resolved = resolve(raw);
       switch (resolved.kind) {

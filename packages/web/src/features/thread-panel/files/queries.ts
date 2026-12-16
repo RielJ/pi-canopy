@@ -1,5 +1,5 @@
 import { apiErrorCode } from "@/lib/api/errors";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 
 /**
@@ -17,7 +17,7 @@ export function threadDiffQuery({
     queryKey: ["threadDiff", threadId, activityAt],
     queryFn: async ({ signal }) => {
       try {
-        return (await apiRequest("diff", { params: { id: threadId }, signal })).patch;
+        return (await contractRequest("diff", { params: { id: threadId }, signal })).patch;
       } catch (error) {
         if (apiErrorCode(error) === "conflict") return "";
         throw error;

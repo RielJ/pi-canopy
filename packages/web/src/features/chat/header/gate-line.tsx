@@ -8,7 +8,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import type { GateView } from "@pi-canopy/shared/gate/gate";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -76,7 +76,7 @@ function ReusedChecksDialog({
   className: string;
 }) {
   const rerun = useMutation({
-    mutationFn: () => apiRequest("rerunGate", { params: { id: threadId }, body: {} }),
+    mutationFn: () => contractRequest("rerunGate", { params: { id: threadId }, body: {} }),
   });
   return <ReusedChecksDialogBody gate={gate} text={text} className={className} rerun={rerun} />;
 }
@@ -185,7 +185,7 @@ function GateLogDialog({
 function GateLogBody({ threadId }: { threadId: string }) {
   const log = useQuery({
     queryKey: ["gate-log", threadId],
-    queryFn: ({ signal }) => apiRequest("gateLog", { params: { id: threadId }, signal }),
+    queryFn: ({ signal }) => contractRequest("gateLog", { params: { id: threadId }, signal }),
   });
   if (log.isPending) return <Spinner />;
   if (log.isError) return <p className="text-sm text-destructive">The log could not load.</p>;
