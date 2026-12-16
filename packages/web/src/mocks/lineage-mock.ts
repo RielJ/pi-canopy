@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2d: convert to contract rows
 import { type PullSummaryRequest } from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";

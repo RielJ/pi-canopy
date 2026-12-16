@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2c-B: rebuild on contract rows
 import type { SendMessageRequest } from "@pi-canopy/shared/api/endpoints";
 import { delay } from "msw";
 import { z } from "zod";

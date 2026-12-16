@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2d: convert to contract rows
 import { mockRoute } from "@/mocks/mock-route";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";

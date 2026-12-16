@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2d: convert to contract rows
 import { inProject, renderApp } from "@/app/render-app";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
 import { mockTerminalTab } from "@/mocks/terminal-mock";

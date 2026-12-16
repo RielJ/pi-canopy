@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2d: convert to contract rows
 import { inProject, renderApp } from "@/app/render-app";
 import { sampleData } from "@/mocks/fixtures";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";

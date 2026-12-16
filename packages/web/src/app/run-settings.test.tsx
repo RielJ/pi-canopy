@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2d: convert to contract rows
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";

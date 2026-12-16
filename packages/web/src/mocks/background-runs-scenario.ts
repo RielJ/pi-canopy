@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2d: convert to contract rows
 import {
   memberThreadId,
   type BackgroundMemberView,

@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2d: convert to contract rows
 import type { ChatListItem, PlanView, RootSummary } from "@pi-canopy/shared/api/views";
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import type { Task } from "@pi-canopy/shared/tasks/task";

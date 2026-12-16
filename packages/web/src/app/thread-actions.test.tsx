@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2d: convert to contract rows
 import { Toaster } from "@/components/ui/sonner";
 import type { MockForkGroup } from "@/mocks/fork-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";

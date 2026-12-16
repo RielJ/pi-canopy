@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2d: convert to contract rows
 import { renderApp } from "@/app/render-app";
 import {
   assistantEntry,

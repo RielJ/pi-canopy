@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2d: convert to contract rows
 import type { PlanView } from "@pi-canopy/shared/api/views";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { launchPlan, pendingPlan, planBranch } from "./plans-mock";

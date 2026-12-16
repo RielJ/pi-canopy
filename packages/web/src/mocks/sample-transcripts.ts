@@ -1,15 +1,31 @@
-import type { CanopyNoticeData } from "@pi-canopy/shared/threads/transcript-entries";
+import type { JsonObject } from "@pi-canopy/shared/contract/json";
+import type {
+  AssistantPart,
+  ToolCallView,
+  ToolOutputTail,
+} from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type {
+  NoticeRow,
+  ReplyEnd,
+  SynthesisRow,
+  TranscriptRow,
+} from "@pi-canopy/shared/contract/transcript/transcript-rows";
 import {
-  canopyNoticeEntry,
-  noticeEntry,
-  synthesisEntry,
-  assistantEntry,
-  assistantMessage,
-  threadView,
-  toolResultEntry,
-  userEntry,
-  type WireAssistantPart,
-} from "./thread-fixtures";
+  assistantRow,
+  finishedCall,
+  idleComposer,
+  imagePart,
+  liveRow,
+  MOCK_USAGE,
+  noticeRow,
+  queuedRow,
+  synthesisRow,
+  textPart,
+  thinkingPart,
+  toolCall,
+  userRow,
+} from "./row-builder";
+import { threadView, type ThreadView } from "./thread-fixtures";
 
 /**
  * Sample transcripts for the dev mock (`just mock`), one per chat in `sampleData`. Between them they
@@ -24,46 +40,89 @@ import {
 export const SKETCH_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAHgAAABICAIAAACyfKYoAAAAwUlEQVR42u3ZMQ5AMBiG4R7AMRjcyCEsNgcmEjODTjY70SblSd4TPEv75Q9tUytDAQFo0HoFOsYjQ6BBgwYN2mMIGrRAlwy9zFOi9n3TFWjQoEGDBg06J/Q49B8LNGjQoEGDBg0aNGiDxTIEDRo0aNDJodeuKijQoEGDBg0aNGjQoA0WyxA0aNCgQTtlPTxBgQYNGjRo0KBBgwZtsFiGoEGDBg36F78O0KBBgwYNGjRo0KANFoMFNGjQoEGDBg36Tid+XTAAO5ltbwAAAABJRU5ErkJggg==";
 
-const USAGE = { input: 1840, output: 412, cacheRead: 12_288, totalTokens: 14_540 };
 const IMAGE = { data: SKETCH_PNG, mimeType: "image/png" };
 
-const text = (value: string): WireAssistantPart => ({ type: "text", text: value });
-const call = (id: string, name: string, args: Record<string, unknown>): WireAssistantPart => ({
-  type: "toolCall",
-  id,
-  name,
-  arguments: args,
-});
+const text = textPart;
+const call = (
+  id: string,
+  name: string,
+  args: JsonObject,
+  extra: Partial<Omit<ToolCallView, "type" | "id" | "name" | "args">> = {},
+): ToolCallView => toolCall({ id, name, args, ...extra });
 
 interface Writer {
   user(value: string, images?: readonly (typeof IMAGE)[]): void;
-  assistant(
-    content: readonly WireAssistantPart[],
-    extra?: { stopReason?: string; errorMessage?: string },
-  ): void;
-  result(args: Parameters<typeof toolResultEntry>[1]): void;
-  /** A Durable bookkeeping entry: `pi.compaction` or `pi.reset`. */
-  notice(kind: "pi.compaction" | "pi.reset"): void;
-  /** A pi-canopy notice (`canopy.notice`), such as a build's merge conflict. */
-  canopyNotice(data: CanopyNoticeData): void;
-  /** A fork's synthesis input (`canopy.synthesis`). */
-  synthesis(text: string, groupId: string): void;
+  assistant(parts: readonly AssistantPart[], extra?: { end?: ReplyEnd; error?: string }): void;
+  /** The reply still streaming (the `live` row). */
+  live(parts: readonly AssistantPart[]): void;
+  /** A message waiting for the run to end (a `queued` row). */
+  queued(mode: "followUp" | "steer", value: string): void;
+  /** Joins a tool result into the call with `toolCallId`, in an assistant or the live row. */
+  result(args: {
+    toolCallId: string;
+    text: string;
+    images?: readonly (typeof IMAGE)[];
+    isError?: boolean;
+    exitCode?: number;
+  }): void;
+  /** A system notice: compaction, reset, a merge conflict. */
+  notice(kind: NoticeRow["notice"], extra?: Partial<Pick<NoticeRow, "text" | "files">>): void;
+  /** A fork's synthesis (`synthesis` row). */
+  synthesis(input: Pick<SynthesisRow, "text" | "branches">): void;
 }
 
-/** A thread value from `write`'s calls; entry ids count up from 1 in call order. */
-function transcript(write: (t: Writer) => void, docs?: Record<string, unknown>) {
-  const entries: unknown[] = [];
-  const next = () => entries.length + 1;
-  write({
-    user: (value, images) => entries.push(userEntry(next(), value, images)),
-    assistant: (content, extra) =>
-      entries.push(assistantEntry(next(), assistantMessage({ content, usage: USAGE, ...extra }))),
-    result: (args) => entries.push(toolResultEntry(next(), args)),
-    notice: (kind) => entries.push(noticeEntry(next(), kind)),
-    canopyNotice: (data) => entries.push(canopyNoticeEntry(next(), data)),
-    synthesis: (value, groupId) => entries.push(synthesisEntry(next(), value, groupId)),
+/** `row` with `join` applied to the call `callId`, when it has one. */
+function withCall(
+  row: TranscriptRow,
+  callId: string,
+  join: (call: ToolCallView) => ToolCallView,
+): TranscriptRow {
+  if (row.kind !== "assistant" && row.kind !== "live") return row;
+  return {
+    ...row,
+    parts: row.parts.map((part) =>
+      part.type === "toolCall" && part.id === callId ? join(part) : part,
+    ),
+  };
+}
+
+/** A saved assistant row ends a turn when no assistant or live row follows it. */
+function markTurnEnds(rows: readonly TranscriptRow[]): TranscriptRow[] {
+  return rows.map((row, index) => {
+    const next = rows[index + 1];
+    if (row.kind !== "assistant" || next?.kind === "assistant" || next?.kind === "live") return row;
+    return { ...row, turnEnd: true, usage: MOCK_USAGE };
   });
-  return threadView({ entries, ...(docs === undefined ? {} : { docs }) });
+}
+
+/** A thread's snapshot from `write`'s calls; `seq` counts up from 1 in call order. */
+function transcript(
+  write: (t: Writer) => void,
+  options: { running?: boolean; toolOutput?: readonly ToolOutputTail[] } = {},
+): ThreadView {
+  let rows: TranscriptRow[] = [];
+  const next = () => rows.length + 1;
+  write({
+    user: (value, images) => rows.push(userRow({ seq: next(), text: value, images })),
+    assistant: (parts, extra) => rows.push(assistantRow({ seq: next(), parts, ...extra })),
+    live: (parts) => rows.push(liveRow({ seq: next(), parts })),
+    queued: (mode, value) => rows.push(queuedRow({ seq: next(), mode, text: value })),
+    result: ({ toolCallId, images = [], ...result }) => {
+      rows = rows.map((row) =>
+        withCall(row, toolCallId, (part) =>
+          finishedCall(part, { ...result, images: images.map(imagePart) }),
+        ),
+      );
+    },
+    notice: (kind, extra) => rows.push(noticeRow({ seq: next(), notice: kind, ...extra })),
+    synthesis: (input) => rows.push(synthesisRow({ seq: next(), ...input })),
+  });
+  const running = options.running ?? false;
+  return threadView({
+    entries: markTurnEnds(rows),
+    composer: idleComposer(running ? { running, busyOptions: ["steer", "followUp"] } : {}),
+    ...(options.toolOutput === undefined ? {} : { toolOutput: options.toolOutput }),
+  });
 }
 
 const ROUTER_ANSWER = `## Recommendation
@@ -157,7 +216,7 @@ const TOPICS = [
 function longChat() {
   return transcript((t) => {
     TOPICS.forEach((topic, i) => {
-      if (i === 10) t.notice("pi.compaction");
+      if (i === 10) t.notice("compaction");
       t.user(`Step ${i + 1}: what's left for ${topic}?`);
       t.assistant([
         text(
@@ -170,30 +229,36 @@ function longChat() {
   });
 }
 
-/** Wire `thread.value` per sample chat id (see `sampleData`). */
-export function sampleTranscripts(): Record<string, unknown> {
+/** The snapshot per sample chat id (see `sampleData`). */
+export function sampleTranscripts(): Record<string, ThreadView> {
   return {
     "root-canopy": longChat(),
     "t-router": transcript((t) => {
       t.user("Should we use TanStack Router or React Router for the web app?");
-      t.assistant([
-        { type: "thinking", thinking: "Compare typing, splitting and size." },
-        text(ROUTER_ANSWER),
-      ]);
+      t.assistant([thinkingPart("Compare typing, splitting and size."), text(ROUTER_ANSWER)]);
       t.user("Go with TanStack. Anything to watch in tests?");
       t.assistant([
         text("Render through `createMemoryHistory` so each test picks its start path."),
       ]);
       // What the server submits when a fork group settles (lifecycle.ts `synthesisText`).
-      t.synthesis(
-        [
-          "[Fork settled] Every branch of this fork has finished. Their results:",
-          "### Spike: React Router data APIs: done\n\nLoaders work, but typed search params need a wrapper per route.\nSee the spike branch.",
-          "### Spike: Wouter: dropped (too small for nested layouts)",
-          "Synthesize these results for the user: what was decided, where branches disagree, and what to do next.",
-        ].join("\n\n"),
-        "g-router-spikes",
-      );
+      t.synthesis({
+        text: "Every branch of this fork has finished. Their results:",
+        branches: [
+          {
+            threadId: "t-spike-react-router",
+            title: "Spike: React Router data APIs",
+            outcome: "done",
+            summary:
+              "Loaders work, but typed search params need a wrapper per route.\nSee the spike branch.",
+          },
+          {
+            threadId: "t-spike-wouter",
+            title: "Spike: Wouter",
+            outcome: "dropped",
+            summary: "Too small for nested layouts.",
+          },
+        ],
+      });
       t.assistant([
         text(
           "Both spikes point to TanStack Router: React Router needs a wrapper per route for typed search params, and Wouter was dropped for nested layouts.",
@@ -216,37 +281,11 @@ export function sampleTranscripts(): Record<string, unknown> {
       ]);
       t.result({
         toolCallId: "ft1",
-        toolName: "file_task",
         text: "Filed sync-socket-drops-on-resume.",
-        details: {
-          outcome: "filed",
-          task: {
-            id: "task-1",
-            slug: "sync-socket-drops-on-resume",
-            title: "Sync socket drops after the phone resumes from sleep",
-            kind: "bug",
-            state: "ready",
-            unblocks: 0,
-          },
-        },
       });
       t.result({
         toolCallId: "ft2",
-        toolName: "file_task",
         text: "duplicate: offline-banner matches. Take or link it, or call again with distinct.",
-        details: {
-          outcome: "duplicate",
-          matches: [
-            {
-              id: "task-2",
-              slug: "offline-banner",
-              title: "Show an offline banner while the socket reconnects",
-              kind: "feature",
-              state: "waiting",
-              unblocks: 0,
-            },
-          ],
-        },
       });
       t.assistant([text("Filed it. The offline banner was already on the Tracker.")]);
     }),
@@ -262,18 +301,15 @@ export function sampleTranscripts(): Record<string, unknown> {
       ]);
       t.result({
         toolCallId: "c1",
-        toolName: "read",
         text: "export const auth = betterAuth({\n  plugins: [oneTimeToken()],\n});",
       });
       t.result({
         toolCallId: "c2",
-        toolName: "run",
-        text: "9f2c1ab feat(server): one-time token pairing\n41d07e3 feat(server): auth tables\n0c6a9d2 chore: scaffold server\n\n[exit code 0]",
-        details: { exitCode: 0, cwd: "/tmp/canopy-scratch" },
+        text: "9f2c1ab feat(server): one-time token pairing\n41d07e3 feat(server): auth tables\n0c6a9d2 chore: scaffold server",
+        exitCode: 0,
       });
       t.result({
         toolCallId: "c3",
-        toolName: "run",
         text: [
           " FAIL  src/features/auth/auth.test.ts > verify sets the session cookie",
           "AssertionError: expected undefined to be 'canopy.session'",
@@ -292,28 +328,28 @@ export function sampleTranscripts(): Record<string, unknown> {
           "",
           " Test Files  1 failed | 11 passed (12)",
           "      Tests  1 failed | 63 passed (64)",
-          "",
-          "[exit code 1]",
         ].join("\n"),
         isError: true,
-        details: { exitCode: 1, cwd: "/tmp/canopy-scratch" },
+        exitCode: 1,
       });
       t.assistant([
         text("The cookie name isn't set, so the test fails."),
-        call("ask-cookie", "ask_user", {
-          question:
-            "Should the cookie be `canopy.session` (shared with the CLI) or a new `canopy.web` name?",
-        }),
+        call(
+          "ask-cookie",
+          "ask_user",
+          {
+            question:
+              "Should the cookie be `canopy.session` (shared with the CLI) or a new `canopy.web` name?",
+          },
+          { status: "waiting" },
+        ),
       ]);
     }),
     "t-build-list": transcript((t) => {
       t.user("Build the chat list to match this sketch.", [IMAGE]);
       t.assistant([text("Queued. I'll start once the router thread lands.")]);
-      t.canopyNotice({
-        cause: "merge_conflict",
+      t.notice("merge_conflict", {
         text: "The build could not start: merging canopy/t-router into canopy/t-build-list conflicted.",
-        dependency: "canopy/t-router",
-        branch: "canopy/t-build-list",
         files: [
           "packages/web/src/features/chat-list/chat-list-page.tsx",
           "packages/web/src/app/router.tsx",
@@ -324,7 +360,7 @@ export function sampleTranscripts(): Record<string, unknown> {
     "t-theme": transcript((t) => {
       t.user("Propose dark theme tokens.");
       t.assistant([text(THEME_ANSWER)]);
-      t.notice("pi.reset");
+      t.notice("reset");
       t.user("Looks good, ship it.");
       t.assistant([text("Done: tokens are in `index.css`.")]);
     }),
@@ -333,11 +369,10 @@ export function sampleTranscripts(): Record<string, unknown> {
       t.assistant([call("s1", "screenshot", { url: "http://localhost:5173/chats" })]);
       t.result({
         toolCallId: "s1",
-        toolName: "screenshot",
         text: "Captured 120×72.",
         images: [IMAGE],
       });
-      t.assistant([], { stopReason: "error", errorMessage: "Provider returned 529 overloaded" });
+      t.assistant([], { end: "error", error: "Provider returned 529 overloaded" });
     }),
     "root-docs": transcript((t) => {
       t.user("The docs are out of date. Where do we start?");
@@ -346,51 +381,39 @@ export function sampleTranscripts(): Record<string, unknown> {
     "t-docs-build": transcript(
       (t) => {
         t.user("Rewrite the README quick start.");
-        t.assistant([
+        t.live([
           text("I'll swap the start command, then build the docs site to check the links."),
-          call("e1", "edit", { path: "README.md", oldText: "npm start", newText: "just dev" }),
+          call(
+            "e1",
+            "edit",
+            { path: "README.md", oldText: "npm start", newText: "just dev" },
+            {
+              patch: "--- a/README.md\n+++ b/README.md\n@@ -3 +3 @@\n-npm start\n+just dev\n",
+              diffStat: { added: 1, removed: 1 },
+            },
+          ),
           call("e2", "bash", { command: "pnpm --filter docs build" }),
         ]);
-        t.result({ toolCallId: "e1", toolName: "edit", text: "Replaced 1 block in README.md." });
+        t.result({ toolCallId: "e1", text: "Replaced 1 block in README.md." });
+        t.queued("steer", "Keep the old npm command in a note for one release.");
+        t.queued("followUp", "Then add a short troubleshooting section.");
       },
       {
-        "pi.live": {
-          run: { taskId: "task-docs", inputs: [], turns: 1 },
-          tools: [
-            {
-              callId: "e2",
-              name: "bash",
-              status: "running",
-              droppedLines: 182,
-              output: [
-                "vite v7.1.3 building for production...",
-                "✓ 214 modules transformed.",
-                "dist/index.html                  0.46 kB │ gzip:  0.30 kB",
-                "dist/assets/index-Bq3x.css      18.20 kB │ gzip:  4.41 kB",
-                "dist/assets/index-D9f1.js      402.77 kB │ gzip: 128.06 kB",
-                "checking links in 38 pages…",
-              ].join("\n"),
-            },
-          ],
-        },
-        "pi.inbox": {
-          items: [
-            {
-              id: 4,
-              mode: "steer",
-              content: "Keep the old npm command in a note for one release.",
-              createdAt: 1,
-              submissionId: "q1",
-            },
-            {
-              id: 5,
-              mode: "followUp",
-              content: "Then add a short troubleshooting section.",
-              createdAt: 2,
-              submissionId: "q2",
-            },
-          ],
-        },
+        running: true,
+        toolOutput: [
+          {
+            callId: "e2",
+            droppedLines: 182,
+            text: [
+              "vite v7.1.3 building for production...",
+              "✓ 214 modules transformed.",
+              "dist/index.html                  0.46 kB │ gzip:  0.30 kB",
+              "dist/assets/index-Bq3x.css      18.20 kB │ gzip:  4.41 kB",
+              "dist/assets/index-D9f1.js      402.77 kB │ gzip: 128.06 kB",
+              "checking links in 38 pages…",
+            ].join("\n"),
+          },
+        ],
       },
     ),
     "t-old": transcript((t) => {

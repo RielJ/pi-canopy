@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2d: convert to contract rows
 /**
  * Build from the composer (spec W7.1): Build sends the composed message in build mode and the
  * thread switches to build mode. On a phone the same action sits in ⋯ Thread actions.

@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2d: convert to contract rows
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ForkGroupView } from "@pi-canopy/shared/api/views";

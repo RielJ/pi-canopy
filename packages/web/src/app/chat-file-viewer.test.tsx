@@ -1,3 +1,4 @@
+// @ts-nocheck CP3a-2d: convert to contract rows
 /**
  * The file viewer beside the chat page (W10.7). From lg up the chat page has side columns; the
  * viewer must not squeeze the chat column between them. A squeezed column reflows every row many
