@@ -1,10 +1,7 @@
-import {
-  ApiErrorSchema,
-  apiRoutes,
-  type ApiError,
-  type ApiRoute,
-  type ApiRouteName,
-} from "@pi-canopy/shared/api/endpoints";
+import { apiRoutes, type ApiRouteName } from "@pi-canopy/shared/api/endpoints";
+import { ApiErrorSchema, type ApiError } from "@pi-canopy/shared/contract/errors";
+import type { ContractRoute } from "@pi-canopy/shared/contract/route";
+import { contractRoutes, type ContractRouteName } from "@pi-canopy/shared/contract/routes";
 import { API_BASE } from "@/lib/api/client";
 import { HttpHandler, HttpResponse } from "msw";
 import { z } from "zod";
@@ -16,6 +13,7 @@ import { z } from "zod";
  */
 
 type Routes = typeof apiRoutes;
+type ContractRoutes = typeof contractRoutes;
 
 /** The parsed (output) value of one schema on a route, or `undefined` when the route has none. */
 type RoutePart<R, K extends "params" | "query" | "body"> = R extends {
@@ -32,6 +30,14 @@ export interface MockRouteRequest<N extends ApiRouteName> {
   request: Request;
 }
 
+/** What a {@link mockContractRoute} resolver receives. */
+export interface MockContractRequest<N extends ContractRouteName> {
+  params: RoutePart<ContractRoutes[N], "params">;
+  query: RoutePart<ContractRoutes[N], "query">;
+  body: RoutePart<ContractRoutes[N], "body">;
+  request: Request;
+}
+
 /** An error body built by {@link mockError}. */
 export type MockErrorResponse = HttpResponse<ApiError>;
 
@@ -43,6 +49,15 @@ export type MockRouteReply<N extends ApiRouteName> =
 export type MockRouteResolver<N extends ApiRouteName> = (
   input: MockRouteRequest<N>,
 ) => MockRouteReply<N> | Promise<MockRouteReply<N>>;
+
+/** A {@link mockContractRoute} reply: the response body (parsed before sending) or an error. */
+export type MockContractReply<N extends ContractRouteName> =
+  | z.input<ContractRoutes[N]["response"]>
+  | MockErrorResponse;
+
+export type MockContractResolver<N extends ContractRouteName> = (
+  input: MockContractRequest<N>,
+) => MockContractReply<N> | Promise<MockContractReply<N>>;
 
 export interface MockRouteOptions {
   /** Status of a successful reply. Default 200; routes that create something answer 201. */
@@ -68,7 +83,7 @@ export function isMockRouteHandler(handler: unknown): boolean {
 }
 
 /** The msw path of a route: `API_BASE` plus the route's path. */
-export function mockRoutePath(route: ApiRoute): string {
+export function mockRoutePath(route: ContractRoute): string {
   return `${API_BASE}${route.path}`;
 }
 
@@ -99,7 +114,29 @@ export function mockRoute(
   resolver: (input: LooseRequest) => unknown,
   options: MockRouteOptions = {},
 ): HttpHandler {
-  const route: ApiRoute = apiRoutes[name];
+  return buildHandler(name, apiRoutes[name], resolver, options);
+}
+
+/** Like {@link mockRoute}, over the `contractRoutes` table. */
+export function mockContractRoute<N extends ContractRouteName>(
+  name: N,
+  resolver: MockContractResolver<N>,
+  options?: MockRouteOptions,
+): HttpHandler;
+export function mockContractRoute(
+  name: ContractRouteName,
+  resolver: (input: LooseRequest) => unknown,
+  options: MockRouteOptions = {},
+): HttpHandler {
+  return buildHandler(name, contractRoutes[name], resolver, options);
+}
+
+function buildHandler(
+  name: string,
+  route: ContractRoute,
+  resolver: (input: LooseRequest) => unknown,
+  options: MockRouteOptions,
+): HttpHandler {
   const handler = new HttpHandler(
     route.method,
     mockRoutePath(route),

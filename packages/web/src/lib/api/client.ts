@@ -1,4 +1,6 @@
-import { apiRoutes, type ApiRoute, type ApiRouteName } from "@pi-canopy/shared/api/endpoints";
+import { apiRoutes, type ApiRouteName } from "@pi-canopy/shared/api/endpoints";
+import type { ContractRoute } from "@pi-canopy/shared/contract/route";
+import { contractRoutes, type ContractRouteName } from "@pi-canopy/shared/contract/routes";
 import type { z } from "zod";
 import { ApiRequestError } from "./errors";
 import { requestJson } from "./request-json";
@@ -7,6 +9,7 @@ import { requestJson } from "./request-json";
 export const API_BASE = "/api";
 
 type Routes = typeof apiRoutes;
+type ContractRoutes = typeof contractRoutes;
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
@@ -26,11 +29,15 @@ type BodyOption<R> = R extends { body: infer S extends z.ZodType }
   ? { body: DistributiveOmit<z.input<S>, "requestId">; requestId?: string }
   : { body?: undefined; requestId?: undefined };
 
-export type ApiRequestOptions<N extends ApiRouteName> = ParamsOption<Routes[N]> &
-  QueryOption<Routes[N]> &
-  BodyOption<Routes[N]> & { signal?: AbortSignal };
+type OptionsOf<R> = ParamsOption<R> & QueryOption<R> & BodyOption<R> & { signal?: AbortSignal };
+
+export type ApiRequestOptions<N extends ApiRouteName> = OptionsOf<Routes[N]>;
 
 export type ApiResponse<N extends ApiRouteName> = z.output<Routes[N]["response"]>;
+
+export type ContractRequestOptions<N extends ContractRouteName> = OptionsOf<ContractRoutes[N]>;
+
+export type ContractResponse<N extends ContractRouteName> = z.output<ContractRoutes[N]["response"]>;
 
 interface LooseOptions {
   params?: unknown;
@@ -49,7 +56,22 @@ export function apiRequest<N extends ApiRouteName>(
   options: ApiRequestOptions<N>,
 ): Promise<ApiResponse<N>>;
 export async function apiRequest(name: ApiRouteName, options: LooseOptions): Promise<unknown> {
-  const route: ApiRoute = apiRoutes[name];
+  return send(name, apiRoutes[name], options);
+}
+
+/** Typed fetch over the shared `contractRoutes` table; same runtime as {@link apiRequest}. */
+export function contractRequest<N extends ContractRouteName>(
+  name: N,
+  options: ContractRequestOptions<N>,
+): Promise<ContractResponse<N>>;
+export async function contractRequest(
+  name: ContractRouteName,
+  options: LooseOptions,
+): Promise<unknown> {
+  return send(name, contractRoutes[name], options);
+}
+
+async function send(name: string, route: ContractRoute, options: LooseOptions): Promise<unknown> {
   const url = `${API_BASE}${buildPath(route, options.params)}${buildQuery(route, options.query)}`;
 
   if (route.method === "GET") {
@@ -75,7 +97,7 @@ export async function apiRequest(name: ApiRouteName, options: LooseOptions): Pro
   });
 }
 
-function buildPath(route: ApiRoute, params: unknown): string {
+function buildPath(route: ContractRoute, params: unknown): string {
   if (!route.params) return route.path;
   const parsed = route.params.safeParse(params);
   if (!parsed.success) throw invalidRequest(route.path, parsed.error);
@@ -90,7 +112,7 @@ function buildPath(route: ApiRoute, params: unknown): string {
 }
 
 /** Query strings carry the schema's input form (for example `archived: "true"`). */
-function buildQuery(route: ApiRoute, query: unknown): string {
+function buildQuery(route: ContractRoute, query: unknown): string {
   if (route.method !== "GET" || !route.query || query === undefined) return "";
   const parsed = route.query.safeParse(query);
   if (!parsed.success) throw invalidRequest(route.path, parsed.error);

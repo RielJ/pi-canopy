@@ -1,4 +1,4 @@
-import type { ApiError } from "@pi-canopy/shared/api/endpoints";
+import type { ApiError } from "@pi-canopy/shared/contract/errors";
 
 export type ApiErrorCode = ApiError["error"]["code"];
 
