@@ -437,12 +437,19 @@ export class PiEventMapper {
       return;
     }
     this.usageDue = id;
+    // The file has no results for this reply's calls yet, so it reads them `unanswered`; pi runs
+    // them right after the reply, so on screen they are `running` until `toolCallEnded`.
+    const parts = entry.parts.map((part) =>
+      part.type === "toolCall" && part.status === "unanswered" && this.calls.has(part.id)
+        ? { ...part, status: "running" as const }
+        : part,
+    );
     this.options.emit({
       type: "replyEnded",
       sessionId: this.options.sessionId(),
       turnId: turn.turnId,
       replyId,
-      entry,
+      entry: { ...entry, parts },
     });
   }
 

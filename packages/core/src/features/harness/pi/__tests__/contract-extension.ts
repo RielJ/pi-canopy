@@ -262,7 +262,9 @@ const extension: ExtensionFactory = (pi) => {
       return stream;
     },
   });
-  for (const name of CONTRACT_TOOLS) {
+  // `CANOPY_CONTRACT_REAL_TOOLS=1`: pi's own tools run (probes of pi's events).
+  const replaced = process.env["CANOPY_CONTRACT_REAL_TOOLS"] === "1" ? [] : CONTRACT_TOOLS;
+  for (const name of replaced) {
     pi.registerTool({
       name,
       label: `${name} (contract)`,
