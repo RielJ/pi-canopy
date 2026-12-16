@@ -3,13 +3,20 @@
  * from the `trees` and `nodes` rows, merged with the Durable graph by the sync feature. A node's
  * root is its tree's HEAD (node 1), addressed by its `pt_` id.
  *
- * The rows hold less than a Durable thread doc: no lifecycle, dependencies, asks or gates yet. Those
- * fields read as a fresh active node until later slices store them.
+ * Dependencies come from the `pi.child` documents (`children/children.ts`): a dependency edge per
+ * open dependency, `waitingOn` on the child that waits, and `unblocks` counting direct dependents
+ * only. The rows hold no lifecycle, asks or gates yet; those read as a fresh active node until later
+ * slices store them.
  */
 import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import type { StoredEntry } from "@/features/engine/ports/tree-store";
+import { type ChildLinks, childLinks, type PiChild } from "../children/children";
 import { isPiThreadId } from "../ids";
 import type { NodeRow, TreeRow, TreeRows } from "../tree-rows";
+
+/** A tree's child documents, by its root node id. */
+export type ChildReader = (treeId: string) => readonly StoredEntry<PiChild>[];
 
 export type PiGraph = {
   readonly nodes: ReadonlyMap<string, GraphNode>;
@@ -35,9 +42,29 @@ function statusOf(node: NodeRow, mode: GraphNode["mode"]): ThreadStatus {
   }
 }
 
-function graphNode(tree: TreeRow, node: NodeRow, rootId: string): GraphNode {
+function graphNode(
+  tree: TreeRow,
+  node: NodeRow,
+  rootId: string,
+  child: {
+    readonly doc?: PiChild;
+    readonly links?: ChildLinks;
+    /** 1-based place among ready children waiting for a wave slot. */
+    readonly queued?: number;
+  },
+): GraphNode {
   const mode = BUILD_ROLES.has(node.role) ? "build" : "discuss";
   const head = node.nodeNo === 1;
+  const waitingOn = child.links?.waitingOn ?? [];
+  const status: ThreadStatus = tree.archived
+    ? { kind: "archived" }
+    : child.doc?.state === "done"
+      ? { kind: "done" }
+      : waitingOn.length > 0
+        ? { kind: "waiting_on_sibling" }
+        : child.queued !== undefined
+          ? { kind: "queued", position: child.queued }
+          : statusOf(node, mode);
   return {
     id: node.id,
     number: node.nodeNo,
@@ -52,26 +79,52 @@ function graphNode(tree: TreeRow, node: NodeRow, rootId: string): GraphNode {
     lifecycle: "active",
     archived: tree.archived,
     archivedInTree: tree.archived,
-    status: tree.archived ? { kind: "archived" } : statusOf(node, mode),
+    status,
     modelShortName: null,
-    unblocks: 0,
+    unblocks: child.doc?.state === "done" ? 0 : (child.links?.unblocks.length ?? 0),
     lastActivityAt: node.createdAt,
+    ...(waitingOn.length > 0 ? { waitingOn: [...waitingOn] } : {}),
   };
 }
 
-/** Every pi tree's nodes and parent edges. */
-export function buildPiGraph(rows: Pick<TreeRows, "trees" | "nodes">): PiGraph {
+/** Every pi tree's nodes, parent edges and dependency edges. */
+export function buildPiGraph(
+  rows: Pick<TreeRows, "trees" | "nodes">,
+  children: ChildReader = () => [],
+): PiGraph {
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
   for (const tree of rows.trees()) {
     const members = rows.nodes(tree.id);
     const root = members.find((node) => node.nodeNo === 1);
     if (root === undefined) continue;
+    const docs = children(root.id).toSorted((a, b) => a.value.order - b.value.order);
+    const byId = new Map(docs.map((entry) => [entry.key, entry.value]));
+    const links = childLinks(docs);
+    const queue = docs
+      .filter(({ key, value }) => value.state === "waiting" && !links.get(key)?.waitingOn.length)
+      .map(({ key }) => key);
+    const present = new Set<string>(members.map((node) => node.id));
     for (const node of members) {
-      nodes.set(node.id, graphNode(tree, node, root.id));
+      const own = links.get(node.id);
+      const doc = byId.get(node.id);
+      const queued = queue.indexOf(node.id);
+      nodes.set(
+        node.id,
+        graphNode(tree, node, root.id, {
+          ...(doc === undefined ? {} : { doc }),
+          ...(own === undefined ? {} : { links: own }),
+          ...(queued === -1 ? {} : { queued: queued + 1 }),
+        }),
+      );
       if (node.parentId !== undefined) {
         const id = `parent:${node.parentId}:${node.id}`;
         edges.set(id, { id, kind: "parent", source: node.parentId, target: node.id });
+      }
+      for (const dep of doc?.dependsOn ?? []) {
+        if (!present.has(dep)) continue;
+        const id = `dependency:${dep}:${node.id}`;
+        edges.set(id, { id, kind: "dependency", source: dep, target: node.id });
       }
     }
   }

@@ -49,29 +49,44 @@ export function memoryTreeStore(): MemoryTreeStore {
       return found.toSorted((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     };
 
-  const members = async (treeId: string) =>
-    [...nodes.values()].filter((node) => node.treeId === treeId);
-  const heads = async (projectId: string) =>
-    [...nodes.values()].filter((node) => node.projectId === projectId && node.id === node.treeId);
+  const nodeReads = (view: Map<string, NodeRecord>) => ({
+    node: async (id: string) => view.get(id),
+    members: async (treeId: string) => [...view.values()].filter((node) => node.treeId === treeId),
+    heads: async (projectId: string) =>
+      [...view.values()].filter((node) => node.projectId === projectId && node.id === node.treeId),
+  });
+  let created = 0;
 
   const store: MemoryTreeStore = {
     outbox,
     addNode: (node) => void nodes.set(node.id, node),
     dump: () => new Map(docs),
-    node: async (id) => nodes.get(id),
-    members,
-    heads,
+    ...nodeReads(nodes),
     read: readFrom(docs),
     list: listFrom(docs),
     transact: <R>(write: (tx: TreeTx) => Promise<R>): Promise<R> => {
       // One transaction at a time, like the single SQLite writer.
       const run = queue.then(async () => {
         const staged = new Map(docs);
+        const stagedNodes = new Map(nodes);
         const sent: NodeDelivery[] = [];
         const tx: TreeTx = {
-          node: async (id) => nodes.get(id),
-          members,
-          heads,
+          ...nodeReads(stagedNodes),
+          addNode: async ({ parentId, role, title }) => {
+            const parent = stagedNodes.get(parentId);
+            if (parent === undefined) throw new Error(`no node ${parentId}`);
+            created += 1;
+            const node: NodeRecord = {
+              id: `${parent.treeId}.${created}`,
+              treeId: parent.treeId,
+              parentId,
+              projectId: parent.projectId,
+              title,
+              role,
+            };
+            stagedNodes.set(node.id, node);
+            return node;
+          },
           read: readFrom(staged),
           list: listFrom(staged),
           put: async (kind, key, value) => {
@@ -87,6 +102,7 @@ export function memoryTreeStore(): MemoryTreeStore {
         const result = await write(tx);
         docs.clear();
         for (const [k, v] of staged) docs.set(k, v);
+        for (const [k, v] of stagedNodes) nodes.set(k, v);
         outbox.push(...sent);
         return result;
       });

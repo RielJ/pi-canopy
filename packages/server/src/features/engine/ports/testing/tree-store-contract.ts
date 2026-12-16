@@ -118,6 +118,51 @@ export function describeTreeStore(
         expect(await store.heads("other-project")).toEqual([]);
       }));
 
+    it("adds nodes that commit with the transaction's sends and are readable inside it", () =>
+      withStore(async (store, sent, delivery, node) => {
+        const [child, grandchild] = await store.transact(async (tx) => {
+          const a = await tx.addNode({ parentId: node.id, role: "sub_head", title: "A" });
+          const b = await tx.addNode({ parentId: a.id, role: "plain_build", title: "B" });
+          expect(await tx.node(b.id)).toEqual(b);
+          expect((await tx.members(node.treeId)).map((each) => each.id)).toEqual([
+            node.id,
+            a.id,
+            b.id,
+          ]);
+          await tx.send({ ...delivery, nodeId: b.id });
+          return [a, b];
+        });
+        expect(child).toMatchObject({
+          treeId: node.treeId,
+          parentId: node.id,
+          projectId: node.projectId,
+          title: "A",
+          role: "sub_head",
+        });
+        expect(grandchild?.parentId).toBe(child?.id);
+        expect(await store.node(grandchild?.id ?? "")).toEqual(grandchild);
+        expect((await store.members(node.treeId)).map((each) => each.title)).toEqual([
+          node.title,
+          "A",
+          "B",
+        ]);
+        expect((await sent()).map((each) => each.nodeId)).toEqual([grandchild?.id]);
+      }));
+
+    it("keeps no node from a transaction that throws, and refuses an unknown parent", () =>
+      withStore(async (store, _sent, _delivery, node) => {
+        await expect(
+          store.transact(async (tx) => {
+            await tx.addNode({ parentId: node.id, role: "plain_build", title: "Gone" });
+            throw new Error("boom");
+          }),
+        ).rejects.toThrow("boom");
+        expect(await store.members(node.treeId)).toEqual([node]);
+        await expect(
+          store.transact((tx) => tx.addNode({ parentId: "missing", role: "helper", title: "x" })),
+        ).rejects.toThrow("no node missing");
+      }));
+
     it("throws on a read whose stored value fails the kind's schema", () =>
       withStore(async (store) => {
         const Loose = docKind("contract.note", z.unknown());

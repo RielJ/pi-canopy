@@ -55,8 +55,17 @@ export interface TreeReader {
   list<T>(kind: DocKind<T>, scope: string): Promise<StoredEntry<T>[]>;
 }
 
+/** A node to add below `parentId`, in the parent's tree and working directory. */
+export interface NewNode {
+  readonly parentId: string;
+  readonly role: ThreadRole;
+  readonly title: string;
+}
+
 /** Reads see the transaction's own writes. */
 export interface TreeTx extends TreeReader {
+  /** Adds a node; it commits with the rest of the transaction. An unknown parent throws. */
+  addNode(node: NewNode): Promise<NodeRecord>;
   put<T>(kind: DocKind<T>, key: DocKey, value: T): Promise<void>;
   remove<T>(kind: DocKind<T>, key: DocKey): Promise<void>;
   /** Queues a message for a node. It is sent after the commit, and never when the write throws. */

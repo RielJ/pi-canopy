@@ -12,6 +12,8 @@ import { createPiNodeEngine } from "@/features/engine/ports/node-engine-pi";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import type { ProjectedThread } from "@/features/threads/views/projection";
 import { late } from "@/lib/late";
+import { createDocsRepo, type DocsRepo } from "@/features/store/docs-repo";
+import { PiChildDocs } from "./children/children";
 import { EngineSwitch } from "./engine-switch";
 import { isPiThreadId } from "./ids";
 import { launchPiTree, type PiTreeLaunch } from "./nodes/launch";
@@ -63,6 +65,7 @@ export function createPiTreesFeature({
   const nodes = late<NodeRuntime>("node runtime");
   const outbox = late<OutboxRuntime>("outbox");
   const views = late<PiNodeViews>("pi node views");
+  let docs: DocsRepo | undefined;
   return {
     name: "pi-trees",
     requires: [engine.name, threads.name],
@@ -70,11 +73,19 @@ export function createPiTreesFeature({
     engines: engines.get,
     nodes: nodes.get,
     views: views.get,
-    graph: () => buildPiGraph(rows.get()),
+    graph: () => {
+      docs ??= createDocsRepo({ db: engine.store().db, now });
+      const repo = docs;
+      return buildPiGraph(rows.get(), (treeId) => repo.list(PiChildDocs, treeId));
+    },
     projectOf: (rootId) => piProjectOf(rows.get(), rootId),
     subscribe: (listener) =>
       engine.store().subscribe((changes) => {
-        if (changes.some((change) => change.table === "trees" || change.table === "nodes")) {
+        const shown = (change: (typeof changes)[number]) =>
+          change.table === "trees" ||
+          change.table === "nodes" ||
+          (change.table === "docs" && change.key.startsWith(`${PiChildDocs.kind}/`));
+        if (changes.some(shown)) {
           listener();
         }
       }),

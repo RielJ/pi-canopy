@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { IN_MEMORY, openStore } from "@/features/store/open-store";
+import type { PiChild } from "../children/children";
 import { TreeRows } from "../tree-rows";
 import { buildPiGraph, piProjectOf } from "./pi-projection";
 
@@ -66,6 +67,59 @@ describe("buildPiGraph", () => {
       kind: "failed",
       reason: "interrupted",
     });
+  });
+
+  it("draws dependencies from child documents; unblocks counts direct dependents only", async () => {
+    const { rows, tree, root } = await rowsWithTree();
+    const [a, b, c, q] = rows.addNodes(tree.id, [
+      { parentId: root.id, role: "feature_build", title: "A" },
+      { parentId: root.id, role: "feature_build", title: "B" },
+      { parentId: root.id, role: "feature_build", title: "C" },
+      { parentId: root.id, role: "feature_build", title: "Q" },
+    ]);
+    if (!a || !b || !c || !q) throw new Error("nodes not added");
+    const doc = (node: { id: string; title: string }, order: number, extra: Partial<PiChild>) => ({
+      key: node.id,
+      value: {
+        parentId: root.id,
+        title: node.title,
+        brief: "x",
+        dependsOn: [],
+        state: "waiting" as const,
+        order,
+        ...extra,
+      },
+    });
+    // A runs; B waits on A; C waits on B; Q is ready but the wave is full.
+    const children = [
+      doc(a, 0, { state: "started" }),
+      doc(b, 1, { dependsOn: [a.id] }),
+      doc(c, 2, { dependsOn: [b.id] }),
+      doc(q, 3, {}),
+    ];
+
+    const graph = buildPiGraph(rows, (treeId) => (treeId === root.id ? children : []));
+
+    expect(graph.nodes.get(a.id)).toMatchObject({ unblocks: 1 });
+    expect(graph.nodes.get(a.id)?.waitingOn).toBeUndefined();
+    expect(graph.nodes.get(b.id)).toMatchObject({
+      unblocks: 1,
+      waitingOn: [a.id],
+      status: { kind: "waiting_on_sibling" },
+    });
+    expect(graph.nodes.get(c.id)).toMatchObject({ unblocks: 0, waitingOn: [b.id] });
+    expect(graph.nodes.get(q.id)?.status).toEqual({ kind: "queued", position: 1 });
+    expect([...graph.edges.keys()].filter((id) => id.startsWith("dependency:")).sort()).toEqual(
+      [`dependency:${a.id}:${b.id}`, `dependency:${b.id}:${c.id}`].sort(),
+    );
+
+    // Once A is done, B no longer waits and A unblocks nothing; C still waits on B.
+    children[0] = doc(a, 0, { state: "done" });
+    const after = buildPiGraph(rows, () => children);
+    expect(after.nodes.get(a.id)).toMatchObject({ unblocks: 0, status: { kind: "done" } });
+    expect(after.nodes.get(b.id)?.waitingOn).toBeUndefined();
+    expect(after.nodes.get(b.id)?.status).toEqual({ kind: "queued", position: 1 });
+    expect(after.nodes.get(c.id)).toMatchObject({ waitingOn: [b.id] });
   });
 
   it("names a pi tree's project by its root id, and nothing for other ids", async () => {

@@ -191,31 +191,49 @@ export class TreeRows {
    * parent is in another tree rolls back the batch.
    */
   addNodes(treeId: number, drafts: readonly NodeDraft[]): NodeRow[] {
+    return this.store.transaction((tx) =>
+      this.insertNodes(
+        tx,
+        treeId,
+        drafts.map((draft) => ({ ...draft, id: newPiNodeId() })),
+      ),
+    );
+  }
+
+  /**
+   * `addNodes` inside the caller's transaction, with ids the caller chose (`newPiNodeId`). The tree
+   * store stages nodes this way, so they commit with its documents and outbox rows.
+   */
+  insertNodes(
+    tx: StoreTx,
+    treeId: number,
+    drafts: readonly (NodeDraft & { readonly id: PiNodeId })[],
+  ): NodeRow[] {
     const at = this.options.now();
-    return this.store.transaction((tx) => {
-      const row = tx.db
-        .prepare("SELECT COALESCE(MAX(node_no), 0) AS last FROM nodes WHERE tree_id = ?")
-        .get(treeId);
-      const last = z.object({ last: z.int() }).parse(row).last;
-      if (last === 0) throw new Error(`tree ${treeId} has no root`);
-      return drafts.map((draft, index) =>
-        insertNode(tx, {
-          treeId,
-          nodeNo: last + index + 1,
-          parentId: draft.parentId,
-          role: draft.role,
-          title: draft.title,
-          cwd: draft.cwd,
-          at,
-        }),
-      );
-    });
+    const row = tx.db
+      .prepare("SELECT COALESCE(MAX(node_no), 0) AS last FROM nodes WHERE tree_id = ?")
+      .get(treeId);
+    const last = z.object({ last: z.int() }).parse(row).last;
+    if (last === 0) throw new Error(`tree ${treeId} has no root`);
+    return drafts.map((draft, index) =>
+      insertNode(tx, {
+        id: draft.id,
+        treeId,
+        nodeNo: last + index + 1,
+        parentId: draft.parentId,
+        role: draft.role,
+        title: draft.title,
+        cwd: draft.cwd,
+        at,
+      }),
+    );
   }
 }
 
 function insertNode(
   tx: StoreTx,
   input: {
+    id?: PiNodeId;
     treeId: number;
     nodeNo: number;
     parentId: PiNodeId | undefined;
@@ -225,7 +243,7 @@ function insertNode(
     at: number;
   },
 ): NodeRow {
-  const id = newPiNodeId();
+  const id = input.id ?? newPiNodeId();
   tx.db
     .prepare(
       `INSERT INTO nodes (id, tree_id, node_no, parent_id, role, title, cwd, created_at)

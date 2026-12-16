@@ -45,6 +45,7 @@ export function durablePorts({
     heads: () => Promise.reject(notPorted("TreeStore.heads")),
     read: () => Promise.reject(notPorted("TreeStore.read")),
     list: () => Promise.reject(notPorted("TreeStore.list")),
+    // Durable trees add nodes through `propose_threads` and Launch; `TreeTx.addNode` is pi only.
     transact: () => Promise.reject(notPorted("TreeStore.transact")),
   };
   const engine: NodeEngine = {
