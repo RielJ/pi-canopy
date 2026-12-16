@@ -4,7 +4,7 @@ import type {
   PlanBranchView,
   PlanDependencyView,
   PlanView,
-} from "@pi-canopy/shared/api/views";
+} from "@pi-canopy/shared/contract/plans/plan-view";
 import { PlanBranchesInputSchema } from "@pi-canopy/shared/threads/plan";
 import { type AnyHandler } from "msw";
 import { mockContractRoute, mockError } from "./mock-route";

@@ -5,7 +5,7 @@ import type {
   PlanBranchView,
   PlanDependencyView,
   PlanView,
-} from "@pi-canopy/shared/api/views";
+} from "@pi-canopy/shared/contract/plans/plan-view";
 import { planBranchParent, type PlanParent } from "@pi-canopy/shared/threads/plan";
 import { Link } from "@tanstack/react-router";
 import { ListTreeIcon, TriangleAlertIcon } from "lucide-react";

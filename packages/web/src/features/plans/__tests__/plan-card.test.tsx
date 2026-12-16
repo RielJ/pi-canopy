@@ -1,5 +1,5 @@
 import { launchPlan, pendingPlan, planBranch } from "@/mocks/plans-mock";
-import type { PlanView } from "@pi-canopy/shared/api/views";
+import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
 import { renderInProject, testThreadHref } from "@/test/project-router";
 import { withAttachedFiles } from "@pi-canopy/shared/threads/brief-attachments";
 import { fireEvent, screen, within } from "@testing-library/react";

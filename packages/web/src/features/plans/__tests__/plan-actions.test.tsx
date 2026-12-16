@@ -3,7 +3,7 @@ import { sampleData } from "@/mocks/fixtures";
 import { graphNode } from "@/mocks/graph-mock";
 import { createMockApi, type MockApiOptions } from "@/mocks/handlers";
 import { launchPlan, pendingPlan, planBranch } from "@/mocks/plans-mock";
-import type { PlanView } from "@pi-canopy/shared/api/views";
+import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,

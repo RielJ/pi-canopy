@@ -54,7 +54,7 @@ export function LineagePanel({
   path: readonly TreeNode[];
   /** An Improve driver (FR-I2): standalone, so the panel shows its feature, not a lineage. */
   driver?: DriverState;
-  /** Threads whose summaries this one pulled (`ChatListItem.pulledFrom`). */
+  /** Threads whose summaries this one pulled (`ThreadHeader.pulledFrom`). */
   pulledFrom: readonly string[];
   children?: ReactNode;
   /** The thread's Overview and Files panes; when given, they show as tabs next to Lineage. */

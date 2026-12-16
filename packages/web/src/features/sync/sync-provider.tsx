@@ -11,7 +11,7 @@ import {
   type SyncClientOptions,
   type SyncState,
 } from "./sync-client";
-import type { PlanView } from "@pi-canopy/shared/api/views";
+import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
 import type { NextRow } from "@pi-canopy/shared/contract/sync/next-rows";
 import type { TreeEdge, TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";

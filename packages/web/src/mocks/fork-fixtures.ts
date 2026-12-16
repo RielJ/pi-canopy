@@ -1,4 +1,4 @@
-import type { ForkBranchView } from "@pi-canopy/shared/api/views";
+import type { ForkBranchView } from "@pi-canopy/shared/contract/cards/fork-group";
 import {
   ForkGroupViewSchema,
   type ForkGroupView,

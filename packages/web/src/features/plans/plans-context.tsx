@@ -1,4 +1,4 @@
-import type { PlanView } from "@pi-canopy/shared/api/views";
+import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
 import { createContext, use, type ReactNode } from "react";
 import { PlanCardWithActions } from "./plan-actions";
 

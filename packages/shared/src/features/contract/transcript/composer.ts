@@ -22,3 +22,12 @@ export const ComposerStateSchema = z.object({
   settings: RunSettingsViewSchema,
 });
 export type ComposerState = z.infer<typeof ComposerStateSchema>;
+
+/** The banner above the composer while a parent has an open fork group. */
+export type ComposerBanner = NonNullable<ComposerState["banner"]>;
+
+/** Banner text. Replying stays allowed. */
+export function formatComposerBanner(banner: ComposerBanner): string {
+  const branches = banner.openBranches === 1 ? "branch" : "branches";
+  return `Waiting on ${banner.openBranches} open ${branches} — you can still reply here anytime, or work through the branches first.`;
+}

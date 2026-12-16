@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { useSendMessage } from "@/features/chat/composer/queries";
 import { useThreads } from "@/features/chat-list/queries";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
-import type { PendingPlanView, PlanView } from "@pi-canopy/shared/api/views";
+import type { PendingPlanView, PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
 import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { useParams } from "@tanstack/react-router";
 import { PencilIcon, RefreshCcwIcon, Undo2Icon } from "lucide-react";

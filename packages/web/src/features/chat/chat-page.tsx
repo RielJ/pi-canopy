@@ -24,7 +24,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { ModelChip } from "@/features/run-settings/model-chip";
 import { ModeChip, RunSettingsPanel } from "@/features/run-settings/run-settings-panel";
 import { usePanelState } from "@/components/ui/responsive-panel";
-import { formatComposerBanner } from "@pi-canopy/shared/api/views";
+import { formatComposerBanner } from "@pi-canopy/shared/contract/transcript/composer";
 import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";

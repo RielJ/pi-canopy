@@ -1,4 +1,4 @@
-import type { PlanBranchView } from "@pi-canopy/shared/api/views";
+import type { PlanBranchView } from "@pi-canopy/shared/contract/plans/plan-view";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import {
   overRecommendedPlanSize,
