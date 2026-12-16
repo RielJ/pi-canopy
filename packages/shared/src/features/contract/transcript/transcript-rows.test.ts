@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { TranscriptRowSchema, type TranscriptRow } from "./transcript-rows";
+
+const base = { seq: 1 };
+
+const samples: Record<TranscriptRow["kind"], unknown> = {
+  user: {
+    ...base,
+    key: "u:1",
+    kind: "user",
+    at: 1,
+    parts: [{ type: "text", markdown: "hi" }],
+    forkable: true,
+  },
+  assistant: {
+    ...base,
+    key: "a:1",
+    kind: "assistant",
+    at: 2,
+    parts: [
+      { type: "text", markdown: "ok" },
+      {
+        type: "toolCall",
+        id: "c1",
+        name: "bash",
+        argsSummary: "pnpm test",
+        args: { command: "pnpm test", flags: [1, null, true] },
+        status: "done",
+      },
+    ],
+    end: "done",
+    turnEnd: true,
+    usage: null,
+    forkable: false,
+  },
+  notice: { ...base, key: "n:1", kind: "notice", notice: "compaction", text: "Compacted" },
+  gap: { ...base, key: "g:1", kind: "gap", before: "a:1", after: "a:9" },
+  earlier: { ...base, key: "e:1", kind: "earlier", before: "u:1" },
+  live: { ...base, key: "l:1", kind: "live", parts: [{ type: "text", markdown: "typ" }] },
+  queued: { ...base, key: "q:1", kind: "queued", mode: "steer", text: "wait", imageCount: 0 },
+  failure: { ...base, key: "f:1", kind: "failure", text: "boom", retryable: true },
+  milestone: { ...base, key: "m:1", kind: "milestone", rootId: "r1", title: "T", text: "done" },
+  synthesis: {
+    ...base,
+    key: "s:1",
+    kind: "synthesis",
+    text: "merged",
+    branches: [{ threadId: "t2", title: "b", outcome: "done", summary: "s" }],
+  },
+  pulled: {
+    ...base,
+    key: "p:1",
+    kind: "pulled",
+    via: "pull",
+    fromThreadId: "t3",
+    title: "x",
+    summary: "y",
+  },
+};
+
+describe("TranscriptRowSchema", () => {
+  it.each(Object.entries(samples))("parses a %s row and keeps its kind", (kind, sample) => {
+    const parsed = TranscriptRowSchema.parse(sample);
+    expect(parsed.kind).toBe(kind);
+  });
+
+  it("covers all 11 kinds", () => {
+    expect(Object.keys(samples)).toHaveLength(11);
+  });
+
+  it("rejects an unknown kind", () => {
+    expect(TranscriptRowSchema.safeParse({ ...base, key: "x", kind: "entry" }).success).toBe(false);
+  });
+
+  it("validates a row against its own kind, not another's", () => {
+    const failureShapedAsUser = { ...(samples.failure as object), kind: "user" };
+    expect(TranscriptRowSchema.safeParse(failureShapedAsUser).success).toBe(false);
+  });
+
+  it("rejects a row without a key or seq", () => {
+    const { key: _key, ...noKey } = samples.user as Record<string, unknown>;
+    const { seq: _seq, ...noSeq } = samples.user as Record<string, unknown>;
+    expect(TranscriptRowSchema.safeParse(noKey).success).toBe(false);
+    expect(TranscriptRowSchema.safeParse(noSeq).success).toBe(false);
+  });
+
+  it("rejects non-JSON tool args", () => {
+    const bad = structuredClone(samples.assistant) as { parts: { args?: unknown }[] };
+    const call = bad.parts[1];
+    if (call) call.args = { fn: () => 1 };
+    expect(TranscriptRowSchema.safeParse(bad).success).toBe(false);
+  });
+});
