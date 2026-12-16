@@ -1,30 +1,44 @@
+import type { ServerMessage } from "@pi-canopy/shared/contract/sync/sync";
 import { describe, expect, it } from "vitest";
 import { interruptMockRun } from "./live-mock";
+import { liveRow, textPart, userRow } from "./row-builder";
+import { threadView } from "./thread-fixtures";
+
+function runningView() {
+  return threadView({
+    entries: [userRow({ seq: 1, text: "go" }), liveRow({ seq: 2, parts: [textPart("half a")] })],
+  });
+}
 
 describe("interruptMockRun", () => {
   it("ends the run in the view and on subscribed sockets only", () => {
-    const sent: unknown[] = [];
-    const other: unknown[] = [];
+    const sent: ServerMessage[] = [];
+    const other: ServerMessage[] = [];
     const state = {
-      threadViews: {
-        t1: { entries: [], docs: { "pi.live": { run: { taskId: "x" } }, "pi.inbox": {} } },
-      } as Record<string, unknown>,
+      threadViews: { t1: runningView() },
       sockets: [
-        { subscribed: new Set(["t1"]), send: (frame: unknown) => sent.push(frame) },
-        { subscribed: new Set(["t2"]), send: (frame: unknown) => other.push(frame) },
+        { subscribed: new Set(["t1"]), send: (frame: ServerMessage) => sent.push(frame) },
+        { subscribed: new Set(["t2"]), send: (frame: ServerMessage) => other.push(frame) },
       ],
     };
     interruptMockRun(state, "t1");
-    expect(state.threadViews.t1).toEqual({ entries: [], docs: { "pi.inbox": {} } });
-    expect(sent).toEqual([{ type: "thread.ops", id: "t1", ops: [["d", ["docs", "pi.live"]]] }]);
+    const keys = state.threadViews.t1?.rows.map((row) => row.key);
+    expect(keys).toEqual(["u1", "a2"]);
+    expect(state.threadViews.t1?.rows[1]).toMatchObject({
+      kind: "assistant",
+      end: "stopped",
+      parts: [{ type: "text", markdown: "half a" }],
+    });
+    expect(sent.map((frame) => frame.type)).toEqual(["thread.rows", "thread.composer"]);
+    expect(sent[0]).toMatchObject({ remove: ["live"], upsert: [{ key: "a2" }] });
     expect(other).toEqual([]);
   });
 
   it("does nothing on an idle thread", () => {
-    const sent: unknown[] = [];
+    const sent: ServerMessage[] = [];
     const state = {
-      threadViews: { t1: { entries: [], docs: {} } } as Record<string, unknown>,
-      sockets: [{ subscribed: new Set(["t1"]), send: (frame: unknown) => sent.push(frame) }],
+      threadViews: { t1: threadView({ entries: [] }) },
+      sockets: [{ subscribed: new Set(["t1"]), send: (frame: ServerMessage) => sent.push(frame) }],
     };
     interruptMockRun(state, "t1");
     expect(sent).toEqual([]);

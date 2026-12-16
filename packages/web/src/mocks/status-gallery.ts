@@ -1,4 +1,3 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 import type { ChatListItem, CompletionView, RootSummary } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import {
@@ -7,13 +6,8 @@ import {
   type ThreadStatusKind,
 } from "@pi-canopy/shared/threads/thread-status";
 import type { MockForkGroup } from "./fork-mock";
-import {
-  assistantEntry,
-  assistantMessage,
-  threadView,
-  toolResultEntry,
-  userEntry,
-} from "./thread-fixtures";
+import { assistantRow, finishedCall, textPart, toolCall } from "./row-builder";
+import { assistantEntry, type ThreadView, threadView, userEntry } from "./thread-fixtures";
 
 const DOCS_HOST_QUESTION =
   "Should the docs live on GitHub Pages (free, deploys from the repo) or Cloudflare Pages (preview deploys per branch)?";
@@ -23,28 +17,18 @@ const DOCS_HOST_QUESTION =
  * (§12.3), so the transcript shows the question it waits on, as the server stores it.
  */
 function askUserEntries(title: string) {
+  const ask = finishedCall(
+    toolCall({ id: "ask-docs-host", name: "ask_user", args: { question: DOCS_HOST_QUESTION } }),
+    {
+      text: "The user sees your question. Stop here and do not answer it yourself; their reply arrives as the next message.",
+    },
+  );
   return [
     userEntry(1, title),
-    assistantEntry(
-      2,
-      assistantMessage({
-        content: [
-          { type: "text", text: "Both hosts fit the build. I need one decision before I go on." },
-          {
-            type: "toolCall",
-            id: "ask-docs-host",
-            name: "ask_user",
-            arguments: { question: DOCS_HOST_QUESTION },
-          },
-        ],
-        stopReason: "toolUse",
-      }),
-    ),
-    toolResultEntry(3, {
-      toolCallId: "ask-docs-host",
-      toolName: "ask_user",
-      text: "The user sees your question. Stop here and do not answer it yourself; their reply arrives as the next message.",
-      details: { question: DOCS_HOST_QUESTION },
+    assistantRow({
+      seq: 2,
+      parts: [textPart("Both hosts fit the build. I need one decision before I go on."), ask],
+      turnEnd: true,
     }),
   ];
 }
@@ -152,7 +136,7 @@ const LIFECYCLE: Partial<Record<ThreadStatusKind, ChatListItem["lifecycle"]>> = 
 export function statusGallery(now: number): {
   root: RootSummary;
   threads: ChatListItem[];
-  threadViews: Record<string, unknown>;
+  threadViews: Record<string, ThreadView>;
   group: MockForkGroup;
 } {
   const rootId = STATUS_GALLERY_ROOT_ID;
@@ -174,16 +158,14 @@ export function statusGallery(now: number): {
     lastActivityAt: now - 3 * 24 * 60 * 60_000,
   };
   const threads: ChatListItem[] = [head];
-  const threadViews: Record<string, unknown> = {
+  const threadViews: Record<string, ThreadView> = {
     [rootId]: threadView({
       entries: [
         userEntry(1, "Open one branch per status, so every chip shows."),
-        assistantEntry(
-          2,
-          assistantMessage({
-            content: [{ type: "text", text: "Done: one branch per status, all in one group." }],
-          }),
-        ),
+        assistantEntry(2, {
+          parts: [textPart("Done: one branch per status, all in one group.")],
+          turnEnd: true,
+        }),
       ],
     }),
   };
@@ -213,10 +195,7 @@ export function statusGallery(now: number): {
           ? askUserEntries(title)
           : [
               userEntry(1, title),
-              assistantEntry(
-                2,
-                assistantMessage({ content: [{ type: "text", text: `Working on: ${title}.` }] }),
-              ),
+              assistantEntry(2, { parts: [textPart(`Working on: ${title}.`)], turnEnd: true }),
             ],
     });
     return id;

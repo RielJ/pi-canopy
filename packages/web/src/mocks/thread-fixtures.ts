@@ -1,8 +1,12 @@
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type { DecisionCard } from "@pi-canopy/shared/contract/cards/cards";
+import type { Capabilities } from "@pi-canopy/shared/contract/harness";
+import type { ThreadSnapshotMessage } from "@pi-canopy/shared/contract/sync/sync";
+import type { ThreadHeader } from "@pi-canopy/shared/contract/threads/thread-header";
 import type { ComposerState } from "@pi-canopy/shared/contract/transcript/composer";
 import type { ToolOutputTail } from "@pi-canopy/shared/contract/transcript/transcript-parts";
 import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
-import { assistantRow, idleComposer, userRow } from "./row-builder";
+import { assistantRow, idleComposer, MOCK_EPOCH, userRow } from "./row-builder";
 
 /**
  * What the mock sends a subscriber of one thread: the contract's `thread.snapshot` body (rows,
@@ -50,6 +54,76 @@ export function threadView({
   toolOutput?: readonly ToolOutputTail[];
 }): ThreadView {
   return { rows: entries, composer, more, cards, toolOutput };
+}
+
+/** Every capability on, as the Pi harness reports on an open tree. */
+function allCapabilities(): Capabilities {
+  const on = { on: true } as const;
+  return {
+    fork: on,
+    setModel: on,
+    setThinking: on,
+    compact: on,
+    retry: on,
+    abort: on,
+    steer: on,
+    followUp: on,
+    backgroundWork: on,
+    terminal: on,
+    usage: on,
+    setupSteps: on,
+    settingsPanel: on,
+  };
+}
+
+/** The `thread.header` of a chat-list row (a stub when the thread is not in the list). */
+export function threadHeader(id: string, item?: ChatListItem): ThreadHeader {
+  return {
+    id,
+    shortId: item?.shortId ?? id.slice(0, 4),
+    rootId: item?.rootId ?? id,
+    parentId: item?.parentId ?? null,
+    kind: item?.kind ?? "head",
+    title: item?.title ?? id,
+    mode: item?.mode ?? "discuss",
+    lifecycle: item?.lifecycle ?? "active",
+    status: item?.status ?? { kind: "idle" },
+    archived: item?.archived ?? false,
+    lastActivityAt: item?.lastActivityAt ?? MOCK_EPOCH,
+    tags: item?.tags ?? [],
+    tree: item?.archived
+      ? { archived: true }
+      : { archived: false, harness: "pi", capabilities: allCapabilities() },
+    suggestedTags: item?.suggestedTags ?? [],
+    pulledFrom: item?.pulledFrom ?? [],
+    dependsOn: item?.dependsOn ?? [],
+    ...(item?.brief === undefined ? {} : { brief: item.brief }),
+    ...(item?.archivedAncestor === undefined ? {} : { archivedAncestor: item.archivedAncestor }),
+    ...(item?.closed === undefined ? {} : { closed: item.closed }),
+    ...(item?.taskId === undefined ? {} : { taskId: item.taskId }),
+  };
+}
+
+/**
+ * The `thread.snapshot` a subscriber gets: the view's rows, composer and cards, and the header of
+ * the thread's chat-list row. Forks and plans follow as their own messages (CP3b).
+ */
+export function snapshotMessage(
+  id: string,
+  view: ThreadView,
+  item?: ChatListItem,
+): ThreadSnapshotMessage {
+  return {
+    type: "thread.snapshot",
+    id,
+    header: threadHeader(id, item),
+    composer: view.composer,
+    rows: [...view.rows],
+    more: view.more,
+    cards: [...view.cards],
+    forks: [],
+    plans: [],
+  };
 }
 
 /** A 1×1 transparent PNG, base64. */

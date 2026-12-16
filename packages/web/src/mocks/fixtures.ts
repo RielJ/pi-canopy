@@ -5,6 +5,7 @@ import type { MockForkGroup } from "./fork-mock";
 import { MOCK_PROJECT_ID } from "./projects-mock";
 import { sampleTranscripts } from "./sample-transcripts";
 import { statusGallery } from "./status-gallery";
+import type { ThreadView } from "./thread-fixtures";
 
 /**
  * The dev mock's loop factory scenarios (`just mock`, F45). Both samples are on by default:
@@ -56,7 +57,7 @@ const DAY = 24 * HOUR;
 export function sampleData(now: number): {
   roots: RootSummary[];
   threads: ChatListItem[];
-  threadViews: Record<string, unknown>;
+  threadViews: Record<string, ThreadView>;
   forkGroups: MockForkGroup[];
   summaries: Record<string, string>;
   tasks: Task[];

@@ -82,7 +82,7 @@ import {
   lineageHandlers,
   type LineageMockState,
 } from "./lineage-mock";
-import { threadView, userEntry } from "./thread-fixtures";
+import { snapshotMessage, type ThreadView, threadView, userEntry } from "./thread-fixtures";
 import {
   updateHandlers,
   updateMockState,
@@ -157,8 +157,8 @@ export interface MockApiOptions
   asks?: Record<string, OpenAskView>;
   /** Artificial latency in ms, so dev shows loading states. */
   latencyMs?: number;
-  /** Wire `thread.value` per thread id, sent on subscribe (see `@/mocks/thread-fixtures`). */
-  threadViews?: Record<string, unknown>;
+  /** The `thread.snapshot` body per thread id, sent on subscribe (see `@/mocks/thread-fixtures`). */
+  threadViews?: Record<string, ThreadView>;
   /** Answer each sent message with a canned reply streamed over `/ws`, one word per `stepMs`. */
   fakeReplies?: { stepMs: number };
   /** Opt-in deterministic effects for an interactive mock-only demo. */
@@ -286,7 +286,7 @@ export interface MockApi {
       createRootRequestIds: string[];
       /** Every valid `POST /api/roots` body, in order. */
       createRootRequests: CreateRootRequest[];
-      threadViews: Record<string, unknown>;
+      threadViews: Record<string, ThreadView>;
       /** Every `/ws` connection, oldest first. */
       sockets: MockSocket[];
       /** Every valid `POST /api/threads/:id/messages`, in order. */
@@ -585,7 +585,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
   });
 
   const handlers: AnyHandler[] = [
-    // The sync socket (spec §5.5): a subscribe to a thread gets its `thread.value`.
+    // The sync socket (spec §5.5): a subscribe to a thread gets its `thread.snapshot`.
     sync.addEventListener("connection", ({ client }) => {
       if (!state.signedIn) {
         client.close(4401, "unauthorized");
@@ -643,8 +643,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           socket.subscribed.delete(subscription.id);
           return;
         }
-        const value = state.threadViews[subscription.id];
-        if (value === undefined) {
+        const view = state.threadViews[subscription.id];
+        if (view === undefined) {
           socket.send({
             type: "error",
             code: "not_found",
@@ -653,7 +653,18 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           });
         } else {
           socket.subscribed.add(subscription.id);
-          socket.send({ type: "thread.value", id: subscription.id, value });
+          const item = state.threads.find((thread) => thread.id === subscription.id);
+          socket.send(snapshotMessage(subscription.id, view, item));
+          view.toolOutput.forEach((tail) =>
+            socket.send({
+              type: "thread.toolOutput",
+              id: subscription.id,
+              callId: tail.callId,
+              append: tail.text,
+              replace: true,
+              droppedLines: tail.droppedLines,
+            }),
+          );
           socket.send(forksMessage(state, subscription.id));
           socket.send(plansMessage(subscription.id));
         }
@@ -1116,10 +1127,12 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         });
       },
       push: (threadId) => {
-        const value = state.threadViews[threadId];
+        const view = state.threadViews[threadId];
+        if (view === undefined) return;
+        const item = state.threads.find((thread) => thread.id === threadId);
         state.sockets
           .filter((s) => s.subscribed.has(threadId))
-          .forEach((s) => s.send({ type: "thread.value", id: threadId, value }));
+          .forEach((s) => s.send(snapshotMessage(threadId, view, item)));
       },
     }),
     // The update swaps the release `/api/status` reports, as the restarted server would.

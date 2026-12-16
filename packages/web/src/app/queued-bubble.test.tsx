@@ -3,7 +3,7 @@
  * dimmed user bubble with its queue place and Cancel. It hands over to the real first message when
  * the run starts, and Cancel removes it.
  */
-import { threadView, userEntry } from "@/mocks/thread-fixtures";
+import { type ThreadView, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { act, screen, waitFor, within } from "@testing-library/react";
@@ -42,7 +42,7 @@ function thread(id: string, overrides: Partial<ChatListItem> = {}): ChatListItem
   };
 }
 
-async function openThread(threads: ChatListItem[], views: Record<string, unknown>) {
+async function openThread(threads: ChatListItem[], views: Record<string, ThreadView>) {
   const app = renderApp({
     path: `/r/${ROOT}/t/${BRANCH}`,
     api: { signedIn: true, threads, threadViews: views },
