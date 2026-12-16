@@ -37,6 +37,7 @@ import { approvalGate } from "@/features/runs/approvals/approval-gate";
 import { ownsViewOf, treeOwners } from "@/features/runs/owns-guard";
 import { toolParameters } from "@/features/runs/tools/schema";
 import type { PlanStore } from "@/features/plans/plan-store";
+import type { PiGraft } from "@/features/pi-trees/graft/pi-graft";
 import { taskFollowsThreadInTx } from "@/features/tasks/task-lifecycle";
 import { createWakeWithMessage } from "@/features/threads/lifecycle/wake-with-message";
 import { releaseCommit, watchTreeReleases } from "@/features/feature-roots/release/tree-release";
@@ -212,11 +213,14 @@ export type FeatureMergeFeature = ServerFeature & {
 export function createFeatureMergeFeature({
   projection,
   plans,
+  pi = () => undefined,
 }: {
   /** Read in `routes`. */
   projection: () => FeatureMergeProjection & Pick<ThreadProjection, "forkGroup">;
   /** U8: the launched plans, for which node owns a file that conflicts with base. */
   plans?: () => Pick<PlanStore, "get">;
+  /** Read per request: Merge and Clean up of pi trees. The pi trees feature builds it later. */
+  pi?: () => PiGraft | undefined;
 }): FeatureMergeFeature {
   const built = late<FeatureMerge>("feature merge");
   const service = built.get;
@@ -282,7 +286,12 @@ export function createFeatureMergeFeature({
         zValidator("param", merge.params, (r) => (r.success ? undefined : badRequest(r.error))),
         zValidator("json", merge.body, (r) => (r.success ? undefined : badRequest(r.error))),
         async (c) => {
-          const result = await merger.mergeFeature(c.req.valid("param").id);
+          const rootId = c.req.valid("param").id;
+          const graft = pi();
+          const result =
+            graft?.owns(rootId) === true
+              ? await graft.mergeFeature(rootId)
+              : await merger.mergeFeature(rootId);
           return isFailure(result) ? failureResponse(result) : c.json(result);
         },
       );
@@ -302,9 +311,13 @@ export function createFeatureMergeFeature({
         zValidator("json", cleanup.body, (r) => (r.success ? undefined : badRequest(r.error))),
         async (c) => {
           const body = c.req.valid("json");
-          const result = await merger.cleanupFeature(c.req.valid("param").id, {
-            keep: body.keep ?? false,
-          });
+          const rootId = c.req.valid("param").id;
+          const keep = { keep: body.keep ?? false };
+          const graft = pi();
+          const result =
+            graft?.owns(rootId) === true
+              ? await graft.cleanupFeature(rootId, keep)
+              : await merger.cleanupFeature(rootId, keep);
           return isFailure(result) ? failureResponse(result) : c.json(result);
         },
       );

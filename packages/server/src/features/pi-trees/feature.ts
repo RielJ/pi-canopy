@@ -27,6 +27,7 @@ import {
   type PiTreeClose,
 } from "./close/pi-tree-close";
 import { EngineSwitch } from "./engine-switch";
+import { createPiGraft, type PiGraft } from "./graft/pi-graft";
 import { landAndNotify } from "./worktrees/node-landing";
 import { createLandingLocks } from "@/features/feature-roots/merge/landing";
 import { isPiThreadId } from "./ids";
@@ -65,6 +66,8 @@ export type PiTreesFeature = ServerFeature & {
   cardsReady(): NodeCards | undefined;
   /** Close and Reopen for pi trees, or undefined before the routes are built. */
   closeReady(): PiTreeClose | undefined;
+  /** Merge into base and Clean up for pi trees, or undefined before the routes are built. */
+  graftReady(): PiGraft | undefined;
   /** A pi node's spend, or undefined for any other id. */
   nodeUsage(id: string): { summary: UsageSummary } | undefined;
 };
@@ -101,6 +104,7 @@ export function createPiTreesFeature({
   const views = late<PiNodeViews>("pi node views");
   const nodeCards = late<NodeCards>("pi node cards");
   const closer = late<PiTreeClose>("pi tree close");
+  const graft = late<PiGraft>("pi graft");
   let docs: DocsRepo | undefined;
   const docsRepo = (): DocsRepo => (docs ??= createDocsRepo({ db: engine.store().db, now }));
   return {
@@ -112,6 +116,7 @@ export function createPiTreesFeature({
     views: views.get,
     cardsReady: nodeCards.peek,
     closeReady: closer.peek,
+    graftReady: graft.peek,
     nodeUsage: (id) => {
       if (!isPiThreadId(id)) return undefined;
       if (rows.peek()?.node(id) === undefined) return undefined;
@@ -252,6 +257,14 @@ export function createPiTreesFeature({
         onSkip: (nodeId, requestId) =>
           log.info({ nodeId, requestId }, "skipped a message for a dropped pi node"),
       });
+      graft.set(
+        createPiGraft({
+          rows: trees,
+          store: treeStore,
+          needsYou: (nodeId) => nodeCards.peek()?.needsYou(nodeId) !== undefined,
+          dataDir: paths.dataDir,
+        }),
+      );
       closer.set(
         createPiTreeClose({
           rows: trees,

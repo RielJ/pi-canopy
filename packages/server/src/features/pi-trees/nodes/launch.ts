@@ -26,9 +26,14 @@ export interface PiTreeLaunch {
   readonly role: ThreadRole;
   /**
    * The tree's git: the project's checkout and the branch the HEAD's build children start from
-   * (a feature root's feature branch). Without it the children work in their parent's folder.
+   * (a feature root's feature branch), and the branch the tree merges into. Without it the
+   * children work in their parent's folder.
    */
-  readonly git?: { readonly repoPath: string; readonly branch: string };
+  readonly git?: {
+    readonly repoPath: string;
+    readonly branch: string;
+    readonly mergeInto?: string;
+  };
 }
 
 export function launchPiTree({
@@ -51,7 +56,12 @@ export function launchPiTree({
     },
     (tx, created) => {
       if (launch.git !== undefined) {
-        const value: PiNodeGit = { repoPath: launch.git.repoPath, branch: launch.git.branch };
+        const { repoPath, branch, mergeInto } = launch.git;
+        const value: PiNodeGit = {
+          repoPath,
+          branch,
+          ...(mergeInto === undefined || mergeInto === branch ? {} : { mergeInto }),
+        };
         docs.write(tx, PiGitDocs, gitKey(created.root.id, created.root.id), {
           value,
           expectedVersion: null,

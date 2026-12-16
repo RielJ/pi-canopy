@@ -297,6 +297,7 @@ export function composeFeatures({
   const featureMerge = createFeatureMergeFeature({
     projection: () => threads.projection(),
     plans: () => threads.plans(),
+    pi: () => piTrees.graftReady(),
   });
   // Build slots (FR-Q2): each project's limit (else the default), and a thread's project.
   const buildLimits = (): BuildLimits => projects.settings.buildLimits();

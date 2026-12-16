@@ -12,6 +12,8 @@ export const PiNodeGitSchema = z.strictObject({
   repoPath: z.string().min(1),
   /** The branch the node works on; for a HEAD, the branch its children start from. */
   branch: z.string().min(1),
+  /** A feature HEAD's only: the branch Merge into base squashes `branch` into, e.g. `main`. */
+  mergeInto: z.string().min(1).optional(),
   /** The node's own worktree. Absent for a HEAD that works in the project's checkout. */
   worktree: z
     .strictObject({
