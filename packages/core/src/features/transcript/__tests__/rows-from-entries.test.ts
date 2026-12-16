@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EntryKeySchema, RequestIdSchema } from "@/features/harness/port/ids";
 import { rowsFromEntries } from "../rows-from-entries";
+import { capabilitiesWith } from "./capabilities";
 import { fakeSession } from "./fake-session";
 
 const usage = { model: "fake", input: 10, output: 5, cacheRead: null, cacheWrite: null };
@@ -97,7 +98,7 @@ describe("rowsFromEntries", () => {
         { kind: "assistant", key: key("b"), parts: [{ type: "text", markdown: "y" }] },
         { kind: "usage", key: key("u"), usage },
       ],
-      capabilities: { ...allOff(), fork: { on: false, reason: "no" } },
+      capabilities: capabilitiesWith(["fork"]),
     });
     const [first, second] = rows;
     expect(first).toMatchObject({ turnEnd: false });
@@ -133,7 +134,7 @@ describe("rowsFromEntries", () => {
           error: "overloaded",
         },
       ],
-      capabilities: allOff(),
+      capabilities: capabilitiesWith(),
     });
     expect(rows[0]).toEqual({
       kind: "notice",
@@ -145,24 +146,3 @@ describe("rowsFromEntries", () => {
     expect(rows[1]).toMatchObject({ end: "error", error: "overloaded", at: 5, seq: 1 });
   });
 });
-
-function allOff() {
-  const off = { on: false, reason: "off" } as const;
-  return {
-    fork: off,
-    setModel: off,
-    setThinking: off,
-    compact: off,
-    retry: off,
-    abort: { on: true },
-    steer: { on: true },
-    followUp: { on: true },
-    backgroundWork: off,
-    terminal: off,
-    usage: off,
-    setupSteps: off,
-    settingsPanel: off,
-    toolApprovals: off,
-    nativeAsks: off,
-  } as const;
-}
