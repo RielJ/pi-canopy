@@ -11,12 +11,15 @@
  * - Any other tool with a path writes: refused when `writes` is false, refused for the worktree's
  *   `.git`, and asks outside `root`.
  * - Every string under a command-like key (`command`, `cmd`, `script`) runs through
- *   `policy.commands`; the first matching rule blocks or asks.
+ *   `policy.commands`; the first matching rule blocks or asks. With `policy.git`, each command
+ *   also runs through the git guard: a push or leaving the node's branch blocks, remote and
+ *   worktree changes ask.
  */
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkBuildCommand } from "@pi-canopy/shared/git/push-guard";
 import type { NodePolicy } from "@/features/protocol/messages";
 
 export type GuardDecision =
@@ -116,16 +119,21 @@ export async function checkToolCall(args: {
   }
   const { paths, commands } = toolArguments(args.input);
 
+  let asked: GuardDecision = ALLOWED;
   for (const command of commands) {
     const rule = policy.commands.find((candidate) => new RegExp(candidate.pattern).test(command));
     if (rule) return { kind: rule.action === "block" ? "blocked" : "ask", reason: rule.reason };
+    if (policy.git === undefined) continue;
+    const git = checkBuildCommand(command, policy.git);
+    if (git.kind === "rejected") return { kind: "blocked", reason: git.reason };
+    if (git.kind === "ask" && asked.kind === "allowed") asked = git;
   }
-  if (paths.length === 0) return ALLOWED;
+  if (paths.length === 0) return asked;
 
   const root = await realFolder(policy.root);
   const reads = policy.readTools.includes(toolName);
   const readable = reads ? await Promise.all(policy.readable.map(realFolder)) : [];
-  let decision: GuardDecision = ALLOWED;
+  let decision: GuardDecision = asked;
   for (const raw of paths) {
     const target = await realTarget(toolTargetPath(cwd, raw));
     const next = reads ? checkRead(root, readable, target) : checkWrite(policy, root, target);

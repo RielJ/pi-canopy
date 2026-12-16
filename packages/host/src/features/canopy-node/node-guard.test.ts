@@ -109,6 +109,25 @@ describe("checkToolCall", () => {
     expect((await check("bash", { command: "ls" }, { commands })).kind).toBe("allowed");
   });
 
+  it("runs commands through the git guard when the policy sets git", async () => {
+    const git = { baseBranch: "main", nodeBranch: "canopy/t1-api" };
+    const pushed = await check("bash", { command: "cd x && env git push origin" }, { git });
+    expect(pushed.kind).toBe("blocked");
+    expect((await check("bash", { command: "git switch main" }, { git })).kind).toBe("blocked");
+    expect((await check("bash", { command: "git remote add x y" }, { git })).kind).toBe("ask");
+    expect((await check("bash", { command: "git commit -m x" }, { git })).kind).toBe("allowed");
+    // Without git rules a push is the policy's business only.
+    expect((await check("bash", { command: "git push" })).kind).toBe("allowed");
+  });
+
+  it("keeps a git ask when a path in the same call is fine, and lets a blocked path win", async () => {
+    const git = { nodeBranch: "canopy/t1-api" };
+    const input = { command: "git remote add x y", cwd: join(root, "src") };
+    expect((await check("bash", input, { git })).kind).toBe("ask");
+    const intoGit = { command: "git remote add x y", cwd: join(root, ".git") };
+    expect((await check("bash", intoGit, { git })).kind).toBe("blocked");
+  });
+
   it("rejects a policy whose command pattern is not a regex", () => {
     expect(
       NodePolicy.safeParse({

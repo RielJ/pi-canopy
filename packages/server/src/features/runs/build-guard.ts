@@ -17,7 +17,7 @@ import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkBuildCommand } from "@/features/build/push-guard";
+import { checkBuildCommand } from "@pi-canopy/shared/git/push-guard";
 import { git } from "@/features/threads/repo";
 import { findHeavyCommand, type HeavyCommandPattern } from "@/features/checks/heavy-command";
 

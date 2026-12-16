@@ -74,6 +74,17 @@ export const NodePolicy = z.object({
       }),
     )
     .default([]),
+  /**
+   * Git rules for a build node (`@pi-canopy/shared/git/push-guard`): pushes are refused, and so
+   * is leaving `nodeBranch` or moving `baseBranch`; remote and worktree changes ask. Unset: no git
+   * rules beyond `commands`.
+   */
+  git: z
+    .object({
+      baseBranch: z.string().min(1).optional(),
+      nodeBranch: z.string().min(1).optional(),
+    })
+    .optional(),
   /** Turns per run before the host aborts it. */
   maxTurns: z.int().positive().default(30),
   /**
