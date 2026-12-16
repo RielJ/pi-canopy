@@ -108,6 +108,12 @@ import {
   type EngineMockOptions,
   type EngineMockState,
 } from "./engine-mock";
+import {
+  backgroundRunsHandlers,
+  backgroundRunsMockState,
+  type BackgroundRunsMockOptions,
+  type BackgroundRunsMockState,
+} from "./background-runs-mock";
 
 /** Same shape the auth feature reads from better-auth `get-session` and `one-time-token/verify`. */
 export interface MockSession {
@@ -116,7 +122,12 @@ export interface MockSession {
 }
 
 export interface MockApiOptions
-  extends ImproveMockOptions, ProjectsMockOptions, TerminalMockOptions, EngineMockOptions {
+  extends
+    ImproveMockOptions,
+    ProjectsMockOptions,
+    TerminalMockOptions,
+    EngineMockOptions,
+    BackgroundRunsMockOptions {
   /** The owner's sessions for `GET /api/auth/list-sessions`. Default: this Mac and an iPhone. */
   deviceSessions?: MockDeviceSession[];
   /**
@@ -259,6 +270,7 @@ export interface MockApi {
     TasksMockState &
     TerminalMockState &
     EngineMockState &
+    BackgroundRunsMockState &
     DeviceSessionsMockState & {
       signedIn: boolean;
       tailscaleSignIn: NonNullable<MockApiOptions["tailscaleSignIn"]>;
@@ -403,6 +415,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...tasksMockState(options),
     ...terminalMockState(options),
     ...engineMockState(options),
+    ...backgroundRunsMockState(options),
   };
   seedTerminalViews(state, state.threadViews);
   if (options.managedInstalls === true) addManagedFixtures(state.settings);
@@ -1079,6 +1092,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...deviceSessionsHandlers({ state, signedIn: () => state.signedIn, wait }),
     ...pairLinkHandlers({ state: state.pairLink, wait }),
     ...engineHandlers({ state, wait }),
+    ...backgroundRunsHandlers({ state, wait }),
     ...terminalHandlers({
       state,
       views: state.threadViews,

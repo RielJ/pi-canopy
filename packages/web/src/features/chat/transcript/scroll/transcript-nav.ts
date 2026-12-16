@@ -19,6 +19,8 @@ export type NavState = {
   readonly bottomRow: number;
   /** Where the header's status chip jumps to; written by the transcript. */
   readonly jumps: JumpTargets;
+  /** The row of the call that started each background run, by run id; written by the transcript. */
+  readonly runRows: ReadonlyMap<string, number>;
 };
 
 /** A heading to show once its row is on screen: the `index`th heading in row `key`. */
@@ -65,6 +67,7 @@ export function createTranscriptNav(): TranscriptNav {
     atBottom: true,
     bottomRow: 0,
     jumps: NO_JUMP_TARGETS,
+    runRows: new Map(),
   }));
   const handle: { current: VirtuosoHandle | null } = { current: null };
   let scroller: Scroller = null;

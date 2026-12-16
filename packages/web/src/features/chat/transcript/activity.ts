@@ -16,6 +16,7 @@ import { isNodeMessageTool } from "../node-messages/node-message";
 import { outsideReadRequest } from "../outside-read/outside-read";
 import type { ToolCallPart, ToolResultMessage, TranscriptRow } from "./transcript-model";
 import type { RailEnds } from "./step";
+import { startedRun } from "./run-anchors";
 
 /**
  * How a row sits on its turn's rail. `steps`: every part is a step on the rail. `answer`: the
@@ -81,7 +82,7 @@ function toolCalls(row: AssistantRowItem): ToolCallPart[] {
  * True for a reply that only calls tools: no text, no plan call (its plan card stays visible), no
  * `ask_user` call (its question stays visible), no `ask`/`send`/`reply` (C5b: its message line
  * stays visible), no outside-read request (its approval card stays
- * visible), no failed or stopped request (its error line stays visible) and no fork card under it.
+ * visible), no call that started a background run (its run card stays visible), no failed or stopped request (its error line stays visible) and no fork card under it.
  */
 export function isActivityRow(row: TranscriptRow, hasCard: (key: string) => boolean): boolean {
   if (row.kind !== "assistant" || hasCard(row.key)) return false;
@@ -99,6 +100,8 @@ export function isActivityRow(row: TranscriptRow, hasCard: (key: string) => bool
         return false;
       }
       if (outsideReadRequest(row.results.get(part.id)) !== undefined) return false;
+      // A background run's card stays visible.
+      if (startedRun(row.results.get(part.id)) !== undefined) return false;
       calls += 1;
     }
   }

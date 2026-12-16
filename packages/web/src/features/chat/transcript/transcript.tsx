@@ -19,6 +19,8 @@ import { useTranscriptNav, withRowIndexes, type TranscriptNav } from "./scroll/t
 import { useWindowFollow } from "./scroll/window-follow";
 import { useScroller, type Scroller } from "./scroll/scroller";
 import { usePlanAnchor } from "./scroll/plan-anchor";
+import { useRunAnchors } from "./run-anchors";
+import { RunsProvider } from "@/features/background-runs/runs-context";
 import { PendingPlans, PlansProvider } from "@/features/plans/plans-context";
 import { AskUserContext, openQuestionId, questionAnswers } from "../ask-user/ask-user";
 import { OutsideReadContext } from "../outside-read/outside-read-card";
@@ -433,6 +435,18 @@ export function Transcript({
   useEffect(() => {
     nav?.store.setState({ jumps: jumpTargets(rows, questions.open) });
   }, [nav, rows, questions.open]);
+  // Each background run draws its card at the call that started it; the status line above the
+  // composer scrolls to that row.
+  const anchors = useRunAnchors(rows);
+  const callOfRun = useMemo(
+    () => new Map([...anchors].map(([run, anchor]) => [run, anchor.toolCallId])),
+    [anchors],
+  );
+  useEffect(() => {
+    nav?.store.setState({
+      runRows: new Map([...anchors].map(([run, anchor]) => [run, anchor.row])),
+    });
+  }, [nav, anchors]);
   // Outside-read request cards and their decisions (`Allowed reading <dir>.` after the call).
   const outsideReads = useMemo(
     () => ({ threadId: sync.id, decisions: outsideReadDecisions(rows) }),
@@ -476,31 +490,33 @@ export function Transcript({
       <AskUserContext value={questions}>
         <OutsideReadContext value={outsideReads}>
           <PlansProvider plans={plans}>
-            {error === undefined ? null : (
-              <p
-                role="alert"
-                className="mx-auto w-full max-w-3xl px-4 py-2 text-sm text-destructive"
-              >
-                {error}
-              </p>
-            )}
-            <div ref={list}>
-              {scroller === undefined ? null : (
-                <Virtuoso
-                  // A new scroller (crossing lg) remounts the list, which opens at the latest row.
-                  key={scroller === null ? "window" : "card"}
-                  ref={attach}
-                  {...scrollProps(scroller)}
-                  data={items}
-                  context={context}
-                  components={COMPONENTS}
-                  computeItemKey={itemKey}
-                  itemContent={renderItem}
-                  initialTopMostItemIndex={{ index: "LAST", align: "end" }}
-                  increaseViewportBy={{ top: 600, bottom: 600 }}
-                />
+            <RunsProvider threadId={sync.id} callOfRun={callOfRun}>
+              {error === undefined ? null : (
+                <p
+                  role="alert"
+                  className="mx-auto w-full max-w-3xl px-4 py-2 text-sm text-destructive"
+                >
+                  {error}
+                </p>
               )}
-            </div>
+              <div ref={list}>
+                {scroller === undefined ? null : (
+                  <Virtuoso
+                    // A new scroller (crossing lg) remounts the list, which opens at the latest row.
+                    key={scroller === null ? "window" : "card"}
+                    ref={attach}
+                    {...scrollProps(scroller)}
+                    data={items}
+                    context={context}
+                    components={COMPONENTS}
+                    computeItemKey={itemKey}
+                    itemContent={renderItem}
+                    initialTopMostItemIndex={{ index: "LAST", align: "end" }}
+                    increaseViewportBy={{ top: 600, bottom: 600 }}
+                  />
+                )}
+              </div>
+            </RunsProvider>
           </PlansProvider>
         </OutsideReadContext>
       </AskUserContext>

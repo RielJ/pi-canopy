@@ -290,7 +290,7 @@ function ChatBody({
               above={
                 <>
                   {decisions.hint}
-                  <StatusLine store={sync.store} queued={queued !== undefined} />
+                  <StatusLine store={sync.store} threadId={sync.id} queued={queued !== undefined} />
                   <JumpBar />
                 </>
               }

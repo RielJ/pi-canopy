@@ -27,6 +27,7 @@ import type { SynthesisBranch, SynthesisOutcome } from "./synthesis";
 import { formatDuration, thinkingParts } from "./thinking";
 import { ToolBlock, type StreamedCall } from "../content/tool-block";
 import { PlanAtToolCall } from "@/features/plans/plans-context";
+import { RunAtToolCall } from "@/features/background-runs/runs-context";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { FILE_TASK_TOOL_NAME } from "@pi-canopy/shared/tasks/task-tools";
 import { FiledTaskCard, filedTaskResult } from "@/features/tasks/filed-task-card";
@@ -242,7 +243,10 @@ export function AssistantParts({
             />
           </Fragment>
         ) : (
-          <ToolBlock key={part.id} call={part} result={results.get(part.id)} streamed={streamed} />
+          <Fragment key={part.id}>
+            <ToolBlock call={part} result={results.get(part.id)} streamed={streamed} />
+            <RunAtToolCall toolCallId={part.id} frame={(card) => asCard(card, `${part.id}-run`)} />
+          </Fragment>
         );
       }
       default: {
