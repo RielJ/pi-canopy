@@ -1,8 +1,6 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
 import { createThreadSync } from "@/features/sync/thread-store";
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
-import { threadView } from "@/mocks/thread-fixtures";
+import { snapshotMessage, threadView } from "@/mocks/thread-fixtures";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,7 +13,7 @@ import { BuildButton, ForkCountChip, openBranchCount } from "../composer-toolbar
 describe("openBranchCount", () => {
   it("counts the unsettled branches of open groups only", () => {
     const open = forkGroup({
-      anchorEntryId: "1",
+      anchorKey: "a1",
       id: "g1",
       state: "open",
       branches: [
@@ -25,7 +23,7 @@ describe("openBranchCount", () => {
       ],
     });
     const cancelled = forkGroup({
-      anchorEntryId: "1",
+      anchorKey: "a1",
       id: "g2",
       state: "cancelled",
       branches: [forkBranch("b4")],
@@ -90,11 +88,10 @@ describe("BuildButton", () => {
   });
 });
 
-// CP3a-2: retype to contract rows
-describe.skip("composer toolbar on a queued build (W7.2)", () => {
+describe("composer toolbar on a queued build (W7.2)", () => {
   function renderComposer(queued: boolean) {
     const sync = createThreadSync("t1");
-    sync.applyValue(threadView({ entries: [] }));
+    sync.applySnapshot(snapshotMessage("t1", threadView({ entries: [] })));
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ChatDropzone

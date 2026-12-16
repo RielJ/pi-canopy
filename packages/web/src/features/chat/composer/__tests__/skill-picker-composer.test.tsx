@@ -1,9 +1,7 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
 import { createThreadSync } from "@/features/sync/thread-store";
 import { createMockApi } from "@/mocks/handlers";
 import { createSettingsMockState } from "@/mocks/settings-mock";
-import { threadView, userEntry } from "@/mocks/thread-fixtures";
+import { snapshotMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -34,7 +32,7 @@ function renderComposer() {
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
   const sync = createThreadSync("t1");
-  sync.applyValue(threadView({ entries: [userEntry(1, "question")] }));
+  sync.applySnapshot(snapshotMessage("t1", threadView({ entries: [userEntry(1, "question")] })));
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ChatDropzone
@@ -56,8 +54,7 @@ function optionNames() {
     .map((option) => option.querySelector(".font-mono")?.textContent);
 }
 
-// CP3a-2: retype to contract rows
-describe.skip("the / skill picker (FR-S6, AC-S2)", () => {
+describe("the / skill picker (FR-S6, AC-S2)", () => {
   it("lists only the project's enabled skills, and typing filters them", async () => {
     const user = userEvent.setup();
     const { textbox } = renderComposer();

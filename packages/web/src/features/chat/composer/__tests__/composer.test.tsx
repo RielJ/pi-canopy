@@ -1,8 +1,7 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
 import { createThreadSync } from "@/features/sync/thread-store";
 import { createMockApi } from "@/mocks/handlers";
-import { assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import { idleComposer, liveRow, textPart } from "@/mocks/row-builder";
+import { snapshotMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -23,16 +22,24 @@ vi.mock("react-textarea-autosize", () => ({
   },
 }));
 
-// CP3a-2: retype to contract rows
-describe.skip("ChatDropzone", () => {
-  it("does not re-render the composer when a token streams in", async () => {
-    const sync = createThreadSync("t1");
-    sync.applyValue(
+/** A thread with one question and a run in flight (`running` composer, a live row). */
+function runningThread(id: string, live = liveRow({ seq: 2, parts: [] })) {
+  const sync = createThreadSync(id);
+  sync.applySnapshot(
+    snapshotMessage(
+      id,
       threadView({
-        entries: [userEntry(1, "question")],
-        docs: { "pi.live": { run: { taskId: "task-1", inputs: [], turns: 1 } } },
+        entries: [userEntry(1, "question"), live],
+        composer: idleComposer({ running: true }),
       }),
-    );
+    ),
+  );
+  return sync;
+}
+
+describe("ChatDropzone", () => {
+  it("does not re-render the composer when a token streams in", async () => {
+    const sync = runningThread("t1", liveRow({ seq: 2, parts: [textPart("Stre")] }));
     render(
       <VirtuosoMockContext.Provider value={{ viewportHeight: 4000, itemHeight: 100 }}>
         <QueryClientProvider client={new QueryClient()}>
@@ -43,42 +50,28 @@ describe.skip("ChatDropzone", () => {
       </VirtuosoMockContext.Provider>,
     );
     await screen.findByText("question");
-    const partial = assistantMessage({ content: [{ type: "text", text: "Stre" }] });
-    act(() =>
-      sync.applyOps([["s", ["docs", "pi.live", "generation"], { attempt: 0, message: partial }]]),
-    );
     await screen.findByText("Stre");
 
     textareaRenders.count = 0;
-    for (const token of ["am", "ing"]) {
+    for (const append of ["am", "ing"]) {
       act(() =>
-        sync.applyOps([
-          ["a", ["docs", "pi.live", "generation", "message", "content", 0, "text"], token],
-        ]),
+        sync.applyStream({ type: "thread.stream", id: "t1", key: "live", part: 0, append }),
       );
     }
     expect(await screen.findByText("Streaming")).toBeInTheDocument();
     expect(textareaRenders.count).toBe(0);
 
     // The run ending is the one store change the composer does follow (Stop goes away).
-    act(() =>
-      sync.applyOps([
-        ["d", ["docs", "pi.live", "run"]],
-        ["d", ["docs", "pi.live", "generation"]],
-      ]),
-    );
+    act(() => {
+      sync.applyRows({ type: "thread.rows", id: "t1", upsert: [], remove: ["live"] });
+      sync.applyComposer({ type: "thread.composer", id: "t1", composer: idleComposer() });
+    });
     expect(screen.queryByRole("button", { name: "Stop the run (Esc)" })).not.toBeInTheDocument();
     expect(textareaRenders.count).toBe(1);
   });
 
   it("swaps Send for Stop while a run streams, and brings Send back for a follow-up", async () => {
-    const sync = createThreadSync("t1");
-    sync.applyValue(
-      threadView({
-        entries: [userEntry(1, "question")],
-        docs: { "pi.live": { run: { taskId: "task-1", inputs: [], turns: 1 } } },
-      }),
-    );
+    const sync = runningThread("t1");
     render(
       <VirtuosoMockContext.Provider value={{ viewportHeight: 4000, itemHeight: 100 }}>
         <QueryClientProvider client={new QueryClient()}>
@@ -98,19 +91,13 @@ describe.skip("ChatDropzone", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Stop the run (Esc)" })).toBeInTheDocument();
 
-    act(() => sync.applyOps([["d", ["docs", "pi.live", "run"]]]));
+    act(() => sync.applyComposer({ type: "thread.composer", id: "t1", composer: idleComposer() }));
     expect(screen.queryByRole("button", { name: "Stop the run (Esc)" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
   });
 
   it("sends and stops through its source, not the thread API", async () => {
-    const sync = createThreadSync("terminal:tab-1");
-    sync.applyValue(
-      threadView({
-        entries: [userEntry(1, "question")],
-        docs: { "pi.live": { run: { taskId: "task-1", inputs: [], turns: 1 } } },
-      }),
-    );
+    const sync = runningThread("terminal:tab-1");
     const source: ChatSource = {
       id: "terminal:tab-1",
       send: vi.fn<ChatSource["send"]>(async () => ({})),
@@ -145,11 +132,14 @@ function renderComposer({ running, latency = 0 }: { running: boolean; latency?: 
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
   const sync = createThreadSync("t1");
-  sync.applyValue(
-    threadView({
-      entries: [userEntry(1, "question")],
-      docs: running ? { "pi.live": { run: { taskId: "task-1", inputs: [], turns: 1 } } } : {},
-    }),
+  sync.applySnapshot(
+    snapshotMessage(
+      "t1",
+      threadView({
+        entries: [userEntry(1, "question")],
+        composer: idleComposer({ running }),
+      }),
+    ),
   );
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -165,8 +155,7 @@ function renderComposer({ running, latency = 0 }: { running: boolean; latency?: 
   return { mock, sync, textbox: screen.getByRole("textbox", { name: "Message text" }) };
 }
 
-// CP3a-2: retype to contract rows
-describe.skip("Composer while a run is active (FR-22a)", () => {
+describe("Composer while a run is active (FR-22a)", () => {
   it("offers Interrupt / Queue / Steer with Steer selected, and Enter steers", async () => {
     const user = userEvent.setup();
     const { mock, textbox } = renderComposer({ running: true });
@@ -243,8 +232,7 @@ describe.skip("Composer while a run is active (FR-22a)", () => {
   });
 });
 
-// CP3a-2: retype to contract rows
-describe.skip("Composer while a send is on the wire", () => {
+describe("Composer while a send is on the wire", () => {
   it("clears what was sent and keeps what was typed since", async () => {
     const user = userEvent.setup();
     const { mock, textbox } = renderComposer({ running: false, latency: 400 });
