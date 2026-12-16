@@ -1,10 +1,10 @@
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "./chat-list-item";
 import { NEXT_GROUPS, type NextRow } from "@pi-canopy/shared/contract/sync/next-rows";
 import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import type { NextRowsMessage } from "@pi-canopy/shared/contract/sync/sync";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { isArchivedInTree, withArchivedAncestor } from "./archive-tree";
-import { chatRowOf } from "./chat-row";
+import { chatRowOf } from "./thread-fixtures";
 
 /** Rows in display order: `NEXT_GROUPS` order, oldest first by `lastActivityAt` within a group. */
 function sortNextRows(rows: readonly NextRow[]): NextRow[] {

@@ -3,7 +3,7 @@ import type { ListBranchesResponse } from "@pi-canopy/shared/contract/projects/p
 import type { SendMessageRequest } from "@pi-canopy/shared/contract/threads/message-requests";
 import type { ModelsView } from "@pi-canopy/shared/contract/settings/models";
 import type { PatchThreadRequest } from "@pi-canopy/shared/contract/threads/thread-requests";
-import type { ChatListItem, PlanView, RootSummary } from "@pi-canopy/shared/api/views";
+import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
 import type { NextRow } from "@pi-canopy/shared/contract/sync/next-rows";
 import {
   ClientMessageSchema,
@@ -13,10 +13,10 @@ import {
   type TreePatchMessage,
   type TreesPatchMessage,
 } from "@pi-canopy/shared/contract/sync/sync";
+import type { RunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
 import {
   defaultRunSettingsView,
   ThinkingLevelSchema,
-  type RunSettingsView,
 } from "@pi-canopy/shared/threads/run-settings";
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
@@ -42,7 +42,8 @@ import { interruptMockRun } from "./live-mock";
 import { previewsHandlers } from "./previews-mock";
 import { threadStatsHandlers } from "./thread-stats-mock";
 import { diffHandlers } from "./diff-mock";
-import { chatRowOf } from "./chat-row";
+import type { ChatListItem } from "./chat-list-item";
+import type { RootSummary } from "./root-summary";
 import { mockContractRoute, mockError } from "./mock-route";
 import { plansHandlers } from "./plans-mock";
 import { approvalHandlers, withApprovals, type ApprovalCall } from "./approval-mock";
@@ -87,6 +88,7 @@ import {
 import {
   BUILD_QUEUED_KEY,
   buildQueuedRows,
+  chatRowOf,
   composerOf,
   snapshotMessage,
   threadHeader,
@@ -1251,13 +1253,7 @@ function patchThread(thread: ChatListItem, patch: PatchThreadRequest): ChatListI
   // `undefined` keeps the thread's value; `null` clears the override.
   const settings: RunSettingsView = {
     model: c.model === undefined ? t.model : c.model,
-    // The contract's level is a harness-named string; the mock's view still holds the old enum.
-    thinkingLevel:
-      c.thinkingLevel === undefined
-        ? t.thinkingLevel
-        : c.thinkingLevel === null
-          ? null
-          : (ThinkingLevelSchema.safeParse(c.thinkingLevel).data ?? t.thinkingLevel),
+    thinkingLevel: c.thinkingLevel === undefined ? t.thinkingLevel : c.thinkingLevel,
     needsYouMode:
       c.needsYouMode === undefined ? t.needsYouMode : (c.needsYouMode ?? d.needsYouMode),
     buildExecution:

@@ -4,7 +4,7 @@ import { SyncProvider } from "@/features/sync/sync-provider";
 import { createMockApi, MOCK_MODELS } from "@/mocks/handlers";
 import { threadView } from "@/mocks/thread-fixtures";
 import type { ModelsView } from "@pi-canopy/shared/contract/settings/models";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@/mocks/chat-list-item";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

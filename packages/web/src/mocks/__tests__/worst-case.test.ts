@@ -1,5 +1,8 @@
-import { ChatListItemSchema, RootSummarySchema } from "@pi-canopy/shared/api/views";
+import { ThreadHeaderSchema } from "@pi-canopy/shared/contract/threads/thread-header";
+import { TreeSummarySchema } from "@pi-canopy/shared/contract/tree/tree";
 import { describe, expect, it } from "vitest";
+import { threadHeader } from "../thread-fixtures";
+import { treeSummaryOf } from "../tree-summary";
 import { WORST_CASE_ROOT_ID, worstCase } from "../worst-case";
 
 describe("worstCase", () => {
@@ -13,8 +16,10 @@ describe("worstCase", () => {
   });
 
   it("matches the contract schemas", () => {
-    expect(() => RootSummarySchema.parse(data.root)).not.toThrow();
-    for (const thread of data.threads) expect(() => ChatListItemSchema.parse(thread)).not.toThrow();
+    expect(() => TreeSummarySchema.parse(treeSummaryOf(data.root))).not.toThrow();
+    for (const thread of data.threads) {
+      expect(() => ThreadHeaderSchema.parse(threadHeader(thread.id, thread))).not.toThrow();
+    }
   });
 
   it("points dependsOn at branches in the group, and summaries at Done ones", () => {

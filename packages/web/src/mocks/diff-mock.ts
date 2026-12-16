@@ -1,4 +1,4 @@
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "./chat-list-item";
 import { mockContractRoute, mockError } from "./mock-route";
 
 /** A small patch with every kind of change, so the Files tab shows a full tree in the mock app. */

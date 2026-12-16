@@ -1,5 +1,5 @@
 import type { SendMessageRequest } from "@pi-canopy/shared/contract/threads/message-requests";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "./chat-list-item";
 
 /** What a run replays of a send. */
 export type QueuedSend = Pick<SendMessageRequest, "text" | "images">;

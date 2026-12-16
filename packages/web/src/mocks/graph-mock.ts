@@ -1,4 +1,4 @@
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "./chat-list-item";
 import type { TreePatchMessage } from "@pi-canopy/shared/contract/sync/sync";
 import type { TreeEdge, TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { shortIds } from "@pi-canopy/shared/threads/short-id";

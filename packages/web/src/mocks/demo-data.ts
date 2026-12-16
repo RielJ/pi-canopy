@@ -1,4 +1,6 @@
-import type { ChatListItem, PlanView, RootSummary } from "@pi-canopy/shared/api/views";
+import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
+import type { ChatListItem } from "./chat-list-item";
+import type { RootSummary } from "./root-summary";
 import type { JsonObject } from "@pi-canopy/shared/contract/json";
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import type { Task } from "@pi-canopy/shared/contract/tasks/task";

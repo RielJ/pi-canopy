@@ -1,4 +1,6 @@
-import type { ChatListItem, CompletionView, RootSummary } from "@pi-canopy/shared/api/views";
+import type { CompletionView } from "@pi-canopy/shared/contract/cards/fork-group";
+import type { ChatListItem } from "./chat-list-item";
+import type { RootSummary } from "./root-summary";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import {
   THREAD_STATUS_PRECEDENCE,

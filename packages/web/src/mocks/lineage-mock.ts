@@ -1,5 +1,5 @@
 import { type PullSummaryRequest } from "@pi-canopy/shared/contract/threads/thread-requests";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "./chat-list-item";
 import type { TreePatchMessage } from "@pi-canopy/shared/contract/sync/sync";
 import { formatDependsOnError, validateDependsOn } from "@pi-canopy/shared/threads/dependencies";
 import { graphEdge, graphPatch } from "./graph-mock";

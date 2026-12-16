@@ -1,7 +1,7 @@
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "./chat-list-item";
 import { MAX_TAGS_PER_THREAD } from "@pi-canopy/shared/threads/tags";
-import { chatRowOf } from "./chat-row";
 import { mockContractRoute, mockError } from "./mock-route";
+import { chatRowOf } from "./thread-fixtures";
 
 /** One valid `POST /api/threads/:id/tags/{accept,dismiss}`. */
 export interface TagAction {

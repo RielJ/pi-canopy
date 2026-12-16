@@ -4,7 +4,7 @@
  * the run starts, and Cancel removes it.
  */
 import { type ThreadView, threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@/mocks/chat-list-item";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

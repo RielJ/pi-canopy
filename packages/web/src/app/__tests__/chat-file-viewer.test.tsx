@@ -6,7 +6,8 @@
  */
 import { textPart } from "@/mocks/row-builder";
 import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@/mocks/chat-list-item";
+import type { RootSummary } from "@/mocks/root-summary";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

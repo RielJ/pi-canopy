@@ -1,4 +1,5 @@
-import type { ArchivedAncestor, ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ArchivedAncestor } from "@pi-canopy/shared/contract/threads/thread-summary";
+import type { ChatListItem } from "./chat-list-item";
 
 type TreeThread = Pick<ChatListItem, "id" | "title" | "parentId" | "archived">;
 

@@ -1,5 +1,6 @@
 import type { StartProjectImproveRequest } from "@pi-canopy/shared/contract/grow/grow";
-import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "./chat-list-item";
+import type { RootSummary } from "./root-summary";
 import {
   defaultRunSettingsView,
   ThinkingLevelSchema,

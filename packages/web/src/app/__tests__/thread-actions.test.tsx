@@ -2,7 +2,7 @@ import { Toaster } from "@/components/ui/sonner";
 import type { MockForkGroup } from "@/mocks/fork-mock";
 import { textPart } from "@/mocks/row-builder";
 import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@/mocks/chat-list-item";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

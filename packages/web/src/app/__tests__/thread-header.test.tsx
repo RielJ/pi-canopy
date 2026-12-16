@@ -5,7 +5,8 @@
  */
 import { graphNode, graphPatch } from "@/mocks/graph-mock";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@/mocks/chat-list-item";
+import type { RootSummary } from "@/mocks/root-summary";
 import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { ServerMessage } from "@pi-canopy/shared/contract/sync/sync";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";

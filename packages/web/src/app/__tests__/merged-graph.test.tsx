@@ -1,4 +1,5 @@
-import type { FeatureRootView, RootSummary } from "@pi-canopy/shared/api/views";
+import type { FeatureView } from "@pi-canopy/shared/contract/grow/grow";
+import type { RootSummary } from "@/mocks/root-summary";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
@@ -40,7 +41,7 @@ afterEach(() => {
 
 const NOW = Date.now();
 
-function featureRoot(id: string, title: string, feature: Partial<FeatureRootView>): RootSummary {
+function featureRoot(id: string, title: string, feature: Partial<FeatureView>): RootSummary {
   return {
     id,
     title,

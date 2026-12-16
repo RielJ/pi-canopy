@@ -1,4 +1,5 @@
-import type { ChatListItem, SplitView } from "@pi-canopy/shared/api/views";
+import type { SplitView } from "@pi-canopy/shared/contract/cards/fork-group";
+import type { ChatListItem } from "./chat-list-item";
 import {
   ForkGroupViewSchema,
   type ForkGroupView,

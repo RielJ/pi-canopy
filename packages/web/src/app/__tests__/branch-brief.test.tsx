@@ -1,5 +1,5 @@
 import { threadView } from "@/mocks/thread-fixtures";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@/mocks/chat-list-item";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { screen, waitFor, within } from "@testing-library/react";
 import type { SetupServer } from "msw/node";

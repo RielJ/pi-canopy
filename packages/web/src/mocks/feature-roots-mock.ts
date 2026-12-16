@@ -1,4 +1,6 @@
-import type { ChatListItem, FeatureRootView, RootSummary } from "@pi-canopy/shared/api/views";
+import type { FeatureView } from "@pi-canopy/shared/contract/grow/grow";
+import type { ChatListItem } from "./chat-list-item";
+import type { RootSummary } from "./root-summary";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { type AnyHandler } from "msw";
 import { mockContractRoute, mockError } from "./mock-route";
@@ -59,11 +61,11 @@ function featureThread(
 }
 
 /** Every mock feature's nodes are completed, so Merge into base shows. */
-const ALL_DONE = { done: 2, total: 2, needsYou: 0 } as const satisfies FeatureRootView["progress"];
+const ALL_DONE = { done: 2, total: 2, needsYou: 0 } as const satisfies FeatureView["progress"];
 
 /** Adds the three feature roots, their HEADs and the conflicted node to `state`. */
 export function seedFeatureRoots(state: MockData, now: number): void {
-  const roots: [string, string, FeatureRootView][] = [
+  const roots: [string, string, FeatureView][] = [
     [
       MOCK_FEATURE_ROOT_IDS.ready,
       "Token counts in the graph tooltip",
@@ -179,7 +181,7 @@ export function featureRootsHandlers({
     seedFeatureRoots(state, Date.now());
   }
   const refused = new Set<string>();
-  const setFeature = (root: RootSummary, feature: FeatureRootView) => {
+  const setFeature = (root: RootSummary, feature: FeatureView) => {
     state.roots = state.roots.map((r) => (r.id === root.id ? { ...r, feature } : r));
     onChanged(root.id);
   };

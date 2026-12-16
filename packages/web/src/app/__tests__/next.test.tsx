@@ -1,4 +1,5 @@
-import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@/mocks/chat-list-item";
+import type { RootSummary } from "@/mocks/root-summary";
 import type { NextRow } from "@pi-canopy/shared/contract/sync/next-rows";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { screen, waitFor, within } from "@testing-library/react";

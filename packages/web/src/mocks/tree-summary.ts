@@ -1,10 +1,10 @@
-import type { RootSummary } from "@pi-canopy/shared/api/views";
 import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import type { RootSummary } from "./root-summary";
 import { allCapabilities } from "./thread-fixtures";
 
 /**
- * The contract's `TreeSummary` of a mock root: the fixtures still hold `RootSummary`s, which carry
- * the same fields except the harness block (`archived` moved into `tree`) and `statusCounts`.
+ * The contract's `TreeSummary` of a mock root: the fixtures hold `RootSummary`s, which carry the
+ * same fields except the harness block (`archived` moved into `tree`) and add `statusCounts`.
  */
 export function treeSummaryOf(root: RootSummary): TreeSummary {
   return {

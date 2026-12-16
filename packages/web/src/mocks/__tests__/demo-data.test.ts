@@ -1,4 +1,4 @@
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "../chat-list-item";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEMO_DRIVER_ID,

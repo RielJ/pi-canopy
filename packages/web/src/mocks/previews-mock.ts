@@ -1,4 +1,4 @@
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "./chat-list-item";
 import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/contract/previews/preview";
 import { mockContractRoute, mockError, type MockErrorResponse } from "./mock-route";
 

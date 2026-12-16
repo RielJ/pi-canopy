@@ -2,7 +2,7 @@ import { mockContractRoute } from "@/mocks/mock-route";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
 import { toolCall } from "@/mocks/row-builder";
 import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@/mocks/chat-list-item";
 import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
 import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/contract/previews/preview";
 import type { Task } from "@pi-canopy/shared/contract/tasks/task";

@@ -1,7 +1,7 @@
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type { DecisionCard } from "@pi-canopy/shared/contract/cards/cards";
 import type { Capabilities } from "@pi-canopy/shared/contract/harness";
 import type { ThreadSnapshotMessage } from "@pi-canopy/shared/contract/sync/sync";
+import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import type { ThreadHeader } from "@pi-canopy/shared/contract/threads/thread-header";
 import type { ComposerState } from "@pi-canopy/shared/contract/transcript/composer";
 import type { ToolOutputTail } from "@pi-canopy/shared/contract/transcript/transcript-parts";
@@ -9,6 +9,7 @@ import type {
   QueuedRow,
   TranscriptRow,
 } from "@pi-canopy/shared/contract/transcript/transcript-rows";
+import type { ChatListItem } from "./chat-list-item";
 import { assistantRow, idleComposer, MOCK_EPOCH, queuedRow, userRow } from "./row-builder";
 
 /**
@@ -78,6 +79,28 @@ export function allCapabilities(): Capabilities {
     settingsPanel: on,
     toolApprovals: on,
     nativeAsks: on,
+  };
+}
+
+/** The contract's `ChatRow` of a mock thread: it fills `harness` (`pi`), the short id and tags. */
+export function chatRowOf(thread: ChatListItem): ChatRow {
+  return {
+    id: thread.id,
+    shortId: thread.shortId ?? thread.id,
+    rootId: thread.rootId,
+    parentId: thread.parentId,
+    kind: thread.kind,
+    title: thread.title,
+    mode: thread.mode,
+    lifecycle: thread.lifecycle,
+    status: thread.status,
+    archived: thread.archived,
+    lastActivityAt: thread.lastActivityAt,
+    tags: thread.tags ?? [],
+    harness: "pi",
+    messageCount: thread.messageCount,
+    ...(thread.archivedAncestor === undefined ? {} : { archivedAncestor: thread.archivedAncestor }),
+    ...(thread.closed === undefined ? {} : { closed: thread.closed }),
   };
 }
 

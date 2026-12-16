@@ -1,4 +1,5 @@
-import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "./chat-list-item";
+import type { RootSummary } from "./root-summary";
 import type { JsonObject } from "@pi-canopy/shared/contract/json";
 import type { AssistantPart } from "@pi-canopy/shared/contract/transcript/transcript-parts";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";

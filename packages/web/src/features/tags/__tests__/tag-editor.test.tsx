@@ -4,7 +4,7 @@ import { threadView } from "@/mocks/thread-fixtures";
 import { sampleData } from "@/mocks/fixtures";
 import { createMockApi } from "@/mocks/handlers";
 import { renderInProject, TEST_PROJECT_ID } from "@/test/project-router";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@/mocks/chat-list-item";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setupServer, type SetupServer } from "msw/node";

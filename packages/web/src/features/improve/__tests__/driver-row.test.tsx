@@ -2,11 +2,10 @@ import { improveThread } from "@/mocks/improve-mock";
 import { renderInProject, TEST_PROJECT_ID } from "@/test/project-router";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { chatRowOf } from "@/mocks/chat-row";
-import { composerOf, threadHeader } from "@/mocks/thread-fixtures";
+import { chatRowOf, composerOf, threadHeader } from "@/mocks/thread-fixtures";
 import { factsOf } from "@/features/chat/header/thread-facts";
 import { idleComposer } from "@/mocks/row-builder";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@/mocks/chat-list-item";
 import { DriverRow as Row } from "../driver-row";
 import { driverProgressText } from "../driver-trees";
 

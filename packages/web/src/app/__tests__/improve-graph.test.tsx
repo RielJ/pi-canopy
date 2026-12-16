@@ -1,6 +1,6 @@
 import { improveMockState, improveRootSummary, improveThread } from "@/mocks/improve-mock";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
-import type { RootSummary } from "@pi-canopy/shared/api/views";
+import type { RootSummary } from "@/mocks/root-summary";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
