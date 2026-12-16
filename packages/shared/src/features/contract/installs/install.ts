@@ -119,6 +119,7 @@ export type SkillPreviewItem = z.infer<typeof SkillPreviewItemSchema>;
 export const PreviewIdSchema = z.string().min(1);
 
 export const SkillPreviewSchema = z.object({
+  harness: z.literal("pi"),
   kind: z.literal("skill"),
   previewId: PreviewIdSchema,
   source: z.string(),
@@ -150,6 +151,7 @@ export const PackageProvidesSchema = z.object({
 export type PackageProvides = z.infer<typeof PackageProvidesSchema>;
 
 export const PackagePreviewSchema = z.object({
+  harness: z.literal("pi"),
   kind: z.literal("package"),
   previewId: PreviewIdSchema,
   /** FR-13: the pinned source that goes into pi's settings, e.g. `npm:pi-foo@1.2.3`. */
@@ -171,9 +173,12 @@ export const PackagePreviewSchema = z.object({
 });
 export type PackagePreview = z.infer<typeof PackagePreviewSchema>;
 
-export const InstallPreviewSchema = z.discriminatedUnion("kind", [
-  SkillPreviewSchema,
-  PackagePreviewSchema,
+/**
+ * A staged install. Installs are pi's (skills, and packages from pi's `pi-package` registry), so
+ * every preview names its harness; another harness adds a variant with its own kinds.
+ */
+export const InstallPreviewSchema = z.discriminatedUnion("harness", [
+  z.discriminatedUnion("kind", [SkillPreviewSchema, PackagePreviewSchema]),
 ]);
 export type InstallPreview = z.infer<typeof InstallPreviewSchema>;
 

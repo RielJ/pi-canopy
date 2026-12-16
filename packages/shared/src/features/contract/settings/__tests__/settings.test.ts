@@ -27,15 +27,38 @@ describe("ProjectSettingsViewSchema", () => {
 });
 
 describe("GlobalSettingsViewSchema", () => {
-  it("fills the defaults from an empty object", () => {
-    expect(GlobalSettingsViewSchema.parse({})).toMatchObject({
+  it("fills the defaults, skills and extensions included, from the pi variant alone", () => {
+    expect(GlobalSettingsViewSchema.parse({ harness: "pi" })).toEqual({
+      harness: "pi",
       buildCap: 2,
       defaultMode: "discuss",
+      skills: {},
+      extensions: {},
     });
   });
 
+  it("keeps skills and extensions in the pi variant, and rejects a settings object with none", () => {
+    const view = GlobalSettingsViewSchema.parse({
+      harness: "pi",
+      skills: { review: "auto" },
+      extensions: { ext: true },
+    });
+    expect(view).toMatchObject({ skills: { review: "auto" }, extensions: { ext: true } });
+    expect(GlobalSettingsViewSchema.safeParse({}).success).toBe(false);
+    expect(GlobalSettingsViewSchema.safeParse({ harness: "other" }).success).toBe(false);
+  });
+
+  it("rejects a skill mode that is not off, manual or auto", () => {
+    expect(
+      GlobalSettingsViewSchema.safeParse({ harness: "pi", skills: { review: "sometimes" } })
+        .success,
+    ).toBe(false);
+  });
+
   it("rejects a relative browse root", () => {
-    expect(GlobalSettingsViewSchema.safeParse({ browseRoots: ["src"] }).success).toBe(false);
+    expect(
+      GlobalSettingsViewSchema.safeParse({ harness: "pi", browseRoots: ["src"] }).success,
+    ).toBe(false);
   });
 });
 

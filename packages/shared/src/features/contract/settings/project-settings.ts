@@ -49,19 +49,29 @@ export const RunCommandSchema = z
   .max(32);
 export type RunCommand = z.infer<typeof RunCommandSchema>;
 
-/** Global settings. Parse an empty object to get the defaults. */
-export const GlobalSettingsViewSchema = z.object({
+/** The fields every harness shares in the global settings. */
+const GlobalSettingsBaseSchema = z.object({
   /** Builds a project runs at once when it sets no `buildLimit`. Not a cap across projects. */
   buildCap: z.int().min(1).default(DEFAULT_BUILD_CAP),
   /** Absent: the harness's own default model. */
   defaultModel: ModelRefSchema.optional(),
   /** Mode of a new root's HEAD when the request names none. */
   defaultMode: ThreadModeSchema.default("discuss"),
-  skills: SkillModesSchema.default({}),
-  extensions: SwitchesSchema.default({}),
   /** Folders the browser and autocomplete may list. Absent: the user's home directory. */
   browseRoots: z.array(AbsolutePathSchema).optional(),
 });
+
+/**
+ * Global settings. Skill modes and extension switches are pi's, so they sit in the `pi` variant,
+ * like a project's. The shared fields default; `harness` has no default, so name it.
+ */
+export const GlobalSettingsViewSchema = z.discriminatedUnion("harness", [
+  GlobalSettingsBaseSchema.extend({
+    harness: z.literal("pi"),
+    skills: SkillModesSchema.default({}),
+    extensions: SwitchesSchema.default({}),
+  }),
+]);
 export type GlobalSettingsView = z.infer<typeof GlobalSettingsViewSchema>;
 
 /** The fields every harness shares. Absent `defaultModel` and `defaultMode` inherit the global. */
