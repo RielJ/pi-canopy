@@ -114,7 +114,7 @@ describe("pair flow", () => {
     server = app.server;
     // The session cookie expired on the server after get-session answered.
     app.server.use(
-      http.get("/api/threads", () =>
+      http.get("/api/chats", () =>
         HttpResponse.json(
           { error: { code: "unauthorized", message: "Session expired." } },
           { status: 401 },
