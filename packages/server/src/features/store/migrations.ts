@@ -215,6 +215,35 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 8,
+    name: "usage",
+    up(db) {
+      // `usage`: the spend ledger, one row per model request of a pi node or Terminal tab, keyed by
+      // the session entry id of its assistant message so the live record and a backfill from the
+      // session file write the same row. Spend is tracked, never blocking (R7). `complete = 0`
+      // marks a turn whose spend is partly unmeasured (an extension's own model calls). `tools`
+      // is the JSON array of the tool names the request called, for the side panel's counts.
+      db.exec(`
+        CREATE TABLE usage (
+          owner_kind TEXT NOT NULL CHECK (owner_kind IN ('node', 'terminal')),
+          owner_id TEXT NOT NULL,
+          turn_id TEXT NOT NULL,
+          provider TEXT NOT NULL,
+          model TEXT NOT NULL,
+          input INTEGER NOT NULL,
+          output INTEGER NOT NULL,
+          cache_read INTEGER NOT NULL,
+          cache_write INTEGER NOT NULL,
+          cost REAL NOT NULL,
+          complete INTEGER NOT NULL CHECK (complete IN (0, 1)),
+          tools TEXT NOT NULL,
+          at INTEGER NOT NULL,
+          PRIMARY KEY (owner_kind, owner_id, turn_id)
+        ) STRICT, WITHOUT ROWID;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

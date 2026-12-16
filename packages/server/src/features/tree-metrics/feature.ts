@@ -24,6 +24,8 @@ import {
   type ThreadAccessOf,
   type ThreadSkillsOf,
 } from "./thread-stats";
+import { piThreadStats } from "./pi-thread-stats";
+import type { UsageSummary } from "@/features/engine/usage/usage-ledger";
 import type { SkillsFeature } from "@/features/skills/feature";
 import { harnessSpend } from "./tree-spend";
 import { aggregateTreeMetrics } from "./tree-metrics";
@@ -32,12 +34,15 @@ export function createTreeMetricsFeature({
   threads,
   skills,
   accessOf = async () => NO_ACCESS,
+  piUsage,
 }: {
   threads: Pick<ThreadsFeature, "projection">;
   /** Fills the stats' skills (SP-11); without it, every thread reports none. */
   skills?: Pick<SkillsFeature, "threadSkills">;
   /** Fills the stats' access (the runs feature); without it, every thread reports none. */
   accessOf?: ThreadAccessOf;
+  /** A pi node's spend (the pi-trees feature); undefined for any other id. */
+  piUsage?: (id: string) => { summary: UsageSummary } | undefined;
 }): ServerFeature {
   let spendWatch: SpendWatch | undefined;
   return {
@@ -81,7 +86,12 @@ export function createTreeMetricsFeature({
           r.success ? undefined : badRequest(r.error),
         ),
         async (c) => {
-          const thread = projection.thread(c.req.valid("param").id);
+          const id = c.req.valid("param").id;
+          const pi = piUsage?.(id);
+          if (pi !== undefined) {
+            return c.json(piThreadStats({ summary: pi.summary, limitsOf }) satisfies ThreadStats);
+          }
+          const thread = projection.thread(id);
           if (thread === undefined) {
             return apiErrorResponse({ status: 404, code: "not_found", message: "No such thread" });
           }

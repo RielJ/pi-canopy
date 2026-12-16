@@ -16,6 +16,7 @@ import { registerEngineStatusRoutes } from "@/features/engine/status/engine-stat
 import { openStore, type Store } from "@/features/store/open-store";
 import type { ServerFeature } from "@/app/feature";
 import { late } from "@/lib/late";
+import { sqliteUsageLedger, type UsageLedger } from "./usage/usage-ledger";
 
 export type EngineFeature = ServerFeature & {
   /** `canopy.sqlite`; available from this feature's `routes` hook on. */
@@ -25,6 +26,8 @@ export type EngineFeature = ServerFeature & {
   cards(): Cards;
   /** The extension deny-lists Settings edits; `session.open` sends them to hosts. */
   denyLists(): DenyListStore;
+  /** Spend per pi node and Terminal tab, tracked only (R7). */
+  usage(): UsageLedger;
   /** The started host manager; the first call reattaches to running hosts and picks the release. */
   hosts(): Promise<HostManager>;
 };
@@ -38,6 +41,7 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
   const router = late<SessionRouter>("session router");
   const cards = late<Cards>("cards");
   const denyLists = late<DenyListStore>("deny lists");
+  const usage = late<UsageLedger>("usage ledger");
   const manager = late<HostManager>("host manager");
   let started: Promise<HostManager> | undefined;
   const hosts = () => {
@@ -60,6 +64,7 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
     router: router.get,
     cards: cards.get,
     denyLists: denyLists.get,
+    usage: usage.get,
     hosts,
     async routes({ api, paths, log }) {
       store.set(
@@ -71,6 +76,7 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
       const sessions = new SessionRouter({ log });
       router.set(sessions);
       cards.set(new Cards({ store: store.get(), log }));
+      usage.set(sqliteUsageLedger({ store: store.get() }));
       registerCardRoutes({ api, cards: cards.get });
       denyLists.set(new DenyListStore({ store: store.get() }));
       registerEngineStatusRoutes({ api, hosts, denyLists: denyLists.get });

@@ -410,7 +410,12 @@ export function composeFeatures({
     featureMerge,
     // Tree workflow M1: read-only per-tree metrics from Storage. A thread's stats show what its
     // agent may run, which the runs feature knows (read per request, after `routes`).
-    createTreeMetricsFeature({ threads, skills, accessOf: (id) => runs.threadAccess(id) }),
+    createTreeMetricsFeature({
+      threads,
+      skills,
+      accessOf: (id) => runs.threadAccess(id),
+      piUsage: (id) => piTrees.nodeUsage(id),
+    }),
     // The driver wake's and the plans feature's send hooks wrap this feature's send route;
     // `wrapRuntime` and `integration` read the feature-merge service. Its build scheduler reads
     // the project build limits.

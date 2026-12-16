@@ -30,6 +30,8 @@ import { sqliteTreeStore } from "./tree-store-sqlite";
 import { TreeRows, type NodeRow, type TreeRow } from "./tree-rows";
 import { buildPiGraph, type PiGraph, piProjectOf } from "./views/pi-projection";
 import { prepareNodeFolder } from "./worktrees/node-worktree";
+import { backfillNodeUsage, nodeOwner } from "./nodes/node-usage";
+import type { UsageSummary } from "@/features/engine/usage/usage-ledger";
 import { PiNodeViews } from "./views/pi-thread-view";
 
 export type PiTreesFeature = ServerFeature & {
@@ -51,6 +53,8 @@ export type PiTreesFeature = ServerFeature & {
   subscribe(listener: () => void): () => void;
   /** Pi nodes' approval and ask cards, or undefined before the routes are built. */
   cardsReady(): NodeCards | undefined;
+  /** A pi node's spend, or undefined for any other id. */
+  nodeUsage(id: string): { summary: UsageSummary } | undefined;
 };
 
 /** The largest Durable thread id, or 0 when there are none. Durable ids are decimal. */
@@ -69,7 +73,10 @@ export function createPiTreesFeature({
   taskTools = () => [],
   now = Date.now,
 }: {
-  engine: Pick<EngineFeature, "name" | "store" | "router" | "hosts" | "denyLists" | "cards">;
+  engine: Pick<
+    EngineFeature,
+    "name" | "store" | "router" | "hosts" | "denyLists" | "cards" | "usage"
+  >;
   threads: Pick<ThreadsFeature, "name" | "projection">;
   /** The task tools; read when a node opens, since the tasks feature is composed after this one. */
   taskTools?: () => readonly CanopyTool[];
@@ -91,6 +98,11 @@ export function createPiTreesFeature({
     nodes: nodes.get,
     views: views.get,
     cardsReady: nodeCards.peek,
+    nodeUsage: (id) => {
+      if (!isPiThreadId(id)) return undefined;
+      if (rows.peek()?.node(id) === undefined) return undefined;
+      return { summary: engine.usage().summary(nodeOwner(id)) };
+    },
     graph: () => {
       const repo = docsRepo();
       return buildPiGraph(rows.get(), (treeId) => repo.list(PiChildDocs, treeId), nodeCards.peek());
@@ -158,7 +170,10 @@ export function createPiTreesFeature({
           dialog: (request, signal) => nodeCards.get().dialog(request, signal),
         }),
         waitsOnCard: (nodeId) => engine.cards().openFor(nodeId).length > 0,
-        onEvent: (nodeId, event) => nodeViews?.onEvent(nodeId, event),
+        onEvent: (nodeId, event) => {
+          engine.usage().recordEvent(nodeOwner(nodeId), event);
+          nodeViews?.onEvent(nodeId, event);
+        },
         onOpen: (nodeId) => nodeViews?.onOpen(nodeId),
         // A child whose run ended and that waits on nothing is done; the next wave starts.
         onIdle: (nodeId) => {
@@ -209,6 +224,13 @@ export function createPiTreesFeature({
           approve: ({ nodeId, request }) =>
             nodeCards.get().gate(nodeId, request, new AbortController().signal),
         }),
+      );
+      // Turns that ended while the server was down are in the session files only.
+      backfillNodeUsage({ rows: trees, ledger: engine.usage() }).then(
+        (added) => {
+          if (added > 0) log.info({ added }, "read back pi node usage from session files");
+        },
+        (err: unknown) => log.error({ err }, "reading back pi node usage failed"),
       );
       outbox.set(
         startOutbox({
