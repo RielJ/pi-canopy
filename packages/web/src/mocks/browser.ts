@@ -1,6 +1,7 @@
 import { setupWorker } from "msw/browser";
 import { activityTranscripts } from "./activity-mock";
 import { askUserTranscripts } from "./ask-user-mock";
+import { backgroundRunsScenario } from "./background-runs-scenario";
 import { DEMO_ENTRY_PATH, kakemonoDemo } from "./demo-data";
 import { seedFeatureRoots } from "./feature-roots-mock";
 import { fileHandlers } from "./file-handlers";
@@ -40,6 +41,10 @@ function devMockOptions(now: number): MockApiOptions {
     data.forkGroups.push(worst.group);
     Object.assign(data.summaries, worst.summaries);
   }
+  const bgRuns = new URLSearchParams(window.location.search).has("bg-runs")
+    ? backgroundRunsScenario(now)
+    : undefined;
+  if (bgRuns !== undefined) Object.assign(data.threadViews, bgRuns.threadViews);
   const improve =
     scenarios.improve === "none" ? undefined : seedImprove(data, scenarios.improve, now);
   if (scenarios.improve === "sample") {
@@ -51,7 +56,13 @@ function devMockOptions(now: number): MockApiOptions {
   const featureSeedsItself =
     new URLSearchParams(window.location.search).get("feature") === "sample";
   if (scenarios.feature === "sample" && !featureSeedsItself) seedFeatureRoots(data, now);
-  return { ...data, threadPlans: plans.threadPlans, improve };
+  return {
+    ...data,
+    threadPlans: plans.threadPlans,
+    improve,
+    backgroundRuns: bgRuns?.backgroundRuns,
+    memberFiles: bgRuns?.memberFiles,
+  };
 }
 
 /**

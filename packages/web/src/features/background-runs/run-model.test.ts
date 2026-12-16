@@ -3,7 +3,7 @@ import type {
   BackgroundRunView,
 } from "@pi-canopy/shared/background-runs/background-run";
 import { describe, expect, it } from "vitest";
-import { memberElapsed, runCost, runProgress, runSummary } from "./run-model";
+import { memberElapsed, runCost, runProgress, runSummary, shortModel } from "./run-model";
 
 function member(status: BackgroundMemberView["status"], cost = 0.1): BackgroundMemberView {
   return {
@@ -35,6 +35,11 @@ describe("run model", () => {
     expect(runSummary(run([member("done"), member("error"), member("running")]))).toBe(
       "1 done · 1 running · 1 failed",
     );
+  });
+
+  it("drops the provider from a model id", () => {
+    expect(shortModel("anthropic/claude-opus-5-5")).toBe("claude-opus-5-5");
+    expect(shortModel("glm-5.2")).toBe("glm-5.2");
   });
 
   it("counts failed members as finished", () => {

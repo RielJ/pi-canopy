@@ -56,6 +56,8 @@ import { useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
 import { useDecisionStepper } from "./decisions/decision-stepper";
 import { StatusLine } from "./decisions/status-line";
+import { usePeekRoute } from "@/features/background-runs/peek-route";
+import { RunPeek } from "@/features/background-runs/run-peek";
 import { QueuedBubble, useQueuedBubble } from "./queued/queued-bubble";
 import { RetryTurnButton } from "./transcript/retry-turn";
 import { ScrollerContext } from "./transcript/scroll/scroller";
@@ -200,6 +202,7 @@ function ChatBody({
   const path = useThreadPath(graph, threadId);
   const node = useGraphNode(graph, threadId);
   const diff = useDiffRoute(threadId);
+  const peek = usePeekRoute();
   const diffNode = useGraphNode(graph, diff.nodeId);
   const filesCount = useChangedFileCount({ threadId, node, graph });
   const panes: ThreadPanes | undefined =
@@ -249,7 +252,18 @@ function ChatBody({
           <ChatColumns
             graphSide={graphSide}
             overlay={
-              diff.path === undefined ? null : (
+              diff.path === undefined ? (
+                peek.runId === undefined ? null : (
+                  <RunPeek
+                    key={peek.runId}
+                    threadId={threadId}
+                    runId={peek.runId}
+                    tab={peek.tab}
+                    onSelect={peek.select}
+                    onClose={peek.close}
+                  />
+                )
+              ) : (
                 <DiffView
                   key={`${diff.nodeId}:${diff.path}`}
                   threadId={diff.nodeId}

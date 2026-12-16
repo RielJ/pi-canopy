@@ -18,10 +18,11 @@ import {
   runElapsed,
   runSummary,
   runToolName,
+  shortModel,
   taskLine,
 } from "./run-model";
 
-const STATUS_COLOR: Record<BackgroundMemberStatus, string> = {
+export const STATUS_COLOR: Record<BackgroundMemberStatus, string> = {
   running: "text-status-running",
   done: "text-status-done",
   error: "text-destructive",
@@ -81,8 +82,11 @@ function MemberRow({
           </span>
         )}
       </span>
-      <span className="col-start-1 row-start-2 truncate text-xs text-muted-foreground @lg:col-auto @lg:row-auto">
-        {member.model}
+      <span
+        title={member.model}
+        className="col-start-1 row-start-2 truncate text-xs text-muted-foreground @lg:col-auto @lg:row-auto"
+      >
+        {shortModel(member.model)}
       </span>
       <span className="col-start-2 row-start-1 @lg:col-auto @lg:row-auto">
         <MemberStatus status={member.status} />

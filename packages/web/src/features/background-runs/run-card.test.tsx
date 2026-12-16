@@ -7,7 +7,10 @@ import {
   userEntry,
 } from "@/mocks/thread-fixtures";
 import type { BackgroundRunView } from "@pi-canopy/shared/background-runs/background-run";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { memberFileKey, type MockMemberFiles } from "@/mocks/background-runs-mock";
+import { memberThreadId } from "@pi-canopy/shared/background-runs/background-run";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -48,13 +51,19 @@ function run(members: BackgroundRunView["members"]): BackgroundRunView {
   };
 }
 
-function openThread(runs: BackgroundRunView[], details: Record<string, unknown>) {
+function openThread(
+  runs: BackgroundRunView[],
+  details: Record<string, unknown>,
+  extra: { memberFiles?: MockMemberFiles; memberViews?: Record<string, unknown> } = {},
+) {
   const app = renderApp({
     path: `/r/root-1/t/${THREAD}`,
     api: {
       signedIn: true,
       backgroundRuns: { [THREAD]: runs },
+      memberFiles: extra.memberFiles,
       threadViews: {
+        ...extra.memberViews,
         [THREAD]: threadView({
           entries: [
             userEntry(1, "plan it"),
@@ -108,5 +117,77 @@ describe("a background run", () => {
     openThread([run([member("A")])], { run: RUN_ID, key: "A" });
     await screen.findByText("Asking four planners.");
     expect(screen.queryByRole("region", { name: "plan_multi run" })).toBeNull();
+  });
+});
+
+describe("the peek overlay", () => {
+  const runs = () => [
+    run([
+      member("A", { status: "done", hasOutput: true, tools: "read, fffind" }),
+      member("B", { status: "done", hasOutput: true }),
+    ]),
+  ];
+  const files: MockMemberFiles = {
+    [memberFileKey(RUN_ID, "A", "output")]: "## Plan A\n\nSplit the host first.",
+    [memberFileKey(RUN_ID, "B", "output")]: "## Plan B\n\nStart with the store.",
+    [memberFileKey(RUN_ID, "A", "prompt")]: "Plan the host rewrite.",
+  };
+
+  it("opens on a finished member's output and switches to its prompt and tools", async () => {
+    openThread(runs(), { run: RUN_ID }, { memberFiles: files });
+    const user = userEvent.setup();
+    const card = await screen.findByRole("region", { name: "plan_multi run" });
+    await user.click(within(card).getByRole("button", { name: /^Peek Plan A/ }));
+
+    const peek = await screen.findByRole("dialog", { name: "plan_multi run" });
+    expect(within(peek).getByRole("tab", { name: "Plan A, done" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(await within(peek).findByText("Split the host first.")).toBeVisible();
+
+    await user.click(within(peek).getByRole("tab", { name: "Prompt" }));
+    expect(await within(peek).findByText("Plan the host rewrite.")).toBeVisible();
+    const tools = within(peek).getByRole("region", { name: "Tools allowed" });
+    expect(
+      within(tools)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["read", "fffind"]);
+  });
+
+  it("streams a member's transcript from its own thread", async () => {
+    const memberId = memberThreadId({ owner: THREAD, runId: RUN_ID, key: "A" });
+    const app = openThread(
+      [run([member("A")])],
+      { run: RUN_ID },
+      { memberViews: { [memberId]: threadView({ entries: [userEntry(1, "Plan the host.")] }) } },
+    );
+    const user = userEvent.setup();
+    const card = await screen.findByRole("region", { name: "plan_multi run" });
+    await user.click(within(card).getByRole("button", { name: /^Peek Plan A/ }));
+    await screen.findByRole("dialog", { name: "plan_multi run" });
+    // jsdom gives the overlay's scroller no size, so Virtuoso draws no rows here; the
+    // background-runs journey checks the rows in a browser.
+    await waitFor(() =>
+      expect(app.mock.state.sockets.some((socket) => socket.subscribed.has(memberId))).toBe(true),
+    );
+  });
+
+  it("compares outputs side by side, and Esc returns to the chat", async () => {
+    const app = openThread(runs(), { run: RUN_ID }, { memberFiles: files });
+    const user = userEvent.setup();
+    const card = await screen.findByRole("region", { name: "plan_multi run" });
+    await user.click(within(card).getByRole("button", { name: "Compare" }));
+
+    const peek = await screen.findByRole("dialog", { name: "plan_multi run" });
+    expect(await within(peek).findByText("Split the host first.")).toBeVisible();
+    expect(await within(peek).findByText("Start with the store.")).toBeVisible();
+    expect(app.router.state.location.search).toMatchObject({ run: RUN_ID, peek: "compare" });
+
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "plan_multi run" })).toBeNull(),
+    );
   });
 });

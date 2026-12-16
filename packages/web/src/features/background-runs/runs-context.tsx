@@ -2,6 +2,7 @@ import type { BackgroundRunView } from "@pi-canopy/shared/background-runs/backgr
 import { createContext, use, useMemo, type ReactNode } from "react";
 import { useBackgroundRuns } from "./background-runs-api";
 import { RunCard } from "./run-card";
+import { COMPARE_TAB, usePeekRoute } from "./peek-route";
 
 /** The open thread's background runs, by the tool call that started each one. */
 const RunsContext = createContext<ReadonlyMap<string, BackgroundRunView> | null>(null);
@@ -37,16 +38,30 @@ function FetchedRuns({ threadId, callOfRun, children }: RunsProviderProps) {
 }
 
 /**
- * The run card for the call `toolCallId` started, or nothing when it started none (or the server
- * has not listed it yet). `frame` wraps the card, such as a transcript step.
+ * The run card for the call `toolCallId` started, or `fallback` when it started none (or the
+ * server has not listed it yet). `frame` wraps the card, such as a transcript step.
  */
 export function RunAtToolCall({
   toolCallId,
   frame = (card) => card,
+  fallback = null,
 }: {
   toolCallId: string;
   frame?: (card: ReactNode) => ReactNode;
+  fallback?: ReactNode;
 }) {
   const run = use(RunsContext)?.get(toolCallId);
-  return run === undefined ? null : frame(<RunCard run={run} />);
+  return run === undefined ? fallback : frame(<PeekableRunCard run={run} />);
+}
+
+/** A run card whose rows open the peek overlay on that member, and Compare on every output. */
+function PeekableRunCard({ run }: { run: BackgroundRunView }) {
+  const peek = usePeekRoute();
+  return (
+    <RunCard
+      run={run}
+      onPeek={(key) => peek.open(run.runId, key)}
+      onCompare={() => peek.open(run.runId, COMPARE_TAB)}
+    />
+  );
 }

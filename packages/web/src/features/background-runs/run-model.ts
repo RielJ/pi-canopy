@@ -38,6 +38,11 @@ export function runSummary(run: BackgroundRunView): string {
   return parts.length === 0 ? "no members yet" : parts.join(" · ");
 }
 
+/** The model id without its provider: `anthropic/claude-opus-5-5` reads `claude-opus-5-5`. */
+export function shortModel(model: string): string {
+  return model.slice(model.lastIndexOf("/") + 1) || model;
+}
+
 /** "1/4": members finished (done or failed) out of all. */
 export function runProgress(run: BackgroundRunView): string {
   const counts = memberCounts(run);

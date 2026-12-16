@@ -243,10 +243,13 @@ export function AssistantParts({
             />
           </Fragment>
         ) : (
-          <Fragment key={part.id}>
-            <ToolBlock call={part} result={results.get(part.id)} streamed={streamed} />
-            <RunAtToolCall toolCallId={part.id} frame={(card) => asCard(card, `${part.id}-run`)} />
-          </Fragment>
+          // A background run's card names the tool and its task, so it stands in for the call.
+          <RunAtToolCall
+            key={part.id}
+            toolCallId={part.id}
+            frame={(card) => asCard(card, `${part.id}-run`)}
+            fallback={<ToolBlock call={part} result={results.get(part.id)} streamed={streamed} />}
+          />
         );
       }
       default: {
