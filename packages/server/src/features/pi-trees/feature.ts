@@ -27,6 +27,8 @@ import {
   type PiTreeClose,
 } from "./close/pi-tree-close";
 import { EngineSwitch } from "./engine-switch";
+import { landAndNotify } from "./worktrees/node-landing";
+import { createLandingLocks } from "@/features/feature-roots/merge/landing";
 import { isPiThreadId } from "./ids";
 import { launchPiTree, type PiTreeLaunch } from "./nodes/launch";
 import { NodeRuntime } from "./nodes/node-runtime";
@@ -166,6 +168,8 @@ export function createPiTreesFeature({
       const toolList = createPiToolList({ tasks: taskTools });
       const toolRouter = late<ToolRouter>("pi tool router");
       const treeStore = sqliteTreeStore({ store, rows: trees, now });
+      // Pi build children land on branches no thread tree builds on, so their locks are their own.
+      const landingLocks = createLandingLocks();
       const tooling = piNodeTooling({
         list: toolList,
         router: toolRouter.get,
@@ -203,6 +207,19 @@ export function createPiTreesFeature({
             store: treeStore,
             nodeId,
             hasPendingDelivery: (id) => outbox.peek()?.hasPending(id) ?? false,
+            land: (id) => {
+              const parentId = trees.node(id)?.parentId;
+              const parentCwd = parentId === undefined ? undefined : trees.node(parentId)?.cwd;
+              return landAndNotify({
+                store: treeStore,
+                nodeId: id,
+                locks: landingLocks,
+                ...(parentCwd === undefined ? {} : { parentCwd }),
+                now,
+                onFailure: (failure) =>
+                  log.error({ failure, nodeId: id }, "landing a pi child failed"),
+              });
+            },
           }).catch((err: unknown) => log.error({ err, nodeId }, "settling a pi child failed"));
         },
         // The host died mid-run: the next host repairs the file; this note resumes the node.

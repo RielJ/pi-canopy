@@ -85,4 +85,28 @@ describe("settleWhenQuiet", () => {
     expect(await settle("a")).toEqual({ kind: "not-started" });
     expect(store.outbox).toHaveLength(1);
   });
+
+  it("lands a quiet child before it settles, and a landing that holds keeps it started", async () => {
+    const landed: string[] = [];
+    const withLanding = (answer: "go" | "hold") =>
+      settleWhenQuiet({
+        store,
+        nodeId: "a",
+        hasPendingDelivery: (id) => pending.has(id),
+        land: (id) => {
+          landed.push(id);
+          return Promise.resolve(answer);
+        },
+      });
+
+    pending.add("a");
+    expect(await withLanding("go")).toEqual({ kind: "held", by: "delivery" });
+    expect(landed).toEqual([]);
+    pending.clear();
+
+    expect(await withLanding("hold")).toEqual({ kind: "held", by: "landing" });
+    expect(await state("a")).toBe("started");
+    expect(await withLanding("go")).toEqual({ kind: "settled", started: ["b"] });
+    expect(landed).toEqual(["a", "a"]);
+  });
 });
