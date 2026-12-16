@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # bg-run: a background run on a pi chat (option1-rewrite.md, "Background runs", slice S42b).
 # Sourced by journey.sh, which defines record, need, shot, js, jsf, wait_jsf, click_el and the rest.
-# Uses set_engine_pi from journeys/decisions.sh and start_chat from journey.sh.
+# Uses set_engine and start_chat from journey.sh.
 #
 # "plan in the background" calls the scripted `plan_multi` (packages/host/src/features/testing/
 # scripted-background-run.ts): it writes a superpowers-shaped run with two members and starts one
@@ -17,7 +17,7 @@ journey_bg_run() {
   ensure_paired
   ensure_project
   install_scripted_pi
-  set_engine_pi
+  set_engine pi
 
   local chat_path=""
 

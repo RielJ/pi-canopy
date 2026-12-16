@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # pi-tree: a whole tree on the pi engine (option1-rewrite.md, slice 42).
 # Sourced by journey.sh, which defines record, need, shot, js, jsf, wait_jsf, click_el and the rest.
-# Uses set_engine_pi from journeys/decisions.sh and start_chat from journey.sh.
+# Uses set_engine and start_chat from journey.sh.
 #
 # The prompt "acceptance: grow a tree" plays packages/host/src/features/testing/scripted-tree.ts:
 # the HEAD proposes a build child "Write a" and a discuss child "Look" that waits for it. "Write a"
@@ -31,7 +31,7 @@ journey_pi_tree() {
   ensure_paired
   ensure_project
   install_scripted_pi
-  set_engine_pi
+  set_engine pi
 
   local root="" write_a="" look=""
 

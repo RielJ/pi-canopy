@@ -128,13 +128,15 @@ describe("EngineSwitch", () => {
     engines = new EngineSwitch(store, rows, () => 9);
   });
 
-  it("starts new trees on Durable until the project switches", () => {
-    expect(engines.forNewTrees("p1")).toBe("durable");
-    engines.setForNewTrees("p1", "pi");
+  it("starts new trees on pi until the project switches", () => {
     expect(engines.forNewTrees("p1")).toBe("pi");
-    expect(engines.forNewTrees("p2")).toBe("durable");
     engines.setForNewTrees("p1", "durable");
     expect(engines.forNewTrees("p1")).toBe("durable");
+    expect(engines.forNewTrees("p2")).toBe("pi");
+    engines.setForNewTrees("p1", "pi");
+    expect(engines.forNewTrees("p1")).toBe("pi");
+    // A server composed for Durable tests starts unset projects there.
+    expect(new EngineSwitch(store, rows, () => 9, "durable").forNewTrees("p2")).toBe("durable");
   });
 
   it("keeps a tree's engine after the project switches, and refuses to change it", () => {

@@ -4,6 +4,7 @@
  * prompts to them. Later slices add routes and the graph projection on top.
  */
 import path from "node:path";
+import type { NewTreeEngine } from "@pi-canopy/shared/engine/tree-engine";
 import type { ServerFeature } from "@/app/feature";
 import type { EngineFeature } from "@/features/engine/feature";
 import type { PiRootLauncher } from "@/features/feature-roots/launch/feature-launch";
@@ -132,6 +133,7 @@ export function createPiTreesFeature({
   threads,
   taskTools = () => [],
   driverMail,
+  newTreeEngine,
   now = Date.now,
 }: {
   engine: Pick<
@@ -143,6 +145,8 @@ export function createPiTreesFeature({
   taskTools?: () => readonly CanopyTool[];
   /** Hands a pi HEAD's message to its driver thread. Absent: the mail waits in the store. */
   driverMail?: SendDriverMail;
+  /** The engine of a project with no setting; default `DEFAULT_NEW_TREE_ENGINE`. */
+  newTreeEngine?: NewTreeEngine;
   now?: () => number;
 }): PiTreesFeature {
   const rows = late<TreeRows>("pi tree rows");
@@ -277,7 +281,7 @@ export function createPiTreesFeature({
         now,
       });
       rows.set(trees);
-      engines.set(new EngineSwitch(store, trees, now));
+      engines.set(new EngineSwitch(store, trees, now, newTreeEngine));
       registerEngineRoutes(api, engines.get);
       let nodeViews: PiNodeViews | undefined;
       const toolList = createPiToolList({

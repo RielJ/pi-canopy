@@ -20,6 +20,8 @@ export class EngineSwitch {
     private readonly store: Store,
     private readonly trees: TreeRows,
     private readonly now: () => number,
+    /** The engine of a project with no setting. */
+    private readonly fallback: NewTreeEngine = DEFAULT_NEW_TREE_ENGINE,
   ) {}
 
   /** The engine the project's next tree runs on. */
@@ -27,7 +29,7 @@ export class EngineSwitch {
     const row = this.store.db
       .prepare("SELECT engine FROM project_engines WHERE project_id = ?")
       .get(projectId);
-    if (row === undefined) return DEFAULT_NEW_TREE_ENGINE;
+    if (row === undefined) return this.fallback;
     return z.object({ engine: NewTreeEngineSchema }).parse(row).engine;
   }
 

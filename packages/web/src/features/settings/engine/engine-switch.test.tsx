@@ -26,26 +26,29 @@ function renderSection() {
 }
 
 describe("EngineSwitchSection", () => {
-  it("shows Durable by default and saves pi for new trees", async () => {
+  it("shows pi by default and saves Durable for new trees", async () => {
     const { state } = renderSection();
-    const durable = await screen.findByRole("radio", { name: "Durable" });
-    await waitFor(() => expect(durable).toHaveAttribute("aria-checked", "true"));
-    expect(screen.getByText(/Pi Durable runs each node/)).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("radio", { name: "pi" }));
-    await waitFor(() => expect(state.projectEngines.get("p-ship")).toBe("pi"));
-    await waitFor(() =>
-      expect(screen.getByRole("radio", { name: "pi" })).toHaveAttribute("aria-checked", "true"),
-    );
+    const pi = await screen.findByRole("radio", { name: "pi" });
+    await waitFor(() => expect(pi).toHaveAttribute("aria-checked", "true"));
     expect(screen.getByText(/Each node is a pi session/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Durable" }));
+    await waitFor(() => expect(state.projectEngines.get("p-ship")).toBe("durable"));
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: "Durable" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      ),
+    );
+    expect(screen.getByText(/Pi Durable runs each node/)).toBeInTheDocument();
   });
 
   it("keeps the engine when the picked one is clicked again", async () => {
     const { state } = renderSection();
-    const durable = await screen.findByRole("radio", { name: "Durable" });
-    await waitFor(() => expect(durable).toHaveAttribute("aria-checked", "true"));
-    await userEvent.click(durable);
-    expect(durable).toHaveAttribute("aria-checked", "true");
+    const pi = await screen.findByRole("radio", { name: "pi" });
+    await waitFor(() => expect(pi).toHaveAttribute("aria-checked", "true"));
+    await userEvent.click(pi);
+    expect(pi).toHaveAttribute("aria-checked", "true");
     expect(state.projectEngines.size).toBe(0);
   });
 });

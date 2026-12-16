@@ -32,15 +32,17 @@ const put = (id: string, body: unknown) =>
   });
 
 describe("project engine routes", () => {
-  it("reads Durable by default and saves the engine for new trees", async () => {
+  it("reads pi by default and saves the engine for new trees", async () => {
     const before = await api.request("/projects/p1/engine");
-    expect(await before.json()).toEqual({ engine: "durable" });
+    expect(await before.json()).toEqual({ engine: "pi" });
 
-    const saved = await put("p1", { requestId: "r1", engine: "pi" });
+    const saved = await put("p1", { requestId: "r1", engine: "durable" });
     expect(saved.status).toBe(200);
-    expect(await saved.json()).toEqual({ engine: "pi" });
-    expect(await (await api.request("/projects/p1/engine")).json()).toEqual({ engine: "pi" });
-    expect(await (await api.request("/projects/p2/engine")).json()).toEqual({ engine: "durable" });
+    expect(await saved.json()).toEqual({ engine: "durable" });
+    expect(await (await api.request("/projects/p1/engine")).json()).toEqual({
+      engine: "durable",
+    });
+    expect(await (await api.request("/projects/p2/engine")).json()).toEqual({ engine: "pi" });
   });
 
   it("refuses an engine new trees cannot start on", async () => {

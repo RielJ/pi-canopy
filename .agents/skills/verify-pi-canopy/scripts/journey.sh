@@ -334,6 +334,25 @@ ensure_project() {
   fi
 }
 
+# set_engine ENGINE: step engine-ENGINE, Settings → Engine → ENGINE (pi or durable), so the
+# project's next trees run on it. New projects start on pi; the journeys written for the Durable
+# faux model (core, fork, lineage, file-viewer) pick durable until slice 47 moves them to pi.
+set_engine() {
+  local engine="$1" label
+  [[ "$engine" == durable ]] && label=Durable || label="$engine"
+  need add-project "engine-$engine" || return 0
+  ab open "$ORIGIN/p/$PROJECT_ID/settings" >/dev/null
+  if wait_jsf "return all('[role=radio]').some((b) => txt(b) === $(json "$label") && !b.disabled);" 15; then
+    click_el "return all('[role=radio]').find((b) => txt(b) === $(json "$label"));" || true
+  fi
+  if wait_js "fetch('/api/projects/$PROJECT_ID/engine').then((r) => r.json()).then((b) => b.engine === '$engine')" 10; then
+    record "engine-$engine" PASS "Settings → Engine set new trees to $label"
+  else
+    record "engine-$engine" FAIL "engine still $(js "fetch('/api/projects/$PROJECT_ID/engine').then((r) => r.text())" 2>/dev/null)"
+  fi
+  shot "engine-$engine"
+}
+
 # start_chat MESSAGE [SHOT]: New chat in the project from its Chats page, started with MESSAGE (the
 # dialog is only a composer; the repo is the project's). SHOT names a screenshot of the filled
 # dialog. True once the chat page and its composer show; it does not wait for a reply. Use it
@@ -447,6 +466,7 @@ return txt(d).includes("Not a git repository.") && all("button[type=submit]", d)
     record bad-repo-refused SKIP "Add project is not open: this instance already has a project; the refusal is proven on a fresh run"
   fi
   ensure_project
+  set_engine durable
 
   # 2. New chat: the dialog is only a composer; its first message starts the chat.
   if need add-project create-chat; then
@@ -601,6 +621,7 @@ journey_fork() {
   local rc detail
   ensure_paired
   ensure_project
+  set_engine durable
 
   # 1. A chat with one reply to fork from.
   if need add-project setup; then
@@ -713,6 +734,7 @@ journey_lineage() {
   local rc
   ensure_paired
   ensure_project
+  set_engine durable
 
   # 1. A root with a split: Faux part 1 and Faux part 2 (which waits on part 1). The root's title
   # starts as "Lineage root"; the faux model-written title that may replace it echoes it, so the
@@ -878,6 +900,7 @@ journey_file_viewer() {
   local LINK='[data-file-link="src/verify.ts"]' MISSING='[data-file-link="nope/missing.ts"]'
   ensure_paired
   ensure_project
+  set_engine durable
 
   # 1. A reply that names a file with a line range, and a file that does not exist.
   if need add-project setup; then

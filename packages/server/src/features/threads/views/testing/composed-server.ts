@@ -52,6 +52,8 @@ export async function bootComposed({
   const { features, ...composed } = composeFeatures({
     homeDir: join(dir, "home"),
     modelTitles: false,
+    // Written for Durable trees; slice 47 moves these tests to pi.
+    newTreeEngine: "durable",
     // Checks start at once: a full test run loads the machine past its cores (K5 load wait).
   });
   const server = await createServer({

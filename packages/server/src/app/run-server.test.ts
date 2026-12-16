@@ -75,6 +75,7 @@ async function boot(): Promise<Booted> {
   const { features, ...composed } = composeFeatures({
     homeDir: home,
     modelTitles: false,
+    newTreeEngine: "durable",
   });
   const server = await createServer({
     paths,

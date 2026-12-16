@@ -18,29 +18,13 @@ decisions_wait_card() {
   wait_jsf "const s = $STEPPER; return !!s && txt(s).includes($(json "$DECISION_CARD")) && !document.querySelector('textarea[aria-label=\"Message text\"]');" "${1:-30}"
 }
 
-# set_engine_pi: step engine-pi, Settings → Engine → pi, so the project's next trees run on pi.
-# Shared with journeys/bg-run.sh.
-set_engine_pi() {
-  need add-project engine-pi || return 0
-  ab open "$ORIGIN/p/$PROJECT_ID/settings" >/dev/null
-  if wait_jsf 'return all("[role=radio]").some((b) => txt(b) === "pi" && !b.disabled);' 15; then
-    click_el 'return all("[role=radio]").find((b) => txt(b) === "pi");' || true
-  fi
-  if wait_js "fetch('/api/projects/$PROJECT_ID/engine').then((r) => r.json()).then((b) => b.engine === 'pi')" 10; then
-    record engine-pi PASS "Settings → Engine set new trees to pi"
-  else
-    record engine-pi FAIL "engine still $(js "fetch('/api/projects/$PROJECT_ID/engine').then((r) => r.text())" 2>/dev/null)"
-  fi
-  shot 01-engine-pi
-}
-
 journey_decisions() {
   ensure_paired
   ensure_project
   install_scripted_pi
 
   # 1. Settings → Engine → pi: the project's next trees run on pi.
-  set_engine_pi
+  set_engine pi
 
   # 2. A new chat asks the scripted tool's question: the stepper replaces the composer.
   if need engine-pi stepper; then

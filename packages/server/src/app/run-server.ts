@@ -8,6 +8,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Provider } from "@earendil-works/pi-ai/models";
+import type { NewTreeEngine } from "@pi-canopy/shared/engine/tree-engine";
 import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
 import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
@@ -211,8 +212,14 @@ export function composeFeatures({
   modelTitles = true,
   release = null,
   engineOptions,
+  newTreeEngine,
 }: {
   homeDir?: string;
+  /**
+   * The engine of a project with no setting; default `DEFAULT_NEW_TREE_ENGINE` (pi). Tests written
+   * for Durable pass `durable` until slice 47 moves them to pi.
+   */
+  newTreeEngine?: NewTreeEngine;
   /** Tests: the pi hosts' agent dir, env and release, and the card hold. */
   engineOptions?: EngineFeatureOptions;
   /**
@@ -388,6 +395,7 @@ export function composeFeatures({
   const piTrees = createPiTreesFeature({
     engine,
     threads,
+    newTreeEngine,
     taskTools: () => tasks.tools(),
     // A pi HEAD's report or message to its driver thread.
     driverMail: (mail) =>

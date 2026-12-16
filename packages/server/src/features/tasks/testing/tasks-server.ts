@@ -38,6 +38,8 @@ export async function bootTasksServer({
   const { features, ...composed } = composeFeatures({
     homeDir: join(dir, "home"),
     modelTitles: false,
+    // Written for Durable trees; slice 47 moves these tests to pi.
+    newTreeEngine: "durable",
   });
   const server = await createServer({
     paths,
