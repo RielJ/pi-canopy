@@ -537,6 +537,111 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
       });
     });
 
+    describe("required: streaming", () => {
+      const indexed = (events: readonly HarnessEvent[]) =>
+        events.filter(
+          (event) =>
+            event.type === "textDelta" ||
+            event.type === "thinkingDelta" ||
+            event.type === "toolCallStarted",
+        );
+
+      it("streaming: replyStarted precedes the reply's deltas, and part indexes are dense from 0 per reply", async () => {
+        const session = await open(make);
+        session.fixture.script([
+          {
+            steps: [
+              { kind: "thinking", text: "hmm" },
+              { kind: "text", text: "one" },
+              { kind: "text", text: "two" },
+              {
+                kind: "toolCall",
+                name: "read",
+                toolKind: "read",
+                paths: ["src/a.ts"],
+                args: { path: "src/a.ts" },
+                output: "x",
+              },
+              { kind: "text", text: "three" },
+            ],
+            usage: null,
+          },
+        ]);
+        await runTurn(session, { requestId: "r1", text: "go" });
+        const { events } = session.log;
+        const started = session.log.ofType("replyStarted");
+        expect(started.length).toBeGreaterThan(0);
+        for (const reply of started) {
+          const first = events.findIndex(
+            (event) => "replyId" in event && event.replyId === reply.replyId,
+          );
+          expect(events[first], "replyStarted is the first event of its reply").toBe(reply);
+        }
+        for (const reply of started) {
+          const seen: number[] = [];
+          for (const event of indexed(events)) {
+            if (!("replyId" in event) || event.replyId !== reply.replyId) continue;
+            if (!("part" in event)) continue;
+            if (!seen.includes(event.part)) seen.push(event.part);
+          }
+          expect(seen, `parts of ${reply.replyId} in order of first appearance`).toEqual(
+            seen.map((_part, index) => index),
+          );
+        }
+        const parts = session.log
+          .ofType("textDelta")
+          .map((event) => event.part)
+          .toSorted();
+        expect(new Set(parts).size, "each text block is its own part").toBe(parts.length);
+      });
+
+      it("streaming: replyEnded carries the saved entry, equal to the one in transcript()", async () => {
+        const session = await open(make);
+        session.fixture.script([heldTurn("before", "after")]);
+        const delivered = await session.harness.deliver({
+          sessionId: session.sessionId,
+          requestId: request("r1"),
+          parts: say("go"),
+          whenBusy: "followUp",
+        });
+        if (!delivered.ok || delivered.value.kind !== "started") throw new Error("no turn");
+        await session.log.waitFor("textDelta");
+        // A steer closes the first reply, so the turn has two replies.
+        await session.harness.deliver({
+          sessionId: session.sessionId,
+          requestId: request("r2"),
+          parts: say("also"),
+          whenBusy: "steer",
+        });
+        session.fixture.release({ sessionId: session.sessionId });
+        await session.log.waitFor("turnEnded");
+        const saved = await transcriptOf(session.harness, session.sessionId);
+        const ended = session.log.ofType("replyEnded");
+        const started = session.log.ofType("replyStarted");
+        expect(ended).toHaveLength(started.length);
+        expect(new Set(started.map((event) => event.replyId)).size).toBe(started.length);
+        for (const event of ended) {
+          expect(saved.find((entry) => entry.key === event.entry.key)).toEqual(event.entry);
+          const { events } = session.log;
+          expect(events.indexOf(event)).toBeGreaterThan(
+            events.findIndex(
+              (other) => other.type === "replyStarted" && other.replyId === event.replyId,
+            ),
+          );
+          expect(events.indexOf(event)).toBeLessThan(
+            events.findIndex((other) => other.type === "turnEnded"),
+          );
+        }
+        // The second reply starts its parts again at 0.
+        const second = started[1];
+        if (!second) throw new Error("expected two replies");
+        const secondParts = indexed(session.log.events)
+          .filter((event) => "replyId" in event && event.replyId === second.replyId)
+          .map((event) => ("part" in event ? event.part : -1));
+        expect(secondParts[0]).toBe(0);
+      });
+    });
+
     describe("required: attach", () => {
       it("attach after a restart sees the same transcript and still dedupes delivery", async () => {
         const session = await open(make);
@@ -761,6 +866,9 @@ const OPTIONAL_CAPABILITIES = CAPABILITIES.filter(
 const KNOWN_EVENTS: readonly HarnessEvent["type"][] = [
   "turnStarted",
   "userMessage",
+  "replyStarted",
+  "replyEnded",
+  "retrying",
   "textDelta",
   "thinkingDelta",
   "toolCallStarted",

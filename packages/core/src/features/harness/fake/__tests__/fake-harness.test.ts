@@ -48,11 +48,13 @@ describe("FakeHarness", () => {
     expect(log.events.map((event) => event.type)).toEqual([
       "turnStarted",
       "userMessage",
+      "replyStarted",
       "thinkingDelta",
       "toolCallStarted",
       "toolCallUpdated",
       "toolCallEnded",
       "textDelta",
+      "replyEnded",
       "usage",
       "turnEnded",
     ]);

@@ -17,6 +17,13 @@ export type RequestId = z.infer<typeof RequestIdSchema>;
 export const TurnIdSchema = z.string().min(1).brand("HarnessTurnId");
 export type TurnId = z.infer<typeof TurnIdSchema>;
 
+/**
+ * One assistant message within a turn. A turn has one or more replies (reply, tool calls, reply,
+ * …). Core names the live row `live:<replyId>` until the saved entry exists.
+ */
+export const ReplyIdSchema = z.string().min(1).brand("HarnessReplyId");
+export type ReplyId = z.infer<typeof ReplyIdSchema>;
+
 /** A transcript entry's key. Stable across reads and across re-attach (TR-2). */
 export const EntryKeySchema = z.string().min(1).brand("HarnessEntryKey");
 export type EntryKey = z.infer<typeof EntryKeySchema>;

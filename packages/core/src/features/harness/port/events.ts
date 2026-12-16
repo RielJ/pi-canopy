@@ -1,7 +1,8 @@
 import type { BackgroundRunKind } from "@pi-canopy/shared/background-runs/background-runs";
 import type { ToolCallView, UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import type { UsageView } from "@pi-canopy/shared/usage";
-import type { AskId, BackgroundRunId, RequestId, SessionId, TurnId } from "./ids";
+import type { AskId, BackgroundRunId, ReplyId, RequestId, SessionId, TurnId } from "./ids";
+import type { TranscriptEntry } from "./transcript";
 
 /** How a turn ended. */
 export type TurnOutcome =
@@ -13,6 +14,11 @@ export type TurnOutcome =
  * What a session streams. Every turn is bracketed: `turnStarted` comes before any event of that
  * turn and `turnEnded` after the last one. Background events belong to the session, not a turn, and
  * may arrive after `turnEnded` (NS-1).
+ *
+ * A turn has one or more replies (one assistant message each). `replyStarted` comes before any
+ * delta or tool call of that reply; `replyEnded` after the last one. `part` is the index of a part
+ * in its reply, dense from 0 in order of first appearance: every new text, thinking or tool block is
+ * a new part, even two text blocks in a row. Several deltas can share one `part`.
  */
 export type HarnessEvent =
   | {
@@ -31,15 +37,26 @@ export type HarnessEvent =
       readonly parts: readonly UserPart[];
     }
   | {
+      /** One assistant message begins. */
+      readonly type: "replyStarted";
+      readonly sessionId: SessionId;
+      readonly turnId: TurnId;
+      readonly replyId: ReplyId;
+    }
+  | {
       readonly type: "textDelta";
       readonly sessionId: SessionId;
       readonly turnId: TurnId;
+      readonly replyId: ReplyId;
+      readonly part: number;
       readonly delta: string;
     }
   | {
       readonly type: "thinkingDelta";
       readonly sessionId: SessionId;
       readonly turnId: TurnId;
+      readonly replyId: ReplyId;
+      readonly part: number;
       readonly delta: string;
       readonly redacted: boolean;
     }
@@ -48,6 +65,8 @@ export type HarnessEvent =
       readonly type: "toolCallStarted";
       readonly sessionId: SessionId;
       readonly turnId: TurnId;
+      readonly replyId: ReplyId;
+      readonly part: number;
       readonly call: ToolCallView;
     }
   | {
@@ -64,6 +83,26 @@ export type HarnessEvent =
       readonly sessionId: SessionId;
       readonly turnId: TurnId;
       readonly call: ToolCallView;
+    }
+  | {
+      /**
+       * The reply is saved. `entry` is its assistant entry with the stable `key`, so it already
+       * exists in `transcript()` when this fires: the adapter waits for the saved entry first.
+       */
+      readonly type: "replyEnded";
+      readonly sessionId: SessionId;
+      readonly turnId: TurnId;
+      readonly replyId: ReplyId;
+      readonly entry: Extract<TranscriptEntry, { readonly kind: "assistant" }>;
+    }
+  | {
+      /** The harness retries a failed model request; the turn goes on. */
+      readonly type: "retrying";
+      readonly sessionId: SessionId;
+      readonly turnId: TurnId;
+      /** 1 for the first retry. */
+      readonly attempt: number;
+      readonly error: string;
     }
   | {
       /** Only with the `usage` capability. No event means "not reported", never zero (US-2). */
@@ -119,6 +158,9 @@ export function eventTurnId(event: HarnessEvent): TurnId | null {
   switch (event.type) {
     case "turnStarted":
     case "userMessage":
+    case "replyStarted":
+    case "replyEnded":
+    case "retrying":
     case "textDelta":
     case "thinkingDelta":
     case "toolCallStarted":

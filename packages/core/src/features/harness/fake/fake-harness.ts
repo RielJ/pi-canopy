@@ -28,11 +28,13 @@ import type {
 import {
   AskIdSchema,
   BackgroundRunIdSchema,
+  ReplyIdSchema,
   SessionIdSchema,
   TurnIdSchema,
   type AskId,
   type BackgroundRunId,
   type EntryKey,
+  type ReplyId,
   type RequestId,
   type SessionId,
   type TurnId,
@@ -99,9 +101,16 @@ interface LiveSession {
 
 /** The assistant entry a turn is writing; a steer closes it so the reply lands after the steer. */
 interface OpenReply {
+  readonly replyId: ReplyId;
   readonly key: EntryKey;
   readonly index: number;
   readonly parts: AssistantPart[];
+}
+
+/** What a step uses to put parts into the reply it is playing; `open` starts the reply if needed. */
+interface ReplyWriter {
+  readonly open: () => OpenReply;
+  readonly write: (part: AssistantPart, at?: number) => number;
 }
 
 /**
@@ -435,19 +444,50 @@ export class FakeHarness implements Harness {
     this.addUser(live, turnId, delivery.requestId, delivery.parts);
 
     let reply: OpenReply | null = null;
+    let replies = 0;
+    const open = (): OpenReply => {
+      if (reply) return reply;
+      replies += 1;
+      const opened: OpenReply = {
+        replyId: ReplyIdSchema.parse(`${turnId}/m${replies}`),
+        key: nextEntryKey(record),
+        index: record.entries.length,
+        parts: [],
+      };
+      record.entries.push({ kind: "assistant", key: opened.key, parts: [] });
+      reply = opened;
+      this.emit(live, { type: "replyStarted", sessionId, turnId, replyId: opened.replyId });
+      return opened;
+    };
     const write = (part: AssistantPart, at?: number): number => {
-      if (!reply) {
-        reply = { key: nextEntryKey(record), index: record.entries.length, parts: [] };
-        record.entries.push({ kind: "assistant", key: reply.key, parts: [] });
-      }
-      const position = at ?? reply.parts.length;
-      reply.parts[position] = part;
-      record.entries[reply.index] = { kind: "assistant", key: reply.key, parts: [...reply.parts] };
+      const current = open();
+      const position = at ?? current.parts.length;
+      current.parts[position] = part;
+      record.entries[current.index] = {
+        kind: "assistant",
+        key: current.key,
+        parts: [...current.parts],
+      };
       return position;
     };
+    const closeReply = (): void => {
+      if (!reply) return;
+      const entry = record.entries[reply.index];
+      if (entry?.kind === "assistant") {
+        this.emit(live, {
+          type: "replyEnded",
+          sessionId,
+          turnId,
+          replyId: reply.replyId,
+          entry,
+        });
+      }
+      reply = null;
+    };
+    const writer: ReplyWriter = { open, write };
     const takeSteers = (): void => {
       for (const steer of turn.steers.splice(0)) {
-        reply = null;
+        closeReply();
         this.addUser(live, turnId, steer.requestId, steer.parts);
       }
     };
@@ -462,7 +502,7 @@ export class FakeHarness implements Harness {
         live,
         turn,
         step,
-        write,
+        writer,
         approvalNext,
         callNumber: calls + 1,
       });
@@ -478,8 +518,10 @@ export class FakeHarness implements Harness {
     let outcome: TurnOutcome;
     if (controller.signal.aborted) {
       outcome = { kind: "aborted" };
+      closeReply();
     } else {
       takeSteers();
+      closeReply();
       outcome = { kind: "completed" };
       if (scripted.usage && this.isOn("usage")) {
         this.emit(live, { type: "usage", sessionId, turnId, usage: scripted.usage });
@@ -497,27 +539,41 @@ export class FakeHarness implements Harness {
     readonly live: LiveSession;
     readonly turn: RunningTurn;
     readonly step: ScriptedStep;
-    readonly write: (part: AssistantPart, at?: number) => number;
+    readonly writer: ReplyWriter;
     readonly approvalNext: boolean;
     readonly callNumber: number;
   }): Promise<boolean> {
-    const { live, turn, step, write } = args;
+    const { live, turn, step, writer } = args;
+    const { write } = writer;
     const { sessionId, turnId } = { sessionId: live.record.id, turnId: turn.turnId };
     switch (step.kind) {
-      case "text":
-        this.emit(live, { type: "textDelta", sessionId, turnId, delta: step.text });
+      case "text": {
+        const { replyId, parts } = writer.open();
+        this.emit(live, {
+          type: "textDelta",
+          sessionId,
+          turnId,
+          replyId,
+          part: parts.length,
+          delta: step.text,
+        });
         write({ type: "text", markdown: step.text });
         return true;
-      case "thinking":
+      }
+      case "thinking": {
+        const { replyId, parts } = writer.open();
         this.emit(live, {
           type: "thinkingDelta",
           sessionId,
           turnId,
+          replyId,
+          part: parts.length,
           delta: step.text,
           redacted: false,
         });
         write({ type: "thinking", text: step.text, redacted: false });
         return true;
+      }
       case "hold":
         return (
           (await this.wait<boolean>(turn, (resume) => ({
@@ -579,11 +635,12 @@ export class FakeHarness implements Harness {
     readonly live: LiveSession;
     readonly turn: RunningTurn;
     readonly step: Extract<ScriptedStep, { kind: "toolCall" }>;
-    readonly write: (part: AssistantPart, at?: number) => number;
+    readonly writer: ReplyWriter;
     readonly approvalNext: boolean;
     readonly callNumber: number;
   }): Promise<boolean> {
-    const { live, turn, step, write } = args;
+    const { live, turn, step, writer } = args;
+    const { write } = writer;
     const sessionId = live.record.id;
     const { turnId } = turn;
     const base: ToolCallView = {
@@ -597,7 +654,14 @@ export class FakeHarness implements Harness {
       status: args.approvalNext ? "waiting" : "running",
     };
     const at = write(base);
-    this.emit(live, { type: "toolCallStarted", sessionId, turnId, call: base });
+    this.emit(live, {
+      type: "toolCallStarted",
+      sessionId,
+      turnId,
+      replyId: writer.open().replyId,
+      part: at,
+      call: base,
+    });
 
     if (args.approvalNext) {
       this.emit(live, { type: "approvalRequested", sessionId, turnId, call: base });
