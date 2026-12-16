@@ -1,14 +1,12 @@
 import { z } from "zod";
-// CP3b-2: move schema into the contract
+import { type ContractRoute, ThreadParamsSchema } from "../route";
 import {
   CloseTreeRequestSchema,
   CloseTreeResponseSchema,
   CreateRootRequestSchema,
   ReopenTreeRequestSchema,
   ReopenTreeResponseSchema,
-  ThreadParamsSchema,
-} from "../../api/endpoints";
-import type { ContractRoute } from "../route";
+} from "./tree-requests";
 import { TreeSummarySchema } from "./tree";
 
 export const ListTreesQuerySchema = z.object({ projectId: z.string().min(1).optional() });

@@ -29,20 +29,23 @@ export type ListChatsQuery = z.infer<typeof ListChatsQuerySchema>;
 export const ModelRefSchema = z.object({ provider: z.string(), id: z.string() });
 export type ModelRef = z.infer<typeof ModelRefSchema>;
 
-export const ThinkingLevelSchema = z.enum([
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-]);
+/** Each harness names its own levels (`ModelOption.thinkingLevels`), so this is a plain string. */
+export const ThinkingLevelSchema = z.string().min(1);
 export type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>;
 
 /** How a finished turn asks for the user: a question card, or plain text. */
 export const NeedsYouModeSchema = z.enum(["ask_user", "text"]);
 export type NeedsYouMode = z.infer<typeof NeedsYouModeSchema>;
+
+/**
+ * Run settings a new thread starts with, picked in the composer before the thread exists. Absent
+ * fields inherit root, then global.
+ */
+export const NewThreadSettingsSchema = z.object({
+  model: ModelRefSchema.optional(),
+  thinkingLevel: ThinkingLevelSchema.optional(),
+});
+export type NewThreadSettings = z.infer<typeof NewThreadSettingsSchema>;
 
 /** A change to a thread's run settings. `null` clears the thread's own value, so it inherits. */
 export const RunSettingsPatchSchema = z.object({

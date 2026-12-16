@@ -1,14 +1,15 @@
 import { z } from "zod";
-import { NextRowSchema, PlanViewSchema } from "../../api/views";
-import { ProjectNeedsYouSchema } from "../../projects/project";
-import { TaskIdSchema, TaskRowSchema } from "../../tasks/task";
 import { DecisionCardSchema } from "../cards/cards";
 import { ForkGroupViewSchema } from "../cards/fork-group";
 import { KeySchema, ThreadIdSchema, TreeIdSchema } from "../keys";
+import { PlanViewSchema } from "../plans/plan-view";
+import { ProjectNeedsYouSchema } from "../projects/project";
+import { TaskIdSchema, TaskRowSchema } from "../tasks/task";
 import { ThreadHeaderSchema } from "../threads/thread-header";
 import { TreeEdgeSchema, TreeNodeSchema, TreeSummarySchema } from "../tree/tree";
 import { ComposerStateSchema } from "../transcript/composer";
 import { TranscriptRowSchema } from "../transcript/transcript-rows";
+import { NextRowSchema } from "./next-rows";
 
 // ---- client → server ----
 

@@ -1,8 +1,11 @@
-// CP3b-2: move schema into the contract
-import { FileQuerySchema, FileViewSchema, ThreadParamsSchema } from "../../api/endpoints";
-import { GateLogResponseSchema } from "../../gate/gate";
-import type { ContractRoute } from "../route";
-import { DiffViewSchema, ThreadOverviewSchema } from "./side-panel";
+import { type ContractRoute, ThreadParamsSchema } from "../route";
+import { GateLogResponseSchema } from "../threads/gate";
+import {
+  DiffViewSchema,
+  FileQuerySchema,
+  FileViewSchema,
+  ThreadOverviewSchema,
+} from "./side-panel";
 
 /** The chat side panel: one thread's overview, diff, files and gate log. */
 export const sidePanelRoutes = {
