@@ -1,4 +1,3 @@
-import { apiRoutes, type ApiRouteName } from "@pi-canopy/shared/api/endpoints";
 import { ApiErrorSchema, type ApiError } from "@pi-canopy/shared/contract/errors";
 import type { ContractRoute } from "@pi-canopy/shared/contract/route";
 import { contractRoutes, type ContractRouteName } from "@pi-canopy/shared/contract/routes";
@@ -7,12 +6,11 @@ import { HttpHandler, HttpResponse } from "msw";
 import { z } from "zod";
 
 /**
- * The mock's adapter for the route contract: every msw handler for an `apiRoutes` entry is built
- * here, so its method, path and schemas come from the same table the server and the typed client
- * read. A renamed route fails to compile in the mock; a response the schema rejects throws.
+ * The mock's adapter for the route contract: every msw handler for a `contractRoutes` entry is
+ * built here, so its method, path and schemas come from the same table the server and the typed
+ * client read. A renamed route fails to compile in the mock; a response the schema rejects throws.
  */
 
-type Routes = typeof apiRoutes;
 type ContractRoutes = typeof contractRoutes;
 
 /** The parsed (output) value of one schema on a route, or `undefined` when the route has none. */
@@ -22,15 +20,7 @@ type RoutePart<R, K extends "params" | "query" | "body"> = R extends {
   ? z.output<S>
   : undefined;
 
-/** What a {@link mockRoute} resolver receives: the request's parts, parsed with the route's schemas. */
-export interface MockRouteRequest<N extends ApiRouteName> {
-  params: RoutePart<Routes[N], "params">;
-  query: RoutePart<Routes[N], "query">;
-  body: RoutePart<Routes[N], "body">;
-  request: Request;
-}
-
-/** What a {@link mockContractRoute} resolver receives. */
+/** What a {@link mockContractRoute} resolver receives: the request's parts, parsed with the route's schemas. */
 export interface MockContractRequest<N extends ContractRouteName> {
   params: RoutePart<ContractRoutes[N], "params">;
   query: RoutePart<ContractRoutes[N], "query">;
@@ -42,15 +32,6 @@ export interface MockContractRequest<N extends ContractRouteName> {
 export type MockErrorResponse = HttpResponse<ApiError>;
 
 /** A resolver answers with the route's response body (parsed before sending) or a {@link mockError}. */
-export type MockRouteReply<N extends ApiRouteName> =
-  | z.input<Routes[N]["response"]>
-  | MockErrorResponse;
-
-export type MockRouteResolver<N extends ApiRouteName> = (
-  input: MockRouteRequest<N>,
-) => MockRouteReply<N> | Promise<MockRouteReply<N>>;
-
-/** A {@link mockContractRoute} reply: the response body (parsed before sending) or an error. */
 export type MockContractReply<N extends ContractRouteName> =
   | z.input<ContractRoutes[N]["response"]>
   | MockErrorResponse;
@@ -74,10 +55,10 @@ interface LooseRequest {
   request: Request;
 }
 
-/** Handlers built by {@link mockRoute}; the contract test checks no route is registered by hand. */
+/** Handlers built by {@link mockContractRoute}; the contract test checks no route is registered by hand. */
 const routeHandlers = new WeakSet<HttpHandler>();
 
-/** True when `handler` was built by {@link mockRoute}. */
+/** True when `handler` was built by {@link mockContractRoute}. */
 export function isMockRouteHandler(handler: unknown): boolean {
   return handler instanceof HttpHandler && routeHandlers.has(handler);
 }
@@ -99,25 +80,12 @@ export function mockError({
 }
 
 /**
- * An msw handler for the route `name`. Method and path come from `apiRoutes[name]`. Params, query
- * and body are parsed with the route's schemas; a request they reject gets a 400 `bad_request`,
- * as the server answers. The resolver's reply is parsed with `route.response` before it is sent;
- * a reply that does not match throws (msw turns it into a 500, and the test fails).
+ * An msw handler for the route `name`. Method and path come from `contractRoutes[name]`. Params,
+ * query and body are parsed with the route's schemas; a request they reject gets a 400
+ * `bad_request`, as the server answers. The resolver's reply is parsed with `route.response`
+ * before it is sent; a reply that does not match throws (msw turns it into a 500, and the test
+ * fails).
  */
-export function mockRoute<N extends ApiRouteName>(
-  name: N,
-  resolver: MockRouteResolver<N>,
-  options?: MockRouteOptions,
-): HttpHandler;
-export function mockRoute(
-  name: ApiRouteName,
-  resolver: (input: LooseRequest) => unknown,
-  options: MockRouteOptions = {},
-): HttpHandler {
-  return buildHandler(name, apiRoutes[name], resolver, options);
-}
-
-/** Like {@link mockRoute}, over the `contractRoutes` table. */
 export function mockContractRoute<N extends ContractRouteName>(
   name: N,
   resolver: MockContractResolver<N>,

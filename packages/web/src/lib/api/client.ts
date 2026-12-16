@@ -1,4 +1,3 @@
-import { apiRoutes, type ApiRouteName } from "@pi-canopy/shared/api/endpoints";
 import type { ContractRoute } from "@pi-canopy/shared/contract/route";
 import { contractRoutes, type ContractRouteName } from "@pi-canopy/shared/contract/routes";
 import type { z } from "zod";
@@ -8,7 +7,6 @@ import { requestJson } from "./request-json";
 /** Every HTTP endpoint lives under `/api` (spec §5.4). */
 export const API_BASE = "/api";
 
-type Routes = typeof apiRoutes;
 type ContractRoutes = typeof contractRoutes;
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -31,10 +29,6 @@ type BodyOption<R> = R extends { body: infer S extends z.ZodType }
 
 type OptionsOf<R> = ParamsOption<R> & QueryOption<R> & BodyOption<R> & { signal?: AbortSignal };
 
-export type ApiRequestOptions<N extends ApiRouteName> = OptionsOf<Routes[N]>;
-
-export type ApiResponse<N extends ApiRouteName> = z.output<Routes[N]["response"]>;
-
 export type ContractRequestOptions<N extends ContractRouteName> = OptionsOf<ContractRoutes[N]>;
 
 export type ContractResponse<N extends ContractRouteName> = z.output<ContractRoutes[N]["response"]>;
@@ -48,18 +42,9 @@ interface LooseOptions {
 }
 
 /**
- * Typed fetch over the shared `apiRoutes` table. Validates params, query, and body with the
+ * Typed fetch over the shared `contractRoutes` table. Validates params, query, and body with the
  * route's schemas before sending, and the response after. Throws `ApiRequestError`.
  */
-export function apiRequest<N extends ApiRouteName>(
-  name: N,
-  options: ApiRequestOptions<N>,
-): Promise<ApiResponse<N>>;
-export async function apiRequest(name: ApiRouteName, options: LooseOptions): Promise<unknown> {
-  return send(name, apiRoutes[name], options);
-}
-
-/** Typed fetch over the shared `contractRoutes` table; same runtime as {@link apiRequest}. */
 export function contractRequest<N extends ContractRouteName>(
   name: N,
   options: ContractRequestOptions<N>,

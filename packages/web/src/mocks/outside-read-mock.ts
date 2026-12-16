@@ -3,7 +3,7 @@ import {
   type DecideOutsideReadRequest,
 } from "@pi-canopy/shared/api/endpoints";
 import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
-import { mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 import { assistantRow, finishedCall, textPart, toolCall, userRow } from "./row-builder";
 import { threadView, type ThreadView } from "./thread-fixtures";
 
@@ -81,7 +81,7 @@ export function outsideReadHandlers({
   broadcast: (threadId: string, frame: unknown) => void;
 }) {
   return [
-    mockRoute("decideOutsideRead", async ({ body, params }) => {
+    mockContractRoute("decideOutsideRead", async ({ body, params }) => {
       await wait();
       const threadId = String(params.id);
       const replay = calls.some(

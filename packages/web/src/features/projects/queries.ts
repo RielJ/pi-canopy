@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import type { ListProjectsResponse } from "@pi-canopy/shared/api/endpoints";
 import type { ProjectNeedsYou, ProjectView } from "@pi-canopy/shared/projects/project";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -16,7 +16,7 @@ export function sortProjects(projects: readonly ProjectView[]): ProjectView[] {
 export function useProjects() {
   return useQuery({
     queryKey: projectsQueryKey,
-    queryFn: ({ signal }) => apiRequest("listProjects", { signal }),
+    queryFn: ({ signal }) => contractRequest("listProjects", { signal }),
     select: (data) => sortProjects(data.projects),
   });
 }
@@ -54,7 +54,7 @@ export function useTouchProject() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (projectId: string) =>
-      apiRequest("updateProject", {
+      contractRequest("updateProject", {
         params: { id: projectId },
         body: { touch: true },
       }),
@@ -68,7 +68,7 @@ export const statusQueryKey = (projectId: string) => ["status", { projectId }] a
 export function useStatus(projectId: string, { enabled }: { enabled: boolean }) {
   return useQuery({
     queryKey: statusQueryKey(projectId),
-    queryFn: ({ signal }) => apiRequest("getStatus", { query: { projectId }, signal }),
+    queryFn: ({ signal }) => contractRequest("getStatus", { query: { projectId }, signal }),
     enabled,
     refetchInterval: enabled ? 5_000 : false,
   });

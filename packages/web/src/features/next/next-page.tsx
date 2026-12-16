@@ -20,7 +20,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useGraphSubscription, useNextRows } from "@/features/sync/sync-provider";
 import { RetryTurnButton } from "@/features/chat/transcript/retry-turn";
 import { MetaLine, ThreadRowLayout } from "@/features/threads/thread-row";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { nextRowHash, nextRowHint, nextRowKey, nextRowLabel, nextSections } from "./next-rows";
 
 /**
@@ -128,7 +128,7 @@ function NextRowItem({ row }: { row: NextRow }) {
 /** Start sends the Ready thread's brief as its first message; the row leaves with `next.rows`. */
 function StartButton({ row }: { row: NextRow }) {
   const start = useMutation({
-    mutationFn: () => apiRequest("startThread", { params: { id: row.threadId }, body: {} }),
+    mutationFn: () => contractRequest("startThread", { params: { id: row.threadId }, body: {} }),
     onError: () => toast.error(`Couldn't start ${row.title}`),
   });
   return (

@@ -1,4 +1,4 @@
-import { apiRequest, contractRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import type { HarnessId } from "@pi-canopy/shared/contract/harness";
 import { errorMessage } from "@/lib/api/errors";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -59,7 +59,7 @@ export function useStartBuild(threadId: string) {
           requestId: patchRequestId,
         });
       }
-      return apiRequest("sendMessage", {
+      return contractRequest("sendMessage", {
         params: { id: threadId },
         body: { text: START_BUILD_TEXT, mode: "build" },
         requestId: sendRequestId,

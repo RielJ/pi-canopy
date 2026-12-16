@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import type { CloseTreeRequest } from "@pi-canopy/shared/api/endpoints";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -35,7 +35,7 @@ export function useCloseTree() {
   const invalidate = useInvalidateTreeLists();
   return useMutation({
     mutationFn: ({ threadId, requestId, ...body }: CloseTreeInput) =>
-      apiRequest("closeTree", { params: { id: threadId }, body, requestId }),
+      contractRequest("closeTree", { params: { id: threadId }, body, requestId }),
     onSuccess: invalidate,
   });
 }
@@ -45,7 +45,7 @@ export function useReopenTree() {
   const invalidate = useInvalidateTreeLists();
   return useMutation({
     mutationFn: ({ threadId }: Pick<TreeTarget, "threadId">) =>
-      apiRequest("reopenTree", { params: { id: threadId }, body: {} }),
+      contractRequest("reopenTree", { params: { id: threadId }, body: {} }),
     onSuccess: invalidate,
   });
 }

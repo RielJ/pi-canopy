@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { apiErrorCode, apiErrorOutputTail } from "@/lib/api/errors";
 import type { InstallTarget } from "@pi-canopy/shared/installs/install";
 import { setupServer, type SetupServer } from "msw/node";
@@ -32,7 +32,7 @@ async function failure(promise: Promise<unknown>): Promise<unknown> {
 describe("installsAddHandlers", () => {
   it("previews the three-skill repo with both clash kinds", async () => {
     start();
-    const preview = await apiRequest("previewInstall", {
+    const preview = await contractRequest("previewInstall", {
       body: { kind: "skill", source: "acme/agent-skills", target: PROJECT },
     });
     expect(preview.kind === "skill" && preview.items.map((item) => item.clash)).toEqual([
@@ -44,22 +44,26 @@ describe("installsAddHandlers", () => {
 
   it("fails a broken install with an output tail", async () => {
     start();
-    const preview = await apiRequest("previewInstall", {
+    const preview = await contractRequest("previewInstall", {
       body: { kind: "package", source: "npm:pi-broken", target: PROJECT },
     });
-    const error = await failure(apiRequest("install", { body: { previewId: preview.previewId } }));
+    const error = await failure(
+      contractRequest("install", { body: { previewId: preview.previewId } }),
+    );
     expect(apiErrorCode(error)).toBe("install_failed");
     expect(apiErrorOutputTail(error).length).toBeGreaterThan(0);
   });
 
   it("refuses a global install without the confirmation", async () => {
     const state = start();
-    const preview = await apiRequest("previewInstall", {
+    const preview = await contractRequest("previewInstall", {
       body: { kind: "package", source: "npm:pi-hello", target: { scope: "global" } },
     });
-    const error = await failure(apiRequest("install", { body: { previewId: preview.previewId } }));
+    const error = await failure(
+      contractRequest("install", { body: { previewId: preview.previewId } }),
+    );
     expect(apiErrorCode(error)).toBe("bad_request");
-    const done = await apiRequest("install", {
+    const done = await contractRequest("install", {
       body: { previewId: preview.previewId, globalConfirmed: true },
     });
     expect(done.installed).toEqual([
@@ -75,7 +79,7 @@ describe("installsAddHandlers", () => {
 
   it("fails the catalog for the query down", async () => {
     start();
-    const error = await failure(apiRequest("searchSkillCatalog", { query: { q: "down" } }));
+    const error = await failure(contractRequest("searchSkillCatalog", { query: { q: "down" } }));
     expect(apiErrorCode(error)).toBe("catalog_unavailable");
   });
 });

@@ -1,8 +1,8 @@
-import { ApiErrorSchema } from "@pi-canopy/shared/api/endpoints";
+import { ApiErrorSchema } from "@pi-canopy/shared/contract/errors";
 import { type AnyHandler } from "msw";
 import { setupServer, type SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
-import { mockError, mockRoute } from "../mock-route";
+import { mockContractRoute, mockError } from "../mock-route";
 
 let server: SetupServer | undefined;
 afterEach(() => {
@@ -24,12 +24,12 @@ async function post(path: string, body: unknown) {
   return { status: response.status, body: await response.json() };
 }
 
-describe("mockRoute", () => {
+describe("mockContractRoute", () => {
   it("takes the method and path from the route", () => {
-    const handler = mockRoute("abort", () => ({ ok: true }));
+    const handler = mockContractRoute("abort", () => ({ ok: true }));
     expect(handler.info.method).toBe("POST");
     expect(handler.info.path).toBe("/api/threads/:id/abort");
-    const patch = mockRoute("patchThread", () =>
+    const patch = mockContractRoute("patchThread", () =>
       mockError({ status: 404, code: "not_found", message: "No such thread" }),
     );
     expect(patch.info.method).toBe("PATCH");
@@ -38,7 +38,7 @@ describe("mockRoute", () => {
   it("passes the parsed params and body to the resolver and sends the parsed reply", async () => {
     const seen: unknown[] = [];
     listen(
-      mockRoute("abort", ({ params, body }) => {
+      mockContractRoute("abort", ({ params, body }) => {
         seen.push(params, body);
         return { ok: true };
       }),
@@ -52,7 +52,7 @@ describe("mockRoute", () => {
   it("answers a body the route rejects with a 400 bad_request, without calling the resolver", async () => {
     let called = false;
     listen(
-      mockRoute("abort", () => {
+      mockContractRoute("abort", () => {
         called = true;
         return { ok: true };
       }),
@@ -66,18 +66,18 @@ describe("mockRoute", () => {
   it("parses the query of a GET route", async () => {
     let archived: unknown;
     listen(
-      mockRoute("listThreads", ({ query }) => {
+      mockContractRoute("listChats", ({ query }) => {
         archived = query.archived;
-        return { threads: [] };
+        return { chats: [] };
       }),
     );
-    expect((await fetch("/api/threads?archived=true")).status).toBe(200);
+    expect((await fetch("/api/chats?archived=true")).status).toBe(200);
     expect(archived).toBe(true);
   });
 
   it("throws when the resolver's reply does not match the response schema", async () => {
     // @ts-expect-error -- the reply is wrong on purpose.
-    const handler = mockRoute("abort", () => ({ ok: "yes" }));
+    const handler = mockContractRoute("abort", () => ({ ok: "yes" }));
     // The error is not `instanceof Error` in this realm, so `toThrow` can't see it: match the message.
     await expect(
       handler.run({
@@ -95,7 +95,9 @@ describe("mockRoute", () => {
 
   it("sends a mockError reply as is", async () => {
     listen(
-      mockRoute("abort", () => mockError({ status: 404, code: "not_found", message: "No such" })),
+      mockContractRoute("abort", () =>
+        mockError({ status: 404, code: "not_found", message: "No such" }),
+      ),
     );
     const { status, body } = await post("/api/threads/t-1/abort", { requestId: "r-1" });
     expect(status).toBe(404);

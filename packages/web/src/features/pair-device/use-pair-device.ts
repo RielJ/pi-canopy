@@ -1,5 +1,5 @@
 import { deviceSessionsKey } from "@/features/settings/sessions/queries";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
@@ -14,7 +14,7 @@ export function usePairDevice() {
   const returnTo = useRef<HTMLElement | null>(null);
   const queryClient = useQueryClient();
   const mint = useMutation({
-    mutationFn: () => apiRequest("createPairLink", { body: {} }),
+    mutationFn: () => contractRequest("createPairLink", { body: {} }),
     // The link is a credential: keep it in the cache no longer than the dialog shows it.
     gcTime: 0,
   });

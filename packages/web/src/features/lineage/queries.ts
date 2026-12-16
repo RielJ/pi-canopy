@@ -1,4 +1,4 @@
-import { apiRequest, contractRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -14,7 +14,7 @@ export function usePullSummary(threadId: string) {
   return useMutation({
     mutationKey: ["pull", threadId],
     mutationFn: ({ fromThreadId, requestId }: { fromThreadId: string; requestId: string }) =>
-      apiRequest("pull", { params: { id: threadId }, body: { fromThreadId }, requestId }),
+      contractRequest("pull", { params: { id: threadId }, body: { fromThreadId }, requestId }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["threads"] }),
     onError: (error) =>
       toast.error("Couldn't pull the summary", { description: errorMessage(error) }),

@@ -43,7 +43,7 @@ import { previewsHandlers } from "./previews-mock";
 import { threadStatsHandlers } from "./thread-stats-mock";
 import { diffHandlers } from "./diff-mock";
 import { chatRowOf } from "./chat-row";
-import { mockContractRoute, mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 import { plansHandlers } from "./plans-mock";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import { approvalHandlers, withApprovals, type ApprovalCall } from "./approval-mock";
@@ -827,17 +827,6 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         ],
       };
     }),
-    mockRoute("listThreads", async ({ query }) => {
-      await wait();
-      const threads = state.threads
-        .filter((t) => (query.archived ?? false) || !isArchivedInTree(state.threads, t))
-        .filter((t) => query.rootId === undefined || t.rootId === query.rootId)
-        .filter((t) => inProject(query.projectId, t.rootId))
-        .map((t) => withArchivedAncestor(state.threads, t))
-        .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
-      return { threads };
-    }),
-
     mockContractRoute("listChats", async ({ query }) => {
       await wait();
       const chats = mockChatRows({
@@ -940,7 +929,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       { status: 201 },
     ),
 
-    mockRoute("sendMessage", async ({ body, params }) => {
+    mockContractRoute("sendMessage", async ({ body, params }) => {
       await wait();
       state.sentMessages.push({ ...body, threadId: String(params.id) });
       if (state.failSends) {
@@ -988,7 +977,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     }),
 
     // W11.2 Start on a Ready row: the brief goes out as the first message, like auto-start.
-    mockRoute("startThread", async ({ body, params }) => {
+    mockContractRoute("startThread", async ({ body, params }) => {
       await wait();
       const threadId = String(params.id);
       state.starts.push({ threadId, requestId: body.requestId });
@@ -1012,7 +1001,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return { ok: true };
     }),
 
-    mockRoute("abort", async ({ body, params }) => {
+    mockContractRoute("abort", async ({ body, params }) => {
       await wait();
       const threadId = String(params.id);
       state.aborts.push({ threadId, requestId: body.requestId });
@@ -1025,7 +1014,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     }),
 
     // Retry continues a failed turn: the thread is discussing again (§Error handling).
-    mockRoute("retry", async ({ body, params }) => {
+    mockContractRoute("retry", async ({ body, params }) => {
       await wait();
       const threadId = String(params.id);
       state.retries.push({ threadId, requestId: body.requestId });
@@ -1103,7 +1092,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return state.models;
     }),
 
-    mockRoute("listBranches", async () => {
+    mockContractRoute("listBranches", async () => {
       await wait();
       return state.branches;
     }),

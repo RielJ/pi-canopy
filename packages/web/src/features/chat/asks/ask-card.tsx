@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
 import { useMutation } from "@tanstack/react-query";
@@ -17,7 +17,7 @@ function useAnswerAsk(threadId: string, askId: string) {
   return useMutation({
     mutationKey: ["answerAsk", threadId, askId],
     mutationFn: (answer: string) =>
-      apiRequest("answerAsk", { params: { id: threadId }, body: { askId, answer } }),
+      contractRequest("answerAsk", { params: { id: threadId }, body: { askId, answer } }),
   });
 }
 

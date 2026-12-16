@@ -2,7 +2,7 @@ import type { CloseTreeResponse } from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem, ClosedTreeView, RootSummary } from "@pi-canopy/shared/api/views";
 import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
 import type { TaskClosed } from "@pi-canopy/shared/tasks/task";
-import { mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 
 /**
  * The mock Close and Reopen a tree (`POST /threads/:id/close-tree`, `/reopen-tree`), with the
@@ -125,7 +125,7 @@ export function createTreeCloseMock({
   };
 
   const handlers = [
-    mockRoute("closeTree", async ({ params, body }) => {
+    mockContractRoute("closeTree", async ({ params, body }) => {
       await wait();
       const root = rootFor(params.id);
       if (root instanceof Response) return root;
@@ -203,7 +203,7 @@ export function createTreeCloseMock({
       return response;
     }),
 
-    mockRoute("reopenTree", async ({ params, body }) => {
+    mockContractRoute("reopenTree", async ({ params, body }) => {
       await wait();
       const root = rootFor(params.id);
       if (root instanceof Response) return root;

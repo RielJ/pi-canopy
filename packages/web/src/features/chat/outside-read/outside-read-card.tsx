@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import type {
   OutsideReadDecision,
@@ -34,7 +34,7 @@ function useDecideOutsideRead({
   return useMutation({
     mutationKey: ["decideOutsideRead", threadId, callId],
     mutationFn: (decision: OutsideReadDecision) =>
-      apiRequest("decideOutsideRead", {
+      contractRequest("decideOutsideRead", {
         params: { id: threadId },
         body: { dir, decision },
         requestId: callId,

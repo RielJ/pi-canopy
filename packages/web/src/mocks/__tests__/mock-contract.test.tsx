@@ -1,14 +1,16 @@
-import { apiRoutes, type ApiRoute } from "@pi-canopy/shared/api/endpoints";
+import { contractRoutes } from "@pi-canopy/shared/contract/routes";
+import type { ContractRoute } from "@pi-canopy/shared/contract/route";
 import { HttpHandler } from "msw";
 import { describe, expect, it } from "vitest";
 import { fileHandlers } from "../file-handlers";
 import { createMockApi } from "../handlers";
 import { isMockRouteHandler, mockRoutePath } from "../mock-route";
 
-/** Scans the handlers the mock app registers (not the source text) against `apiRoutes`. */
+/** Scans the handlers the mock app registers (not the source text) against `contractRoutes`. */
 describe("the mock's handler list", () => {
-  const routes = Object.entries(apiRoutes).map(([name, route]: [string, ApiRoute]) => ({
+  const routes = Object.entries(contractRoutes).map(([name, route]: [string, ContractRoute]) => ({
     name,
+    deferred: route.deferred === true,
     key: `${route.method} ${mockRoutePath(route)}`,
   }));
   const handlers = [...createMockApi().handlers, ...fileHandlers()].filter(
@@ -18,7 +20,7 @@ describe("the mock's handler list", () => {
   const keyOf = ({ info }: HttpHandler) =>
     `${info.method instanceof RegExp ? "all" : info.method} ${String(info.path)}`;
 
-  it("registers every apiRoutes route through mockRoute, never by a literal path", () => {
+  it("registers every contractRoutes route through mockContractRoute, never by a literal path", () => {
     const byHand = handlers
       .filter((handler) => routes.some((route) => route.key === keyOf(handler)))
       .filter((handler) => !isMockRouteHandler(handler))
@@ -26,7 +28,7 @@ describe("the mock's handler list", () => {
     expect(byHand).toEqual([]);
   });
 
-  it("registers by hand only the paths that are not in apiRoutes", () => {
+  it("registers by hand only the paths that are not in contractRoutes", () => {
     const outside = handlers.filter((handler) => !isMockRouteHandler(handler)).map(keyOf);
     expect(outside).toEqual([
       "GET /api/auth/get-session",
@@ -41,29 +43,35 @@ describe("the mock's handler list", () => {
     ]);
   });
 
-  it("lists the routes the mock answers", () => {
+  it("answers every built (non-deferred) contract route, bar the listed ones", () => {
     const keys = new Set(handlers.filter(isMockRouteHandler).map(keyOf));
-    const missing = routes.filter((route) => !keys.has(route.key)).map((route) => route.name);
-    // listEntries: mock threads send whole transcripts as their view, so nothing pages older entries.
-    // treeMetrics: no web page reads it yet.
-    // The rest are legacy `apiRoutes` the web no longer calls: their mocks now answer the contract
-    // route of the same job (`terminalModels` is `listModels`). CP3b step 3 deletes `apiRoutes`.
+    const missing = routes
+      .filter((route) => !route.deferred && !keys.has(route.key))
+      .map((route) => route.name);
+    // Each is built on the server but no web page calls it yet, so the mock has no handler:
+    // threadHeader, listRows: the mock threads send whole transcripts as their view over sync.
+    // deleteThread, compact: no delete or compact control in the web yet.
+    // listHarnesses, setSmallModel, setDenyList: Settings does not read or write them yet.
+    // listProjectCards: the project cards are not on a page yet.
+    // Add the handler with the page that first calls the route, and drop its name here.
     expect(missing).toEqual([
-      "graph",
-      "compact",
+      "threadHeader",
+      "listRows",
       "deleteThread",
-      "listEntries",
-      "tracker",
-      "next",
-      "listPlans",
-      "getProjectEngine",
-      "putProjectEngine",
-      "treeMetrics",
-      "threadStats",
-      "terminalModels",
-      "listProjectCards",
-      "engineStatus",
+      "compact",
+      "listHarnesses",
+      "setSmallModel",
       "setDenyList",
+      "listProjectCards",
     ]);
+  });
+
+  it("answers no route the contract does not have", () => {
+    const known = new Set(routes.map((route) => route.key));
+    const unknown = handlers
+      .filter(isMockRouteHandler)
+      .map(keyOf)
+      .filter((key) => !known.has(key));
+    expect(unknown).toEqual([]);
   });
 });

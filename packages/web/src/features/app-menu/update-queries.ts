@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import type { UpdateStatus } from "@pi-canopy/shared/update/update";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
@@ -17,7 +17,7 @@ const OPEN_POLL_MS = 5_000;
 export function useUpdateStatus({ open }: { open: boolean }) {
   return useQuery({
     queryKey: updateQueryKey,
-    queryFn: ({ signal }) => apiRequest("updateStatus", { signal }),
+    queryFn: ({ signal }) => contractRequest("updateStatus", { signal }),
     enabled: (query) => open || isUpdateInFlight(query.state.data),
     refetchInterval: (query) => {
       if (isUpdateInFlight(query.state.data)) return IN_FLIGHT_POLL_MS;
@@ -31,7 +31,7 @@ export function useUpdateStatus({ open }: { open: boolean }) {
 export function useStartUpdate() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (requestId: string) => apiRequest("startUpdate", { body: {}, requestId }),
+    mutationFn: (requestId: string) => contractRequest("startUpdate", { body: {}, requestId }),
     onSuccess: (status) => queryClient.setQueryData(updateQueryKey, status),
   });
 }

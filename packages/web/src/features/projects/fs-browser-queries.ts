@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export const fsBrowseKey = (path: string | null) => ["fs", "browse", path] as const;
@@ -8,7 +8,7 @@ export function useBrowseFs(path: string | null, { enabled = true }: { enabled?:
   return useQuery({
     queryKey: fsBrowseKey(path),
     queryFn: ({ signal }) =>
-      apiRequest("browseFs", { query: path === null ? {} : { path }, signal }),
+      contractRequest("browseFs", { query: path === null ? {} : { path }, signal }),
     enabled,
     // Keep the last listing while the next folder loads, so the list doesn't flash empty.
     placeholderData: keepPreviousData,
@@ -21,7 +21,7 @@ export function useBrowseFs(path: string | null, { enabled = true }: { enabled?:
 export function useGitInit() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (path: string) => apiRequest("gitInit", { body: { path } }),
+    mutationFn: (path: string) => contractRequest("gitInit", { body: { path } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["fs"] }),
   });
 }

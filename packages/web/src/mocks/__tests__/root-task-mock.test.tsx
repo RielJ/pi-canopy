@@ -1,7 +1,7 @@
 /**
  * Tracker FR-G1, FR-G2, FR-I2: the mock's root and Improve starts take tasks like the server.
  */
-import { apiRequest, contractRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { apiErrorCode } from "@/lib/api/errors";
 import { setupServer, type SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
@@ -91,7 +91,7 @@ describe("startProjectImprove takes a task (FR-I2)", () => {
   it("without taskId files a feature task from the text, and the driver takes it", async () => {
     const mock = start();
     const before = mock.state.tasks.length;
-    const { threadId } = await apiRequest("startProjectImprove", {
+    const { threadId } = await contractRequest("startProjectImprove", {
       params: { id: P },
       body: { text: "Show token counts\nin the tooltip" },
     });
@@ -109,7 +109,7 @@ describe("startProjectImprove takes a task (FR-I2)", () => {
 
   it("with taskId the driver takes that task", async () => {
     const mock = start();
-    const { threadId } = await apiRequest("startProjectImprove", {
+    const { threadId } = await contractRequest("startProjectImprove", {
       params: { id: P },
       body: { text: "Fix the socket", taskId: "task-1" },
     });
@@ -126,7 +126,10 @@ describe("startProjectImprove takes a task (FR-I2)", () => {
     const threads = () => mock.state.threads.filter((t) => t.driver !== undefined).length;
     const before = threads();
     const error = await failure(
-      apiRequest("startProjectImprove", { params: { id: P }, body: { text: "Take it", taskId } }),
+      contractRequest("startProjectImprove", {
+        params: { id: P },
+        body: { text: "Take it", taskId },
+      }),
     );
     expect(apiErrorCode(error)).toBe(code);
     expect(threads()).toBe(before);

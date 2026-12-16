@@ -7,7 +7,7 @@ import type {
 } from "@pi-canopy/shared/api/views";
 import { PlanBranchesInputSchema } from "@pi-canopy/shared/threads/plan";
 import { type AnyHandler } from "msw";
-import { mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 
 export function planBranch(overrides: Partial<PlanBranchView> & { key: string }): PlanBranchView {
   const mode = overrides.mode ?? "build";
@@ -120,7 +120,7 @@ export function plansHandlers({
     };
 
   return [
-    mockRoute("updatePlan", async ({ body, params }) => {
+    mockContractRoute("updatePlan", async ({ body, params }) => {
       await wait();
       const plan = find(params.id);
       if (plan === undefined) return noSuchPlan();
@@ -134,7 +134,7 @@ export function plansHandlers({
       }));
       return replace({ ...plan, branches, updatedAt: Date.now() });
     }),
-    mockRoute("launchPlan", async ({ body, params }) => {
+    mockContractRoute("launchPlan", async ({ body, params }) => {
       await wait();
       const plan = find(params.id);
       if (plan === undefined) return noSuchPlan();
@@ -164,7 +164,7 @@ export function plansHandlers({
         ["restorePlan", "pending"],
       ] as const
     ).map(([name, state]) =>
-      mockRoute(name, async ({ params }) => {
+      mockContractRoute(name, async ({ params }) => {
         await wait();
         const plan = find(params.id);
         if (plan === undefined) return noSuchPlan();

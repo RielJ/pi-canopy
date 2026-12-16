@@ -1,4 +1,4 @@
-import { mockContractRoute, mockRoute } from "@/mocks/mock-route";
+import { mockContractRoute } from "@/mocks/mock-route";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
 import { toolCall } from "@/mocks/row-builder";
 import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
@@ -558,7 +558,7 @@ function previewHandlers(state: {
       state.previews = [preview];
       return preview;
     }),
-    mockRoute("previewLog", () => ({ lines: ["> vite", "  ready in 812 ms"] })),
+    mockContractRoute("previewLog", () => ({ lines: ["> vite", "  ready in 812 ms"] })),
   ];
 }
 

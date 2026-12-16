@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RotateCwIcon } from "lucide-react";
@@ -13,7 +13,7 @@ import { toast } from "sonner";
 export function useRetryTurn(threadId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => apiRequest("retry", { params: { id: threadId }, body: {} }),
+    mutationFn: () => contractRequest("retry", { params: { id: threadId }, body: {} }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["threads"] }),
     onError: (error) => toast.error(`Couldn't retry: ${error.message}`),
   });

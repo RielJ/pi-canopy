@@ -3,7 +3,7 @@ import { ProjectSettingsViewSchema } from "@pi-canopy/shared/contract/settings/p
 import { effectiveDefaultModel } from "@pi-canopy/shared/projects/settings";
 import { StatusViewSchema, type StatusView } from "@pi-canopy/shared/projects/status-view";
 import { type AnyHandler } from "msw";
-import { mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 import { createSettingsMockState, type SettingsMockState } from "./settings-mock";
 
 const DAY = 86_400_000;
@@ -132,10 +132,10 @@ export function projectsHandlers({
     needsYou: needsYou(project.id),
   });
   return [
-    mockRoute("listProjects", () => ({
+    mockContractRoute("listProjects", () => ({
       projects: state.settings.projects.filter((p) => p.removedAt === undefined).map(view),
     })),
-    mockRoute("updateProject", ({ body, params }) => {
+    mockContractRoute("updateProject", ({ body, params }) => {
       const project = state.settings.projects.find(
         (p) => p.id === params.id && p.removedAt === undefined,
       );
@@ -157,7 +157,7 @@ export function projectsHandlers({
       }
       return { project: view(project) };
     }),
-    mockRoute("getStatus", ({ query }) => {
+    mockContractRoute("getStatus", ({ query }) => {
       const { projectId } = query;
       // The Model row (F31): project, then global settings, then the status state's own model.
       const own =

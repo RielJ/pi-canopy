@@ -1,6 +1,6 @@
 import { PAIRING_TOKEN_MINUTES } from "@pi-canopy/shared/auth/pair-link";
 import { type AnyHandler } from "msw";
-import { mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 
 /** How long a minted link lives: the server's OTT lifetime. */
 const PAIR_LINK_TTL_MS = PAIRING_TOKEN_MINUTES * 60_000;
@@ -47,7 +47,7 @@ export function pairLinkHandlers({
   wait: () => Promise<void>;
 }): AnyHandler[] {
   return [
-    mockRoute("createPairLink", async () => {
+    mockContractRoute("createPairLink", async () => {
       await wait();
       if (state.failures > 0) {
         state.failures -= 1;

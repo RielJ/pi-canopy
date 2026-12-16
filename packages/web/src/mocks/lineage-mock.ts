@@ -3,7 +3,7 @@ import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
 import { formatDependsOnError, validateDependsOn } from "@pi-canopy/shared/threads/dependencies";
 import { graphEdge, graphPatch } from "./graph-mock";
-import { mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 import { pulledRow } from "./row-builder";
 import type { ThreadView } from "./thread-fixtures";
 
@@ -107,7 +107,7 @@ export function lineageHandlers({
   onPulled?: (threadId: string) => void;
 }) {
   return [
-    mockRoute("pull", async ({ body, params }) => {
+    mockContractRoute("pull", async ({ body, params }) => {
       await wait();
       const threadId = String(params.id);
       const thread = state.threads.find((t) => t.id === threadId);

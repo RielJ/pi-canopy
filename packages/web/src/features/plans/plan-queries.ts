@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { apiErrorCode, errorMessage } from "@/lib/api/errors";
 import type { PlanBranchInput } from "@pi-canopy/shared/threads/plan";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -37,7 +37,7 @@ export function useLaunchPlan(planId: string) {
       requestId: string;
       confirmedWarnings: readonly string[];
     }) =>
-      apiRequest("launchPlan", {
+      contractRequest("launchPlan", {
         params: { id: planId },
         body: confirmedWarnings.length === 0 ? {} : { confirmedWarnings: [...confirmedWarnings] },
         requestId,
@@ -52,7 +52,7 @@ export function useLaunchPlan(planId: string) {
 export function useDiscardPlan(planId: string) {
   return useMutation({
     mutationKey: ["discardPlan", planId],
-    mutationFn: () => apiRequest("discardPlan", { params: { id: planId }, body: {} }),
+    mutationFn: () => contractRequest("discardPlan", { params: { id: planId }, body: {} }),
     onError: failed("discard the plan"),
   });
 }
@@ -61,7 +61,7 @@ export function useDiscardPlan(planId: string) {
 export function useRestorePlan(planId: string) {
   return useMutation({
     mutationKey: ["restorePlan", planId],
-    mutationFn: () => apiRequest("restorePlan", { params: { id: planId }, body: {} }),
+    mutationFn: () => contractRequest("restorePlan", { params: { id: planId }, body: {} }),
     onError: failed("restore the plan"),
   });
 }
@@ -71,7 +71,7 @@ export function useUpdatePlan(planId: string) {
   return useMutation({
     mutationKey: ["updatePlan", planId],
     mutationFn: (branches: readonly PlanBranchInput[]) =>
-      apiRequest("updatePlan", { params: { id: planId }, body: { branches: [...branches] } }),
+      contractRequest("updatePlan", { params: { id: planId }, body: { branches: [...branches] } }),
     onError: failed("save the plan"),
   });
 }

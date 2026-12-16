@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { useQuery } from "@tanstack/react-query";
 
 /**
@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 export function useBranches(projectId: string) {
   return useQuery({
     queryKey: ["branches", projectId],
-    queryFn: ({ signal }) => apiRequest("listBranches", { params: { id: projectId }, signal }),
+    queryFn: ({ signal }) => contractRequest("listBranches", { params: { id: projectId }, signal }),
     staleTime: 30_000,
   });
 }

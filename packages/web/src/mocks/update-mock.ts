@@ -1,6 +1,6 @@
 import type { UpdateCommit, UpdateStatus } from "@pi-canopy/shared/update/update";
 import { type AnyHandler } from "msw";
-import { mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 
 /** The release the mock server runs, and the newer local `main` an update builds. */
 const RUNNING_SHA = "79027907c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6";
@@ -52,8 +52,8 @@ export function updateHandlers({
   onSwap: (sha: string) => void;
 }): AnyHandler[] {
   return [
-    mockRoute("updateStatus", () => state.status),
-    mockRoute("startUpdate", ({ body }) => {
+    mockContractRoute("updateStatus", () => state.status),
+    mockContractRoute("startUpdate", ({ body }) => {
       const current = state.status;
       if (!current.available) {
         return mockError({ status: 409, code: "update_unavailable", message: current.reason });

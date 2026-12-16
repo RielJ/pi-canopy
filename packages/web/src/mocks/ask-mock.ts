@@ -1,7 +1,7 @@
 import type { AnswerAskRequest } from "@pi-canopy/shared/api/endpoints";
 import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
-import { mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 
 export type AskAnswerCall = AnswerAskRequest & { threadId: string };
 
@@ -39,7 +39,7 @@ export function askHandlers({
   onAnswered: (threadId: string) => void;
 }) {
   return [
-    mockRoute("answerAsk", async ({ body, params }) => {
+    mockContractRoute("answerAsk", async ({ body, params }) => {
       await wait();
       const threadId = String(params.id);
       calls.push({ ...body, threadId });

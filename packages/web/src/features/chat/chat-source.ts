@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import type { WhenBusy } from "@pi-canopy/shared/api/endpoints";
 import type { ImageAttachment } from "@pi-canopy/shared/api/image-attachment";
@@ -43,7 +43,7 @@ export function threadChatSource({
   return {
     id: threadId,
     send: async ({ text, images, requestId, startAnyway, mode, whenBusy }) => {
-      const result = await apiRequest("sendMessage", {
+      const result = await contractRequest("sendMessage", {
         params: { id: threadId },
         body: {
           text,
@@ -57,7 +57,7 @@ export function threadChatSource({
       onSent?.();
       return result;
     },
-    abort: () => apiRequest("abort", { params: { id: threadId }, body: {} }),
+    abort: () => contractRequest("abort", { params: { id: threadId }, body: {} }),
   };
 }
 

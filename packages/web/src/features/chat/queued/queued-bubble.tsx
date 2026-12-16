@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import type { ThreadState } from "@/features/sync/thread-store";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -44,7 +44,7 @@ export function useQueuedBubble({
 function useCancelQueued(threadId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => apiRequest("abort", { params: { id: threadId }, body: {} }),
+    mutationFn: () => contractRequest("abort", { params: { id: threadId }, body: {} }),
     // The bubble leaves with the server's `thread.rows`, so Cancel stays busy until then.
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["threads"] }),
     onError: () => toast.error("Couldn't cancel the build"),
