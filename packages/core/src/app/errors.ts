@@ -13,13 +13,21 @@ export function apiErrorResponse({
   code,
   message,
   details,
+  outputTail,
 }: {
   status: ContentfulStatusCode;
   code: ApiErrorCode;
   message: string;
   details?: ApiErrorDetails;
+  /** `install_failed` only: the last lines of install output. */
+  outputTail?: readonly string[];
 }): Response {
-  const error = { code, message, ...(details === undefined ? {} : { details }) };
+  const error = {
+    code,
+    message,
+    ...(details === undefined ? {} : { details }),
+    ...(outputTail === undefined ? {} : { outputTail: [...outputTail] }),
+  };
   return Response.json({ error } satisfies ApiError, { status });
 }
 
@@ -31,23 +39,27 @@ export class ApiRouteError extends Error {
   readonly status: ContentfulStatusCode;
   readonly code: ApiErrorCode;
   readonly details: ApiErrorDetails | undefined;
+  readonly outputTail: readonly string[] | undefined;
 
   constructor({
     status,
     code,
     message,
     details,
+    outputTail,
   }: {
     status: ContentfulStatusCode;
     code: ApiErrorCode;
     message: string;
     details?: ApiErrorDetails;
+    outputTail?: readonly string[];
   }) {
     super(message);
     this.name = "ApiRouteError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.outputTail = outputTail;
   }
 }
 
@@ -107,6 +119,7 @@ export function handleApiError({ log }: { log: Logger }) {
         code: error.code,
         message: error.message,
         ...(error.details === undefined ? {} : { details: error.details }),
+        ...(error.outputTail === undefined ? {} : { outputTail: error.outputTail }),
       });
     }
     if (error instanceof HTTPException && error.status < 500) {

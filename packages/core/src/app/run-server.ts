@@ -8,6 +8,8 @@ import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
 import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
 import { writePairQr } from "@/features/auth/pair-link/pair-link";
+import { createCatalogsFeature } from "@/features/harness/pi/installs/catalogs/feature";
+import { createInstallsPendingFeature } from "@/features/harness/pi/installs/pending-feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createUpdateFeature } from "@/features/update/feature";
 import { updateAvailability } from "@/features/update/update-service";
@@ -37,6 +39,9 @@ export function composeFeatures({
   return [
     createPairLinkFeature(),
     createSyncFeature(),
+    createCatalogsFeature(),
+    // Needs the settings store (CP6) for its switches and project folders.
+    createInstallsPendingFeature(),
     // `onBuilt` (restart onto the new release) waits for the restart feature.
     createUpdateFeature({
       availability: updateAvailability({
