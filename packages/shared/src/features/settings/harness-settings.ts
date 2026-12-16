@@ -5,6 +5,8 @@ import { PiHarnessPanelSchema } from "./pi-panel";
 export const HarnessHealthSchema = z.object({
   state: z.enum(["ok", "degraded", "missing"]),
   summary: z.string(),
+  /** What the user does to bring the harness back (FH-1); absent when `state` is `ok`. */
+  fixHint: z.string().optional(),
 });
 export type HarnessHealth = z.infer<typeof HarnessHealthSchema>;
 
