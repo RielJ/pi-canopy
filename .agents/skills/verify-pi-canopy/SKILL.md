@@ -168,9 +168,20 @@ Proof standards:
 .agents/skills/verify-pi-canopy/scripts/driver.sh cleanup "$RUN"
 ```
 
-Closes the run's agent-browser session, sends SIGTERM to the recorded process group (SIGKILL after
-10 s), removes the scratch HOME and scratch git repo, and checks the port is free. It never kills
-by process name. `$RUN` (screenshots, results, log) stays. Run cleanup after a failed run too.
+Closes the run's agent-browser sessions (the main one and its `-used` and `-pair-dialog`
+sessions), sends SIGTERM to the recorded process group (SIGKILL after 10 s), removes the scratch
+HOME and scratch git repo, and checks the port is free. `$RUN` (screenshots, results, log) stays.
+Run cleanup after a failed run too.
+
+A browser daemon still alive after `close` is killed with its Chrome. `agent-browser close` run
+under a different `AGENT_BROWSER_SOCKET_DIR` than the session was opened with reports success
+and closes nothing, so cleanup finds the daemon by the `AGENT_BROWSER_SESSION` in its
+environment, not by its socket. Cleanup exits 1 if a daemon survives. `driver.sh launch` also
+closes browsers left by earlier runs of this checkout whose server is gone (a run killed before
+its cleanup). Nothing is killed by process name alone.
+
+`scripts/test-browser-cleanup.sh` checks both paths with real browsers (about 25 s). Run it after
+changing cleanup.
 
 ## Features
 

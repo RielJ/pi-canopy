@@ -87,6 +87,80 @@ ab_shot() {
   return 1
 }
 
+# browser_daemons SESSION: pids of agent-browser daemons for SESSION or SESSION-<suffix> (the
+# journeys' -used and -pair-dialog sessions). Matched on AGENT_BROWSER_SESSION in the daemon's
+# environment, not on its socket: `agent-browser close` run under another AGENT_BROWSER_SOCKET_DIR
+# prints "Browser closed" and exits 0 while the daemon and its Chrome keep running.
+browser_daemons() {
+  local session="${1:?browser_daemons SESSION}" pid comm env
+  while read -r pid comm; do
+    # The daemon binary only: Chrome's helpers live under ~/.agent-browser/browsers/ and inherit
+    # the daemon's environment.
+    [[ "${comm##*/}" == agent-browser* ]] || continue
+    if [[ -r "/proc/$pid/environ" ]]; then
+      env=" $(tr '\0' ' ' <"/proc/$pid/environ") "
+    else
+      env=" $(ps -E -ww -o command= -p "$pid" 2>/dev/null) "
+    fi
+    [[ "$env" == *" AGENT_BROWSER_DAEMON=1 "* ]] || continue
+    [[ "$env" == *" AGENT_BROWSER_SESSION=$session "* || "$env" == *" AGENT_BROWSER_SESSION=$session-"* ]] &&
+      echo "$pid"
+  done < <(ps -ax -o pid=,comm= 2>/dev/null)
+}
+
+# kill_tree PID: SIGTERM PID and its descendants, SIGKILL whatever is left after 3 s.
+kill_tree() {
+  local pids=("$1") i=0 child p
+  while ((i < ${#pids[@]})); do
+    for child in $(pgrep -P "${pids[i]}" 2>/dev/null); do pids+=("$child"); done
+    i=$((i + 1))
+  done
+  kill -TERM "${pids[@]}" 2>/dev/null || true
+  for _ in $(seq 1 12); do
+    for p in "${pids[@]}"; do kill -0 "$p" 2>/dev/null && break 2; done
+    return 0
+  done
+  kill -KILL "${pids[@]}" 2>/dev/null || true
+}
+
+# close_browsers SESSION: close SESSION and its suffixed sessions, then kill any daemon that
+# outlived the close. Returns 1 if one is still alive after that.
+close_browsers() {
+  local session="${1:?close_browsers SESSION}" s pid left
+  for s in "$session" "$session-used" "$session-pair-dialog"; do
+    AGENT_BROWSER_SESSION="$s" ab close >/dev/null 2>&1 || true
+  done
+  for _ in $(seq 1 12); do
+    [[ -z "$(browser_daemons "$session")" ]] && return 0
+    sleep 0.25
+  done
+  for pid in $(browser_daemons "$session"); do
+    echo "cleanup: browser daemon $pid ($session) outlived close; killing it and its Chrome" >&2
+    kill_tree "$pid"
+  done
+  left="$(browser_daemons "$session")"
+  [[ -z "$left" ]] || { echo "cleanup: browser daemon still alive: $left" >&2; return 1; }
+}
+
+# sweep_orphan_browsers: close the browsers of earlier runs of this repo whose server group is
+# gone (the run was killed before its cleanup ran). Runs of other checkouts are left alone.
+sweep_orphan_browsers() {
+  local pid env session stamp state pgid
+  while read -r pid _; do
+    env=" $(ps -E -ww -o command= -p "$pid" 2>/dev/null) "
+    [[ "$env" =~ \ AGENT_BROWSER_SESSION=verify-pi-canopy-([0-9]{8}-[0-9]{6}) ]] || continue
+    stamp="${BASH_REMATCH[1]}"
+    state="$REPO/.pi/verify-runs/$stamp/state.env"
+    [[ -f "$state" ]] || continue
+    pgid="$(sed -n "s/^PGID='\(.*\)'$/\1/p" "$state")"
+    [[ -n "$pgid" ]] && kill -0 -- -"$pgid" 2>/dev/null && continue
+    session="verify-pi-canopy-$stamp"
+    echo "launch: closing orphaned browser of run $stamp (its server is gone)" >&2
+    close_browsers "$session" >/dev/null || true
+  done < <(ps -ax -o pid=,comm= 2>/dev/null | awk '{ n = split($2, p, "/") } p[n] ~ /^agent-browser/')
+  return 0
+}
+
 load() {
   local run="${1:?RUN_DIR required}"
   [[ -f "$run/state.env" ]] || die "no $run/state.env; was this run launched by driver.sh?"
@@ -108,6 +182,7 @@ pair_url() {
 cmd_launch() {
   command -v just >/dev/null || die "just is not installed"
   command -v agent-browser >/dev/null || die "agent-browser is not installed"
+  sweep_orphan_browsers
   local stamp run home port
   stamp="$(date +%Y%m%d-%H%M%S)"
   run="$REPO/.pi/verify-runs/$stamp"
@@ -190,7 +265,8 @@ cmd_shot() {
 
 cmd_cleanup() {
   load "$1"
-  ab close >/dev/null 2>&1 || true
+  local browser_ok=1
+  close_browsers "$BROWSER_SESSION" || browser_ok=0
   if kill -0 -- -"$PGID" 2>/dev/null; then
     kill -TERM -- -"$PGID" 2>/dev/null || true
     for _ in $(seq 1 40); do kill -0 -- -"$PGID" 2>/dev/null || break; sleep 0.25; done
@@ -205,6 +281,7 @@ cmd_cleanup() {
     echo "cleanup: port $PORT still has a listener" >&2
     return 1
   fi
+  ((browser_ok)) || return 1
   echo "cleanup: done; evidence kept in $RUN_DIR"
 }
 
