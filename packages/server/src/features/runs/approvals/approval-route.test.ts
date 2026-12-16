@@ -9,7 +9,11 @@ import { describe, expect, it } from "vitest";
 import { badRequest } from "@/app/errors";
 import type { ApiEnv } from "@/app/feature";
 import { createApprovalGrants } from "./approval-grants";
-import { registerApprovalRoute, type SaveRunCommandResult } from "./approval-route";
+import {
+  type PiApprovals,
+  registerApprovalRoute,
+  type SaveRunCommandResult,
+} from "./approval-route";
 import type { ParkedCall } from "./approval-tracker";
 
 /** Durable task ids are positive integers (dist/types.d.ts:16-24). */
@@ -41,6 +45,7 @@ const THREADS = [
 function app(
   waiting: Record<string, ParkedCall[]>,
   saveResult: SaveRunCommandResult = { kind: "saved" },
+  pi?: PiApprovals,
 ) {
   const signalled: number[] = [];
   const saved: { threadId: string; argv: readonly string[] }[] = [];
@@ -66,6 +71,7 @@ function app(
       if (saveResult.kind === "saved") saved.push({ threadId, argv });
       return saveResult;
     },
+    ...(pi === undefined ? {} : { pi: () => pi }),
     invalid: badRequest,
     context: BACKGROUND_CONTEXT,
   });
@@ -107,6 +113,39 @@ describe("POST /threads/:id/approvals with a grant", () => {
     const response = await t.post("a", { taskId: 1, approve: false, grant: "15m" });
     expect(response.status).toBe(400);
     expect(t.signalled).toEqual([]);
+  });
+});
+
+describe("POST /threads/:id/approvals on a pi node", () => {
+  const piNode = (open: number[]) => {
+    const decided: Parameters<PiApprovals["decide"]>[0][] = [];
+    const pi: PiApprovals = {
+      owns: (id) => id.startsWith("pt_"),
+      decide: async (input) => {
+        decided.push(input);
+        return open.includes(input.cardId) ? "answered" : "not_waiting";
+      },
+    };
+    return { decided, t: app({ a: [parked(1, "edit")] }, { kind: "saved" }, pi) };
+  };
+
+  it("answers the node's card, and leaves Durable threads to the harness", async () => {
+    const { decided, t } = piNode([7]);
+    const response = await t.post("pt_9", { taskId: 7, approve: true, grant: "15m" });
+    expect(response.status).toBe(202);
+    expect(decided).toEqual([{ nodeId: "pt_9", cardId: 7, approve: true, grant: "15m" }]);
+
+    expect((await t.post("pt_9", { taskId: 8, approve: false })).status).toBe(409);
+    expect((await t.post("a", { taskId: 1, approve: true })).status).toBe(202);
+    expect(t.signalled).toEqual([1]);
+  });
+
+  it("refuses to save a command for a pi node", async () => {
+    const { decided, t } = piNode([7]);
+    expect((await t.post("pt_9", { taskId: 7, approve: true, allowAlways: true })).status).toBe(
+      400,
+    );
+    expect(decided).toEqual([]);
   });
 });
 

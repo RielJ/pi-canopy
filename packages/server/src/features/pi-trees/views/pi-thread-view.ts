@@ -6,10 +6,15 @@
  * the node's session is open, the host's replay for the run state the file lacks. Live events fold
  * in from then on. Entries are keyed by ordinal, so one seen in the file and in an event counts
  * once; run-state events are skipped by `seq` once seen. The view is dropped with its last watcher.
+ *
+ * The node's open dialog cards (an extension's select, confirm, input or editor) ride along as the
+ * `canopy.cards` doc, as on a Terminal tab. Approval cards do not: the graph node carries them.
  */
 import { diffRevisions } from "@earendil-works/chord/delta";
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { SessionEvent } from "@pi-canopy/host/protocol/messages";
+import type { Card } from "@pi-canopy/shared/engine/cards";
+import { TERMINAL_CARDS_DOC } from "@pi-canopy/shared/terminal/terminal-api";
 import {
   readSessionFile as readFile,
   type SessionFileContents,
@@ -75,8 +80,15 @@ export class PiNodeViews {
       rows: Pick<TreeRows, "node">;
       nodes: Pick<NodeRuntime, "openNow">;
       readSessionFile?: (file: string) => Promise<SessionFileContents>;
+      /** The node's open cards. */
+      cards?: (nodeId: string) => readonly Card[];
     },
   ) {}
+
+  /** Call after one of the node's cards opened or closed. */
+  cardsChanged(nodeId: string): void {
+    this.views.get(nodeId)?.changed();
+  }
 
   /** Pass `NodeRuntime`'s `onEvent` here. */
   onEvent(nodeId: string, event: SessionEvent): void {
@@ -90,7 +102,8 @@ export class PiNodeViews {
 
   /** The node's current view; undefined while no one watches it. */
   view(nodeId: string): PiThreadView | undefined {
-    return this.views.get(nodeId)?.doc.view();
+    const view = this.views.get(nodeId);
+    return view === undefined ? undefined : this.withCards(nodeId, view.doc.view());
   }
 
   /**
@@ -122,7 +135,7 @@ export class PiNodeViews {
       throw error;
     }
     return {
-      view: () => current.doc.view(),
+      view: () => this.withCards(nodeId, current.doc.view()),
       stop: () => {
         current.listeners.delete(onChange);
         if (current.listeners.size === 0 && this.views.get(nodeId) === current) {
@@ -130,6 +143,14 @@ export class PiNodeViews {
         }
       },
     };
+  }
+
+  private withCards(nodeId: string, view: PiThreadView): PiThreadView {
+    const cards = (this.options.cards?.(nodeId) ?? []).filter(
+      (card) => card.prompt.kind !== "approval",
+    );
+    if (cards.length === 0) return view;
+    return { ...view, docs: { ...view.docs, [TERMINAL_CARDS_DOC]: { cards: [...cards] } } };
   }
 
   private async build(nodeId: string, file: string | undefined, view: NodeView): Promise<void> {

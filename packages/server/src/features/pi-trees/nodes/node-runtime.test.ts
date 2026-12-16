@@ -165,6 +165,25 @@ describe("NodeRuntime", () => {
     expect(file !== undefined && existsSync(file)).toBe(true);
   });
 
+  it("parks a node on a card: closes its session once idle and shows it waiting", async () => {
+    let waits = false;
+    const nodes = runtime({ waitsOnCard: () => waits });
+    const engine = createPiNodeEngine(nodes);
+    const id = newNode();
+    await engine.deliver({ nodeId: id, ...prompt("say hello") });
+    await vi.waitFor(() => expect(rows.node(id)?.status).toBe("idle"), { timeout: 15_000 });
+
+    waits = true;
+    nodes.park(id);
+    await vi.waitFor(() => expect(manager.hostFor(id)).toBeUndefined());
+    expect(rows.node(id)?.status).toBe("waiting");
+    expect(await nodes.state(id)).toBe("closed");
+
+    waits = false;
+    nodes.refresh(id);
+    expect(rows.node(id)?.status).toBe("closed");
+  });
+
   it("queues a message to a running node behind its turn instead of refusing it", async () => {
     const events: SessionEvent[] = [];
     const nodes = runtime({ onEvent: (_id, event) => events.push(event) });

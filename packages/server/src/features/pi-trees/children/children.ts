@@ -21,7 +21,11 @@ import {
 /** Children of one tree that may run at once (SP3). */
 export const WAVE_CAP = 6;
 
-export const CHILD_STATES = ["waiting", "started", "done"] as const;
+/**
+ * `parked`: started, then held on a card past the hold (plan D3). Its session is closed, so it
+ * frees its wave slot until the answer resumes it.
+ */
+export const CHILD_STATES = ["waiting", "started", "parked", "done"] as const;
 export type ChildState = (typeof CHILD_STATES)[number];
 
 export const PiChildSchema = z.object({
@@ -81,6 +85,32 @@ export async function startReady(tx: TreeTx, treeId: string, cap = WAVE_CAP): Pr
     started.push(key);
   }
   return started;
+}
+
+/**
+ * A started child parked on a card: frees its wave slot and starts the next ready children.
+ * Returns the ids it started; nothing for a node that is not a started child.
+ */
+export async function parkChild(tx: TreeTx, nodeId: string): Promise<string[]> {
+  const node = await tx.node(nodeId);
+  if (node === undefined) return [];
+  const key = childKey(node.treeId, nodeId);
+  const child = await tx.read(PiChildDocs, key);
+  if (child?.state !== "started") return [];
+  await tx.put(PiChildDocs, key, { ...child, state: "parked" });
+  return startReady(tx, node.treeId);
+}
+
+/**
+ * A parked child's card was answered: it runs again and takes a wave slot, even past the cap,
+ * since the user is waiting on it.
+ */
+export async function unparkChild(tx: TreeTx, nodeId: string): Promise<void> {
+  const node = await tx.node(nodeId);
+  if (node === undefined) return;
+  const key = childKey(node.treeId, nodeId);
+  const child = await tx.read(PiChildDocs, key);
+  if (child?.state === "parked") await tx.put(PiChildDocs, key, { ...child, state: "started" });
 }
 
 /**

@@ -173,6 +173,16 @@ export class Cards {
     return () => this.listeners.delete(listener);
   }
 
+  /** How long a session of `ownerType` holds for an answer before it parks. */
+  holdMs(ownerType: CardOwner["type"]): number {
+    return (this.options.holdMs ?? DEFAULT_HOLD_MS)[ownerType];
+  }
+
+  /** The open cards one session waits on, oldest first. */
+  openFor(sessionKey: string): Card[] {
+    return this.rows.openFor(sessionKey).map((row) => row.card);
+  }
+
   /** The open cards of one Terminal tab, oldest first. */
   openInTab(projectId: string, tabId: string): Card[] {
     return this.openInProject(projectId).filter(
@@ -247,7 +257,7 @@ export class Cards {
   ): Promise<{ answer: unknown }> {
     const prompt = dialogPrompt(request);
     if (prompt === undefined) return { answer: null };
-    const hold = (this.options.holdMs ?? DEFAULT_HOLD_MS)[owner.type];
+    const hold = this.holdMs(owner.type);
     const card = this.open({
       owner,
       sessionKey: request.sessionKey,

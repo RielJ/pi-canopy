@@ -8,7 +8,8 @@
  *   appended to `event.systemPrompt`, not to `sections`: `caveman-milk` and `superpowers` return a
  *   whole `systemPrompt`, which drops `sections` edits (SP11). Rebuilt from the event each run, so
  *   the prefix stays byte-stable and appends never stack.
- * - `tool_call` → `node-guard.ts`. An `ask` becomes a confirm dialog (a card); no answer blocks.
+ * - `tool_call` → `node-guard.ts`. An `ask` becomes the `approval` hook: the server opens an
+ *   approval card and holds the call. Anything but an approval blocks it, a missing server too.
  * - `turn_end` → the run aborts after `maxTurns` turns.
  * - `session_compact` → the server's coordination text, delivered with the next turn.
  *
@@ -90,7 +91,7 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
     };
   });
 
-  pi.on("tool_call", async (event, ctx) => {
+  pi.on("tool_call", async (event) => {
     const policy = options.policy();
     if (policy === undefined) return undefined;
     const decision = await checkToolCall({
@@ -101,10 +102,15 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
     });
     if (decision.kind === "allowed") return undefined;
     if (decision.kind === "blocked") return { block: true, reason: decision.reason };
-    const allowed = ctx.hasUI
-      ? await ctx.ui.confirm(`Allow ${event.toolName}?`, `${event.toolName} ${decision.reason}.`)
-      : false;
-    return allowed ? undefined : { block: true, reason: `${decision.reason}; not allowed` };
+    const reply = await hook({
+      hook: "approval",
+      toolName: event.toolName,
+      toolCallId: event.toolCallId,
+      reason: decision.reason,
+      input: event.input,
+    });
+    if (reply?.approved === true) return undefined;
+    return { block: true, reason: reply?.blockReason ?? `${decision.reason}; not allowed` };
   });
 
   let turns = 0;

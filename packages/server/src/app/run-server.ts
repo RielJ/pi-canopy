@@ -336,6 +336,16 @@ export function composeFeatures({
     },
     buildLimits,
     projectOf,
+    // Pi nodes' approval cards share the thread page's approval route (slice 33).
+    piApprovals: () => {
+      const cards = piTrees.cardsReady();
+      return cards === undefined
+        ? undefined
+        : {
+            owns: (threadId) => piTrees.rows().node(threadId) !== undefined,
+            decide: (input) => cards.decide(input),
+          };
+    },
     // U7: a spawn the user asked for launches when the spawner's turn ends.
     runEnded: (threadId) => plans.runEnded(threadId),
   });

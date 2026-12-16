@@ -5,10 +5,12 @@
  *
  * Dependencies come from the `pi.child` documents (`children/children.ts`): a dependency edge per
  * open dependency, `waitingOn` on the child that waits, and `unblocks` counting direct dependents
- * only. The rows hold no lifecycle, asks or gates yet; those read as a fresh active node until later
- * slices store them.
+ * only. A node with open cards (`cards/node-cards.ts`) reads as `needs_you` and carries its
+ * approval cards as `approvals`. The rows hold no lifecycle or gates yet; those read as a fresh
+ * active node until later slices store them.
  */
 import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
+import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { StoredEntry } from "@/features/engine/ports/tree-store";
 import { type ChildLinks, childLinks, type PiChild } from "../children/children";
@@ -17,6 +19,14 @@ import type { NodeRow, TreeRow, TreeRows } from "../tree-rows";
 
 /** A tree's child documents, by its root node id. */
 export type ChildReader = (treeId: string) => readonly StoredEntry<PiChild>[];
+
+/** A node's open cards, as the graph shows them. */
+export interface CardReader {
+  needsYou(nodeId: string): "approval" | "ask_user" | undefined;
+  pendingApprovals(nodeId: string): PendingApproval[];
+}
+
+const NO_CARDS: CardReader = { needsYou: () => undefined, pendingApprovals: () => [] };
 
 export type PiGraph = {
   readonly nodes: ReadonlyMap<string, GraphNode>;
@@ -52,19 +62,24 @@ function graphNode(
     /** 1-based place among ready children waiting for a wave slot. */
     readonly queued?: number;
   },
+  cards: CardReader,
 ): GraphNode {
   const mode = BUILD_ROLES.has(node.role) ? "build" : "discuss";
   const head = node.nodeNo === 1;
   const waitingOn = child.links?.waitingOn ?? [];
+  const needsYou = cards.needsYou(node.id);
+  const approvals = cards.pendingApprovals(node.id);
   const status: ThreadStatus = tree.archived
     ? { kind: "archived" }
-    : child.doc?.state === "done"
-      ? { kind: "done" }
-      : waitingOn.length > 0
-        ? { kind: "waiting_on_sibling" }
-        : child.queued !== undefined
-          ? { kind: "queued", position: child.queued }
-          : statusOf(node, mode);
+    : needsYou !== undefined
+      ? { kind: "needs_you", cause: needsYou }
+      : child.doc?.state === "done"
+        ? { kind: "done" }
+        : waitingOn.length > 0
+          ? { kind: "waiting_on_sibling" }
+          : child.queued !== undefined
+            ? { kind: "queued", position: child.queued }
+            : statusOf(node, mode);
   return {
     id: node.id,
     number: node.nodeNo,
@@ -84,6 +99,7 @@ function graphNode(
     unblocks: child.doc?.state === "done" ? 0 : (child.links?.unblocks.length ?? 0),
     lastActivityAt: node.createdAt,
     ...(waitingOn.length > 0 ? { waitingOn: [...waitingOn] } : {}),
+    ...(approvals.length > 0 ? { approvals } : {}),
   };
 }
 
@@ -91,6 +107,7 @@ function graphNode(
 export function buildPiGraph(
   rows: Pick<TreeRows, "trees" | "nodes">,
   children: ChildReader = () => [],
+  cards: CardReader = NO_CARDS,
 ): PiGraph {
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
@@ -111,11 +128,17 @@ export function buildPiGraph(
       const queued = queue.indexOf(node.id);
       nodes.set(
         node.id,
-        graphNode(tree, node, root.id, {
-          ...(doc === undefined ? {} : { doc }),
-          ...(own === undefined ? {} : { links: own }),
-          ...(queued === -1 ? {} : { queued: queued + 1 }),
-        }),
+        graphNode(
+          tree,
+          node,
+          root.id,
+          {
+            ...(doc === undefined ? {} : { doc }),
+            ...(own === undefined ? {} : { links: own }),
+            ...(queued === -1 ? {} : { queued: queued + 1 }),
+          },
+          cards,
+        ),
       );
       if (node.parentId !== undefined) {
         const id = `parent:${node.parentId}:${node.id}`;

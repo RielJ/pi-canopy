@@ -55,6 +55,7 @@ import { JumpBar, Outline, OutlineSheet, useHasOutline } from "./transcript/outl
 import { useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
 import { ApprovalCards } from "./approvals/approval-card";
+import { useNodeCardStepper } from "./node-cards/node-card-stepper";
 import { AskCard } from "./asks/ask-card";
 import { QueuedBubble, useQueuedBubble } from "./queued/queued-bubble";
 import { RetryTurnButton } from "./transcript/retry-turn";
@@ -221,6 +222,7 @@ function ChatBody({
         };
   const approvals = node?.approvals;
   const ask = node?.ask;
+  const dialogs = useNodeCardStepper(sync.store);
   const mode = path.at(-1)?.mode ?? thread?.mode ?? "discuss";
   const lineage = useLineagePanel();
   const runSettings = usePanelState();
@@ -286,10 +288,17 @@ function ChatBody({
               source={source}
               store={sync.store}
               projectId={params.projectId}
-              above={<JumpBar />}
+              above={
+                <>
+                  {dialogs.above}
+                  <JumpBar />
+                </>
+              }
               banner={banner === null ? undefined : formatComposerBanner(banner)}
               instead={
-                thread?.closed === undefined ? undefined : (
+                thread?.closed === undefined ? (
+                  dialogs.instead
+                ) : (
                   <ClosedTreeBanner closed={thread.closed} thread={thread} menu={menu} />
                 )
               }

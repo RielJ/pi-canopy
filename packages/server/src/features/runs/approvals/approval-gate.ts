@@ -19,6 +19,7 @@ import {
   APPROVAL_SIGNAL,
   type ApprovalRequest,
   approvalKey,
+  deniedText,
 } from "@pi-canopy/shared/threads/approval";
 
 /**
@@ -35,11 +36,6 @@ export type GateResult =
   | { readonly block: string }
   | { readonly sleep: { readonly signals: readonly ReturnType<typeof ApprovalSignal.key>[] } }
   | undefined;
-
-/** The text the model gets for a denied call. */
-export function deniedText(reason: string): string {
-  return `The user denied this call (${reason}). Do not retry it: continue another way, or ask_user if you are stuck.`;
-}
 
 /** The text the model gets for a call the user set aside by sending a message. */
 export const SET_ASIDE_TEXT =

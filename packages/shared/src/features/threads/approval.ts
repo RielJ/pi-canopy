@@ -56,6 +56,11 @@ export const PendingApprovalSchema = ApprovalRequestSchema.extend({
 });
 export type PendingApproval = z.infer<typeof PendingApprovalSchema>;
 
+/** The text the model gets for a denied call, on either engine. */
+export function deniedText(reason: string): string {
+  return `The user denied this call (${reason}). Do not retry it: continue another way, or ask_user if you are stuck.`;
+}
+
 /** The signal key of a request. Stable for the same request, so a rerun of the gate finds it. */
 export function approvalKey(request: ApprovalRequest): string {
   const detail = request.detail.slice(0, APPROVAL_DETAIL_MAX);

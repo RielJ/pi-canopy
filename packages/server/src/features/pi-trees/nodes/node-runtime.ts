@@ -57,6 +57,8 @@ export interface NodeRuntimeOptions {
    * host), so a reader that skips repeats by `seq` starts over.
    */
   onOpen?: (nodeId: string) => void;
+  /** The node waits on an open card: its row reads `waiting` whatever its session does. */
+  waitsOnCard?: (nodeId: string) => boolean;
   idleMs?: number;
 }
 
@@ -66,6 +68,8 @@ interface LiveNode {
   status: SessionStatus;
   idleTimer: NodeJS.Timeout | undefined;
   unregister: () => void;
+  /** Close the session once its run ends: it waits on a card past the hold (`park`). */
+  parkWhenIdle: boolean;
 }
 
 export class NodeRuntime implements PiNodeSessions {
@@ -106,6 +110,29 @@ export class NodeRuntime implements PiNodeSessions {
   /** Closes the node's session if it is open. Its file stays; a delivery reopens it. */
   close(nodeId: string): Promise<void> {
     return this.nodeLock(nodeId, () => this.closeLive(nodeId, () => true));
+  }
+
+  /**
+   * Parks the node (plan D3): its session closes once the current run ends, so a node waiting on
+   * the user holds no host slot. The session file stays; a later delivery reopens it.
+   */
+  park(nodeId: string): void {
+    const live = this.live.get(nodeId);
+    if (live === undefined) return;
+    live.parkWhenIdle = true;
+    if (runState(live.status) === "idle") this.idleClose(live);
+  }
+
+  /** Rewrites the node's row status after its cards changed. */
+  refresh(nodeId: string): void {
+    const live = this.live.get(nodeId);
+    if (live !== undefined && live.status !== "closed") {
+      this.setRow(nodeId, rowStatus(live.status));
+      return;
+    }
+    // No session: a parked node whose card was answered reads as closed until it reopens.
+    const row = this.options.rows.node(nodeId);
+    if (row !== undefined) this.setRow(nodeId, row.status === "waiting" ? "closed" : row.status);
   }
 
   /** Server shutdown: stop the idle timers. Hosts keep the sessions for the next server. */
@@ -165,6 +192,7 @@ export class NodeRuntime implements PiNodeSessions {
         status: "idle",
         idleTimer: undefined,
         unregister,
+        parkWhenIdle: false,
       };
       this.live.set(row.id, live);
       this.onStatus(live, "idle", undefined);
@@ -182,12 +210,16 @@ export class NodeRuntime implements PiNodeSessions {
     }
     if (status === "closed") {
       this.drop(live);
-      this.options.rows.setStatus(live.nodeId, "closed");
+      this.setRow(live.nodeId, "closed");
       return;
     }
-    this.options.rows.setStatus(live.nodeId, rowStatus(status));
+    this.setRow(live.nodeId, rowStatus(status));
     clearTimeout(live.idleTimer);
     live.idleTimer = undefined;
+    if (runState(status) === "idle" && live.parkWhenIdle) {
+      this.idleClose(live);
+      return;
+    }
     if (runState(status) === "idle") {
       live.idleTimer = setTimeout(() => this.idleClose(live), this.options.idleMs ?? NODE_IDLE_MS);
       live.idleTimer.unref();
@@ -220,8 +252,13 @@ export class NodeRuntime implements PiNodeSessions {
         });
     } finally {
       (await this.options.hosts()).releaseSession(nodeId);
-      this.options.rows.setStatus(nodeId, "closed");
+      this.setRow(nodeId, "closed");
     }
+  }
+
+  private setRow(nodeId: string, status: NodeStatus): void {
+    const waits = this.options.waitsOnCard?.(nodeId) === true;
+    this.options.rows.setStatus(nodeId, waits ? "waiting" : status);
   }
 
   private onLost(nodeId: string): void {

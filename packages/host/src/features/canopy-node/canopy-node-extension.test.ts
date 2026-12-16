@@ -155,6 +155,56 @@ describe("canopy-node", () => {
     expect(toolResults(h, "pt_3")[1]?.text).toContain("this node only reads");
   });
 
+  it("asks the server before a call the guard asks about, and runs it only when approved", async () => {
+    const answers = [
+      { messages: [], approved: true },
+      { messages: [], blockReason: "Waiting on card #7; parked." },
+    ];
+    const sendHook = vi.fn<SendCanopyHook>((params) =>
+      Promise.resolve(
+        params.hook === "approval" ? (answers.shift() ?? { messages: [] }) : { messages: [] },
+      ),
+    );
+    const h = await host({ sendHook });
+    await openNode(h, "pt_5", { policy: policy() });
+    const outside = h.tempDir("outside-approved");
+    for (const [index, name] of ["a.txt", "b.txt"].entries()) {
+      h.provider.push(
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "write",
+              arguments: { path: join(outside, name), content: "x" },
+              id: `w${index}`,
+            },
+          ],
+        },
+        { kind: "text", text: "ok" },
+      );
+      await h.registry.prompt({ sessionKey: "pt_5", text: `write ${name}` });
+      await settledRuns(h, "pt_5", index + 1);
+    }
+
+    expect(sendHook).toHaveBeenCalledWith(
+      {
+        sessionKey: "pt_5",
+        hook: "approval",
+        toolName: "write",
+        toolCallId: "w0",
+        reason: expect.stringContaining("outside the node's worktree"),
+        input: { path: join(outside, "a.txt"), content: "x" },
+      },
+      expect.any(AbortSignal),
+    );
+    expect(existsSync(join(outside, "a.txt"))).toBe(true);
+    expect(existsSync(join(outside, "b.txt"))).toBe(false);
+    expect(toolResults(h, "pt_5")[1]).toEqual({
+      isError: true,
+      text: expect.stringContaining("Waiting on card #7; parked."),
+    });
+  });
+
   it("offers no hidden tool, refuses a call to one, and offers it again once allowed", async () => {
     const sendTool = vi.fn<SendCanopyTool>(() =>
       Promise.resolve({ content: [{ type: "text", text: "noted" }], isError: false }),

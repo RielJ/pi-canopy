@@ -402,6 +402,19 @@ export const HostToServer = {
         hook: z.literal("session_compact"),
         summary: z.string(),
       }),
+      /**
+       * The guard asks before a call (`node-guard.ts`). The server opens an approval card and holds
+       * the call until the user answers or the hold ends; the call runs only on `approved: true`.
+       */
+      z.object({
+        sessionKey: SessionKey,
+        hook: z.literal("approval"),
+        toolName: z.string().min(1),
+        toolCallId: z.string().min(1),
+        /** Why the guard asks, for the user. */
+        reason: z.string(),
+        input: z.unknown(),
+      }),
     ]),
     z.object({
       /** Appended to the system prompt this run (before_agent_start). */
@@ -411,6 +424,10 @@ export const HostToServer = {
       activeTools: z.array(z.string().min(1)).optional(),
       /** Appended after pi-vcc's summary (session_compact). */
       summaryAppend: z.string().optional(),
+      /** The user allowed the call (approval). Anything but `true` blocks it. */
+      approved: z.boolean().optional(),
+      /** What the model reads for a blocked call (approval). */
+      blockReason: z.string().optional(),
     }),
   ),
 } as const;

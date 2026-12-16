@@ -69,6 +69,27 @@ describe("buildPiGraph", () => {
     });
   });
 
+  it("shows a node with an open card as needing you, with its approval cards", async () => {
+    const { rows, build } = await rowsWithTree();
+    rows.setStatus(build.id, "waiting");
+    const approval = {
+      callId: "c1",
+      tool: "write",
+      reason: "outside the worktree",
+      detail: "/tmp/x",
+      taskId: 4,
+    };
+    const graph = buildPiGraph(rows, () => [], {
+      needsYou: (id) => (id === build.id ? "approval" : undefined),
+      pendingApprovals: (id) => (id === build.id ? [approval] : []),
+    });
+    expect(graph.nodes.get(build.id)).toMatchObject({
+      status: { kind: "needs_you", cause: "approval" },
+      approvals: [approval],
+    });
+    expect(buildPiGraph(rows).nodes.get(build.id)?.approvals).toBeUndefined();
+  });
+
   it("draws dependencies from child documents; unblocks counts direct dependents only", async () => {
     const { rows, tree, root } = await rowsWithTree();
     const [a, b, c, q] = rows.addNodes(tree.id, [

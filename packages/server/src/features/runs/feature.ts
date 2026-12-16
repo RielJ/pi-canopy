@@ -123,7 +123,11 @@ import {
 } from "./messages";
 import { createRunTracker, recentRequestIds, type RunTracker } from "./run-tracker";
 import { turnStarterOf } from "@/features/tree-metrics/classify-turn";
-import { registerApprovalRoute, type SaveRunCommandResult } from "./approvals/approval-route";
+import {
+  type PiApprovals,
+  registerApprovalRoute,
+  type SaveRunCommandResult,
+} from "./approvals/approval-route";
 import { registerAskAnswerRoute } from "./messaging/ask-answer-route";
 import { type ApprovalTracker, createApprovalTracker } from "./approvals/approval-tracker";
 import { createApprovalGrants } from "./approvals/approval-grants";
@@ -261,6 +265,8 @@ export type RunsFeatureOptions = {
   readonly savedRunCommands?: (rootId: string) => Promise<readonly RunCommand[]>;
   /** Save `argv` for the project of thread `threadId`. Unwired: "Always allow" is refused. */
   readonly saveRunCommand?: (threadId: string, argv: RunCommand) => Promise<SaveRunCommandResult>;
+  /** Pi nodes' approvals, answered through the same route. Read per request. */
+  readonly piApprovals?: () => PiApprovals | undefined;
   /**
    * Build slot limits (loop factory FR-Q2), read at every pump. Default: `maxConcurrentBuilds`
    * (else 2) per project, and no project limits.
@@ -1015,6 +1021,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         approvals,
         grants,
         ...(options.saveRunCommand === undefined ? {} : { saveRunCommand: options.saveRunCommand }),
+        ...(options.piApprovals === undefined ? {} : { pi: options.piApprovals }),
         invalid: badRequest,
         context,
       });

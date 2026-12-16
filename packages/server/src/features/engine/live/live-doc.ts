@@ -12,6 +12,7 @@
  */
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import type { SessionFileContents } from "@pi-canopy/host/protocol/read-session";
+import type { Card } from "@pi-canopy/shared/engine/cards";
 import {
   CANOPY_ENTRIES_EVENT,
   CanopyEntriesEvent,
@@ -54,7 +55,8 @@ export interface PiLiveState {
 export interface PiThreadView {
   conversation: { id: number };
   entries: PiEntryRecord[];
-  docs: { "pi.live": PiLiveState };
+  /** `canopy.cards`: the open dialog cards of a pi node (`pi-trees/views/pi-thread-view.ts`). */
+  docs: { "pi.live": PiLiveState; "canopy.cards"?: { cards: Card[] } };
 }
 
 const ENTRY_KIND = {

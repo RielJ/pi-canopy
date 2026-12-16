@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { applyImmutable, type Op } from "@earendil-works/chord/delta";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Card } from "@pi-canopy/shared/engine/cards";
 import { HostManager } from "@/features/engine/hosts/host-manager";
 import { SessionRouter } from "@/features/engine/hosts/session-router";
 import {
@@ -169,6 +170,51 @@ describe("pi node thread view", () => {
       nodes.dispose();
     }
   }, 30_000);
+
+  it("carries the node's open dialog cards, not its approvals, and sends them as ops", async () => {
+    const rows = new TreeRows(store, { legacyMaxTreeId: () => 0, now: () => 1 });
+    const { root } = rows.createTree({
+      projectId: "p1",
+      engine: "pi",
+      title: "t",
+      root: { role: "feature_head", title: "Head", cwd: "/repo" },
+    });
+    const owner = { type: "node" as const, treeId: root.id, nodeId: root.id };
+    const base = { owner, createdAt: 1, status: { state: "open" as const } };
+    const confirm: Card = {
+      ...base,
+      id: 1,
+      source: "extension",
+      prompt: { kind: "confirm", title: "Go?", message: "" },
+    };
+    const approval: Card = {
+      ...base,
+      id: 2,
+      source: "canopy",
+      prompt: {
+        kind: "approval",
+        request: { callId: "c1", tool: "write", reason: "r", detail: "/x" },
+      },
+    };
+    let open: Card[] = [];
+    const views = new PiNodeViews({
+      rows,
+      nodes: { openNow: () => undefined },
+      cards: () => open,
+    });
+    const sink = {
+      value: vi.fn<(value: JsonValue) => void>(),
+      ops: vi.fn<(ops: readonly Op[]) => void>(),
+    };
+    const relay = await openPiNodeRelay({ views, nodeId: root.id, sink });
+    expect(sink.value.mock.calls[0]?.[0]).not.toHaveProperty(["docs", "canopy.cards"]);
+
+    open = [confirm, approval];
+    views.cardsChanged(root.id);
+    await vi.waitFor(() => expect(sink.ops).toHaveBeenCalled());
+    expect(views.view(root.id)?.docs["canopy.cards"]).toEqual({ cards: [confirm] });
+    relay?.stop();
+  });
 
   it("relays nothing for an unknown node", async () => {
     const rows = new TreeRows(store, { legacyMaxTreeId: () => 0, now: () => 1 });

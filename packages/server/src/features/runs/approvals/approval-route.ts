@@ -9,6 +9,7 @@ import { zValidator } from "@hono/zod-validator";
 import { apiRoutes, type AckResponse } from "@pi-canopy/shared/api/endpoints";
 import { type RunCommand, RunCommandSchema } from "@pi-canopy/shared/projects/settings";
 import {
+  type ApprovalGrant,
   approvalKey,
   isGrantableTool,
   type PendingApproval,
@@ -47,6 +48,21 @@ const NOT_WAITING = {
   message: "That call no longer waits for approval",
 } as const;
 
+/**
+ * Approvals of pi-engine nodes (option1-rewrite.md slice 33). They are cards, and `taskId` is the
+ * card id, so the web answers both engines through this route.
+ */
+export interface PiApprovals {
+  /** Whether `threadId` is a pi node; the route answers its approvals here. */
+  owns(threadId: string): boolean;
+  decide(input: {
+    readonly nodeId: string;
+    readonly cardId: number;
+    readonly approve: boolean;
+    readonly grant: ApprovalGrant | undefined;
+  }): Promise<"answered" | "not_waiting">;
+}
+
 /** What the route reads of a thread: `ThreadProjection` satisfies it. */
 type RouteThread = Pick<ProjectedThread, "id"> & {
   readonly doc: Pick<ProjectedThread["doc"], "rootId" | "deletedAt">;
@@ -65,6 +81,8 @@ export function registerApprovalRoute(input: {
   readonly grants: Pick<ApprovalGrants, "grant">;
   /** Saves a `run` argv for the thread's project (`allowAlways`). Absent: `allowAlways` is a 400. */
   readonly saveRunCommand?: (threadId: string, argv: RunCommand) => Promise<SaveRunCommandResult>;
+  /** Read per request: the pi engine's approvals. */
+  readonly pi?: () => PiApprovals | undefined;
   /** 400 for a request that fails its schema. */
   readonly invalid: (error: z.core.$ZodError) => Response;
   readonly context: Context;
@@ -100,6 +118,20 @@ export function registerApprovalRoute(input: {
     async (c) => {
       const { id } = c.req.valid("param");
       const { taskId, approve, grant, allowAlways } = c.req.valid("json");
+      const pi = input.pi?.();
+      if (pi?.owns(id) === true) {
+        // Pi nodes have no `run` tool, so there is no argv to save.
+        if (allowAlways === true) {
+          return apiErrorResponse({
+            status: 400,
+            code: "bad_request",
+            message: "Only a run command can be saved to the allowlist",
+          });
+        }
+        const decided = await pi.decide({ nodeId: id, cardId: taskId, approve, grant });
+        if (decided === "not_waiting") return apiErrorResponse(NOT_WAITING);
+        return c.json({ ok: true } satisfies AckResponse, 202);
+      }
       const thread = projection.thread(id);
       if (thread === undefined || thread.doc.deletedAt !== undefined) {
         return apiErrorResponse({ status: 404, code: "not_found", message: "No such thread" });

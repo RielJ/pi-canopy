@@ -15,6 +15,7 @@ import type { ThreadsFeature } from "@/features/threads/feature";
 import type { ProjectedThread } from "@/features/threads/views/projection";
 import { late } from "@/lib/late";
 import { createDocsRepo, type DocsRepo } from "@/features/store/docs-repo";
+import { NodeCards } from "./cards/node-cards";
 import { PiChildDocs } from "./children/children";
 import { EngineSwitch } from "./engine-switch";
 import { isPiThreadId } from "./ids";
@@ -45,6 +46,8 @@ export type PiTreesFeature = ServerFeature & {
   projectOf(rootId: string): string | undefined;
   /** `listener` runs after a tree or node row changes. */
   subscribe(listener: () => void): () => void;
+  /** Pi nodes' approval and ask cards, or undefined before the routes are built. */
+  cardsReady(): NodeCards | undefined;
 };
 
 /** The largest Durable thread id, or 0 when there are none. Durable ids are decimal. */
@@ -63,7 +66,7 @@ export function createPiTreesFeature({
   taskTools = () => [],
   now = Date.now,
 }: {
-  engine: Pick<EngineFeature, "name" | "store" | "router" | "hosts" | "denyLists">;
+  engine: Pick<EngineFeature, "name" | "store" | "router" | "hosts" | "denyLists" | "cards">;
   threads: Pick<ThreadsFeature, "name" | "projection">;
   /** The task tools; read when a node opens, since the tasks feature is composed after this one. */
   taskTools?: () => readonly CanopyTool[];
@@ -74,6 +77,7 @@ export function createPiTreesFeature({
   const nodes = late<NodeRuntime>("node runtime");
   const outbox = late<OutboxRuntime>("outbox");
   const views = late<PiNodeViews>("pi node views");
+  const nodeCards = late<NodeCards>("pi node cards");
   let docs: DocsRepo | undefined;
   return {
     name: "pi-trees",
@@ -82,10 +86,11 @@ export function createPiTreesFeature({
     engines: engines.get,
     nodes: nodes.get,
     views: views.get,
+    cardsReady: nodeCards.peek,
     graph: () => {
       docs ??= createDocsRepo({ db: engine.store().db, now });
       const repo = docs;
-      return buildPiGraph(rows.get(), (treeId) => repo.list(PiChildDocs, treeId));
+      return buildPiGraph(rows.get(), (treeId) => repo.list(PiChildDocs, treeId), nodeCards.peek());
     },
     projectOf: (rootId) => piProjectOf(rows.get(), rootId),
     subscribe: (listener) =>
@@ -93,6 +98,7 @@ export function createPiTreesFeature({
         const shown = (change: (typeof changes)[number]) =>
           change.table === "trees" ||
           change.table === "nodes" ||
+          change.table === "cards" ||
           (change.table === "docs" && change.key.startsWith(`${PiChildDocs.kind}/`));
         if (changes.some(shown)) {
           listener();
@@ -117,6 +123,7 @@ export function createPiTreesFeature({
       let nodeViews: PiNodeViews | undefined;
       const toolList = createPiToolList({ tasks: taskTools });
       const toolRouter = late<ToolRouter>("pi tool router");
+      const tooling = piNodeTooling({ list: toolList, router: toolRouter.get, now });
       const runtime = new NodeRuntime({
         rows: trees,
         hosts: () => engine.hosts(),
@@ -124,15 +131,43 @@ export function createPiTreesFeature({
         sessionDir: path.join(paths.dataDir, "sessions"),
         denyList: () => engine.denyLists().forHost("tree"),
         log,
-        ...piNodeTooling({ list: toolList, router: toolRouter.get, now }),
+        ...tooling,
+        handler: (row) => ({
+          ...tooling.handler(row),
+          hook: async (request, signal) =>
+            request.hook === "approval"
+              ? { messages: [], ...(await nodeCards.get().approve(request, signal)) }
+              : { messages: [] },
+          dialog: (request, signal) => nodeCards.get().dialog(request, signal),
+        }),
+        waitsOnCard: (nodeId) => engine.cards().openFor(nodeId).length > 0,
         onEvent: (nodeId, event) => nodeViews?.onEvent(nodeId, event),
         onOpen: (nodeId) => nodeViews?.onOpen(nodeId),
       });
       nodes.set(runtime);
-      nodeViews = new PiNodeViews({ rows: trees, nodes: runtime });
-      views.set(nodeViews);
+      const builtViews = new PiNodeViews({
+        rows: trees,
+        nodes: runtime,
+        cards: (nodeId) => engine.cards().openFor(nodeId),
+      });
+      nodeViews = builtViews;
+      views.set(builtViews);
+      // A node's dialog cards ride on its thread view.
+      engine.cards().onChange((card) => {
+        if (card.owner.type === "node") builtViews.cardsChanged(card.owner.nodeId);
+      });
       const nodeEngine = createPiNodeEngine(runtime);
       const treeStore = sqliteTreeStore({ store, rows: trees, now });
+      nodeCards.set(
+        new NodeCards({
+          cards: engine.cards(),
+          rows: trees,
+          tree: treeStore,
+          nodes: () => runtime,
+          hosts: () => engine.hosts(),
+          now,
+        }),
+      );
       toolRouter.set(
         new ToolRouter({
           store: treeStore,
