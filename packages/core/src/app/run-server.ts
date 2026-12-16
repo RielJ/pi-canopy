@@ -9,6 +9,8 @@ import { pino } from "pino";
 import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
 import { writePairQr } from "@/features/auth/pair-link/pair-link";
 import { createSyncFeature } from "@/features/sync/feature";
+import { createUpdateFeature } from "@/features/update/feature";
+import { updateAvailability } from "@/features/update/update-service";
 import { defaultServerPaths, ensureServerDirs, loadNetworkConfig, readReleaseSha } from "./config";
 import { createServer } from "./create-server";
 import { acquireDataDirLock, DataDirLockedError } from "./data-dir-lock";
@@ -26,8 +28,24 @@ const REDACT = [
 ];
 
 /** The live server's features, in hook order. */
-export function composeFeatures(): readonly ServerFeature[] {
-  return [createPairLinkFeature(), createSyncFeature()];
+export function composeFeatures({
+  release,
+}: {
+  /** The sha in `<release>/RELEASE`, or null in a working tree. */
+  release: string | null;
+}): readonly ServerFeature[] {
+  return [
+    createPairLinkFeature(),
+    createSyncFeature(),
+    // `onBuilt` (restart onto the new release) waits for the restart feature.
+    createUpdateFeature({
+      availability: updateAvailability({
+        env: process.env,
+        supervised: process.env.PI_CANOPY_SUPERVISED === "1",
+        running: release,
+      }),
+    }),
+  ];
 }
 
 export async function runServer(): Promise<void> {
@@ -74,7 +92,12 @@ export async function runServer(): Promise<void> {
   });
   log.info({ release: release ?? "working tree" }, "pi-canopy release");
 
-  const server = await createServer({ paths, network, features: composeFeatures(), log });
+  const server = await createServer({
+    paths,
+    network,
+    features: composeFeatures({ release }),
+    log,
+  });
 
   let lostLock = false;
   const grace = closeWithGrace({ delay: 10_000, logger: log }, async ({ signal, err }) => {
