@@ -43,6 +43,8 @@ import { FeatureRootChatBar } from "@/features/feature-roots/feature-root-chat-b
 import { useThreadChatSource } from "./chat-source";
 import { ChatDropzone } from "./composer/composer";
 import { ClosedTreeBanner } from "@/features/tree-close/closed-tree-banner";
+import { ArchivedTreeBanner } from "@/features/archive/archived-tree";
+import { useArchivedRootIds } from "@/features/archive/queries";
 import { LEFT_COLUMN_QUERY, PAGE_FRAME, RIGHT_COLUMN_QUERY } from "./page-frame";
 import {
   BuildButton,
@@ -196,6 +198,7 @@ function ChatBody({
   const origin = useOriginNotice(threadId);
   const queued = useQueuedBubble({ threadId, rootId, store: sync.store });
   const thread = useThreadItem(threadId);
+  const archivedRoots = useArchivedRootIds();
   const brief = thread?.brief;
   const outlineOpen = outlineChoice ?? (hasOutline || brief !== undefined);
   const graph = useGraphSubscription(rootId);
@@ -310,7 +313,9 @@ function ChatBody({
               }
               banner={banner === null ? undefined : formatComposerBanner(banner)}
               instead={
-                thread?.closed === undefined ? (
+                archivedRoots.has(thread?.rootId ?? rootId) ? (
+                  <ArchivedTreeBanner menu={menu} />
+                ) : thread?.closed === undefined ? (
                   decisions.instead
                 ) : (
                   <ClosedTreeBanner closed={thread.closed} thread={thread} menu={menu} />

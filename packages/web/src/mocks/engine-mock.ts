@@ -51,14 +51,20 @@ export function mockEngineStatus(now = Date.now()): EngineStatus {
 export type EngineMockOptions = {
   /** Settings → pi engine; defaults to `mockEngineStatus()`. */
   engineStatus?: EngineStatus;
+  /** The roots of Durable trees archived read-only (S45); none by default. */
+  archivedRootIds?: readonly string[];
 };
 
 export type EngineMockState = {
   engineStatus: EngineStatus;
+  archivedRootIds: readonly string[];
 };
 
 export function engineMockState(options: EngineMockOptions): EngineMockState {
-  return { engineStatus: structuredClone(options.engineStatus ?? mockEngineStatus()) };
+  return {
+    engineStatus: structuredClone(options.engineStatus ?? mockEngineStatus()),
+    archivedRootIds: options.archivedRootIds ?? [],
+  };
 }
 
 export function engineHandlers({
@@ -72,6 +78,16 @@ export function engineHandlers({
     mockRoute("engineStatus", async () => {
       await wait();
       return state.engineStatus;
+    }),
+    mockRoute("listArchivedRoots", async () => {
+      await wait();
+      return {
+        roots: state.archivedRootIds.map((rootId) => ({
+          rootId,
+          title: rootId,
+          exportedAt: Date.UTC(2026, 11, 16),
+        })),
+      };
     }),
     mockRoute("setDenyList", async ({ body }) => {
       await wait();

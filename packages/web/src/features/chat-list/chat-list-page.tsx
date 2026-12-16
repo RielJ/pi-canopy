@@ -33,6 +33,8 @@ import { useReopenTreeAction } from "@/features/tree-close/queries";
 import { SearchField } from "@/features/threads/search-field";
 import { BranchChip, PiEngineChip, ThreadStatusChip } from "@/features/threads/status-chip";
 import { runsOnPi } from "@pi-canopy/shared/engine/tree-engine";
+import { ArchivedChip } from "@/features/archive/archived-tree";
+import { useArchivedRootIds } from "@/features/archive/queries";
 import { MetaLine, ThreadRowLayout, type MetaPart } from "@/features/threads/thread-row";
 import {
   branchProgress,
@@ -54,11 +56,12 @@ function compactChatsSearch(search: ChatsSearch): ChatsSearch {
 }
 
 /** The row's accessible name: the full title, then the status and the meta line. */
-function rowLabel(row: TrackerRow, meta: readonly string[]): string {
+function rowLabel(row: TrackerRow, meta: readonly string[], archived: boolean): string {
   const closed = closedRoot(row);
   return [
     row.title,
     ...(closed === undefined ? [] : [`Closed: ${OUTCOME_LABEL[closed.outcome]}`]),
+    ...(archived ? ["Archived, read-only"] : []),
     formatThreadStatus(row.status),
     ...meta,
   ].join(", ");
@@ -103,6 +106,7 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
   const searching = (search.q ?? "").trim() !== "";
 
   const archive = useArchiveThread();
+  const archivedRoots = useArchivedRootIds();
   const showInGraph = (row: TrackerRow) =>
     void navigate({
       from: "/p/$projectId",
@@ -191,12 +195,14 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
                   title={row.title}
                   rootId={row.rootId}
                   threadId={row.id}
-                  label={rowLabel(row, meta)}
+                  label={rowLabel(row, meta, archivedRoots.has(row.id))}
                   badge={
                     row.kind !== "head" ? (
                       <BranchChip />
                     ) : closed !== undefined ? (
                       <OutcomeChip closed={closed} />
+                    ) : archivedRoots.has(row.id) ? (
+                      <ArchivedChip />
                     ) : runsOnPi(row.id) ? (
                       <PiEngineChip />
                     ) : undefined
