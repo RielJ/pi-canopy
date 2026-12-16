@@ -58,9 +58,10 @@ const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
 };
 
 const BY_PREFIX: readonly (readonly [string, readonly ScriptStep[]])[] = [
-  // The build child's card was answered after it parked.
+  // The build child's card was answered after it parked. Only an approval: a terminal tab's
+  // late answer to `pick` must still get the default reply.
   [
-    "The user answered",
+    "The user answered the approval request",
     [tools("call_report_a", "report", { text: "Wrote `a.txt`." }), say("Done.")],
   ],
   // The discuss child moved into its worktree.
