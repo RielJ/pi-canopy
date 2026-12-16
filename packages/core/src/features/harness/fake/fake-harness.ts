@@ -1,0 +1,695 @@
+import type {
+  AssistantPart,
+  ToolCallView,
+  UserPart,
+} from "@pi-canopy/shared/transcript/transcript-parts";
+import type {
+  ApprovalDecision,
+  CapabilityGrants,
+  CapabilityOff,
+  Grant,
+  OptionalCapability,
+  OptionalMethods,
+} from "../port/capabilities";
+import type { ScriptedStep, ScriptedTurn } from "../port/contract-fixture";
+import type { HarnessEvent, HarnessEventListener, TurnOutcome } from "../port/events";
+import type {
+  AttachRequest,
+  BackgroundRunRef,
+  CanopyTool,
+  CanopyToolResult,
+  Delivery,
+  DeliveryOutcome,
+  Harness,
+  HealthReport,
+  SessionActivity,
+  StartRequest,
+} from "../port/harness";
+import {
+  AskIdSchema,
+  BackgroundRunIdSchema,
+  SessionIdSchema,
+  TurnIdSchema,
+  type AskId,
+  type BackgroundRunId,
+  type EntryKey,
+  type RequestId,
+  type SessionId,
+  type TurnId,
+} from "../port/ids";
+import type { OneShotRequest, OneShotResult } from "../port/one-shot";
+import { err, ok, SESSION_BUSY, UNKNOWN_SESSION, type Result } from "../port/result";
+import {
+  createFakeStore,
+  nextEntryKey,
+  type FakeSessionRecord,
+  type FakeStore,
+} from "./fake-store";
+
+/** Capabilities the fake can turn off, each with the reason the control shows. */
+export type FakeOff = Partial<
+  Readonly<Record<Exclude<OptionalCapability, "settingsPanel">, string>>
+>;
+
+export interface FakeHarnessOptions {
+  /** Pass the store of an earlier fake to simulate a restart over the same sessions. */
+  readonly store?: FakeStore;
+  readonly off?: FakeOff;
+  readonly health?: HealthReport;
+  /** `false`: no small model, so `oneShot` fails with `no_small_model`. */
+  readonly smallModel?: boolean;
+}
+
+/** The settings panel view is per harness (`HarnessSettingsView`), and the fake has none. */
+const NO_SETTINGS_PANEL: CapabilityOff = {
+  on: false,
+  reason: "The fake harness has no settings panel.",
+};
+
+const UNSCRIPTED_TURN: ScriptedTurn = {
+  steps: [{ kind: "text", text: "(no scripted turn)" }],
+  usage: null,
+};
+
+type Waiting =
+  | { readonly kind: "hold"; readonly resume: () => void }
+  | { readonly kind: "ask"; readonly askId: AskId; readonly resume: (answer: string) => void }
+  | {
+      readonly kind: "approval";
+      readonly callId: string;
+      readonly resume: (decision: ApprovalDecision) => void;
+    };
+
+interface RunningTurn {
+  readonly turnId: TurnId;
+  readonly controller: AbortController;
+  readonly steers: Delivery[];
+  waiting: Waiting | null;
+  done: Promise<void>;
+}
+
+interface LiveSession {
+  readonly record: FakeSessionRecord;
+  tools: readonly CanopyTool[];
+  readonly listeners: Set<HarnessEventListener>;
+  turn: RunningTurn | null;
+  readonly followUps: Delivery[];
+  readonly background: Map<BackgroundRunId, BackgroundRunRef>;
+}
+
+/** The assistant entry a turn is writing; a steer closes it so the reply lands after the steer. */
+interface OpenReply {
+  readonly key: EntryKey;
+  readonly index: number;
+  readonly parts: AssistantPart[];
+}
+
+/**
+ * An in-memory harness that plays scripted turns. Deterministic: it waits only on microtasks and on
+ * the test (`release`, `answerAsk`, `resolveApproval`, `finishBackground`). No timers, no network.
+ */
+export class FakeHarness implements Harness {
+  readonly id = "pi" as const;
+  readonly capabilities: CapabilityGrants;
+  readonly store: FakeStore;
+  private readonly live = new Map<SessionId, LiveSession>();
+  private readonly healthReport: HealthReport;
+  private readonly smallModel: boolean;
+
+  constructor(options: FakeHarnessOptions = {}) {
+    this.store = options.store ?? createFakeStore();
+    this.healthReport = options.health ?? { kind: "available" };
+    this.smallModel = options.smallModel ?? true;
+    const off = options.off ?? {};
+    const grant = <C extends Exclude<OptionalCapability, "settingsPanel">>(
+      capability: C,
+      methods: OptionalMethods[C],
+    ): Grant<C> => {
+      const reason = off[capability];
+      return reason === undefined ? { on: true, ...methods } : { on: false, reason };
+    };
+    this.capabilities = {
+      abort: { on: true },
+      steer: { on: true },
+      followUp: { on: true },
+      fork: grant("fork", { fork: (args) => this.fork(args) }),
+      setModel: grant("setModel", {
+        setModel: async ({ sessionId, model }) =>
+          this.update(sessionId, (record) => (record.model = model)),
+      }),
+      setThinking: grant("setThinking", {
+        setThinking: async ({ sessionId, level }) =>
+          this.update(sessionId, (record) => (record.thinking = level)),
+      }),
+      compact: grant("compact", { compact: (args) => this.compact(args) }),
+      retry: grant("retry", { retry: (args) => this.retry(args) }),
+      terminal: grant("terminal", {
+        terminalCommand: async ({ sessionId }) => {
+          const live = this.live.get(sessionId);
+          if (!live) return err(UNKNOWN_SESSION);
+          return ok({ argv: ["fake-harness", "--session", sessionId], cwd: live.record.cwd });
+        },
+      }),
+      backgroundWork: grant("backgroundWork", {}),
+      usage: grant("usage", {}),
+      setupSteps: grant("setupSteps", {
+        setupSteps: async () => [
+          {
+            owner: "harness",
+            step: "fake-sign-in",
+            title: "Sign in to the fake harness",
+            status: "done",
+          },
+        ],
+      }),
+      settingsPanel: NO_SETTINGS_PANEL,
+      toolApprovals: grant("toolApprovals", {
+        resolveApproval: async ({ sessionId, callId, decision }) => {
+          const live = this.live.get(sessionId);
+          if (!live) return err(UNKNOWN_SESSION);
+          const waiting = live.turn?.waiting;
+          if (waiting?.kind !== "approval" || waiting.callId !== callId)
+            return err({ kind: "not_pending" });
+          waiting.resume(decision);
+          return ok(undefined);
+        },
+      }),
+      nativeAsks: grant("nativeAsks", {
+        answerAsk: async ({ sessionId, askId, answer }) => {
+          const live = this.live.get(sessionId);
+          if (!live) return err(UNKNOWN_SESSION);
+          const waiting = live.turn?.waiting;
+          if (waiting?.kind !== "ask" || waiting.askId !== askId)
+            return err({ kind: "not_pending" });
+          waiting.resume(answer);
+          return ok(undefined);
+        },
+      }),
+    };
+  }
+
+  // Test controls (the contract fixture's).
+
+  script(turns: readonly ScriptedTurn[]): void {
+    this.store.script.push(...turns);
+  }
+
+  release({ sessionId }: { readonly sessionId: SessionId }): void {
+    const waiting = this.live.get(sessionId)?.turn?.waiting;
+    if (waiting?.kind === "hold") waiting.resume();
+  }
+
+  finishBackground({
+    sessionId,
+    runId,
+  }: {
+    readonly sessionId: SessionId;
+    readonly runId: string;
+  }): void {
+    const live = this.live.get(sessionId);
+    const id = BackgroundRunIdSchema.parse(runId);
+    if (!live?.background.delete(id)) return;
+    this.emit(live, { type: "backgroundIdle", sessionId, runId: id });
+  }
+
+  // The port.
+
+  async health(): Promise<HealthReport> {
+    return this.healthReport;
+  }
+
+  async start(request: StartRequest): Promise<Result<SessionId, never>> {
+    const id = SessionIdSchema.parse(`fake-${this.store.nextSession}`);
+    this.store.nextSession += 1;
+    const record: FakeSessionRecord = {
+      id,
+      cwd: request.cwd,
+      systemPrompt: request.systemPrompt,
+      model: request.model ?? null,
+      thinking: null,
+      entries: [],
+      delivered: new Map(),
+      lastUserParts: null,
+      nextKey: 1,
+      nextTurn: 1,
+    };
+    this.store.sessions.set(id, record);
+    this.attachRecord(record, request.tools);
+    return ok(id);
+  }
+
+  async attach({ sessionId, tools }: AttachRequest): Promise<Result<void, typeof UNKNOWN_SESSION>> {
+    const live = this.live.get(sessionId);
+    if (live) {
+      live.tools = tools;
+      return ok(undefined);
+    }
+    const record = this.store.sessions.get(sessionId);
+    if (!record) return err(UNKNOWN_SESSION);
+    this.attachRecord(record, tools);
+    return ok(undefined);
+  }
+
+  async deliver(delivery: Delivery): Promise<Result<DeliveryOutcome, typeof UNKNOWN_SESSION>> {
+    const live = this.live.get(delivery.sessionId);
+    if (!live) return err(UNKNOWN_SESSION);
+    const { delivered } = live.record;
+    if (delivered.has(delivery.requestId)) return ok({ kind: "duplicate" });
+    const outcome = await this.apply(live, delivery);
+    delivered.set(delivery.requestId, outcome);
+    return ok(outcome);
+  }
+
+  async abort({
+    sessionId,
+  }: {
+    readonly sessionId: SessionId;
+  }): Promise<Result<void, typeof UNKNOWN_SESSION>> {
+    const live = this.live.get(sessionId);
+    if (!live) return err(UNKNOWN_SESSION);
+    await this.stopTurn(live);
+    return ok(undefined);
+  }
+
+  async activity({
+    sessionId,
+  }: {
+    readonly sessionId: SessionId;
+  }): Promise<Result<SessionActivity, typeof UNKNOWN_SESSION>> {
+    const live = this.live.get(sessionId);
+    if (!live) return err(UNKNOWN_SESSION);
+    if (live.turn) return ok({ kind: "running", turnId: live.turn.turnId });
+    const [first, ...rest] = live.background.values();
+    return ok(first ? { kind: "background", runs: [first, ...rest] } : { kind: "idle" });
+  }
+
+  subscribe({
+    sessionId,
+    listener,
+  }: {
+    readonly sessionId: SessionId;
+    readonly listener: HarnessEventListener;
+  }): Result<() => void, typeof UNKNOWN_SESSION> {
+    const live = this.live.get(sessionId);
+    if (!live) return err(UNKNOWN_SESSION);
+    live.listeners.add(listener);
+    return ok(() => {
+      live.listeners.delete(listener);
+    });
+  }
+
+  async transcript({ sessionId }: { readonly sessionId: SessionId }) {
+    const record = this.live.get(sessionId)?.record;
+    if (!record) return err(UNKNOWN_SESSION);
+    return ok([...record.entries]);
+  }
+
+  async oneShot({ input, signal }: OneShotRequest): Promise<OneShotResult> {
+    if (!this.smallModel) return err({ reason: "no_small_model" });
+    await Promise.resolve();
+    if (signal.aborted) return err({ reason: "aborted" });
+    return ok(`one-shot: ${input}`);
+  }
+
+  // Optional capabilities.
+
+  private async fork({ sessionId, at }: { readonly sessionId: SessionId; readonly at: EntryKey }) {
+    const live = this.live.get(sessionId);
+    if (!live) return err(UNKNOWN_SESSION);
+    if (live.turn) return err(SESSION_BUSY);
+    const index = live.record.entries.findIndex((entry) => entry.key === at);
+    if (index === -1) return err({ kind: "unknown_entry" } as const);
+    const started = await this.start({
+      cwd: live.record.cwd,
+      systemPrompt: live.record.systemPrompt,
+      tools: live.tools,
+    });
+    if (!started.ok) return started;
+    const copy = this.store.sessions.get(started.value);
+    copy?.entries.push(...live.record.entries.slice(0, index + 1));
+    return started;
+  }
+
+  private async compact({ sessionId }: { readonly sessionId: SessionId }) {
+    const live = this.live.get(sessionId);
+    if (!live) return err(UNKNOWN_SESSION);
+    if (live.turn) return err(SESSION_BUSY);
+    live.record.entries.push({
+      kind: "notice",
+      key: nextEntryKey(live.record),
+      text: "Context compacted.",
+    });
+    return ok(undefined);
+  }
+
+  private async retry({
+    sessionId,
+    requestId,
+  }: {
+    readonly sessionId: SessionId;
+    readonly requestId: RequestId;
+  }) {
+    const live = this.live.get(sessionId);
+    if (!live) return err(UNKNOWN_SESSION);
+    const prior = live.record.delivered.get(requestId);
+    if (prior?.kind === "started") return ok({ turnId: prior.turnId });
+    if (live.turn) return err(SESSION_BUSY);
+    const parts = live.record.lastUserParts;
+    if (!parts) return err({ kind: "nothing_to_retry" } as const);
+    const turnId = this.startTurn(live, { sessionId, requestId, parts, whenBusy: "followUp" });
+    live.record.delivered.set(requestId, { kind: "started", turnId });
+    return ok({ turnId });
+  }
+
+  private update(sessionId: SessionId, change: (record: FakeSessionRecord) => void) {
+    const record = this.live.get(sessionId)?.record;
+    if (!record) return err(UNKNOWN_SESSION);
+    change(record);
+    return ok(undefined);
+  }
+
+  // Turns.
+
+  private attachRecord(record: FakeSessionRecord, tools: readonly CanopyTool[]): void {
+    this.live.set(record.id, {
+      record,
+      tools,
+      listeners: new Set(),
+      turn: null,
+      followUps: [],
+      background: new Map(),
+    });
+  }
+
+  private async apply(live: LiveSession, delivery: Delivery): Promise<DeliveryOutcome> {
+    const turn = live.turn;
+    if (!turn) return { kind: "started", turnId: this.startTurn(live, delivery) };
+    switch (delivery.whenBusy) {
+      case "steer":
+        turn.steers.push(delivery);
+        return { kind: "steered", turnId: turn.turnId };
+      case "followUp":
+        live.followUps.push(delivery);
+        return { kind: "queued" };
+      case "interrupt":
+        await this.stopTurn(live);
+        return { kind: "started", turnId: this.startTurn(live, delivery) };
+      default: {
+        const _exhaustive: never = delivery.whenBusy;
+        return _exhaustive;
+      }
+    }
+  }
+
+  /** Aborts the running turn and drops messages it had not taken yet (steers and follow-ups). */
+  private async stopTurn(live: LiveSession): Promise<void> {
+    const turn = live.turn;
+    if (!turn) return;
+    live.followUps.length = 0;
+    turn.controller.abort();
+    await turn.done;
+  }
+
+  private startTurn(live: LiveSession, delivery: Delivery): TurnId {
+    const turnId = TurnIdSchema.parse(`${live.record.id}/t${live.record.nextTurn}`);
+    live.record.nextTurn += 1;
+    const turn: RunningTurn = {
+      turnId,
+      controller: new AbortController(),
+      steers: [],
+      waiting: null,
+      done: Promise.resolve(),
+    };
+    live.turn = turn;
+    turn.done = this.runTurn(live, turn, delivery);
+    return turnId;
+  }
+
+  private async runTurn(live: LiveSession, turn: RunningTurn, delivery: Delivery): Promise<void> {
+    const { record } = live;
+    const { sessionId } = delivery;
+    const { turnId, controller } = turn;
+    const scripted = this.store.script.shift() ?? UNSCRIPTED_TURN;
+    record.lastUserParts = delivery.parts;
+    this.emit(live, { type: "turnStarted", sessionId, turnId, requestId: delivery.requestId });
+    this.addUser(live, turnId, delivery.requestId, delivery.parts);
+
+    let reply: OpenReply | null = null;
+    const write = (part: AssistantPart, at?: number): number => {
+      if (!reply) {
+        reply = { key: nextEntryKey(record), index: record.entries.length, parts: [] };
+        record.entries.push({ kind: "assistant", key: reply.key, parts: [] });
+      }
+      const position = at ?? reply.parts.length;
+      reply.parts[position] = part;
+      record.entries[reply.index] = { kind: "assistant", key: reply.key, parts: [...reply.parts] };
+      return position;
+    };
+    const takeSteers = (): void => {
+      for (const steer of turn.steers.splice(0)) {
+        reply = null;
+        this.addUser(live, turnId, steer.requestId, steer.parts);
+      }
+    };
+
+    let approvalNext = false;
+    let calls = 0;
+    for (const step of scripted.steps) {
+      await Promise.resolve();
+      if (controller.signal.aborted) break;
+      takeSteers();
+      const done = await this.playStep({
+        live,
+        turn,
+        step,
+        write,
+        approvalNext,
+        callNumber: calls + 1,
+      });
+      if (step.kind === "toolCall") calls += 1;
+      approvalNext =
+        step.kind === "requireApproval"
+          ? this.isOn("toolApprovals")
+          : approvalNext && step.kind !== "toolCall";
+      if (!done) break;
+    }
+    await Promise.resolve();
+
+    let outcome: TurnOutcome;
+    if (controller.signal.aborted) {
+      outcome = { kind: "aborted" };
+    } else {
+      takeSteers();
+      outcome = { kind: "completed" };
+      if (scripted.usage && this.isOn("usage")) {
+        this.emit(live, { type: "usage", sessionId, turnId, usage: scripted.usage });
+        record.entries.push({ kind: "usage", key: nextEntryKey(record), usage: scripted.usage });
+      }
+    }
+    live.turn = null;
+    this.emit(live, { type: "turnEnded", sessionId, turnId, outcome });
+    const next = live.followUps.shift();
+    if (next) this.startTurn(live, next);
+  }
+
+  /** Plays one step. `false`: the turn was aborted while the step waited. */
+  private async playStep(args: {
+    readonly live: LiveSession;
+    readonly turn: RunningTurn;
+    readonly step: ScriptedStep;
+    readonly write: (part: AssistantPart, at?: number) => number;
+    readonly approvalNext: boolean;
+    readonly callNumber: number;
+  }): Promise<boolean> {
+    const { live, turn, step, write } = args;
+    const { sessionId, turnId } = { sessionId: live.record.id, turnId: turn.turnId };
+    switch (step.kind) {
+      case "text":
+        this.emit(live, { type: "textDelta", sessionId, turnId, delta: step.text });
+        write({ type: "text", markdown: step.text });
+        return true;
+      case "thinking":
+        this.emit(live, {
+          type: "thinkingDelta",
+          sessionId,
+          turnId,
+          delta: step.text,
+          redacted: false,
+        });
+        write({ type: "thinking", text: step.text, redacted: false });
+        return true;
+      case "hold":
+        return (
+          (await this.wait<boolean>(turn, (resume) => ({
+            kind: "hold",
+            resume: () => resume(true),
+          }))) ?? false
+        );
+      case "requireApproval":
+        return true;
+      case "background": {
+        if (!this.isOn("backgroundWork")) return true;
+        const run: BackgroundRunRef = {
+          runId: BackgroundRunIdSchema.parse(step.runId),
+          kind: step.runKind,
+          label: step.label,
+        };
+        live.background.set(run.runId, run);
+        this.emit(live, { type: "backgroundBusy", sessionId, ...run });
+        return true;
+      }
+      case "ask": {
+        if (!this.isOn("nativeAsks")) return true;
+        const askId = AskIdSchema.parse(`${turnId}/a${args.callNumber}`);
+        this.emit(live, {
+          type: "askRequested",
+          sessionId,
+          turnId,
+          askId,
+          question: step.question,
+          options: step.options,
+        });
+        const answer = await this.wait<string>(turn, (resume) => ({ kind: "ask", askId, resume }));
+        if (answer === null) return false;
+        const call: ToolCallView = {
+          type: "toolCall",
+          id: askId,
+          name: "ask",
+          kind: "ask",
+          paths: [],
+          argsSummary: step.question,
+          args: { question: step.question, options: [...step.options] },
+          status: "done",
+          result: { text: answer, images: [] },
+        };
+        write(call);
+        this.emit(live, { type: "toolCallEnded", sessionId, turnId, call });
+        return true;
+      }
+      case "toolCall":
+        return this.playToolCall({ ...args, step });
+      default: {
+        const _exhaustive: never = step;
+        return _exhaustive;
+      }
+    }
+  }
+
+  private async playToolCall(args: {
+    readonly live: LiveSession;
+    readonly turn: RunningTurn;
+    readonly step: Extract<ScriptedStep, { kind: "toolCall" }>;
+    readonly write: (part: AssistantPart, at?: number) => number;
+    readonly approvalNext: boolean;
+    readonly callNumber: number;
+  }): Promise<boolean> {
+    const { live, turn, step, write } = args;
+    const sessionId = live.record.id;
+    const { turnId } = turn;
+    const base: ToolCallView = {
+      type: "toolCall",
+      id: `${turnId}/c${args.callNumber}`,
+      name: step.name,
+      kind: step.toolKind,
+      paths: [...step.paths],
+      argsSummary: step.paths[0] ?? step.name,
+      args: step.args,
+      status: args.approvalNext ? "waiting" : "running",
+    };
+    const at = write(base);
+    this.emit(live, { type: "toolCallStarted", sessionId, turnId, call: base });
+
+    if (args.approvalNext) {
+      this.emit(live, { type: "approvalRequested", sessionId, turnId, call: base });
+      const decision = await this.wait<ApprovalDecision>(turn, (resume) => ({
+        kind: "approval",
+        callId: base.id,
+        resume,
+      }));
+      if (decision === null) {
+        write({ ...base, status: "unanswered" }, at);
+        return false;
+      }
+      if (decision.kind === "deny") {
+        const denied: ToolCallView = {
+          ...base,
+          status: "error",
+          error: `Denied: ${decision.reason}`,
+        };
+        write(denied, at);
+        this.emit(live, { type: "toolCallEnded", sessionId, turnId, call: denied });
+        return true;
+      }
+    }
+
+    const tool = live.tools.find((candidate) => candidate.name === step.name);
+    let result: CanopyToolResult;
+    if (tool) {
+      result = await tool.execute({
+        callId: base.id,
+        input: step.args,
+        signal: turn.controller.signal,
+      });
+    } else {
+      this.emit(live, {
+        type: "toolCallUpdated",
+        sessionId,
+        turnId,
+        callId: base.id,
+        outputDelta: step.output,
+      });
+      result = step.fails
+        ? { kind: "error", text: step.output }
+        : { kind: "ok", text: step.output };
+    }
+    const ended: ToolCallView =
+      result.kind === "ok"
+        ? { ...base, status: "done", result: { text: result.text, images: [] } }
+        : { ...base, status: "error", error: result.text };
+    write(ended, at);
+    this.emit(live, { type: "toolCallEnded", sessionId, turnId, call: ended });
+    return true;
+  }
+
+  /** Parks the turn until the test resumes it; `null` when the turn is aborted first. */
+  private wait<T>(
+    turn: RunningTurn,
+    park: (resume: (value: T) => void) => Waiting,
+  ): Promise<T | null> {
+    const { signal } = turn.controller;
+    return new Promise((resolve) => {
+      if (signal.aborted) {
+        resolve(null);
+        return;
+      }
+      const onAbort = (): void => {
+        turn.waiting = null;
+        resolve(null);
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      turn.waiting = park((value) => {
+        signal.removeEventListener("abort", onAbort);
+        turn.waiting = null;
+        resolve(value);
+      });
+    });
+  }
+
+  private addUser(
+    live: LiveSession,
+    turnId: TurnId,
+    requestId: RequestId,
+    parts: readonly UserPart[],
+  ): void {
+    live.record.entries.push({ kind: "user", key: nextEntryKey(live.record), parts });
+    this.emit(live, { type: "userMessage", sessionId: live.record.id, turnId, requestId, parts });
+  }
+
+  private isOn(capability: OptionalCapability): boolean {
+    return this.capabilities[capability].on;
+  }
+
+  private emit(live: LiveSession, event: HarnessEvent): void {
+    for (const listener of live.listeners) listener(event);
+  }
+}

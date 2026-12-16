@@ -1,0 +1,39 @@
+import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
+import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
+import type { ScriptedTurn } from "../port/contract-fixture";
+import type { DeliveryOutcome } from "../port/harness";
+import { EntryKeySchema, type EntryKey, type RequestId, type SessionId } from "../port/ids";
+import type { TranscriptEntry } from "../port/transcript";
+
+/** What a fake session keeps across a restart: the stand-in for a harness's session file. */
+export interface FakeSessionRecord {
+  readonly id: SessionId;
+  readonly cwd: string;
+  readonly systemPrompt: string;
+  model: ModelRef | null;
+  thinking: string | null;
+  readonly entries: TranscriptEntry[];
+  /** Every delivery applied, by request id, so a retried delivery is not applied twice. */
+  readonly delivered: Map<RequestId, DeliveryOutcome>;
+  /** Message of the last turn, for `retry`. */
+  lastUserParts: readonly UserPart[] | null;
+  nextKey: number;
+  nextTurn: number;
+}
+
+/** Sessions and the turn script, shared by every fake harness built over it (one per "restart"). */
+export interface FakeStore {
+  readonly sessions: Map<SessionId, FakeSessionRecord>;
+  readonly script: ScriptedTurn[];
+  nextSession: number;
+}
+
+export function createFakeStore(): FakeStore {
+  return { sessions: new Map(), script: [], nextSession: 1 };
+}
+
+export function nextEntryKey(record: FakeSessionRecord): EntryKey {
+  const key = EntryKeySchema.parse(`${record.id}/e${record.nextKey}`);
+  record.nextKey += 1;
+  return key;
+}
