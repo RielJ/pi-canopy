@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import type { TaskPriority } from "@pi-canopy/shared/tasks/task";
+import type { TaskPriority } from "@pi-canopy/shared/contract/tasks/task";
 import { PRIORITY_LABELS } from "../tracker-list";
 
 /** "Priority: High" or "No priority": the chip's accessible name (SP-14). */

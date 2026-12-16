@@ -1,4 +1,4 @@
-import type { FeatureRootView } from "@pi-canopy/shared/api/views";
+import type { FeatureView } from "@pi-canopy/shared/contract/grow/grow";
 import { featureMergeBlocker } from "@pi-canopy/shared/feature-roots/feature-root";
 import { spendLine } from "@pi-canopy/shared/tree-metrics/tree-budget";
 import { Link } from "@tanstack/react-router";
@@ -14,7 +14,7 @@ import { apiErrorFiles, errorMessage } from "@/lib/api/errors";
 import type { FeatureRootActions } from "./queries";
 
 /** A short label for the merge state, for the toolbar button and screen readers. */
-export function mergeStateLabel(feature: FeatureRootView): string {
+export function mergeStateLabel(feature: FeatureView): string {
   switch (feature.mergeState) {
     case "none":
       return "Not merged";
@@ -30,7 +30,7 @@ export function mergeStateLabel(feature: FeatureRootView): string {
 }
 
 /** The branch Graft into <base> targets, e.g. `main`; "base" when the server doesn't know it. */
-function baseName(feature: FeatureRootView): string {
+function baseName(feature: FeatureView): string {
   return feature.base ?? "base";
 }
 
@@ -49,7 +49,7 @@ export function FeatureRootDetails({
 }: {
   /** The feature root, which is also its HEAD thread's id (spec §5.2). */
   rootId: string;
-  feature: FeatureRootView;
+  feature: FeatureView;
   actions: FeatureRootActions;
   layout?: "stack" | "row";
 }) {
@@ -79,7 +79,7 @@ export function FeatureRootDetails({
  * Tree workflow U4b: what tree upkeep found after a landing. A base conflict waits for tree done;
  * a cross-tree conflict is a warning that blocks nothing.
  */
-function TreeHealthNotes({ feature }: { feature: FeatureRootView }) {
+function TreeHealthNotes({ feature }: { feature: FeatureView }) {
   const { baseConflict, crossTree = [] } = feature.health ?? {};
   if (baseConflict === undefined && crossTree.length === 0) return null;
   return (
@@ -104,7 +104,7 @@ function TreeHealthNotes({ feature }: { feature: FeatureRootView }) {
 }
 
 /** Tree workflow K10: the tree's spend, next to its launch estimate. Tracked only: nothing pauses. */
-function SpendNote({ feature }: { feature: FeatureRootView }) {
+function SpendNote({ feature }: { feature: FeatureView }) {
   const { budget } = feature;
   if (budget === undefined) return null;
   return (
@@ -159,7 +159,7 @@ function MergeStateBody({
   actions,
 }: {
   rootId: string;
-  feature: FeatureRootView;
+  feature: FeatureView;
   actions: FeatureRootActions;
 }) {
   const { merge, pending } = actions;
@@ -269,7 +269,7 @@ function MergedBody({
   feature,
   actions: { cleanup, pending },
 }: {
-  feature: FeatureRootView;
+  feature: FeatureView;
   actions: FeatureRootActions;
 }) {
   const error = cleanup.isError ? <ErrorNote error={cleanup.error} /> : null;

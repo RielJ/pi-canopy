@@ -1,4 +1,8 @@
-import { NEXT_GROUPS, type NextGroup, type NextRow } from "@pi-canopy/shared/api/views";
+import {
+  NEXT_GROUPS,
+  type NextGroup,
+  type NextRow,
+} from "@pi-canopy/shared/contract/sync/next-rows";
 
 /** Group headings on `/next` (W11.2), in `NEXT_GROUPS` order. */
 const NEXT_GROUP_LABEL = {

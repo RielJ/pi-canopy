@@ -2,7 +2,7 @@ import { filterTaskRows } from "@/features/tasks/task-filter";
 import { contractRequest } from "@/lib/api/client";
 import { apiErrorCode } from "@/lib/api/errors";
 import type { TasksPatchMessage } from "@pi-canopy/shared/contract/sync/sync";
-import type { Task } from "@pi-canopy/shared/tasks/task";
+import type { Task } from "@pi-canopy/shared/contract/tasks/task";
 import { setupServer, type SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
 import { sampleTasks } from "../fixtures";

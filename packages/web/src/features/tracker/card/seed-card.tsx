@@ -4,7 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { cn } from "@/lib/utils";
 import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
-import type { TaskPriority, TaskRow } from "@pi-canopy/shared/tasks/task";
+import type { TaskPriority, TaskRow } from "@pi-canopy/shared/contract/tasks/task";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { NetworkIcon } from "lucide-react";
 import { PRIORITY_LABELS } from "../tracker-list";

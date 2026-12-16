@@ -3,7 +3,7 @@ import { contractRequest } from "@/lib/api/client";
 import { sampleTasks } from "@/mocks/fixtures";
 import { createMockApi } from "@/mocks/handlers";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
-import type { TaskRow } from "@pi-canopy/shared/tasks/task";
+import type { TaskRow } from "@pi-canopy/shared/contract/tasks/task";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { setupServer, type SetupServer } from "msw/node";

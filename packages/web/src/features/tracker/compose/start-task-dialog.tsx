@@ -16,7 +16,7 @@ import {
 } from "@/features/threads/new-thread/new-thread-composer";
 import { errorMessage } from "@/lib/api/errors";
 import type { CreateTreeResponse } from "@pi-canopy/shared/contract/tree/tree-routes";
-import type { TaskRow } from "@pi-canopy/shared/tasks/task";
+import type { TaskRow } from "@pi-canopy/shared/contract/tasks/task";
 import { useNavigate } from "@tanstack/react-router";
 import { PlayIcon, XIcon } from "lucide-react";
 import { useState } from "react";

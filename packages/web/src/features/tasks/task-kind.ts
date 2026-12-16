@@ -1,4 +1,4 @@
-import type { TaskKind } from "@pi-canopy/shared/tasks/task";
+import type { TaskKind } from "@pi-canopy/shared/contract/tasks/task";
 import { BugIcon, CircleHelpIcon, LightbulbIcon, type LucideIcon } from "lucide-react";
 
 /** Each task kind's icon, on Filed cards, Tracker rows and the task sheet. */

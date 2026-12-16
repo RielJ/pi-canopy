@@ -1,4 +1,4 @@
-import type { TaskRow } from "@pi-canopy/shared/tasks/task";
+import type { TaskRow } from "@pi-canopy/shared/contract/tasks/task";
 
 type Seed = Pick<TaskRow, "id" | "title">;
 

@@ -1,5 +1,5 @@
 import { useArchiveThread } from "@/features/thread-actions/archive";
-import type { ArchivedAncestor } from "@pi-canopy/shared/api/views";
+import type { ArchivedAncestor } from "@pi-canopy/shared/contract/threads/thread-summary";
 import { ArchiveIcon, ArchiveRestoreIcon } from "lucide-react";
 
 /**

@@ -107,7 +107,7 @@ const chatRowsQueryKey = ({
 /**
  * The Chats list: `GET /chats` for one root or every root of the active project (W11.1, FR-P4). The rows are server-computed (short ids,
  * archived ancestors), so the query refetches when the graph topic for the same scope applies a
- * `graph.patch` (a status, title, tag or dependency change), at most once per
+ * `tree.patch` (a status, title, tag or dependency change), at most once per
  * {@link CHAT_ROWS_REFETCH_MS}.
  */
 export function useChatRows({ rootId, archived }: { rootId?: string; archived: boolean }) {

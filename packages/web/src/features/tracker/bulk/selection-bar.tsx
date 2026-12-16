@@ -21,7 +21,7 @@ import {
   type TaskEdit,
   type TaskPriority,
   type TaskRow,
-} from "@pi-canopy/shared/tasks/task";
+} from "@pi-canopy/shared/contract/tasks/task";
 import { ChevronDownIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";

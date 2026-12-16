@@ -3,7 +3,8 @@ import type { ListBranchesResponse } from "@pi-canopy/shared/contract/projects/p
 import type { SendMessageRequest } from "@pi-canopy/shared/contract/threads/message-requests";
 import type { ModelsView } from "@pi-canopy/shared/contract/settings/models";
 import type { PatchThreadRequest } from "@pi-canopy/shared/contract/threads/thread-requests";
-import type { ChatListItem, NextRow, PlanView, RootSummary } from "@pi-canopy/shared/api/views";
+import type { ChatListItem, PlanView, RootSummary } from "@pi-canopy/shared/api/views";
+import type { NextRow } from "@pi-canopy/shared/contract/sync/next-rows";
 import {
   ClientMessageSchema,
   type NextRowsMessage,
@@ -19,7 +20,7 @@ import {
 } from "@pi-canopy/shared/threads/run-settings";
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
-import type { Task } from "@pi-canopy/shared/tasks/task";
+import type { Task } from "@pi-canopy/shared/contract/tasks/task";
 import { tagHandlers, withTags, type TagAction } from "./tags-mock";
 import { createTreeCloseMock } from "./tree-close-mock";
 import {

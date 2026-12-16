@@ -18,7 +18,7 @@ import { PriorityDot, priorityLabel } from "../card/priority-icon";
 import { errorMessage } from "@/lib/api/errors";
 import { PHONE_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
-import type { TaskRow } from "@pi-canopy/shared/tasks/task";
+import type { TaskRow } from "@pi-canopy/shared/contract/tasks/task";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { StartTaskButton } from "../compose/start-task-dialog";

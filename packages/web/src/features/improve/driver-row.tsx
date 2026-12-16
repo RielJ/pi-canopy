@@ -1,7 +1,7 @@
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import { type ThreadFacts, useThreadFacts } from "@/features/chat/header/thread-facts";
-import type { DriverProgress, FeatureStatus } from "@pi-canopy/shared/api/views";
+import type { DriverProgress, FeatureStatus } from "@pi-canopy/shared/contract/grow/grow";
 import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { Link } from "@tanstack/react-router";

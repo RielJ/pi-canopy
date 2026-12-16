@@ -1,4 +1,4 @@
-import type { FeatureRootView } from "@pi-canopy/shared/api/views";
+import type { FeatureView } from "@pi-canopy/shared/contract/grow/grow";
 import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
 import { CircleCheckIcon, GitMergeIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { ResponsivePanel, usePanelState } from "@/components/ui/responsive-panel
 import { FeatureRootDetails, mergeStateLabel } from "./feature-root-details";
 import { useFeatureRootActions } from "./queries";
 
-function StateIcon({ feature }: { feature: FeatureRootView }) {
+function StateIcon({ feature }: { feature: FeatureView }) {
   switch (feature.mergeState) {
     case "none":
       return <GitMergeIcon data-icon="inline-start" />;
@@ -30,7 +30,7 @@ export function FeatureRootButton({ root }: { root: TreeSummary | undefined }) {
   return <FeatureRootButtonFor rootId={root.id} feature={root.feature} />;
 }
 
-function FeatureRootButtonFor({ rootId, feature }: { rootId: string; feature: FeatureRootView }) {
+function FeatureRootButtonFor({ rootId, feature }: { rootId: string; feature: FeatureView }) {
   const panel = usePanelState();
   const actions = useFeatureRootActions(rootId);
   const label = mergeStateLabel(feature);

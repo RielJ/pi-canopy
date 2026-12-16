@@ -1,4 +1,4 @@
-import type { TaskKind, TaskRow, TaskState } from "@pi-canopy/shared/tasks/task";
+import type { TaskKind, TaskRow, TaskState } from "@pi-canopy/shared/contract/tasks/task";
 import { matchesTaskQuery } from "@pi-canopy/shared/tasks/task-graph";
 
 /**

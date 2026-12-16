@@ -6,7 +6,7 @@ import {
   type TaskPriority,
   type TaskRow,
   type TaskState,
-} from "@pi-canopy/shared/tasks/task";
+} from "@pi-canopy/shared/contract/tasks/task";
 import { matchesTaskQuery } from "@pi-canopy/shared/tasks/task-graph";
 import { z } from "zod";
 

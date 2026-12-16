@@ -5,7 +5,7 @@ import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
 import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/contract/previews/preview";
-import type { Task } from "@pi-canopy/shared/tasks/task";
+import type { Task } from "@pi-canopy/shared/contract/tasks/task";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadOverview } from "@pi-canopy/shared/contract/side-panel/side-panel";
 import { screen, waitFor, within } from "@testing-library/react";

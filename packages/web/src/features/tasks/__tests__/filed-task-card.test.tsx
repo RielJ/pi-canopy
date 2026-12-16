@@ -5,7 +5,7 @@ import { sampleTasks } from "@/mocks/fixtures";
 import { createMockApi } from "@/mocks/handlers";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
 import { finishedCall, toolCall } from "@/mocks/row-builder";
-import type { Task, TaskRef } from "@pi-canopy/shared/tasks/task";
+import type { Task, TaskRef } from "@pi-canopy/shared/contract/tasks/task";
 import type { FileTaskResult } from "@pi-canopy/shared/tasks/task-tools";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {

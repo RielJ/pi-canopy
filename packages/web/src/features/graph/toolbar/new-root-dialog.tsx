@@ -21,7 +21,7 @@ import { TaskPicker } from "@/features/tracker/compose/task-picker";
 import { errorMessage } from "@/lib/api/errors";
 import type { RootTaskRequest } from "@pi-canopy/shared/contract/tree/tree-requests";
 import type { CreateTreeResponse } from "@pi-canopy/shared/contract/tree/tree-routes";
-import type { TaskRow } from "@pi-canopy/shared/tasks/task";
+import type { TaskRow } from "@pi-canopy/shared/contract/tasks/task";
 import { ArrowLeftIcon, SparklesIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";

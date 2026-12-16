@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/badge";
-import type { ClosedTreeView } from "@pi-canopy/shared/api/views";
+import type { ClosedTreeView } from "@pi-canopy/shared/contract/threads/thread-summary";
 import { CircleCheckIcon, CircleSlashIcon } from "lucide-react";
 import { OUTCOME_LABEL } from "./close-tree";
 

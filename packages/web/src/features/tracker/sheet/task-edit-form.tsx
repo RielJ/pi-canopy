@@ -13,7 +13,7 @@ import {
   type TaskKind,
   type TaskPriority,
   type TaskRow,
-} from "@pi-canopy/shared/tasks/task";
+} from "@pi-canopy/shared/contract/tasks/task";
 import { useId, useState, type FormEvent } from "react";
 import { PriorityPicker } from "../card/priority-picker";
 

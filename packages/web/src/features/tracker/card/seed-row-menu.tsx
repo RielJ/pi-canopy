@@ -22,7 +22,7 @@ import {
 import { useTaskWrites } from "@/features/tasks/queries";
 import { errorMessage } from "@/lib/api/errors";
 import { MAX_TAGS_PER_THREAD, normalizeTag, TAG_PATTERN } from "@pi-canopy/shared/threads/tags";
-import { TASK_PRIORITIES, type TaskRow } from "@pi-canopy/shared/tasks/task";
+import { TASK_PRIORITIES, type TaskRow } from "@pi-canopy/shared/contract/tasks/task";
 import { CheckIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";

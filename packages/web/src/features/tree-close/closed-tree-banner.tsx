@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useRoots } from "@/features/threads/queries";
 import type { ThreadFacts } from "@/features/chat/header/thread-facts";
-import type { ClosedTreeView } from "@pi-canopy/shared/api/views";
+import type { ClosedTreeView } from "@pi-canopy/shared/contract/threads/thread-summary";
 import { ArchiveIcon, RotateCcwIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { closedTreeKind, closedTreeLabel, OUTCOME_LABEL } from "./close-tree";

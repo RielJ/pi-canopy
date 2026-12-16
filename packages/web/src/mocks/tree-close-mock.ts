@@ -1,7 +1,7 @@
 import type { CloseTreeResponse } from "@pi-canopy/shared/contract/tree/tree-requests";
 import type { ChatListItem, ClosedTreeView, RootSummary } from "@pi-canopy/shared/api/views";
 import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
-import type { TaskClosed } from "@pi-canopy/shared/tasks/task";
+import type { TaskClosed } from "@pi-canopy/shared/contract/tasks/task";
 import { mockContractRoute, mockError } from "./mock-route";
 
 /**

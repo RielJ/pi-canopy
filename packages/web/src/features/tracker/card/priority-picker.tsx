@@ -1,5 +1,5 @@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { TASK_PRIORITIES, type TaskPriority } from "@pi-canopy/shared/tasks/task";
+import { TASK_PRIORITIES, type TaskPriority } from "@pi-canopy/shared/contract/tasks/task";
 import { PRIORITY_LABELS } from "../tracker-list";
 import { PriorityDot } from "./priority-icon";
 

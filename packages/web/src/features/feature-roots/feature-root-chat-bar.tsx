@@ -1,4 +1,4 @@
-import type { FeatureRootView } from "@pi-canopy/shared/api/views";
+import type { FeatureView } from "@pi-canopy/shared/contract/grow/grow";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { useThreadFacts } from "@/features/chat/header/thread-facts";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
@@ -36,13 +36,7 @@ export function FeatureRootChatBar({ threadId, rootId }: { threadId: string; roo
  * The feature root bar as one compact bordered row in the chat column, its edges on the messages'
  * and the composer's. No tinted band.
  */
-export function FeatureRootStrip({
-  rootId,
-  feature,
-}: {
-  rootId: string;
-  feature: FeatureRootView;
-}) {
+export function FeatureRootStrip({ rootId, feature }: { rootId: string; feature: FeatureView }) {
   const actions = useFeatureRootActions(rootId);
   return (
     <section aria-label="Feature branch" className="rounded-xl border px-4 py-2.5">

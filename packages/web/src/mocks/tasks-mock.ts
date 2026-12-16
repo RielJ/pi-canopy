@@ -8,7 +8,7 @@ import {
   type TaskClosed,
   type TaskPriority,
   type TaskRow,
-} from "@pi-canopy/shared/tasks/task";
+} from "@pi-canopy/shared/contract/tasks/task";
 import { findBlockerCycle, slugifyTaskTitle, toTaskRows } from "@pi-canopy/shared/tasks/task-graph";
 import { mockContractRoute, mockError, type MockErrorResponse } from "./mock-route";
 

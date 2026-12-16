@@ -189,7 +189,7 @@ describe("sync client", () => {
     await vi.waitFor(() => expect(all.graph.store.getState().nextRows).toHaveLength(2));
   });
 
-  it("routes graph.patch by root and resubscribes the graph after a drop", async () => {
+  it("routes tree.patch by root and resubscribes the graph after a drop", async () => {
     const { client, connections } = start();
     const { graph } = client.subscribeGraph("r1");
     const all = client.subscribeGraph(undefined);

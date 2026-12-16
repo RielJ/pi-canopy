@@ -1,9 +1,19 @@
-import { sortNextRows, type ChatListItem, type NextRow } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import { NEXT_GROUPS, type NextRow } from "@pi-canopy/shared/contract/sync/next-rows";
 import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import type { NextRowsMessage } from "@pi-canopy/shared/contract/sync/sync";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { isArchivedInTree, withArchivedAncestor } from "./archive-tree";
 import { chatRowOf } from "./chat-row";
+
+/** Rows in display order: `NEXT_GROUPS` order, oldest first by `lastActivityAt` within a group. */
+function sortNextRows(rows: readonly NextRow[]): NextRow[] {
+  return rows.toSorted(
+    (a, b) =>
+      NEXT_GROUPS.indexOf(a.group) - NEXT_GROUPS.indexOf(b.group) ||
+      a.lastActivityAt - b.lastActivityAt,
+  );
+}
 
 /** FNV-1a over `text`, as 8 hex digits. */
 function fnv1a(text: string): string {
