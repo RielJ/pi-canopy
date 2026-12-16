@@ -52,7 +52,11 @@ import type { ProjectService } from "@/features/projects/project-service";
 import { createRunsFeature } from "@/features/runs/feature";
 import { createTreeCloseFeature } from "@/features/tree-close/feature";
 import { createSyncFeature } from "@/features/sync/feature";
-import { createEngineFeature, type EngineFeature } from "@/features/engine/feature";
+import {
+  createEngineFeature,
+  type EngineFeature,
+  type EngineFeatureOptions,
+} from "@/features/engine/feature";
 import { createTerminalFeature } from "@/features/terminal/feature";
 import { createPiTreesFeature, type PiTreesFeature } from "@/features/pi-trees/feature";
 import { createSkillsFeature } from "@/features/skills/feature";
@@ -206,8 +210,11 @@ export function composeFeatures({
   restart = createRestartTrigger(),
   modelTitles = true,
   release = null,
+  engineOptions,
 }: {
   homeDir?: string;
+  /** Tests: the pi hosts' agent dir, env and release, and the card hold. */
+  engineOptions?: EngineFeatureOptions;
   /**
    * The running release's sha (`RELEASE`), or null in a working tree. The ⋯ menu's update is
    * offered only with one (and `PI_CANOPY_REPO`, production and a relaunching recipe).
@@ -374,7 +381,7 @@ export function composeFeatures({
   });
   // The pi engine (option1-rewrite.md): canopy.sqlite and the pi host processes. Terminal tabs
   // run plain pi sessions on it, outside any tree.
-  const engine = createEngineFeature();
+  const engine = createEngineFeature(engineOptions);
   const terminal = createTerminalFeature({ engine, projects });
   // Pi-engine trees (R4): rows, engine switch, node runtime and outbox. A project switched to pi
   // launches its feature roots there.

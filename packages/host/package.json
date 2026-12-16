@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./protocol/*": "./src/features/protocol/*.ts"
+    "./protocol/*": "./src/features/protocol/*.ts",
+    "./testing/*": "./src/features/testing/*.ts"
   },
   "engines": {
     "node": ">=26"

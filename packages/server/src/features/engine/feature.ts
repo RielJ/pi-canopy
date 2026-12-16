@@ -7,6 +7,7 @@
  * servers (and every test server) never need. Hosts outlive the server, so the first use after a
  * restart reattaches to the ones still running.
  */
+import type { CardOwner } from "@pi-canopy/shared/engine/cards";
 import { Cards } from "@/features/engine/cards/cards";
 import { registerCardRoutes } from "@/features/engine/cards/cards-routes";
 import { type HostManagerOptions, HostManager } from "@/features/engine/hosts/host-manager";
@@ -38,9 +39,15 @@ export type EngineFeature = ServerFeature & {
 
 export type EngineFeatureOptions = Partial<
   Pick<HostManagerOptions, "agentDir" | "env" | "resolveRelease" | "treeCapacity">
->;
+> & {
+  /** How long a call waits on its card before the session parks; default `DEFAULT_HOLD_MS`. */
+  readonly cardHoldMs?: Record<CardOwner["type"], number>;
+};
 
-export function createEngineFeature(options: EngineFeatureOptions = {}): EngineFeature {
+export function createEngineFeature({
+  cardHoldMs,
+  ...hostOptions
+}: EngineFeatureOptions = {}): EngineFeature {
   const store = late<Store>("canopy store");
   const router = late<SessionRouter>("session router");
   const background = late<BackgroundRuns>("background runs");
@@ -82,7 +89,13 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
       background.set(new BackgroundRuns({ dataDir: paths.dataDir, log }));
       const sessions = new SessionRouter({ log, background: background.get() });
       router.set(sessions);
-      cards.set(new Cards({ store: store.get(), log }));
+      cards.set(
+        new Cards({
+          store: store.get(),
+          log,
+          ...(cardHoldMs === undefined ? {} : { holdMs: cardHoldMs }),
+        }),
+      );
       usage.set(sqliteUsageLedger({ store: store.get() }));
       registerCardRoutes({ api, cards: cards.get });
       registerBackgroundRoutes({ api, background: background.get });
@@ -90,7 +103,7 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
       registerEngineStatusRoutes({ api, hosts, denyLists: denyLists.get });
       manager.set(
         new HostManager({
-          ...options,
+          ...hostOptions,
           dataDir: paths.dataDir,
           logsDir: paths.logsDir,
           log,
