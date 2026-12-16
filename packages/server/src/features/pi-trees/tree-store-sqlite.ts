@@ -34,13 +34,15 @@ type Staged =
   | { readonly op: "put"; readonly kind: string; readonly key: DocKey; readonly value: unknown }
   | { readonly op: "remove"; readonly kind: string; readonly key: DocKey };
 
-/** A node with what `addNode` copies to its children. */
+/**
+ * A node with what `addNode` copies to its children. Not its folder: the node runtime gives a
+ * child its folder when it first opens (`prepareNodeFolder`), cutting a worktree for a build child.
+ */
 interface Placed {
   readonly id: PiNodeId;
   readonly record: NodeRecord;
   /** The `trees` row id. */
   readonly treeNo: number;
-  readonly cwd: string | undefined;
 }
 
 /** A node `addNode` created; its row is inserted at commit. */
@@ -116,7 +118,7 @@ export function sqliteTreeStore({
     const row = rows.node(nodeId);
     const record = nodeRecord(nodeId);
     if (row === undefined || record === undefined) return undefined;
-    return { id: row.id, record, treeNo: row.treeId, cwd: row.cwd };
+    return { id: row.id, record, treeNo: row.treeId };
   }
 
   function members(treeId: string): NodeRecord[] {
@@ -205,7 +207,6 @@ export function sqliteTreeStore({
               role,
             },
             treeNo: parent.treeNo,
-            cwd: parent.cwd,
           };
           stagedNodes.push(node);
           return node.record;
@@ -234,9 +235,9 @@ export function sqliteTreeStore({
       const result = await write(tx);
       store.transaction((sql) => {
         for (const node of stagedNodes) {
-          const { id, parentId, cwd, record } = node;
+          const { id, parentId, record } = node;
           rows.insertNodes(sql, node.treeNo, [
-            { id, parentId, role: record.role, title: record.title, ...(cwd ? { cwd } : {}) },
+            { id, parentId, role: record.role, title: record.title },
           ]);
         }
         for (const node of updated.values()) {

@@ -251,8 +251,9 @@ describe("propose_children (canopy.sqlite)", () => {
     const nodes = rows.nodes(tree.id);
     expect(nodes.map((node) => [node.nodeNo, node.title, node.role, node.cwd])).toEqual([
       [1, "Root", "plain_root", "/repo"],
-      [2, "A", "plain_build", "/repo"],
-      [3, "B", "plain_build", "/repo"],
+      // A child gets its folder when it first opens (`prepareNodeFolder`).
+      [2, "A", "plain_build", undefined],
+      [3, "B", "plain_build", undefined],
     ]);
     const outbox = db.db
       .prepare("SELECT node_id, request_id FROM outbox ORDER BY id")
