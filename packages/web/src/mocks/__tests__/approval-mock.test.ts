@@ -1,22 +1,30 @@
-import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
+import type { ApprovalCard } from "@pi-canopy/shared/contract/cards/cards";
 import { describe, expect, it } from "vitest";
 import { withApprovals } from "../approval-mock";
 import { graphNode, graphPatch } from "../graph-mock";
+import { threadView } from "../thread-fixtures";
 
-const approval: PendingApproval = {
-  taskId: 7,
+const approval: ApprovalCard = {
+  kind: "approval",
+  key: "card:7",
+  id: "7",
   callId: "call-1",
   tool: "bash",
   reason: "Adds a git remote.",
   detail: "git remote add up https://example.com/x.git",
+  grants: [],
 };
 
 describe("withApprovals", () => {
-  it("adds a node's waiting calls and leaves other nodes alone", () => {
+  it("badges a node's waiting calls and leaves other nodes alone", () => {
     const patch = graphPatch({
       upsertNodes: [graphNode("a", {}), graphNode("b", {})],
     });
-    const nodes = withApprovals(patch, new Map([["a", [approval]]])).upsertNodes ?? [];
-    expect(nodes.map((node) => node.approvals)).toEqual([[approval], undefined]);
+    const views = { a: threadView({ entries: [], cards: [approval] }) };
+    const nodes = withApprovals(patch, views).upsertNodes;
+    expect(nodes.map((node) => node.approvals)).toEqual([
+      [{ id: "7", tool: "bash", reason: "Adds a git remote." }],
+      undefined,
+    ]);
   });
 });

@@ -1,7 +1,10 @@
-import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
+import type {
+  TreeEdge as WireEdge,
+  TreeNode as WireNode,
+} from "@pi-canopy/shared/contract/tree/tree";
 
-export type TreeNode = Pick<GraphNode, "id" | "rootId">;
-export type TreeEdge = Pick<GraphEdge, "id" | "kind" | "source" | "target">;
+export type TreeNode = Pick<WireNode, "id" | "rootId">;
+export type TreeEdge = Pick<WireEdge, "id" | "kind" | "source" | "target">;
 
 /**
  * The tree the graph lays out and draws: one edge into each node that has a parent on screen

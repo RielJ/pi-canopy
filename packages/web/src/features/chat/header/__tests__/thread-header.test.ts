@@ -1,5 +1,5 @@
 import { graphNode } from "@/mocks/graph-mock";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { describe, expect, it } from "vitest";
 import {
   composerPlaceholder,
@@ -9,7 +9,7 @@ import {
   type CrumbItem,
 } from "../thread-header";
 
-function nodes(...list: GraphNode[]): ReadonlyMap<string, GraphNode> {
+function nodes(...list: TreeNode[]): ReadonlyMap<string, TreeNode> {
   return new Map(list.map((node) => [node.id, node]));
 }
 

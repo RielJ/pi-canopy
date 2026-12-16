@@ -1,4 +1,4 @@
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { describe, expect, it } from "vitest";
 import { graphEdge, graphNode } from "@/mocks/graph-mock";
 import { threadListRows } from "../thread-list-rows";
@@ -8,7 +8,7 @@ import { threadListRows } from "../thread-list-rows";
 //  │ └ c "Gamma" (done)
 //  └ b "Beta" (waiting_on_sibling), depends on a
 //  other (a second root)
-const nodes = new Map<string, GraphNode>(
+const nodes = new Map<string, TreeNode>(
   [
     graphNode("head", { title: "Root", status: { kind: "waiting", settled: 0, total: 2 } }),
     graphNode("a", { parentId: "head", title: "Alpha", status: { kind: "building" } }),
@@ -66,7 +66,7 @@ describe("threadListRows", () => {
   });
 
   it("starts a tree at a thread whose parent is missing, and survives a deep chain", () => {
-    const chain = new Map<string, GraphNode>();
+    const chain = new Map<string, TreeNode>();
     for (let i = 0; i < 2000; i++) {
       const id = `n${i}`;
       chain.set(id, graphNode(id, { parentId: i === 0 ? "gone" : `n${i - 1}` }));

@@ -5,7 +5,7 @@ import { useTasks } from "@/features/tasks/queries";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import type { GraphSync } from "@/features/sync/graph-store";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { ThreadOverview } from "@pi-canopy/shared/contract/side-panel/side-panel";
 import { Link } from "@tanstack/react-router";
 import {
@@ -187,7 +187,7 @@ export function OverviewPanel({
   projectId: string;
   threadId: string;
   /** The thread's graph node: its activity time refetches the stats; its approvals are counted. */
-  node: GraphNode | undefined;
+  node: TreeNode | undefined;
   /** The thread's graph, for a head's checklist of children. */
   graph: GraphSync;
 }) {

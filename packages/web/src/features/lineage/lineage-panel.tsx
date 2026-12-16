@@ -12,7 +12,7 @@ import {
 import { errorMessage } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { DriverState } from "@pi-canopy/shared/contract/grow/grow";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { CanopyIcon } from "@/lib/icons/canopy-icons";
@@ -51,7 +51,7 @@ export function LineagePanel({
   rootId: string;
   threadId: string;
   /** Root → current thread, from the root graph topic. */
-  path: readonly GraphNode[];
+  path: readonly TreeNode[];
   /** An Improve driver (FR-I2): standalone, so the panel shows its feature, not a lineage. */
   driver?: DriverState;
   /** Threads whose summaries this one pulled (`ChatListItem.pulledFrom`). */
@@ -90,7 +90,7 @@ function LineageBody({
 }: {
   rootId: string;
   threadId: string;
-  path: readonly GraphNode[];
+  path: readonly TreeNode[];
   pulledFrom: readonly string[];
 }) {
   const graph = useGraphSubscription(rootId);
@@ -195,7 +195,7 @@ function PullPrompts({
   onDismiss,
 }: {
   threadId: string;
-  prompts: readonly GraphNode[];
+  prompts: readonly TreeNode[];
   onDismiss: (fromThreadId: string) => void;
 }) {
   const pull = usePullSummary(threadId);
@@ -246,7 +246,7 @@ function LinkDependency({
   onPick,
   onOpenChange,
 }: {
-  candidates: readonly GraphNode[];
+  candidates: readonly TreeNode[];
   pending: boolean;
   onPick: (id: string, onDone: () => void) => void;
   onOpenChange: () => void;
@@ -310,7 +310,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** Root › … › Parent, muted links, then the current thread in bold. Wraps instead of truncating. */
-function PathList({ path }: { path: readonly GraphNode[] }) {
+function PathList({ path }: { path: readonly TreeNode[] }) {
   const last = path.length - 1;
   if (last < 0) return <p className="text-muted-foreground">Loading the path…</p>;
   return (
@@ -346,7 +346,7 @@ const SIBLING_TONE = {
 } as const;
 
 /** A sibling as a pill: a check when Done, else a status dot; the status is in the label too. */
-function SiblingChip({ node }: { node: GraphNode }) {
+function SiblingChip({ node }: { node: TreeNode }) {
   const tone = statusTone(node.status);
   return (
     <Link

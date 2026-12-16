@@ -1,4 +1,4 @@
-import { ServerMessageSchema } from "@pi-canopy/shared/sync/messages";
+import { ServerMessageSchema } from "@pi-canopy/shared/contract/sync/sync";
 import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
 import { sampleData } from "../fixtures";

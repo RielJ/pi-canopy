@@ -20,6 +20,7 @@ vi.mock("@/features/sync/sync-provider", () => ({
     select({
       nodes: NODES,
       edges: new Map(),
+      trees: new Map(),
       topology: 0,
       loaded: graph.loaded,
       error: undefined,

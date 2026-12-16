@@ -2,7 +2,7 @@ import type { GraphSync } from "@/features/sync/graph-store";
 import { useThreadSync } from "@/features/sync/sync-provider";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { TodoItem, TodoStatus } from "@pi-canopy/shared/contract/side-panel/side-panel";
 import { CheckIcon, CircleDotIcon, CircleIcon, ListChecksIcon } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
@@ -111,7 +111,7 @@ function ChildrenChecklist({ threadId, graph }: { threadId: string; graph: Graph
   return (
     <Shell threadId={threadId} aside={`${finished}/${children.length}`}>
       <ul className="flex flex-col gap-1">
-        {children.map((child: GraphNode) => (
+        {children.map((child: TreeNode) => (
           <li key={child.id} className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate">
               {child.number === undefined ? null : (
@@ -141,7 +141,7 @@ export function ChecklistSection({
   stored,
 }: {
   threadId: string;
-  node: GraphNode | undefined;
+  node: TreeNode | undefined;
   graph: GraphSync;
   /** The stats' list, from the whole history. */
   stored: readonly TodoItem[] | null | undefined;

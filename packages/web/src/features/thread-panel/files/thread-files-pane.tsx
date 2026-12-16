@@ -1,5 +1,5 @@
 import type { GraphSync } from "@/features/sync/graph-store";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { FilesPanel } from "./files-panel";
 import type { DiffFile } from "./files-model";
 import { HeadFilesPanel } from "./head-files-panel";
@@ -15,9 +15,9 @@ export function ThreadFilesPane({
   onOpen,
 }: {
   threadId: string;
-  node: GraphNode | undefined;
+  node: TreeNode | undefined;
   graph: GraphSync;
-  onOpen: (file: DiffFile, node: GraphNode | undefined) => void;
+  onOpen: (file: DiffFile, node: TreeNode | undefined) => void;
 }) {
   if (node?.mode !== "build") {
     return <HeadFilesPanel threadId={threadId} graph={graph} onOpen={onOpen} />;

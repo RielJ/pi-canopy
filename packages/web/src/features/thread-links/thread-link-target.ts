@@ -1,4 +1,4 @@
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { parseThreadLinkShortId } from "@pi-canopy/shared/threads/short-id";
 
 /** A Markdown link target that names a thread (W12.5). */
@@ -25,7 +25,7 @@ export function parseThreadLinkTarget(href: string): ThreadLinkTarget | null {
 /** The thread `target` names among `nodes`, or `null` when it is unknown or deleted. */
 export function resolveThreadLink(
   target: ThreadLinkTarget,
-  nodes: ReadonlyMap<string, GraphNode>,
+  nodes: ReadonlyMap<string, TreeNode>,
 ): ResolvedThreadLink | null {
   const node =
     target.kind === "route"

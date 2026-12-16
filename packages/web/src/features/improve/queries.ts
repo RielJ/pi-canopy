@@ -4,7 +4,7 @@ import { rootsQueryKey } from "@/features/threads/queries";
 import { contractRequest } from "@/lib/api/client";
 import type { StartProjectImproveRequest } from "@pi-canopy/shared/contract/grow/grow";
 import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -112,7 +112,7 @@ export function countsForImproveBadge(thread: Pick<ChatRow, "status">): boolean 
  * (`archivedInTree`, spec §3) is put away and does not count.
  */
 export function improveBadgeCount(
-  nodes: ReadonlyMap<string, GraphNode>,
+  nodes: ReadonlyMap<string, TreeNode>,
   rootId: string | null | undefined,
 ): number {
   if (rootId == null) return 0;

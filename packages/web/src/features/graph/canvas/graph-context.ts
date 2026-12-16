@@ -12,7 +12,7 @@ export type GraphViewState = {
    * The threads the hovered or focused card unblocks, each with its 1-based start order, so each
    * of those cards can show which of `unblocks N` it is. Null when no card is hovered.
    */
-  /** The threads the hovered or focused card waits on (`GraphNode.waitingOn`). Null: none. */
+  /** The threads the hovered or focused card waits on (`TreeNode.waitingOn`). Null: none. */
   readonly blocking: ReadonlySet<string> | null;
   /** The card that holds the roving tab stop. */
   readonly activeId: string | null;

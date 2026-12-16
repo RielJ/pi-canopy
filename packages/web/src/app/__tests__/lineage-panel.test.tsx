@@ -6,9 +6,10 @@
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { ChatListItem, GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { TreeEdge, TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { ThreadForksMessage } from "@pi-canopy/shared/contract/sync/sync";
-import type { ServerMessage } from "@pi-canopy/shared/sync/messages";
+import type { ServerMessage } from "@pi-canopy/shared/contract/sync/sync";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -74,12 +75,12 @@ const threads: ChatListItem[] = [
 ];
 
 const FORK_OF: Record<string, string> = { match: "g1", literal: "g1", perf: "g1", syntax: "g0" };
-const STATUS: Record<string, GraphNode["status"]> = {
+const STATUS: Record<string, TreeNode["status"]> = {
   literal: { kind: "done" },
   perf: { kind: "discussing" },
 };
 
-const nodes: GraphNode[] = threads.map((thread) =>
+const nodes: TreeNode[] = threads.map((thread) =>
   graphNode(thread.id, {
     rootId: ROOT,
     parentId: thread.parentId,
@@ -91,7 +92,7 @@ const nodes: GraphNode[] = threads.map((thread) =>
   }),
 );
 
-const edges: GraphEdge[] = [
+const edges: TreeEdge[] = [
   ...threads.flatMap((thread) =>
     thread.parentId === null ? [] : [graphEdge("parent", thread.parentId, thread.id)],
   ),

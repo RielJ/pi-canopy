@@ -1,4 +1,4 @@
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { act, render } from "@testing-library/react";
 import { Position } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
@@ -8,7 +8,7 @@ import { createGraphViewStore, GraphContext, type GraphContextValue } from "../g
 import { busPath, ThreadEdge } from "../thread-edge";
 
 /** Renders the edge head → child, with `child` built from `overrides`. */
-function renderEdge(overrides: { head?: Partial<GraphNode>; child?: Partial<GraphNode> } = {}) {
+function renderEdge(overrides: { head?: Partial<TreeNode>; child?: Partial<TreeNode> } = {}) {
   const graph = createGraphSync("r1");
   graph.applyPatch(
     graphPatch({

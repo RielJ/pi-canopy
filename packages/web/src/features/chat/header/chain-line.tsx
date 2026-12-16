@@ -1,6 +1,6 @@
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 
-type ChainView = NonNullable<GraphNode["chain"]>;
+type ChainView = NonNullable<TreeNode["chain"]>;
 
 /** Tree workflow U6: where a Build node sits in its chain, and what it waits for. */
 export function chainLineText(chain: ChainView): string {

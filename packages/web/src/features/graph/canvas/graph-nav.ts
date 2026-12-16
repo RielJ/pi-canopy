@@ -1,4 +1,4 @@
-import type { GraphEdge } from "@pi-canopy/shared/api/views";
+import type { TreeEdge } from "@pi-canopy/shared/contract/tree/tree";
 import { getViewportForBounds } from "@xyflow/react";
 import { CARD_HEIGHT, CARD_WIDTH, type Point } from "../layout/layout";
 
@@ -6,7 +6,7 @@ import { CARD_HEIGHT, CARD_WIDTH, type Point } from "../layout/layout";
  * A thread's lineage: itself, its ancestors and its descendants, along the drawn tree's edges
  * (thread-structure FR-G1, `treeEdges`). Siblings are not lineage.
  */
-export function lineageOf(id: string, tree: Iterable<Pick<GraphEdge, "source" | "target">>) {
+export function lineageOf(id: string, tree: Iterable<Pick<TreeEdge, "source" | "target">>) {
   const up = new Map<string, string[]>();
   const down = new Map<string, string[]>();
   for (const { source, target } of tree) {

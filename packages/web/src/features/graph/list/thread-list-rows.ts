@@ -1,9 +1,9 @@
-import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeEdge, TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { matchesFilter, type ThreadFilter } from "../filter/filter";
 
 /** One row of the list view (W8, §8): a thread, its depth in the tree, and what it waits on. */
 export type ThreadListRow = {
-  readonly node: GraphNode;
+  readonly node: TreeNode;
   readonly depth: number;
   /** Titles of the threads this one depends on (dependency edges into it), in edge order. */
   readonly waitsOn: readonly string[];
@@ -17,8 +17,8 @@ export type ThreadListRow = {
  * no filter, that is every thread. A thread whose parent is not in the graph starts its own tree.
  */
 export function threadListRows(
-  nodes: ReadonlyMap<string, GraphNode>,
-  edges: Iterable<GraphEdge>,
+  nodes: ReadonlyMap<string, TreeNode>,
+  edges: Iterable<TreeEdge>,
   filter: ThreadFilter,
 ): ThreadListRow[] {
   const matched = new Set<string>();
@@ -26,15 +26,15 @@ export function threadListRows(
   for (const node of nodes.values()) {
     if (!matchesFilter(node, filter)) continue;
     matched.add(node.id);
-    let current: GraphNode | undefined = node;
+    let current: TreeNode | undefined = node;
     while (current !== undefined && !shown.has(current.id)) {
       shown.add(current.id);
       current = current.parentId === null ? undefined : nodes.get(current.parentId);
     }
   }
 
-  const children = new Map<string, GraphNode[]>();
-  const tops: GraphNode[] = [];
+  const children = new Map<string, TreeNode[]>();
+  const tops: TreeNode[] = [];
   for (const node of nodes.values()) {
     if (!shown.has(node.id)) continue;
     const parent = node.parentId === null ? undefined : nodes.get(node.parentId);

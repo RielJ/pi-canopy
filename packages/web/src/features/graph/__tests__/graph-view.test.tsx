@@ -9,7 +9,7 @@ import { createMockApi } from "@/mocks/handlers";
 import { createGraphSync } from "@/features/sync/graph-store";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
 import { TREE_CLOSE_IDS, treeCloseData } from "@/mocks/tree-close-fixtures";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
 import { treeSummaryOf } from "@/mocks/tree-summary";
 import type { ThreadFilter } from "../filter/filter";
@@ -271,7 +271,7 @@ describe("GraphCanvas", () => {
     const feature = fixtures.find((root) => root.id === TREE_CLOSE_IDS.feature)?.feature;
 
     /** The setup graph's HEAD made a root HEAD (its id is its root's), with `fields` on top. */
-    function setupRoot(roots: readonly TreeSummary[], fields: Partial<GraphNode> = {}) {
+    function setupRoot(roots: readonly TreeSummary[], fields: Partial<TreeNode> = {}) {
       const { graph } = setup({}, undefined, { api: true, roots });
       act(() =>
         graph.applyPatch(

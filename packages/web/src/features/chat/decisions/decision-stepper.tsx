@@ -6,8 +6,7 @@
  * there that opens the stepper on it, and a receipt once the user resolved it.
  */
 import type { CardAnswer } from "@pi-canopy/shared/contract/cards/cards";
-import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
-import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
+import type { NodeAsk } from "@pi-canopy/shared/contract/tree/tree";
 import { type ReactNode, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import type { ThreadSync } from "@/features/sync/thread-store";
@@ -45,17 +44,15 @@ function cardOutcome(answer: CardAnswer): Outcome {
 export function useDecisionStepper({
   threadId,
   ask,
-  approvals,
   store,
 }: {
   threadId: string;
-  ask: OpenAskView | undefined;
-  approvals: readonly PendingApproval[] | undefined;
+  ask: NodeAsk | undefined;
   store: ThreadSync["store"];
 }): { instead: ReactNode; hint: ReactNode; markers: ReactNode } {
   const decisionCards = useStore(store, (state) => state.cards);
   const cards = useMemo(() => answerableCards(decisionCards), [decisionCards]);
-  const items = useMemo(() => decisionItems({ ask, approvals, cards }), [ask, approvals, cards]);
+  const items = useMemo(() => decisionItems({ ask, cards }), [ask, cards]);
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   // The item a marker opened; the stepper shows it first while it still waits.
   const [focus, setFocus] = useState<string | undefined>();

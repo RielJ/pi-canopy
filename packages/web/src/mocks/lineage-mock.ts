@@ -1,6 +1,6 @@
 import { type PullSummaryRequest } from "@pi-canopy/shared/contract/threads/thread-requests";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
-import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
+import type { TreePatchMessage } from "@pi-canopy/shared/contract/sync/sync";
 import { formatDependsOnError, validateDependsOn } from "@pi-canopy/shared/threads/dependencies";
 import { graphEdge, graphPatch } from "./graph-mock";
 import { mockContractRoute, mockError } from "./mock-route";
@@ -37,13 +37,13 @@ export function dependsOnRejection(
 }
 
 /**
- * The `graph.patch` the server pushes after a thread's `dependsOn` changes: its dependency edges
+ * The `tree.patch` the server pushes after a thread's `dependsOn` changes: its dependency edges
  * from every other thread in the root, removed or upserted to match the new list.
  */
 export function dependsOnGraphPatch(
   threads: readonly ChatListItem[],
   thread: ChatListItem,
-): GraphPatchMessage {
+): TreePatchMessage {
   const others = threads.filter((t) => t.rootId === thread.rootId && t.id !== thread.id);
   const linked = new Set(thread.dependsOn);
   return graphPatch({

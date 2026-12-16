@@ -1,6 +1,6 @@
 import type { GraphSync } from "@/features/sync/graph-store";
 import { cn } from "@/lib/utils";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
 import { ChevronRightIcon } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -37,7 +37,7 @@ function Groups({
   groups: readonly NodeGroup[];
   filesById: FilesById;
   depth: number;
-  onOpen: (file: DiffFile, node: GraphNode) => void;
+  onOpen: (file: DiffFile, node: TreeNode) => void;
 }) {
   const startOpen = groups.length <= OPEN_GROUPS_MAX;
   return (
@@ -67,7 +67,7 @@ function Group({
   filesById: FilesById;
   depth: number;
   startOpen: boolean;
-  onOpen: (file: DiffFile, node: GraphNode) => void;
+  onOpen: (file: DiffFile, node: TreeNode) => void;
 }) {
   const [open, setOpen] = useState(startOpen);
   const files = filesById.get(group.node.id) ?? [];
@@ -132,7 +132,7 @@ export function HeadFilesPanel({
 }: {
   threadId: string;
   graph: GraphSync;
-  onOpen: (file: DiffFile, node: GraphNode) => void;
+  onOpen: (file: DiffFile, node: TreeNode) => void;
 }) {
   const nodes = useStore(graph.store, (state) => state.nodes);
   const groups = useMemo(() => descendantGroups(nodes.values(), threadId), [nodes, threadId]);

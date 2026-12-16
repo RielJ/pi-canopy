@@ -11,7 +11,8 @@ import {
   type SyncClientOptions,
   type SyncState,
 } from "./sync-client";
-import type { GraphEdge, GraphNode, NextRow, PlanView } from "@pi-canopy/shared/api/views";
+import type { NextRow, PlanView } from "@pi-canopy/shared/api/views";
+import type { TreeEdge, TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
 import type { GraphState, GraphSync } from "./graph-store";
 import type { ThreadSync } from "./thread-store";
@@ -106,12 +107,12 @@ export function useGraphSubscription(rootId: string | undefined): GraphSync {
 }
 
 /** One node by id; rerenders only when that node changes (spec §6.7). */
-export function useGraphNode(graph: GraphSync, id: string): GraphNode | undefined {
+export function useGraphNode(graph: GraphSync, id: string): TreeNode | undefined {
   return useStore(graph.store, (state) => state.nodes.get(id));
 }
 
 /** One edge by id; rerenders only when that edge changes. */
-export function useGraphEdge(graph: GraphSync, id: string): GraphEdge | undefined {
+export function useGraphEdge(graph: GraphSync, id: string): TreeEdge | undefined {
   return useStore(graph.store, (state) => state.edges.get(id));
 }
 

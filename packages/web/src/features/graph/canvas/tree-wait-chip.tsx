@@ -1,8 +1,8 @@
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 
-type TreeWait = NonNullable<GraphNode["waitsFor"]>;
+type TreeWait = NonNullable<TreeNode["waitsFor"]>;
 
 /** The chip's lead: "Waiting for" while the blockers run, "Blocked:" once one closed (AC-7). */
 export function treeWaitLead(wait: Pick<TreeWait, "status">): string {

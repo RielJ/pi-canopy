@@ -4,21 +4,10 @@ import {
   type ClientMessage,
   type GraphTopic,
   type ProjectsNeedsYouMessage,
+  type ServerMessage,
   type TasksPatchMessage,
-} from "@pi-canopy/shared/sync/messages";
-import {
-  ThreadCardsMessageSchema,
-  ThreadComposerMessageSchema,
-  ThreadForksMessageSchema,
-  ThreadHeaderMessageSchema,
-  ThreadRowsMessageSchema,
-  ThreadSnapshotMessageSchema,
-  ThreadStreamMessageSchema,
-  ThreadToolOutputMessageSchema,
-  type ClientMessage as ContractClientMessage,
 } from "@pi-canopy/shared/contract/sync/sync";
 import ReconnectingWebSocket, { type CloseEvent } from "partysocket/ws";
-import { z } from "zod";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { createGraphSync, graphKey, type GraphSync } from "./graph-store";
 import { createThreadSync, type ThreadSync } from "./thread-store";
@@ -90,21 +79,8 @@ export type SyncClient = {
   close(): void;
 };
 
-/**
- * The thread messages of the contract (CT-3): the transcript as rows, streamed text, tool output,
- * composer state and cards. Every other message still parses with the older schema (CP3b).
- */
-const ThreadContractMessageSchema = z.discriminatedUnion("type", [
-  ThreadSnapshotMessageSchema,
-  ThreadRowsMessageSchema,
-  ThreadStreamMessageSchema,
-  ThreadToolOutputMessageSchema,
-  ThreadHeaderMessageSchema,
-  ThreadComposerMessageSchema,
-  ThreadCardsMessageSchema,
-  ThreadForksMessageSchema,
-]);
-type ThreadContractMessage = z.infer<typeof ThreadContractMessageSchema>;
+/** The messages addressed to one thread topic. */
+type ThreadContractMessage = Extract<ServerMessage, { type: `thread.${string}`; id: string }>;
 
 function applyThreadMessage(sync: ThreadSync, message: ThreadContractMessage): void {
   switch (message.type) {
@@ -124,6 +100,11 @@ function applyThreadMessage(sync: ThreadSync, message: ThreadContractMessage): v
       return sync.applyCards(message);
     case "thread.forks":
       return sync.applyForks(message.groups);
+    case "thread.plans":
+      return sync.applyPlans(message.plans);
+    case "thread.needsYou":
+      // No view reads the thread's Needs-you panel yet.
+      return;
     default: {
       const exhaustive: never = message;
       return exhaustive;
@@ -173,7 +154,7 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     return retained.has(id) ? known.get(id) : undefined;
   }
 
-  function send(message: ClientMessage | ContractClientMessage): void {
+  function send(message: ClientMessage): void {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
   }
 
@@ -201,7 +182,7 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
   }
 
   /**
-   * The subscribed graphs a `graph.patch` or `next.rows` is for. One with a `rootId` is that root's.
+   * The subscribed graphs a `tree.patch`, `trees.patch` or `next.rows` is for. One with a `rootId` is that root's.
    * One without is an all-roots graph's, but it does not name the project: every all-roots graph
    * takes it. The app holds one at a time (the active project's); a switch releases the old one
    * before subscribing the new, so the old topic's last frames land before the new `reset`.
@@ -247,26 +228,24 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     } catch {
       return;
     }
-    const contract = ThreadContractMessageSchema.safeParse(json);
-    if (contract.success) {
-      const sync = threadFor(contract.data.id);
-      if (sync !== undefined) applyThreadMessage(sync, contract.data);
-      return;
-    }
     const parsed = ServerMessageSchema.safeParse(json);
     if (!parsed.success) return;
     const message = parsed.data;
     switch (message.type) {
-      // The Durable relay; the contract sends `thread.snapshot` and `thread.rows` instead.
-      case "thread.value":
-      case "thread.ops":
-        return;
-      // The contract schema above takes `thread.forks`; one with the old `anchorEntryId` is dropped.
+      case "thread.snapshot":
+      case "thread.rows":
+      case "thread.stream":
+      case "thread.toolOutput":
+      case "thread.header":
+      case "thread.composer":
+      case "thread.cards":
       case "thread.forks":
-        return;
       case "thread.plans":
-        threadFor(message.id)?.applyPlans(message.plans);
+      case "thread.needsYou": {
+        const sync = threadFor(message.id);
+        if (sync !== undefined) applyThreadMessage(sync, message);
         return;
+      }
       case "next.rows":
         for (const graph of graphsFor(message.rootId)) graph.applyNextRows(message.rows);
         return;
@@ -278,8 +257,12 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
           retainedGraph(graphKey(rootId, projectId))?.fail(message.message);
         }
         return;
-      case "graph.patch":
+      case "tree.patch":
         for (const graph of graphsFor(message.rootId)) graph.applyPatch(message);
+        return;
+      case "trees.patch":
+        // The tree list is not scoped to a root: every all-roots graph takes it.
+        for (const graph of graphsFor(undefined)) graph.applyTrees(message);
         return;
       case "projects.needsYou":
         options.onProjectsNeedsYou?.(message.projects);

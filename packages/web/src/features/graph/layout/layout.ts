@@ -1,4 +1,7 @@
-import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
+import type {
+  TreeEdge as WireEdge,
+  TreeNode as WireNode,
+} from "@pi-canopy/shared/contract/tree/tree";
 import type { ELK, ElkExtendedEdge, ElkNode, LayoutOptions } from "elkjs/lib/elk-api";
 import { type TreeEdge, treeEdges } from "./tree";
 
@@ -56,8 +59,8 @@ function measureFirstLayout(started: number): void {
 }
 
 /** What layout reads from the graph: ids and grouping only, never status. */
-export type LayoutNode = Pick<GraphNode, "id" | "rootId">;
-export type LayoutEdge = Pick<GraphEdge, "id" | "kind" | "source" | "target">;
+export type LayoutNode = Pick<WireNode, "id" | "rootId">;
+export type LayoutEdge = Pick<WireEdge, "id" | "kind" | "source" | "target">;
 
 /**
  * Lay out every root as its own ELK tree, then place the roots side by side in the order they

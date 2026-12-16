@@ -2,7 +2,7 @@ import type {
   BackgroundMemberFile,
   BackgroundRun,
 } from "@pi-canopy/shared/contract/background-runs/background-runs";
-import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
+import type { TreePatchMessage } from "@pi-canopy/shared/contract/sync/sync";
 import { mockContractRoute } from "./mock-route";
 
 /** A member's prompt and output, by `<runId>/<key>/<file>`. */
@@ -54,10 +54,9 @@ export function backgroundRunsHandlers({
 
 /** Like the server: each node's runs with a member still running show as badges on its card. */
 export function withRunBadges(
-  patch: GraphPatchMessage,
+  patch: TreePatchMessage,
   backgroundRuns: Record<string, BackgroundRun[]>,
-): GraphPatchMessage {
-  if (patch.upsertNodes === undefined) return patch;
+): TreePatchMessage {
   return {
     ...patch,
     upsertNodes: patch.upsertNodes.map((node) => {

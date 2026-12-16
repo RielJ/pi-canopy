@@ -26,7 +26,7 @@ describe("ThreadCard: a thread that has taken a task (tracker FR-G2)", () => {
       kind: "bug",
       unblocks: 2,
     });
-    expect(card).toHaveAccessibleName(/^Head Cookie race, .*, Bug task, unblocks 2$/);
+    expect(card).toHaveAccessibleName(/^Head Cookie race, .*, Bug task, unblocks 2, ID n$/);
     expect(card).toHaveTextContent("Bug");
     expect(screen.getByText("unblocks 2")).toHaveClass("text-primary");
   });
@@ -36,13 +36,13 @@ describe("ThreadCard: a thread that has taken a task (tracker FR-G2)", () => {
       kind: "question",
       unblocks: 0,
     });
-    expect(card).toHaveAccessibleName(/, Question task, unblocks 1$/);
+    expect(card).toHaveAccessibleName(/, Question task, unblocks 1, ID n$/);
   });
 
   it("shows nothing extra when the task isn't in the list", () => {
     const card = renderCard(graphNode("n", { title: "Gone", taskId: "task-x" }));
     expect(card).not.toHaveTextContent(/Bug|Question|Feature|unblocks/);
-    expect(card).toHaveAccessibleName(/^Head Gone, [^,]+$/);
+    expect(card).toHaveAccessibleName(/^Head Gone, [^,]+, ID n$/);
   });
 });
 
@@ -224,7 +224,7 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
       node: graphNode("n", { title: "Parser", unblocks: 2 }),
       unblocksIds: "#11, #12",
     });
-    expect(card).toHaveAccessibleName(/, unblocks 2: #11, #12$/);
+    expect(card).toHaveAccessibleName(/, unblocks 2: #11, #12, ID n$/);
     expect(screen.getByText("unblocks #11, #12")).toHaveAttribute("title", "Unblocks #11, #12");
   });
 
@@ -244,9 +244,9 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     expect(screen.getByText("unblocks 2")).toBeInTheDocument();
   });
 
-  it("shows no ID when the server sent none", () => {
-    const card = contentCard({ node: graphNode("n", { title: "Parser" }) });
-    expect(card).not.toHaveAccessibleName(/ID/);
+  it("shows the number in place of the short ID when the node has one", () => {
+    const card = contentCard({ node: graphNode("n", { title: "Parser", number: 3 }) });
+    expect(card).toHaveAccessibleName(/, ID #3$/);
   });
 
   it("shows the mode in the footer", () => {
@@ -299,7 +299,7 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     });
     expect(card).toHaveTextContent("Looping");
     expect(screen.getByText("reopened 1")).toHaveClass("text-foreground");
-    expect(card).toHaveAccessibleName(/, Looping, reopened 1$/);
+    expect(card).toHaveAccessibleName(/, Looping, reopened 1, ID c$/);
   });
 
   it("shows each live background run with how many of its members finished", () => {

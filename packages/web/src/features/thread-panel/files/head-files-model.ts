@@ -1,19 +1,19 @@
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 
 /** One descendant of a head and the descendants under it (SP-15). */
 export type NodeGroup = {
-  readonly node: GraphNode;
+  readonly node: TreeNode;
   readonly children: readonly NodeGroup[];
 };
 
-function byTreeOrder(a: GraphNode, b: GraphNode): number {
+function byTreeOrder(a: TreeNode, b: TreeNode): number {
   const diff = (a.number ?? Number.MAX_SAFE_INTEGER) - (b.number ?? Number.MAX_SAFE_INTEGER);
   return diff !== 0 ? diff : a.title.localeCompare(b.title);
 }
 
 /** Pure: the nodes under `rootId` as nested groups, each level in tree-number order. */
-export function descendantGroups(nodes: Iterable<GraphNode>, rootId: string): NodeGroup[] {
-  const childrenOf = new Map<string, GraphNode[]>();
+export function descendantGroups(nodes: Iterable<TreeNode>, rootId: string): NodeGroup[] {
+  const childrenOf = new Map<string, TreeNode[]>();
   for (const node of nodes) {
     if (node.parentId === null || node.id === rootId) continue;
     const siblings = childrenOf.get(node.parentId) ?? [];
@@ -31,7 +31,7 @@ export function descendantGroups(nodes: Iterable<GraphNode>, rootId: string): No
 }
 
 /** Pure: every build node in the groups, for fetching their diffs. */
-export function buildNodesIn(groups: readonly NodeGroup[]): GraphNode[] {
+export function buildNodesIn(groups: readonly NodeGroup[]): TreeNode[] {
   return groups.flatMap((group) => [
     ...(group.node.mode === "build" ? [group.node] : []),
     ...buildNodesIn(group.children),
@@ -44,7 +44,7 @@ export function buildNodesIn(groups: readonly NodeGroup[]): GraphNode[] {
  */
 export function groupsWithChanges(
   groups: readonly NodeGroup[],
-  changed: (node: GraphNode) => boolean,
+  changed: (node: TreeNode) => boolean,
 ): NodeGroup[] {
   return groups.flatMap((group): NodeGroup[] => {
     const children = groupsWithChanges(group.children, changed);
@@ -53,6 +53,6 @@ export function groupsWithChanges(
 }
 
 /** `#5 Landing chooser`, or the title alone for a node without a number. */
-export function groupLabel(node: GraphNode): string {
+export function groupLabel(node: TreeNode): string {
   return node.number === undefined ? node.title : `#${node.number} ${node.title}`;
 }

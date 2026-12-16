@@ -1,8 +1,8 @@
-import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeEdge, TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 
 /** The fork group siblings of a thread (W10.2), with how many of them are Done. */
 export type Siblings = {
-  readonly nodes: readonly GraphNode[];
+  readonly nodes: readonly TreeNode[];
   readonly done: number;
 };
 
@@ -10,10 +10,10 @@ export type Siblings = {
  * The other branches of the thread's fork group, in graph order (W10.2). A HEAD, or any thread
  * outside a fork group, has none.
  */
-export function siblingsOf(nodes: ReadonlyMap<string, GraphNode>, threadId: string): Siblings {
+export function siblingsOf(nodes: ReadonlyMap<string, TreeNode>, threadId: string): Siblings {
   const groupId = nodes.get(threadId)?.forkGroupId ?? null;
   if (groupId === null) return { nodes: [], done: 0 };
-  const siblings: GraphNode[] = [];
+  const siblings: TreeNode[] = [];
   let done = 0;
   for (const node of nodes.values()) {
     if (node.id === threadId || node.forkGroupId !== groupId) continue;
@@ -27,14 +27,14 @@ export function siblingsOf(nodes: ReadonlyMap<string, GraphNode>, threadId: stri
  * The thread's whole fork group, the thread included, in graph order, for the Graph section's
  * Siblings list (n/m done). A HEAD, or any thread outside a fork group, has none.
  */
-export function forkGroupOf(nodes: ReadonlyMap<string, GraphNode>, threadId: string): Siblings {
+export function forkGroupOf(nodes: ReadonlyMap<string, TreeNode>, threadId: string): Siblings {
   const groupId = nodes.get(threadId)?.forkGroupId ?? null;
   if (groupId === null) return { nodes: [], done: 0 };
   return countDone([...nodes.values()].filter((node) => node.forkGroupId === groupId));
 }
 
 /** The threads whose parent is this one, in graph order, with how many of them are Done. */
-export function childrenOf(nodes: ReadonlyMap<string, GraphNode>, threadId: string): Siblings {
+export function childrenOf(nodes: ReadonlyMap<string, TreeNode>, threadId: string): Siblings {
   return countDone([...nodes.values()].filter((node) => node.parentId === threadId));
 }
 
@@ -43,9 +43,9 @@ export function childrenOf(nodes: ReadonlyMap<string, GraphNode>, threadId: stri
  * built once per graph change instead of one scan per row.
  */
 export function childrenByParent(
-  nodes: ReadonlyMap<string, GraphNode>,
-): ReadonlyMap<string, readonly GraphNode[]> {
-  const byParent = new Map<string, GraphNode[]>();
+  nodes: ReadonlyMap<string, TreeNode>,
+): ReadonlyMap<string, readonly TreeNode[]> {
+  const byParent = new Map<string, TreeNode[]>();
   for (const node of nodes.values()) {
     if (node.parentId === null) continue;
     const list = byParent.get(node.parentId);
@@ -55,7 +55,7 @@ export function childrenByParent(
   return byParent;
 }
 
-function countDone(list: GraphNode[]): Siblings {
+function countDone(list: TreeNode[]): Siblings {
   return { nodes: list, done: list.filter((node) => node.status.kind === "done").length };
 }
 
@@ -64,11 +64,11 @@ function countDone(list: GraphNode[]): Siblings {
  * dependent). A dependency the topic doesn't list (not loaded, or deleted) is left out.
  */
 export function waitsOnOf(
-  nodes: ReadonlyMap<string, GraphNode>,
-  edges: ReadonlyMap<string, GraphEdge>,
+  nodes: ReadonlyMap<string, TreeNode>,
+  edges: ReadonlyMap<string, TreeEdge>,
   threadId: string,
-): GraphNode[] {
-  const waitsOn: GraphNode[] = [];
+): TreeNode[] {
+  const waitsOn: TreeNode[] = [];
   for (const edge of edges.values()) {
     if (edge.kind !== "dependency" || edge.target !== threadId) continue;
     const node = nodes.get(edge.source);
@@ -81,7 +81,7 @@ export function waitsOnOf(
  * The thread's `dependsOn` ids from the live `dependency` edges, including dependencies the topic
  * doesn't list, so a PATCH built from it drops none of them.
  */
-export function dependsOnOf(edges: ReadonlyMap<string, GraphEdge>, threadId: string): string[] {
+export function dependsOnOf(edges: ReadonlyMap<string, TreeEdge>, threadId: string): string[] {
   const ids: string[] = [];
   for (const edge of edges.values()) {
     if (edge.kind === "dependency" && edge.target === threadId) ids.push(edge.source);
@@ -95,10 +95,10 @@ export function dependsOnOf(edges: ReadonlyMap<string, GraphEdge>, threadId: str
  * on. Cycles through other dependencies are left to the server, which refuses them.
  */
 export function linkCandidates(
-  nodes: ReadonlyMap<string, GraphNode>,
+  nodes: ReadonlyMap<string, TreeNode>,
   threadId: string,
   dependsOn: readonly string[],
-): GraphNode[] {
+): TreeNode[] {
   const rootId = nodes.get(threadId)?.rootId;
   const children = new Map<string, string[]>();
   for (const node of nodes.values()) {
@@ -120,15 +120,15 @@ export function linkCandidates(
  * neither pulled nor dismissed. A thread that is both appears once.
  */
 export function pullPrompts(input: {
-  nodes: ReadonlyMap<string, GraphNode>;
-  edges: ReadonlyMap<string, GraphEdge>;
+  nodes: ReadonlyMap<string, TreeNode>;
+  edges: ReadonlyMap<string, TreeEdge>;
   threadId: string;
   pulledFrom: readonly string[];
   dismissed: readonly string[];
-}): GraphNode[] {
+}): TreeNode[] {
   const { nodes, edges, threadId } = input;
   const skip = new Set([...input.pulledFrom, ...input.dismissed]);
-  const prompts = new Map<string, GraphNode>();
+  const prompts = new Map<string, TreeNode>();
   for (const node of [...siblingsOf(nodes, threadId).nodes, ...waitsOnOf(nodes, edges, threadId)]) {
     if (node.status.kind === "done" && !skip.has(node.id)) prompts.set(node.id, node);
   }

@@ -1,6 +1,7 @@
 import { inProject, renderApp } from "@/app/render-app";
 import { sampleData } from "@/mocks/fixtures";
-import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
+import { threadView } from "@/mocks/thread-fixtures";
+import type { ApprovalCard } from "@pi-canopy/shared/contract/cards/cards";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
@@ -14,19 +15,29 @@ afterEach(() => {
 
 const THREAD = "t-auth";
 
-const PUSH: PendingApproval = {
-  taskId: 7,
+const PUSH: ApprovalCard = {
+  kind: "approval",
+  key: "card:7",
+  id: "7",
   callId: "c7",
   tool: "bash",
   reason: "It changes a git remote.",
   detail: "git remote add up https://example.com/repo.git",
+  grants: ["15m", "untilDone"],
 };
 
-function open(approvals: PendingApproval[]) {
+function open(approvals: ApprovalCard[]) {
   const data = sampleData(Date.now());
   const app = renderApp({
     path: inProject(`/r/root-canopy/t/${THREAD}`),
-    api: { signedIn: true, ...data, approvals: { [THREAD]: approvals } },
+    api: {
+      signedIn: true,
+      ...data,
+      threadViews: {
+        ...data.threadViews,
+        [THREAD]: threadView({ entries: [], cards: approvals }),
+      },
+    },
   });
   server = app.server;
   return app;
@@ -41,7 +52,7 @@ describe("a tool call waiting for approval", () => {
     open([PUSH]);
     const pending = await card();
     expect(pending.getByText(/It changes a git remote\./)).toBeInTheDocument();
-    expect(pending.getByText(PUSH.detail ?? "")).toBeInTheDocument();
+    expect(pending.getByText(PUSH.detail)).toBeInTheDocument();
     expect(pending.getByRole("button", { name: "Approve" })).toBeEnabled();
     expect(pending.getByRole("button", { name: "Deny" })).toBeEnabled();
   });
@@ -75,15 +86,18 @@ describe("a tool call waiting for approval", () => {
   });
 
   it("Always allow on a run call posts allowAlways; a call without argv has no such button", async () => {
-    const run: PendingApproval = {
-      taskId: 8,
+    const run: ApprovalCard = {
+      kind: "approval",
+      key: "card:8",
+      id: "8",
       callId: "c8",
+      grants: [],
       tool: "run",
       reason: '"pnpm" is not on the allowlist.',
       detail: "pnpm --filter frontend test:unit",
       argv: ["pnpm", "--filter", "frontend", "test:unit"],
     };
-    const app = open([run, { ...run, taskId: 9, callId: "c9", argv: undefined }]);
+    const app = open([run, { ...run, id: "9", key: "card:9", callId: "c9", argv: undefined }]);
     // The stepper shows one approval at a time; skip to the second, then come back.
     const first = within(await screen.findByRole("region", { name: /Allow run\?/ }));
     expect(first.getByRole("button", { name: "Always allow" })).toBeEnabled();
@@ -107,7 +121,7 @@ describe("a tool call waiting for approval", () => {
   });
 
   it("offers no grant for a one-off tool such as merge_feature", async () => {
-    open([{ ...PUSH, tool: "merge_feature" }]);
+    open([{ ...PUSH, tool: "merge_feature", grants: [] }]);
     const pending = within(await screen.findByRole("region", { name: /Allow merge_feature\?/ }));
     expect(pending.getByRole("button", { name: "Approve" })).toBeEnabled();
     expect(pending.queryByRole("button", { name: "Allow 15 min" })).not.toBeInTheDocument();
@@ -115,8 +129,11 @@ describe("a tool call waiting for approval", () => {
   });
 
   it("a split lists its parts and answers with Split or Keep as one", async () => {
-    const SPLIT: PendingApproval = {
-      taskId: 9,
+    const SPLIT: ApprovalCard = {
+      kind: "approval",
+      key: "card:9",
+      id: "9",
+      grants: [],
       callId: "c9",
       tool: "split_request",
       reason: "splits this request into 2 features, each with its own driver and tree",

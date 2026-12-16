@@ -1,4 +1,4 @@
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { assertNever, type ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 
@@ -88,7 +88,7 @@ export type ThreadFilter = {
 };
 
 /** What the filter reads from a thread; `tags` is optional on graph nodes. */
-export type FilterableThread = Pick<GraphNode, "title" | "status" | "mode"> & {
+export type FilterableThread = Pick<TreeNode, "title" | "status" | "mode"> & {
   readonly tags?: readonly string[];
 };
 
@@ -160,14 +160,14 @@ export function edgeMatchesFilter(
  * out this set.
  */
 export function keptThreadIds(
-  nodes: ReadonlyMap<string, Pick<GraphNode, "id" | "parentId" | "status">>,
+  nodes: ReadonlyMap<string, Pick<TreeNode, "id" | "parentId" | "status">>,
   filter: ThreadFilter,
 ): ReadonlySet<string> | null {
   if (filter.hideSettled !== true) return null;
   const kept = new Set<string>();
   for (const node of nodes.values()) {
     if (isSettled(node.status)) continue;
-    let current: Pick<GraphNode, "id" | "parentId" | "status"> | undefined = node;
+    let current: Pick<TreeNode, "id" | "parentId" | "status"> | undefined = node;
     while (current !== undefined && !kept.has(current.id)) {
       kept.add(current.id);
       current = current.parentId === null ? undefined : nodes.get(current.parentId);

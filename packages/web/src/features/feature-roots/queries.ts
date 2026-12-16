@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { GraphSync } from "@/features/sync/graph-store";
 import { toast } from "sonner";
 import { rootsQueryKey } from "@/features/threads/queries";
@@ -36,8 +36,8 @@ export function useRootsFollowRootNode(graph: GraphSync, rootId: string): void {
 
 /** True when the root's node changed, or a node's status kind or presence did. */
 export function rootsMayHaveChanged(
-  next: ReadonlyMap<string, GraphNode>,
-  prev: ReadonlyMap<string, GraphNode>,
+  next: ReadonlyMap<string, TreeNode>,
+  prev: ReadonlyMap<string, TreeNode>,
   rootId: string,
 ): boolean {
   if (next === prev) return false;

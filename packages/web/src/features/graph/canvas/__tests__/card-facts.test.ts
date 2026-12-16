@@ -11,6 +11,7 @@ function state(
   return {
     nodes: new Map(nodes.map((node) => [node.id, node])),
     edges: new Map(edges.map((edge) => [edge.id, edge])),
+    trees: new Map(),
     topology: 1,
     loaded: true,
     error: undefined,
@@ -87,7 +88,7 @@ describe("cardFacts", () => {
 });
 
 /**
- * `unblocks` must name exactly the threads the server counts in `GraphNode.unblocks`
+ * `unblocks` must name exactly the threads the server counts in `TreeNode.unblocks`
  * (`unblocksOf` in server/src/features/sync/graph.ts); these are its test cases.
  */
 describe("cardFacts unblocks (FR-13)", () => {

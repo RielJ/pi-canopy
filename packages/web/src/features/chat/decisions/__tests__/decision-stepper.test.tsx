@@ -1,8 +1,7 @@
 import { inProject, renderApp } from "@/app/render-app";
 import { sampleData } from "@/mocks/fixtures";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { PromptCard } from "@pi-canopy/shared/contract/cards/cards";
-import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
+import type { ApprovalCard, PromptCard } from "@pi-canopy/shared/contract/cards/cards";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
@@ -63,26 +62,40 @@ describe("a pi node's dialog cards", () => {
 });
 
 const DURABLE = "t-auth";
-const RUN: PendingApproval = {
-  taskId: 7,
+const RUN: ApprovalCard = {
+  kind: "approval",
+  key: "card:7",
+  id: "7",
+  grants: [],
   callId: "c7",
   tool: "run",
   reason: '"rm" is not on the allowlist.',
   detail: "rm -rf packages/server/dist",
   argv: ["rm", "-rf", "packages/server/dist"],
 };
-const EDIT: PendingApproval = {
-  taskId: 8,
+const EDIT: ApprovalCard = {
+  kind: "approval",
+  key: "card:8",
+  id: "8",
+  grants: [],
   callId: "c8",
   tool: "edit",
   reason: "It edits a file outside the node's owns.",
   detail: "packages/shared/src/features/threads/thread.ts",
 };
 
-function openApprovals(approvals: PendingApproval[]) {
+function openApprovals(approvals: ApprovalCard[]) {
+  const data = sampleData(Date.now());
   const app = renderApp({
     path: inProject(`/r/root-canopy/t/${DURABLE}`),
-    api: { signedIn: true, ...sampleData(Date.now()), approvals: { [DURABLE]: approvals } },
+    api: {
+      signedIn: true,
+      ...data,
+      threadViews: {
+        ...data.threadViews,
+        [DURABLE]: threadView({ entries: [], cards: approvals }),
+      },
+    },
   });
   server = app.server;
   return app;

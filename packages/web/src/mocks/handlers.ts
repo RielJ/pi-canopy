@@ -6,11 +6,12 @@ import type { PatchThreadRequest } from "@pi-canopy/shared/contract/threads/thre
 import type { ChatListItem, NextRow, PlanView, RootSummary } from "@pi-canopy/shared/api/views";
 import {
   ClientMessageSchema,
-  type GraphPatchMessage,
   type NextRowsMessage,
   type ProjectsNeedsYouMessage,
   type ThreadPlansMessage,
-} from "@pi-canopy/shared/sync/messages";
+  type TreePatchMessage,
+  type TreesPatchMessage,
+} from "@pi-canopy/shared/contract/sync/sync";
 import {
   defaultRunSettingsView,
   ThinkingLevelSchema,
@@ -43,7 +44,6 @@ import { diffHandlers } from "./diff-mock";
 import { chatRowOf } from "./chat-row";
 import { mockContractRoute, mockError } from "./mock-route";
 import { plansHandlers } from "./plans-mock";
-import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import { approvalHandlers, withApprovals, type ApprovalCall } from "./approval-mock";
 import { askHandlers, withAsks, type AskAnswerCall } from "./ask-mock";
 import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
@@ -161,8 +161,6 @@ export interface MockApiOptions
   oneTimeTokens?: string[];
   roots?: RootSummary[];
   threads?: ChatListItem[];
-  /** Tool calls waiting for approval, by thread id; each thread's graph node lists them. */
-  approvals?: Record<string, PendingApproval[]>;
   /** The open ask between nodes of each parked thread, by thread id (C5b). */
   asks?: Record<string, OpenAskView>;
   /** Artificial latency in ms, so dev shows loading states. */
@@ -315,8 +313,6 @@ export interface MockApi {
       outsideReads: OutsideReadCall[];
       /** Every valid `POST /api/threads/:id/approvals`, in order. */
       approvalCalls: ApprovalCall[];
-      /** Tool calls waiting for approval, by thread id; the graph carries them on each node. */
-      approvals: Map<string, PendingApproval[]>;
       /** Every valid `POST /api/threads/:id/ask-answer`, in order. */
       askCalls: AskAnswerCall[];
       /** Open asks between nodes, by asking thread id; the graph carries them on each node. */
@@ -407,7 +403,6 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     retries: [],
     outsideReads: [],
     approvalCalls: [],
-    approvals: new Map(Object.entries(options.approvals ?? {})),
     askCalls: [],
     asks: new Map(Object.entries(options.asks ?? {})),
     queuedBuilds: new Map(),
@@ -452,21 +447,38 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
   const projectOfTopic = (topic: string) =>
     topic.startsWith(PROJECT_TOPIC) ? topic.slice(PROJECT_TOPIC.length) : undefined;
   /** The `reset` patch for one graph topic key; a project topic keeps only its roots' nodes. */
-  const graphPatchFor = (topic: string): GraphPatchMessage => {
+  const graphPatchFor = (topic: string): TreePatchMessage => {
     const rootId = topic === ALL_ROOTS || topic.startsWith(PROJECT_TOPIC) ? undefined : topic;
     const patch = withAsks(
       withRunBadges(
-        withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.approvals),
+        withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.threadViews),
         state.backgroundRuns,
       ),
       state.asks,
     );
     const projectId = projectOfTopic(topic);
     if (projectId === undefined) return patch;
-    const nodes = (patch.upsertNodes ?? []).filter((n) => inProject(projectId, n.rootId));
+    const nodes = patch.upsertNodes.filter((n) => inProject(projectId, n.rootId));
     const ids = new Set(nodes.map((n) => n.id));
-    const edges = (patch.upsertEdges ?? []).filter((e) => ids.has(e.source));
+    const edges = patch.upsertEdges.filter((e) => ids.has(e.source));
     return { ...patch, upsertNodes: nodes, upsertEdges: edges };
+  };
+  /**
+   * The `trees.patch` for one graph topic key: its root, or every root of its project, as a
+   * `reset`. Archived roots are listed (the toolbar filters them), as the server's tree list does.
+   */
+  const treesPatchFor = (topic: string): TreesPatchMessage => {
+    const projectId = projectOfTopic(topic);
+    const inScope = (rootId: string) =>
+      topic === ALL_ROOTS || projectId !== undefined
+        ? inProject(projectId, rootId)
+        : rootId === topic;
+    return {
+      type: "trees.patch",
+      reset: true,
+      upsert: state.roots.filter((root) => inScope(root.id)).map(treeSummaryOf),
+      remove: [],
+    };
   };
   /** What each thread's header, composer and waiting build message looked like when last sent. */
   const threadSent = new Map<string, string>();
@@ -507,7 +519,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     state.threads.filter((t) => t.rootId === rootId).forEach((t) => pushThread(t.id));
     const patch = withAsks(
       withRunBadges(
-        withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.approvals),
+        withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.threadViews),
         state.backgroundRuns,
       ),
       state.asks,
@@ -666,6 +678,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           if (type === "subscribe") {
             socket.graphTopics.add(topic);
             socket.send(graphPatchFor(topic));
+            socket.send(treesPatchFor(topic));
             socket.send(nextRowsFor(topic));
           } else {
             socket.graphTopics.delete(topic);
@@ -1137,8 +1150,10 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     // Approve or Deny on a tool call waiting for approval.
     ...approvalHandlers({
       calls: state.approvalCalls,
-      approvals: state.approvals,
+      views: state.threadViews,
       wait,
+      pushCards: (message) =>
+        state.sockets.filter((s) => s.subscribed.has(message.id)).forEach((s) => s.send(message)),
       onDecided: (threadId) => {
         const rootId = state.threads.find((t) => t.id === threadId)?.rootId;
         if (rootId !== undefined) pushRootGraph(rootId);

@@ -2,11 +2,8 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
-import {
-  type ApprovalGrant,
-  isGrantableTool,
-  type PendingApproval,
-} from "@pi-canopy/shared/threads/approval";
+import type { ApprovalCard as ApprovalCardView } from "@pi-canopy/shared/contract/cards/cards";
+import type { ApprovalGrant } from "@pi-canopy/shared/threads/approval";
 import { SPLIT_REQUEST_TOOL_NAME, splitDetailParts } from "@pi-canopy/shared/threads/agent-tools";
 import { projectsKey } from "@/features/settings/queries";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -26,15 +23,14 @@ type Decision =
  * POST /threads/:id/approvals. The server answers 202 and the graph drops the card once the call
  * resumes; until then the card keeps its buttons disabled.
  */
-function useDecideApproval(threadId: string, taskId: number) {
+function useDecideApproval(threadId: string, cardId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationKey: ["decideApproval", threadId, taskId],
-    // The card's id is the pending call's `taskId` until the graph's approvals are contract ones.
+    mutationKey: ["decideApproval", threadId, cardId],
     mutationFn: (decision: Decision) =>
       contractRequest("decideApproval", {
         params: { id: threadId },
-        body: { cardId: String(taskId), ...decision },
+        body: { cardId, ...decision },
       }),
     // A saved command shows in the project's settings, whichever project the thread is in.
     onSuccess: (_, decision) =>
@@ -90,7 +86,7 @@ function SplitSummary({ labelId, parts }: { labelId: string; parts: SplitParts }
 }
 
 /** A tool call's heading (why it waits) and what it would run or write. */
-function ToolSummary({ labelId, approval }: { labelId: string; approval: PendingApproval }) {
+function ToolSummary({ labelId, approval }: { labelId: string; approval: ApprovalCardView }) {
   return (
     <>
       <p id={labelId} className="flex min-w-0 items-start gap-1.5 text-sm font-medium">
@@ -99,7 +95,7 @@ function ToolSummary({ labelId, approval }: { labelId: string; approval: Pending
           Allow <code className="inline-code">{approval.tool}</code>? {approval.reason}
         </span>
       </p>
-      {approval.detail === undefined ? null : (
+      {approval.detail === "" ? null : (
         <pre className="ml-5.5 max-h-40 min-w-0 overflow-auto rounded-md bg-background px-2.5 py-1.5 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
           {approval.detail}
         </pre>
@@ -109,8 +105,8 @@ function ToolSummary({ labelId, approval }: { labelId: string; approval: Pending
 }
 
 /** The parts of a `split_request` call, or undefined for any other tool. */
-function splitPartsOf(approval: PendingApproval): SplitParts | undefined {
-  if (approval.tool !== SPLIT_REQUEST_TOOL_NAME || approval.detail === undefined) return undefined;
+function splitPartsOf(approval: ApprovalCardView): SplitParts | undefined {
+  if (approval.tool !== SPLIT_REQUEST_TOOL_NAME || approval.detail === "") return undefined;
   return splitDetailParts(approval.detail);
 }
 
@@ -127,12 +123,12 @@ export function ApprovalCard({
   onDecided,
 }: {
   threadId: string;
-  approval: PendingApproval;
+  approval: ApprovalCardView;
   /** Runs when the user sends a decision, with whether it approves. */
   onDecided?: (approved: boolean) => void;
 }) {
   const labelId = useId();
-  const decide = useDecideApproval(threadId, approval.taskId);
+  const decide = useDecideApproval(threadId, approval.id);
   const send = (decision: Decision) => {
     // Not in `mutate`'s onSuccess: the card can unmount first, and its callbacks then never run.
     onDecided?.(decision.approve);
@@ -165,23 +161,23 @@ export function ApprovalCard({
           {sending({ approve: true }) ? <Spinner data-icon="inline-start" /> : null}
           {parts === undefined ? "Approve" : "Split"}
         </Button>
-        {isGrantableTool(approval.tool)
-          ? GRANTS.map(({ grant, label, title }) => (
-              <Button
-                key={grant}
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={busy}
-                title={`Approve every ${approval.tool} call in this tree ${title}`}
-                className="h-9 pointer-coarse:h-11"
-                onClick={() => send({ approve: true, grant })}
-              >
-                {sending({ approve: true, grant }) ? <Spinner data-icon="inline-start" /> : null}
-                {label}
-              </Button>
-            ))
-          : null}
+        {GRANTS.filter(({ grant }) => approval.grants.includes(grant)).map(
+          ({ grant, label, title }) => (
+            <Button
+              key={grant}
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              title={`Approve every ${approval.tool} call in this tree ${title}`}
+              className="h-9 pointer-coarse:h-11"
+              onClick={() => send({ approve: true, grant })}
+            >
+              {sending({ approve: true, grant }) ? <Spinner data-icon="inline-start" /> : null}
+              {label}
+            </Button>
+          ),
+        )}
         {approval.argv === undefined ? null : (
           <Button
             type="button"

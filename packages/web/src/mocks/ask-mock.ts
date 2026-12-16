@@ -1,21 +1,23 @@
 import type { AnswerAskRequest } from "@pi-canopy/shared/contract/threads/message-requests";
 import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
-import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
+import type { TreePatchMessage } from "@pi-canopy/shared/contract/sync/sync";
 import { mockContractRoute, mockError } from "./mock-route";
 
 export type AskAnswerCall = AnswerAskRequest & { threadId: string };
 
 /** The patch with each node's open ask between nodes, as the server's graph carries it (C5b). */
 export function withAsks(
-  patch: GraphPatchMessage,
+  patch: TreePatchMessage,
   asks: ReadonlyMap<string, OpenAskView>,
-): GraphPatchMessage {
-  if (asks.size === 0 || patch.upsertNodes === undefined) return patch;
+): TreePatchMessage {
+  if (asks.size === 0) return patch;
   return {
     ...patch,
     upsertNodes: patch.upsertNodes.map((node) => {
       const ask = asks.get(node.id);
-      return ask === undefined ? node : { ...node, ask };
+      return ask === undefined
+        ? node
+        : { ...node, ask: { askId: ask.askId, question: ask.question, toTitle: ask.toTitle } };
     }),
   };
 }

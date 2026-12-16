@@ -1,4 +1,4 @@
-import type { TasksPatchMessage } from "@pi-canopy/shared/sync/messages";
+import type { TasksPatchMessage } from "@pi-canopy/shared/contract/sync/sync";
 import {
   MAX_TASK_BLOCKERS,
   MAX_TASK_TITLE_LENGTH,

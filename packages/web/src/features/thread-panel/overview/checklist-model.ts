@@ -1,5 +1,5 @@
 import type { TranscriptRow } from "@/features/chat/transcript/transcript-model";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import {
   TODO_WRITE_TOOL_NAME,
   TodoWriteArgsSchema,
@@ -37,12 +37,12 @@ export function checklistOf(
 }
 
 /** A child counts as finished once it is done or merged. */
-export function isFinished(node: GraphNode): boolean {
+export function isFinished(node: TreeNode): boolean {
   return node.status.kind === "done" || node.status.kind === "merged";
 }
 
 /** Pure: a head's direct children in tree-number order, for its checklist (SP-9). */
-export function childrenOf(nodes: Iterable<GraphNode>, threadId: string): GraphNode[] {
+export function childrenOf(nodes: Iterable<TreeNode>, threadId: string): TreeNode[] {
   return [...nodes]
     .filter((node) => node.parentId === threadId && node.id !== threadId)
     .sort(

@@ -8,9 +8,7 @@ import type { DecisionItem, Receipt } from "./decision-items";
 import { markerParts } from "./decision-items";
 
 function isQuestion(item: DecisionItem): boolean {
-  if (item.kind === "ask") return true;
-  if (item.kind === "approval") return false;
-  return item.card.kind !== "approval";
+  return item.kind !== "approval";
 }
 
 function Quote({ text }: { text: string | undefined }) {

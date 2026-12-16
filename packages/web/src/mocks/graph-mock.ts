@@ -1,14 +1,17 @@
-import type { ChatListItem, GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
-import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { TreePatchMessage } from "@pi-canopy/shared/contract/sync/sync";
+import type { TreeEdge, TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { shortIds } from "@pi-canopy/shared/threads/short-id";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { isArchivedInTree } from "./archive-tree";
 import { sampleData } from "./fixtures";
 
 /** A graph node with defaults; override what the test or mock cares about. */
-export function graphNode(id: string, overrides: Partial<GraphNode> = {}): GraphNode {
+export function graphNode(id: string, overrides: Partial<TreeNode> = {}): TreeNode {
   return {
     id,
+    shortId: id,
+    tags: [],
     rootId: "r1",
     parentId: null,
     forkGroupId: null,
@@ -27,14 +30,14 @@ export function graphNode(id: string, overrides: Partial<GraphNode> = {}): Graph
   };
 }
 
-export function graphEdge(kind: GraphEdge["kind"], source: string, target: string): GraphEdge {
+export function graphEdge(kind: TreeEdge["kind"], source: string, target: string): TreeEdge {
   return { id: `${kind}:${source}:${target}`, kind, source, target };
 }
 
-/** A `graph.patch` frame; empty lists unless given. */
-export function graphPatch(patch: Partial<Omit<GraphPatchMessage, "type">>): GraphPatchMessage {
+/** A `tree.patch` frame; empty lists unless given. */
+export function graphPatch(patch: Partial<Omit<TreePatchMessage, "type">>): TreePatchMessage {
   return {
-    type: "graph.patch",
+    type: "tree.patch",
     reset: false,
     upsertNodes: [],
     removeNodeIds: [],
@@ -91,8 +94,8 @@ function random(seed: number): () => number {
 }
 
 export interface MockGraph {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
+  nodes: TreeNode[];
+  edges: TreeEdge[];
 }
 
 /**
@@ -111,11 +114,11 @@ export function growRootGraph({
   count: number;
   seed: number;
   now: number;
-  seedNodes?: GraphNode[];
+  seedNodes?: TreeNode[];
 }): MockGraph {
   const next = random(seed);
-  const nodes: GraphNode[] = [...seedNodes];
-  const edges: GraphEdge[] = [];
+  const nodes: TreeNode[] = [...seedNodes];
+  const edges: TreeEdge[] = [];
   if (nodes.length === 0) {
     nodes.push(graphNode(rootId, { rootId, title: `Root ${rootId}`, lastActivityAt: now }));
   }
@@ -129,7 +132,7 @@ export function growRootGraph({
     if (parent === undefined) break;
     const childCount = Math.min(count - nodes.length, 1 + Math.floor(next() * 4));
     const forkGroupId = childCount > 1 ? `fg-${parent.id}` : null;
-    let previous: GraphNode | undefined;
+    let previous: TreeNode | undefined;
     for (let i = 0; i < childCount; i += 1) {
       const n = nodes.length;
       const status = STATUSES[Math.floor(next() * STATUSES.length)] ?? { kind: "idle" };
@@ -161,21 +164,21 @@ export function growRootGraph({
   return { nodes: withUnblocks(nodes, edges), edges };
 }
 
-function lifecycleFor(status: ThreadStatus, draft: boolean): GraphNode["lifecycle"] {
+function lifecycleFor(status: ThreadStatus, draft: boolean): TreeNode["lifecycle"] {
   if (status.kind === "done") return "completed";
   if (status.kind === "dropped") return "dropped";
   return draft ? "draft" : "active";
 }
 
 /** FR-13: distinct transitive dependents that are not Done; dropped or done threads unblock nothing. */
-function withUnblocks(nodes: GraphNode[], edges: GraphEdge[]): GraphNode[] {
+function withUnblocks(nodes: TreeNode[], edges: TreeEdge[]): TreeNode[] {
   const dependents = new Map<string, string[]>();
   for (const edge of edges) {
     if (edge.kind !== "dependency") continue;
     dependents.set(edge.source, [...(dependents.get(edge.source) ?? []), edge.target]);
   }
   const byId = new Map(nodes.map((node) => [node.id, node]));
-  const settled = (node: GraphNode | undefined) =>
+  const settled = (node: TreeNode | undefined) =>
     node === undefined || node.status.kind === "done" || node.status.kind === "dropped";
   return nodes.map((node) => {
     if (settled(node)) return { ...node, unblocks: 0 };
@@ -293,7 +296,7 @@ function worstCase(now: number): MockGraph {
     title: "Cut over once every check is green",
     status: { kind: "waiting", settled: 0, total: 12 },
   });
-  const chain: GraphNode[] = [];
+  const chain: TreeNode[] = [];
   for (let n = 0; n < 13; n += 1) {
     chain.push(
       graphNode(`${id}-deep-${n}`, {
@@ -328,7 +331,7 @@ export function mockGraphPatch(
   rootId: string | undefined,
   now: number,
   threads: readonly ChatListItem[] = sampleData(now).threads,
-): GraphPatchMessage {
+): TreePatchMessage {
   const graphs = mockGraphs(threads);
   let picked: MockGraph[];
   if (rootId === undefined) picked = [...graphs.values()];
@@ -350,7 +353,7 @@ export function mockGraphPatch(
 function mockGraphs(threads: readonly ChatListItem[]): Map<string, MockGraph> {
   // Like the server, short ids are computed over every thread in every root (W11.1).
   const short = shortIds(threads.map((thread) => thread.id));
-  const seeds = threads.map((thread): GraphNode =>
+  const seeds = threads.map((thread): TreeNode =>
     graphNode(thread.id, {
       shortId: short.get(thread.id) ?? thread.id,
       rootId: thread.rootId,
@@ -379,7 +382,7 @@ function mockGraphs(threads: readonly ChatListItem[]): Map<string, MockGraph> {
       .filter((source) => ids.has(source))
       .map((source) => graphEdge("dependency", source, thread.id)),
   );
-  const byRoot = new Map<string, GraphNode[]>();
+  const byRoot = new Map<string, TreeNode[]>();
   for (const node of seeds) byRoot.set(node.rootId, [...(byRoot.get(node.rootId) ?? []), node]);
   const graphs = new Map<string, MockGraph>();
   for (const [rootId, nodes] of byRoot) {

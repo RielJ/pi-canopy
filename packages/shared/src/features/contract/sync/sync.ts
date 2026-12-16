@@ -12,6 +12,28 @@ import { ComposerStateSchema } from "../transcript/composer";
 import { TranscriptRowSchema } from "../transcript/transcript-rows";
 import { NextRowSchema } from "./next-rows";
 
+// ---- close codes ----
+
+/**
+ * Socket close codes the web reacts to.
+ * - `unauthorized` (4401) and `forbiddenOrigin` (4403): do not reconnect; show the pair screen.
+ * - `messageTooBig` (1009): a client bug (frames are small); report it, do not reconnect in a loop.
+ * - `slowConsumer` (4429), `goingAway` (1001), and a network drop (1006): reconnect with backoff
+ *   and resubscribe; a thread resumes with `fromKey`.
+ */
+export const WS_CLOSE = {
+  /** The session expired or was revoked while the socket was open. */
+  unauthorized: 4401,
+  /** `Origin` did not match the served origin. */
+  forbiddenOrigin: 4403,
+  /** The client read too slowly: its send buffer passed the server's limit. */
+  slowConsumer: 4429,
+  /** The server is shutting down (RFC 6455 "going away"). */
+  goingAway: 1001,
+  /** A client frame exceeded the server's max payload (RFC 6455). */
+  messageTooBig: 1009,
+} as const;
+
 // ---- client → server ----
 
 /** One thread. `fromKey` is the client's newest saved row, sent on reconnect (resume). */

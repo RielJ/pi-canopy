@@ -5,8 +5,9 @@
  */
 import { graphNode, graphPatch } from "@/mocks/graph-mock";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { ChatListItem, GraphNode, RootSummary } from "@pi-canopy/shared/api/views";
-import type { ServerMessage } from "@pi-canopy/shared/sync/messages";
+import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
+import type { ServerMessage } from "@pi-canopy/shared/contract/sync/sync";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -57,7 +58,7 @@ const threads: ChatListItem[] = [
   }),
 ];
 
-function nodeOf(thread: ChatListItem, overrides: Partial<GraphNode> = {}): GraphNode {
+function nodeOf(thread: ChatListItem, overrides: Partial<TreeNode> = {}): TreeNode {
   return graphNode(thread.id, {
     rootId: ROOT,
     parentId: thread.parentId,
@@ -102,7 +103,7 @@ function open(threadId: string, path = `/r/${ROOT}/t/${threadId}`) {
  * Sends the root's graph once the page has subscribed to it `subscribes` times, as the server
  * would: each new chat page subscribes afresh and gets a `reset`.
  */
-async function pushGraph(app: ReturnType<typeof open>, nodes: GraphNode[], subscribes = 1) {
+async function pushGraph(app: ReturnType<typeof open>, nodes: TreeNode[], subscribes = 1) {
   const isGraphSubscribe = (message: unknown) =>
     typeof message === "object" &&
     message !== null &&

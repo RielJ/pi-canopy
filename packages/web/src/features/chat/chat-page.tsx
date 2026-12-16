@@ -232,9 +232,8 @@ function ChatBody({
           ),
           filesCount,
         };
-  const approvals = node?.approvals;
   const ask = node?.ask;
-  const decisions = useDecisionStepper({ threadId, ask, approvals, store: sync.store });
+  const decisions = useDecisionStepper({ threadId, ask, store: sync.store });
   const mode = path.at(-1)?.mode ?? thread?.mode ?? "discuss";
   const lineage = useLineagePanel();
   const runSettings = usePanelState();

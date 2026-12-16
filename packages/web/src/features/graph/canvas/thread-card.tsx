@@ -1,4 +1,4 @@
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { BackgroundRunBadge } from "@pi-canopy/shared/contract/background-runs/background-runs";
 import { LayersIcon } from "lucide-react";
@@ -14,19 +14,19 @@ import type { Emphasis } from "./graph-context";
 import { treeWaitText } from "./tree-wait-chip";
 import { CARD_HEIGHT, CARD_WIDTH } from "../layout/layout";
 
-const LABEL_WORD: Record<GraphNode["label"], string> = {
+const LABEL_WORD: Record<TreeNode["label"], string> = {
   HEAD: "Head",
   DRAFT: "Draft",
   THREAD: "Thread",
 };
 
 /** §8: "<kind> <title>, <status>". */
-export function threadAriaLabel(node: Pick<GraphNode, "label" | "title" | "status">): string {
+export function threadAriaLabel(node: Pick<TreeNode, "label" | "title" | "status">): string {
   return `${LABEL_WORD[node.label]} ${node.title}, ${formatThreadStatus(node.status)}`;
 }
 
 /** FR-14 footer: `<mode> · <model>` in lower case, or `Thread` / `TaskCard` for a draft. */
-export function threadFooter(node: Pick<GraphNode, "label" | "mode" | "modelShortName">): string {
+export function threadFooter(node: Pick<TreeNode, "label" | "mode" | "modelShortName">): string {
   if (node.label === "DRAFT") return node.mode === "build" ? "TaskCard" : "Thread";
   const mode = node.mode === "build" ? "build" : "discuss";
   return node.modelShortName === null ? mode : `${mode} · ${node.modelShortName}`;
@@ -40,7 +40,7 @@ export function threadFooter(node: Pick<GraphNode, "label" | "mode" | "modelShor
  * The tag a card shows beside its label and that other cards name it by (`unblocks #6`,
  * `waiting on #3`): its number in the tree, `#N`, else its short ID. Undefined: neither was sent.
  */
-export function nodeTag(node: Pick<GraphNode, "number" | "shortId">): string | undefined {
+export function nodeTag(node: Pick<TreeNode, "number" | "shortId">): string | undefined {
   return node.number === undefined ? node.shortId : `#${node.number}`;
 }
 
@@ -55,7 +55,7 @@ function shownTags(tags: string): string {
 }
 
 export function unblocksCount(
-  node: Pick<GraphNode, "unblocks" | "status">,
+  node: Pick<TreeNode, "unblocks" | "status">,
   task?: Pick<CardTask, "unblocks">,
 ): number {
   if (task !== undefined && task.unblocks > 0) return task.unblocks;
@@ -70,7 +70,7 @@ export type SiblingWait = { readonly settled: number; readonly total: number };
  * counts its children (thread-structure FR-G4); no edge joins siblings, so the count is the cue.
  */
 export function cardStatusText(
-  node: Pick<GraphNode, "status" | "waitsFor">,
+  node: Pick<TreeNode, "status" | "waitsFor">,
   wait?: SiblingWait,
 ): string {
   // Multi-tree Grow FR-V3: a root HEAD held for other trees says so, whatever its own status.
@@ -89,7 +89,7 @@ export function cardStatusText(
  */
 export type CardTone = ReturnType<typeof statusTone> | "building" | "waiting";
 
-export function cardTone(status: GraphNode["status"], waitsFor?: GraphNode["waitsFor"]): CardTone {
+export function cardTone(status: TreeNode["status"], waitsFor?: TreeNode["waitsFor"]): CardTone {
   if (waitsFor !== undefined) return waitsFor.status === "blocked" ? "failed" : "waiting";
   switch (status.kind) {
     case "building":
@@ -175,7 +175,7 @@ function cardAriaLabel({
   unblocksIds,
 }: {
   node: Pick<
-    GraphNode,
+    TreeNode,
     "label" | "title" | "status" | "reopens" | "waitsFor" | "shortId" | "number" | "backgroundRuns"
   >;
   task: CardTask | undefined;
@@ -225,7 +225,7 @@ export function ThreadCard({
   onKeyDown,
   onHighlight,
 }: {
-  node: GraphNode;
+  node: TreeNode;
   /** The task the thread has taken, from the live task list. Absent: none, or not loaded. */
   task?: CardTask;
   /** Titles of the dependencies not Done yet, comma-joined; "" for none. */
@@ -324,7 +324,7 @@ export function ThreadCard({
  * was already done when the page opened stays false, so the moment never replays on a visit.
  * State adjusted during render, React's pattern for reacting to a prop change without an effect.
  */
-function useTreeFinished(node: Pick<GraphNode, "kind" | "status">): boolean {
+function useTreeFinished(node: Pick<TreeNode, "kind" | "status">): boolean {
   const done = node.kind === "head" && node.status.kind === "done";
   const [wasDone, setWasDone] = useState(done);
   const [finished, setFinished] = useState(false);
@@ -349,7 +349,7 @@ function CardBand({
   waitingOn,
   emphasis,
 }: {
-  node: GraphNode;
+  node: TreeNode;
   tone: CardTone;
   task: CardTask | undefined;
   wait?: SiblingWait;
@@ -425,7 +425,7 @@ function CardFooter({
   unblocks,
   unblocksIds,
 }: {
-  node: GraphNode;
+  node: TreeNode;
   needsYou: number;
   unblocks: number;
   unblocksIds: string;

@@ -8,7 +8,7 @@ import { graphNode, graphPatch } from "@/mocks/graph-mock";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type { ThreadForksMessage } from "@pi-canopy/shared/contract/sync/sync";
-import type { ServerMessage } from "@pi-canopy/shared/sync/messages";
+import type { ServerMessage } from "@pi-canopy/shared/contract/sync/sync";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import type { SetupServer } from "msw/node";

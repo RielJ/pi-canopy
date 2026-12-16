@@ -1,4 +1,4 @@
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 
@@ -7,8 +7,8 @@ import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
  * graph topic's `parentId` chain. A parent the topic doesn't list (not loaded yet) ends the walk,
  * so the path starts at the highest known ancestor. Empty until the thread itself is listed.
  */
-export function threadPath(nodes: ReadonlyMap<string, GraphNode>, threadId: string): GraphNode[] {
-  const path: GraphNode[] = [];
+export function threadPath(nodes: ReadonlyMap<string, TreeNode>, threadId: string): TreeNode[] {
+  const path: TreeNode[] = [];
   const seen = new Set<string>();
   let node = nodes.get(threadId);
   // `seen` guards a malformed chain; the server rejects parent cycles, so it never trips in use.
@@ -22,8 +22,8 @@ export function threadPath(nodes: ReadonlyMap<string, GraphNode>, threadId: stri
 
 /** One position in the parent line: a thread, or the `…` button holding the hidden ones. */
 export type CrumbItem =
-  | { readonly kind: "crumb"; readonly node: GraphNode }
-  | { readonly kind: "more"; readonly nodes: readonly GraphNode[] };
+  | { readonly kind: "crumb"; readonly node: TreeNode }
+  | { readonly kind: "more"; readonly nodes: readonly TreeNode[] };
 
 /** Ancestors a wide parent line shows in full; more collapse their middle into `…`. */
 export const MAX_WIDE_CRUMBS = 3;
@@ -34,11 +34,11 @@ export const MAX_WIDE_CRUMBS = 3;
  * {@link MAX_WIDE_CRUMBS}, else `Root › … › Parent`. Narrow (phones): `… › Parent`, or only the
  * parent when it is the root.
  */
-export function crumbLayout(path: readonly GraphNode[], narrow: boolean): CrumbItem[] {
+export function crumbLayout(path: readonly TreeNode[], narrow: boolean): CrumbItem[] {
   const ancestors = path.slice(0, -1);
   const parent = ancestors.at(-1);
   if (parent === undefined) return [];
-  const crumb = (node: GraphNode): CrumbItem => ({ kind: "crumb", node });
+  const crumb = (node: TreeNode): CrumbItem => ({ kind: "crumb", node });
   if (narrow) {
     const hidden = ancestors.slice(0, -1);
     return hidden.length === 0 ? [crumb(parent)] : [{ kind: "more", nodes: hidden }, crumb(parent)];

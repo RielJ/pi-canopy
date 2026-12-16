@@ -1,5 +1,5 @@
 import { graphEdge, graphNode } from "@/mocks/graph-mock";
-import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeEdge, TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { describe, expect, it } from "vitest";
 import {
   childrenByParent,
@@ -16,7 +16,7 @@ function byId<T extends { id: string }>(items: T[]): Map<string, T> {
   return new Map(items.map((item) => [item.id, item]));
 }
 
-const nodes = byId<GraphNode>([
+const nodes = byId<TreeNode>([
   graphNode("head"),
   graphNode("a", { parentId: "head", forkGroupId: "g1", kind: "fork", status: { kind: "done" } }),
   graphNode("b", { parentId: "head", forkGroupId: "g1", kind: "fork" }),
@@ -79,7 +79,7 @@ describe("childrenOf", () => {
 });
 
 describe("waitsOnOf", () => {
-  const edges = byId<GraphEdge>([
+  const edges = byId<TreeEdge>([
     graphEdge("parent", "head", "b"),
     graphEdge("dependency", "a", "b"),
     graphEdge("dependency", "other", "b"),
@@ -98,7 +98,7 @@ describe("waitsOnOf", () => {
 
 describe("dependsOnOf", () => {
   it("lists every dependency id, including threads the topic doesn't list", () => {
-    const edges = byId<GraphEdge>([
+    const edges = byId<TreeEdge>([
       graphEdge("dependency", "a", "b"),
       graphEdge("dependency", "gone", "b"),
       graphEdge("parent", "head", "b"),
@@ -111,7 +111,7 @@ describe("dependsOnOf", () => {
 
 describe("linkCandidates", () => {
   it("offers every thread in the root except itself, its descendants and current links", () => {
-    const withGrandchild = byId<GraphNode>([
+    const withGrandchild = byId<TreeNode>([
       ...nodes.values(),
       graphNode("deeper", { parentId: "deep", kind: "fork" }),
     ]);
@@ -120,17 +120,17 @@ describe("linkCandidates", () => {
   });
 
   it("leaves out threads of other roots", () => {
-    const mixed = byId<GraphNode>([...nodes.values(), graphNode("x", { rootId: "r2" })]);
+    const mixed = byId<TreeNode>([...nodes.values(), graphNode("x", { rootId: "r2" })]);
     expect(linkCandidates(mixed, "a", []).map((node) => node.id)).not.toContain("x");
   });
 });
 
 describe("pullPrompts", () => {
-  const edges = byId<GraphEdge>([
+  const edges = byId<TreeEdge>([
     graphEdge("dependency", "other", "b"),
     graphEdge("dependency", "a", "b"),
   ]);
-  const done = byId<GraphNode>([
+  const done = byId<TreeNode>([
     ...nodes.values(),
     graphNode("other", {
       parentId: "head",

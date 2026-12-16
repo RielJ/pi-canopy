@@ -2,7 +2,8 @@ import { Button } from "@/components/ui/button";
 import { useSendMessage } from "@/features/chat/composer/queries";
 import { useThreads } from "@/features/chat-list/queries";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
-import type { GraphNode, PendingPlanView, PlanView } from "@pi-canopy/shared/api/views";
+import type { PendingPlanView, PlanView } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { useParams } from "@tanstack/react-router";
 import { PencilIcon, RefreshCcwIcon, Undo2Icon } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -87,7 +88,7 @@ function RestoreButton({ plan }: { plan: PlanView }) {
  * the thread that proposed the plan. The branches fork from it, so waiting on it means nothing.
  */
 export function dependencyThreads(
-  nodes: Iterable<GraphNode>,
+  nodes: Iterable<TreeNode>,
   planThreadId: string,
 ): DependencyThread[] {
   return [...nodes]

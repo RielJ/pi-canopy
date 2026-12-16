@@ -1,5 +1,5 @@
 import type { GraphSync } from "@/features/sync/graph-store";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useStore } from "zustand";
@@ -27,7 +27,7 @@ export function useChangedFileCount({
   graph,
 }: {
   threadId: string;
-  node: GraphNode | undefined;
+  node: TreeNode | undefined;
   graph: GraphSync;
 }): number | undefined {
   const isBuild = node?.mode === "build";

@@ -4,7 +4,7 @@
  */
 import { sampleTasks } from "@/mocks/fixtures";
 import type { ListTasksResponse } from "@pi-canopy/shared/contract/tasks/task-requests";
-import type { TasksPatchMessage } from "@pi-canopy/shared/sync/messages";
+import type { TasksPatchMessage } from "@pi-canopy/shared/contract/sync/sync";
 import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";

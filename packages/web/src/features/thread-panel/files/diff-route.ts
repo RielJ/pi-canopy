@@ -1,4 +1,4 @@
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { useCanGoBack, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useCallback } from "react";
 import type { DiffFile } from "./files-model";
@@ -14,7 +14,7 @@ export function useDiffRoute(threadId: string) {
   const router = useRouter();
   const canGoBack = useCanGoBack();
   const open = useCallback(
-    (file: DiffFile, owner: GraphNode | undefined) => {
+    (file: DiffFile, owner: TreeNode | undefined) => {
       const node = owner === undefined || owner.id === threadId ? undefined : owner.id;
       void navigate({ to: ".", search: (prev) => ({ ...prev, diff: file.path, node }) });
     },

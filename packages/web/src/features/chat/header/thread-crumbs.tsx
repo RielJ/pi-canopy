@@ -16,13 +16,13 @@ import type { GraphSync } from "@/features/sync/graph-store";
 import { useGraphState } from "@/features/sync/sync-provider";
 import { PHONE_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useMemo } from "react";
 import { crumbLayout, threadPath, type CrumbItem } from "./thread-header";
 
 /** The open thread's path from the root graph topic; follows renames and moves live. */
-export function useThreadPath(graph: GraphSync, threadId: string): GraphNode[] {
+export function useThreadPath(graph: GraphSync, threadId: string): TreeNode[] {
   const nodes = useGraphState(graph, (state) => state.nodes);
   return useMemo(() => threadPath(nodes, threadId), [nodes, threadId]);
 }
@@ -36,7 +36,7 @@ const CRUMB_LINK =
  * repeats it. Ancestors shrink before the line wraps, never below a few letters and an ellipsis,
  * so no separator is left bare. Null on a root.
  */
-export function ThreadCrumbs({ path }: { path: readonly GraphNode[] }) {
+export function ThreadCrumbs({ path }: { path: readonly TreeNode[] }) {
   const narrow = useMediaQuery(PHONE_QUERY);
   const items = crumbLayout(path, narrow);
   if (items.length === 0) return null;
@@ -88,7 +88,7 @@ function Crumb({ item }: { item: CrumbItem }) {
 }
 
 /** The `…` button: the crumbs the row hides, as a menu of links. */
-function MoreCrumbs({ nodes }: { nodes: readonly GraphNode[] }) {
+function MoreCrumbs({ nodes }: { nodes: readonly TreeNode[] }) {
   const label = `Show ${nodes.length} more thread${nodes.length === 1 ? "" : "s"} in the path`;
   return (
     <DropdownMenu>

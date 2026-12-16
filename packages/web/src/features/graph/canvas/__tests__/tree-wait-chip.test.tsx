@@ -61,7 +61,7 @@ describe("a waiting root HEAD's card", () => {
       />,
     );
     expect(screen.getByRole("button")).toHaveAccessibleName(
-      /^Head Frontend, .*, Waiting for Schema$/,
+      /^Head Frontend, .*, Waiting for Schema, ID h$/,
     );
   });
 });

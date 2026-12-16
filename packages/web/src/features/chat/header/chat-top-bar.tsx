@@ -3,7 +3,7 @@ import { HeaderTagRow, TagPanel } from "@/features/tags/header-tags";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import { useRoots } from "@/features/threads/queries";
 import { OutcomeChip } from "@/features/tree-close/outcome-chip";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -48,7 +48,7 @@ export function ChatTopBar({
   threadId: string;
   rootId: string;
   /** Root to this thread, from the graph topic; empty or one node shows no parent line. */
-  path: readonly GraphNode[];
+  path: readonly TreeNode[];
   notice?: ReactNode;
   /** Before the title: the phone outline button, and desktop "Show outline" while it is hidden. */
   leading?: ReactNode;
@@ -160,7 +160,7 @@ function ModeChipView({ chip, build }: { chip: ModeChip; build: boolean }) {
 }
 
 /** A Build node's lines under its title: the latest gate (U1) and its chain step (U6). */
-function BuildLines({ threadId, live }: { threadId: string; live: GraphNode | undefined }) {
+function BuildLines({ threadId, live }: { threadId: string; live: TreeNode | undefined }) {
   if (live?.mode !== "build") return null;
   return (
     <>
@@ -183,7 +183,7 @@ function opensElsewhere(event: MouseEvent): boolean {
  * href is always the way up, for open-in-new-tab. Centred on the title and subline together,
  * 32 px, 44 px on touch. `-ml-2` lines the chevron's stroke up with the messages' left edge.
  */
-function BackButton({ path, back }: { path: readonly GraphNode[]; back: ChatBack | undefined }) {
+function BackButton({ path, back }: { path: readonly TreeNode[]; back: ChatBack | undefined }) {
   const router = useRouter();
   const canGoBack = useCanGoBack();
   const up = backTarget(path, back);
@@ -227,7 +227,7 @@ function BackButton({ path, back }: { path: readonly GraphNode[]; back: ChatBack
  * fills it in until the graph lists the thread. The model is on the composer's model chip (DR.6).
  */
 function useModeChip(
-  live: GraphNode | undefined,
+  live: TreeNode | undefined,
   thread: ThreadFacts | undefined,
   withExecution: boolean,
 ): (ModeChip & { readonly build: boolean }) | undefined {
@@ -243,7 +243,7 @@ function useModeChip(
 
 /** A root's abbreviated base commit, shown above its title; undefined on a branch. */
 function useBaseShortSha(
-  live: GraphNode | undefined,
+  live: TreeNode | undefined,
   thread: ThreadFacts | undefined,
 ): string | undefined {
   const isRoot = (live?.kind ?? thread?.kind) === "head";

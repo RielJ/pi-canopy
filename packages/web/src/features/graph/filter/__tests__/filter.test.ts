@@ -1,4 +1,4 @@
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import {
   THREAD_STATUS_PRECEDENCE,
   type ThreadStatus,
@@ -40,7 +40,7 @@ const STATUS_EXAMPLES: Record<ThreadStatus["kind"], ThreadStatus> = {
   idle: { kind: "idle" },
 };
 
-function node(id: string, overrides: Partial<GraphNode> = {}): GraphNode {
+function node(id: string, overrides: Partial<TreeNode> = {}): TreeNode {
   return graphNode(id, overrides);
 }
 

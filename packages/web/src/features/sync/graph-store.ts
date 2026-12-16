@@ -1,17 +1,20 @@
-import type { GraphEdge, GraphNode, NextRow } from "@pi-canopy/shared/api/views";
-import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
+import type { NextRow } from "@pi-canopy/shared/contract/sync/next-rows";
+import type { TreePatchMessage, TreesPatchMessage } from "@pi-canopy/shared/contract/sync/sync";
+import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 export type GraphState = {
   /** Nodes by id. A node object keeps its identity until its fields change. */
-  readonly nodes: ReadonlyMap<string, GraphNode>;
-  readonly edges: ReadonlyMap<string, GraphEdge>;
+  readonly nodes: ReadonlyMap<string, TreeNode>;
+  readonly edges: ReadonlyMap<string, TreeEdge>;
+  /** The trees (roots) in scope, from `trees.patch`; empty until one arrives. */
+  readonly trees: ReadonlyMap<string, TreeSummary>;
   /**
    * Bumps when a node or edge is added or removed, never on a field change (a status update).
    * The canvas reruns layout only when this changes (spec §6.7).
    */
   readonly topology: number;
-  /** True once the first `graph.patch` with `reset: true` arrived. */
+  /** True once the first `tree.patch` with `reset: true` arrived. */
   readonly loaded: boolean;
   /** A protocol or subscription error for this topic, readable as is. */
   readonly error: string | undefined;
@@ -30,8 +33,10 @@ export type GraphSync = {
   /** `graphKey(rootId, projectId)`. */
   readonly key: string;
   readonly store: StoreApi<GraphState>;
-  /** Take a `graph.patch`: `reset` replaces everything, otherwise upserts then removes. */
-  applyPatch(patch: GraphPatchMessage): void;
+  /** Take a `tree.patch`: `reset` replaces everything, otherwise upserts then removes. */
+  applyPatch(patch: TreePatchMessage): void;
+  /** Take a `trees.patch`: `reset` replaces the tree list, otherwise upserts then removes. */
+  applyTrees(patch: TreesPatchMessage): void;
   /** Take a `next.rows`: its rows replace the previous list. */
   applyNextRows(rows: readonly NextRow[]): void;
   fail(message: string): void;
@@ -53,11 +58,15 @@ export function graphKey(rootId: string | undefined, projectId?: string): string
  * Same fields, same values. Both sides come out of the same zod schema, so key order matches and
  * the serialized forms compare equal exactly when the values do (the server diffs the same way).
  */
-function sameNode(a: GraphNode, b: GraphNode): boolean {
+function sameNode(a: TreeNode, b: TreeNode): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function sameEdge(a: GraphEdge, b: GraphEdge): boolean {
+function sameTree(a: TreeSummary, b: TreeSummary): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function sameEdge(a: TreeEdge, b: TreeEdge): boolean {
   return a.kind === b.kind && a.source === b.source && a.target === b.target;
 }
 
@@ -87,6 +96,7 @@ export function createGraphSync(rootId: string | undefined, projectId?: string):
   const store = createStore<GraphState>()(() => ({
     nodes: new Map(),
     edges: new Map(),
+    trees: new Map(),
     topology: 0,
     loaded: false,
     error: undefined,
@@ -129,6 +139,14 @@ export function createGraphSync(rootId: string | undefined, projectId?: string):
         loaded: true,
         error: undefined,
       });
+    },
+    applyTrees(patch) {
+      const state = store.getState();
+      const trees = new Map(patch.reset ? [] : state.trees);
+      for (const tree of patch.upsert) upsert(trees, state.trees, tree, sameTree);
+      for (const id of patch.remove) trees.delete(id);
+      if (sameEntries(trees, state.trees)) return;
+      store.setState({ trees });
     },
     applyNextRows(rows) {
       store.setState({ nextRows: rows.length === 0 ? NO_NEXT_ROWS : rows });

@@ -1,6 +1,6 @@
 import { sortNextRows, type ChatListItem, type NextRow } from "@pi-canopy/shared/api/views";
 import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
-import type { NextRowsMessage } from "@pi-canopy/shared/sync/messages";
+import type { NextRowsMessage } from "@pi-canopy/shared/contract/sync/sync";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { isArchivedInTree, withArchivedAncestor } from "./archive-tree";
 import { chatRowOf } from "./chat-row";

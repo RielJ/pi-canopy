@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import { statusTone } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { DriverState } from "@pi-canopy/shared/contract/grow/grow";
 import { DriverLineage } from "./driver-lineage";
 import { LINK } from "./link-style";
@@ -33,7 +33,7 @@ export function ThreadLink({
   className,
   children,
 }: {
-  node: GraphNode;
+  node: TreeNode;
   className?: string;
   children?: ReactNode;
 }) {
@@ -50,7 +50,7 @@ export function ThreadLink({
 }
 
 /** A status dot; the status itself is spoken by the row. */
-export function StatusDot({ node }: { node: GraphNode }) {
+export function StatusDot({ node }: { node: TreeNode }) {
   return (
     <span
       aria-hidden
@@ -69,7 +69,7 @@ function NodeLink({
   current,
   className,
 }: {
-  node: GraphNode;
+  node: TreeNode;
   lead: ReactNode;
   current: boolean;
   className?: string;
@@ -91,7 +91,7 @@ function NodeLink({
 }
 
 /** One thread as a list row. */
-function NodeRow({ node, lead, current }: { node: GraphNode; lead: ReactNode; current: boolean }) {
+function NodeRow({ node, lead, current }: { node: TreeNode; lead: ReactNode; current: boolean }) {
   return (
     <li>
       <NodeLink node={node} lead={lead} current={current} />
@@ -107,8 +107,8 @@ function ChildRow({
   node,
   byParent,
 }: {
-  node: GraphNode;
-  byParent: ReadonlyMap<string, readonly GraphNode[]>;
+  node: TreeNode;
+  byParent: ReadonlyMap<string, readonly TreeNode[]>;
 }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
@@ -159,9 +159,9 @@ function Group({
 }: {
   title: string;
   count?: Siblings;
-  nodes: readonly GraphNode[];
+  nodes: readonly TreeNode[];
   empty: string;
-  row: (node: GraphNode) => ReactNode;
+  row: (node: TreeNode) => ReactNode;
 }) {
   const id = useId();
   return (
@@ -200,7 +200,7 @@ export function LineageList({
   rootId: string;
   threadId: string;
   /** Root → current thread, from the root graph topic. */
-  path: readonly GraphNode[];
+  path: readonly TreeNode[];
 }) {
   const graph = useGraphSubscription(rootId);
   const nodes = useGraphState(graph, (state) => state.nodes);
@@ -268,7 +268,7 @@ export function GraphSection({
 }: {
   rootId: string;
   threadId: string;
-  path: readonly GraphNode[];
+  path: readonly TreeNode[];
   /** An Improve driver: standalone, so the section shows its feature instead of a lineage. */
   driver?: DriverState;
   side: "left" | "right";
