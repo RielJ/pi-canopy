@@ -174,6 +174,9 @@ export function createPiTreesFeature({
           engine: nodeEngine,
           log: sqliteToolCallLog({ store, trees: treeStore, now }),
           toolsFor: (node) => toolList.canopyTools(node.role),
+          // The proxy call carries no abort; the hold ends with the card or parks the node.
+          approve: ({ nodeId, request }) =>
+            nodeCards.get().gate(nodeId, request, new AbortController().signal),
         }),
       );
       outbox.set(

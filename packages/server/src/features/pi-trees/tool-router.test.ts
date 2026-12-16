@@ -12,7 +12,11 @@ import {
   defineCanopyTool,
   toolText,
 } from "@/features/engine/tools/canopy-tool";
-import { INTERRUPTED_TEXT, ToolRouter } from "@/features/engine/tools/tool-router";
+import {
+  INTERRUPTED_TEXT,
+  NO_APPROVALS_TEXT,
+  ToolRouter,
+} from "@/features/engine/tools/tool-router";
 import { IN_MEMORY, openStore, type Store } from "@/features/store/open-store";
 import { sqliteToolCallLog } from "./tool-call-log";
 import { sqliteTreeStore, type SqliteTreeStore } from "./tree-store-sqlite";
@@ -71,14 +75,35 @@ const external = defineCanopyTool({
   },
 });
 
-const ALL: readonly CanopyTool[] = [bump, failing, external];
+/** Asks for approval when `by` is over 5; records whether the run was approved. */
+const guarded = defineCanopyTool({
+  name: "guarded",
+  label: "Guarded",
+  description: "Needs approval for big steps.",
+  args: z.object({ by: z.int() }),
+  replay: "safe",
+  approval: async ({ by }, call) =>
+    by > 5
+      ? { callId: call.toolCallId, tool: "guarded", reason: "big step", detail: `${by}` }
+      : undefined,
+  execute: async (_args, call) => {
+    runs += 1;
+    return toolText(call.approved === true ? "approved run" : "plain run");
+  },
+});
 
-function router(toolsFor: () => readonly CanopyTool[] = () => ALL) {
+const ALL: readonly CanopyTool[] = [bump, failing, external, guarded];
+
+function router(
+  toolsFor: () => readonly CanopyTool[] = () => ALL,
+  approve?: ConstructorParameters<typeof ToolRouter>[0]["approve"],
+) {
   return new ToolRouter({
     store: trees,
     engine: memoryNodeEngine(),
     log: sqliteToolCallLog({ store, trees, now: () => 1 }),
     toolsFor,
+    ...(approve === undefined ? {} : { approve }),
   });
 }
 
@@ -169,6 +194,49 @@ describe("ToolRouter", () => {
     const again = await router().call({ name: "external", rawArgs: {}, call: call("c1") });
     expect(again).toEqual(toolText("done"));
     expect(outside).toEqual(["effect"]);
+  });
+
+  it("asks before a call that needs approval, and passes the approval to the run", async () => {
+    const asked: string[] = [];
+    const yes = async ({ request }: { request: { detail: string } }) => {
+      asked.push(request.detail);
+      return { approved: true as const };
+    };
+    const small = await router(undefined, yes).call({
+      name: "guarded",
+      rawArgs: { by: 1 },
+      call: call("c1"),
+    });
+    const big = await router(undefined, yes).call({
+      name: "guarded",
+      rawArgs: { by: 9 },
+      call: call("c2"),
+    });
+    expect([small, big]).toEqual([toolText("plain run"), toolText("approved run")]);
+    expect(asked).toEqual(["9"]);
+    // A replay answers from the log and does not ask again.
+    await router(undefined, yes).call({ name: "guarded", rawArgs: { by: 9 }, call: call("c2") });
+    expect(asked).toEqual(["9"]);
+  });
+
+  it("refuses a call the user did not approve, or that no one can approve, and logs nothing", async () => {
+    const no = async () => ({ approved: false as const, blockReason: "parked on card #3" });
+    const refused = await router(undefined, no).call({
+      name: "guarded",
+      rawArgs: { by: 9 },
+      call: call("c1"),
+    });
+    const unasked = await router().call({ name: "guarded", rawArgs: { by: 9 }, call: call("c2") });
+    expect(refused).toEqual({
+      content: [{ type: "text", text: "parked on card #3" }],
+      isError: true,
+    });
+    expect(unasked).toEqual({
+      content: [{ type: "text", text: NO_APPROVALS_TEXT }],
+      isError: true,
+    });
+    expect(runs).toBe(0);
+    expect(resultCount()).toBe(0);
   });
 
   it("logs an invalid-arguments error like any result", async () => {

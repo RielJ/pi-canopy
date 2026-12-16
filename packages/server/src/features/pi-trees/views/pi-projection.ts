@@ -13,7 +13,7 @@ import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { StoredEntry } from "@/features/engine/ports/tree-store";
-import { type ChildLinks, childLinks, type PiChild } from "../children/children";
+import { type ChildLinks, childLinks, isSettled, type PiChild } from "../children/children";
 import { isPiThreadId } from "../ids";
 import type { NodeRow, TreeRow, TreeRows } from "../tree-rows";
 
@@ -69,17 +69,20 @@ function graphNode(
   const waitingOn = child.links?.waitingOn ?? [];
   const needsYou = cards.needsYou(node.id);
   const approvals = cards.pendingApprovals(node.id);
+  const dropped = child.doc?.state === "dropped";
   const status: ThreadStatus = tree.archived
     ? { kind: "archived" }
-    : needsYou !== undefined
-      ? { kind: "needs_you", cause: needsYou }
-      : child.doc?.state === "done"
-        ? { kind: "done" }
-        : waitingOn.length > 0
-          ? { kind: "waiting_on_sibling" }
-          : child.queued !== undefined
-            ? { kind: "queued", position: child.queued }
-            : statusOf(node, mode);
+    : dropped
+      ? { kind: "dropped" }
+      : needsYou !== undefined
+        ? { kind: "needs_you", cause: needsYou }
+        : child.doc?.state === "done"
+          ? { kind: "done" }
+          : waitingOn.length > 0
+            ? { kind: "waiting_on_sibling" }
+            : child.queued !== undefined
+              ? { kind: "queued", position: child.queued }
+              : statusOf(node, mode);
   return {
     id: node.id,
     number: node.nodeNo,
@@ -91,12 +94,15 @@ function graphNode(
     label: head ? "HEAD" : node.sessionFile === undefined ? "DRAFT" : "THREAD",
     title: node.title,
     mode,
-    lifecycle: "active",
+    lifecycle: dropped ? "dropped" : "active",
     archived: tree.archived,
     archivedInTree: tree.archived,
     status,
     modelShortName: null,
-    unblocks: child.doc?.state === "done" ? 0 : (child.links?.unblocks.length ?? 0),
+    unblocks:
+      child.doc === undefined || !isSettled(child.doc.state)
+        ? (child.links?.unblocks.length ?? 0)
+        : 0,
     lastActivityAt: node.createdAt,
     ...(waitingOn.length > 0 ? { waitingOn: [...waitingOn] } : {}),
     ...(approvals.length > 0 ? { approvals } : {}),

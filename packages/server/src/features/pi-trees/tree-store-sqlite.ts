@@ -11,17 +11,18 @@
 import { z } from "zod";
 import { enqueueDeliveries } from "@/features/engine/outbox/outbox";
 import type { NodeDelivery } from "@/features/engine/ports/node-engine";
-import type {
-  DocKey,
-  DocKind,
-  NodeRecord,
-  StoredEntry,
-  TreeStore,
-  TreeTx,
+import {
+  assertMovable,
+  type DocKey,
+  type DocKind,
+  type NodeRecord,
+  type StoredEntry,
+  type TreeStore,
+  type TreeTx,
 } from "@/features/engine/ports/tree-store";
 import { createDocsRepo, type DocSpec } from "@/features/store/docs-repo";
 import type { Store, StoreTx } from "@/features/store/open-store";
-import { newPiNodeId, type PiNodeId } from "./ids";
+import { newPiNodeId, type PiNodeId, PiNodeIdSchema } from "./ids";
 import type { TreeRows } from "./tree-rows";
 
 /** Reads a row's stored value without its kind's schema, so a write can replace a bad row. */
@@ -155,13 +156,38 @@ export function sqliteTreeStore({
       const staged = new Map<string, Staged>();
       const stagedNodes: StagedNode[] = [];
       const sent: NodeDelivery[] = [];
+      /** Moves and renames of committed nodes, by id. */
+      const updated = new Map<string, NodeRecord>();
       const stagedNode = (id: string) => stagedNodes.find((node) => node.id === id);
+      const recordOf = (id: string) => stagedNode(id)?.record ?? updated.get(id) ?? nodeRecord(id);
       const tx: TreeTx = {
-        node: async (id) => stagedNode(id)?.record ?? nodeRecord(id),
+        node: async (id) => recordOf(id),
         members: async (treeId) => [
-          ...members(treeId),
+          ...members(treeId).map((node) => updated.get(node.id) ?? node),
           ...stagedNodes.filter((node) => node.record.treeId === treeId).map((n) => n.record),
         ],
+        updateNode: async (nodeId, change) => {
+          const node = recordOf(nodeId);
+          if (node === undefined) throw new Error(`no node ${nodeId}`);
+          if (change.parentId !== undefined) assertMovable(recordOf, node, change.parentId);
+          const next: NodeRecord = {
+            ...node,
+            ...(change.parentId === undefined ? {} : { parentId: change.parentId }),
+            ...(change.title === undefined ? {} : { title: change.title }),
+          };
+          const index = stagedNodes.findIndex((each) => each.id === nodeId);
+          const staged = stagedNodes[index];
+          if (staged !== undefined) {
+            stagedNodes[index] = {
+              ...staged,
+              parentId: PiNodeIdSchema.parse(next.parentId),
+              record: next,
+            };
+          } else {
+            updated.set(nodeId, next);
+          }
+          return next;
+        },
         heads: async (projectId) => heads(projectId),
         addNode: async ({ parentId, role, title }) => {
           const parent = stagedNode(parentId) ?? committedNode(parentId);
@@ -212,6 +238,9 @@ export function sqliteTreeStore({
           rows.insertNodes(sql, node.treeNo, [
             { id, parentId, role: record.role, title: record.title, ...(cwd ? { cwd } : {}) },
           ]);
+        }
+        for (const node of updated.values()) {
+          rows.updateNode(sql, node.id, { parentId: node.parentId, title: node.title });
         }
         applyStaged(sql, staged.values(), sent);
         apply(sql, result);

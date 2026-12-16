@@ -62,10 +62,41 @@ export interface NewNode {
   readonly title: string;
 }
 
+/** What `updateNode` changes; a field left out keeps its value. */
+export interface NodeChange {
+  /** A node of the same tree, not the node itself or one below it. */
+  readonly parentId?: string;
+  readonly title?: string;
+}
+
+/**
+ * Throws when `node` may not move under `parentId`: see `TreeTx.updateNode`. For store
+ * implementations; `recordOf` reads the transaction's view.
+ */
+export function assertMovable(
+  recordOf: (id: string) => NodeRecord | undefined,
+  node: NodeRecord,
+  parentId: string,
+): void {
+  if (node.parentId === undefined) throw new Error(`node ${node.id} is a tree's root`);
+  let at = recordOf(parentId);
+  if (at === undefined) throw new Error(`no node ${parentId}`);
+  if (at.treeId !== node.treeId) throw new Error(`node ${parentId} is in another tree`);
+  while (at !== undefined) {
+    if (at.id === node.id) throw new Error(`node ${parentId} is ${node.id} or below it`);
+    at = at.parentId === undefined ? undefined : recordOf(at.parentId);
+  }
+}
+
 /** Reads see the transaction's own writes. */
 export interface TreeTx extends TreeReader {
   /** Adds a node; it commits with the rest of the transaction. An unknown parent throws. */
   addNode(node: NewNode): Promise<NodeRecord>;
+  /**
+   * Moves or renames a node; it commits with the rest of the transaction. Throws for an unknown
+   * node or parent, a new parent in another tree or below the node, and for a tree's root.
+   */
+  updateNode(nodeId: string, change: NodeChange): Promise<NodeRecord>;
   put<T>(kind: DocKind<T>, key: DocKey, value: T): Promise<void>;
   remove<T>(kind: DocKind<T>, key: DocKey): Promise<void>;
   /** Queues a message for a node. It is sent after the commit, and never when the write throws. */

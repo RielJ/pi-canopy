@@ -141,6 +141,16 @@ describe("buildPiGraph", () => {
     expect(after.nodes.get(b.id)?.waitingOn).toBeUndefined();
     expect(after.nodes.get(b.id)?.status).toEqual({ kind: "queued", position: 1 });
     expect(after.nodes.get(c.id)).toMatchObject({ waitingOn: [b.id] });
+
+    // A dropped B shows as dropped, unblocks nothing, and holds C up no longer.
+    children[1] = doc(b, 1, { dependsOn: [a.id], state: "dropped" });
+    const dropped = buildPiGraph(rows, () => children);
+    expect(dropped.nodes.get(b.id)).toMatchObject({
+      lifecycle: "dropped",
+      status: { kind: "dropped" },
+      unblocks: 0,
+    });
+    expect(dropped.nodes.get(c.id)?.waitingOn).toBeUndefined();
   });
 
   it("names a pi tree's project by its root id, and nothing for other ids", async () => {

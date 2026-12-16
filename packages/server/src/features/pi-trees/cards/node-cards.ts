@@ -28,6 +28,7 @@ import { z } from "zod";
 import type { CardRow } from "@/features/engine/cards/card-rows";
 import { CardRefusal, type Cards, dialogValue, resumeText } from "@/features/engine/cards/cards";
 import type { HostManager } from "@/features/engine/hosts/host-manager";
+import type { ApprovalReply } from "@/features/engine/tools/tool-router";
 import {
   type ApprovalGrants,
   createApprovalGrants,
@@ -40,10 +41,6 @@ import type { TreeRows } from "../tree-rows";
 
 type ApprovalHook = Extract<ParamsOut<typeof HostToServer, "canopy.hook">, { hook: "approval" }>;
 type DialogRequest = ParamsOut<typeof HostToServer, "dialog.request">;
-
-export type ApprovalReply =
-  | { readonly approved: true }
-  | { readonly approved: false; readonly blockReason: string };
 
 export function parkedText(cardId: number): string {
   return (
@@ -146,16 +143,30 @@ export class NodeCards implements Omit<PiApprovals, "owns"> {
   }
 
   /** The `approval` hook: a grant, a late approval, or a card held for the node hold. */
-  async approve(hook: ApprovalHook, signal: AbortSignal): Promise<ApprovalReply> {
-    const nodeId = hook.sessionKey;
+  approve(hook: ApprovalHook, signal: AbortSignal): Promise<ApprovalReply> {
+    return this.gate(
+      hook.sessionKey,
+      {
+        callId: hook.toolCallId,
+        tool: hook.toolName,
+        reason: hook.reason,
+        detail: callDetail(hook.input),
+      },
+      signal,
+    );
+  }
+
+  /**
+   * Asks the user about one call of a node: the guard's calls through `approve`, and canopy tools
+   * the router asks for. A grant or a late approval answers without a card.
+   */
+  async gate(
+    nodeId: string,
+    request: ApprovalRequest,
+    signal: AbortSignal,
+  ): Promise<ApprovalReply> {
     const owner = this.owner(nodeId);
     if (owner === undefined) return { approved: false, blockReason: `Unknown node ${nodeId}.` };
-    const request: ApprovalRequest = {
-      callId: hook.toolCallId,
-      tool: hook.toolName,
-      reason: hook.reason,
-      detail: callDetail(hook.input),
-    };
     if (this.grants.covers({ threadId: nodeId, tool: request.tool })) return { approved: true };
     if (this.late.delete(lateKey(nodeId, request))) return { approved: true };
 

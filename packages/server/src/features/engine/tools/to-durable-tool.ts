@@ -19,6 +19,9 @@ export function toDurableTool(
     ports: (api: ToolExecutionApi, context: Context) => CanopyPorts;
   },
 ): ToolRegistration {
+  if (tool.approval !== undefined) {
+    throw new Error(`${tool.name} asks for approval, which only the pi engine's router does`);
+  }
   return defineTool({
     name: tool.name,
     description: tool.description,

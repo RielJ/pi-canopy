@@ -4,8 +4,9 @@
  * not offered.
  *
  * - Every node: `report`, `message_node`, `ask`, `reply` and the task tools.
- * - A HEAD or sub-head (and a plain root, which leads its own tree): `propose_children` and
- *   `list_nodes`. The tools check the role again when they run.
+ * - A HEAD or sub-head (and a plain root, which leads its own tree): `propose_children`,
+ *   `list_nodes`, `remove_node`, `move_node` and `update_node`. The tools check the role again
+ *   when they run.
  * - Multi-model tools (`plan_multi`, `review_multi`) stay on for every node.
  * - The subagent tools are hidden below a tree's HEAD: a node is a small piece of work and its
  *   children are canopy nodes, not subagents. Slice 42d lets the user approve one for a node.
@@ -18,6 +19,7 @@ import type { ThreadRole } from "@pi-canopy/shared/threads/thread-role";
 import type { CanopyTool } from "@/features/engine/tools/canopy-tool";
 import { createNodeMessageTools } from "@/features/journal/node-messages/node-message-tools";
 import { createChildTools, LEAD_ROLES } from "../children/propose-children-tool";
+import { createTreeEditTools } from "../children/tree-edit-tools";
 
 /** The subagents extension's tools (`~/.pi/agent/extensions/subagents`). */
 export const SUBAGENT_TOOLS = [
@@ -49,7 +51,7 @@ export interface PiToolList {
 
 export function createPiToolList({ tasks }: PiToolListOptions): PiToolList {
   const messaging = createNodeMessageTools();
-  const children = createChildTools();
+  const children = [...createChildTools(), ...createTreeEditTools()];
   return {
     canopyTools: (role) => [...messaging, ...tasks(), ...(LEAD_ROLES.has(role) ? children : [])],
     policy: ({ role, parentId, cwd }) =>

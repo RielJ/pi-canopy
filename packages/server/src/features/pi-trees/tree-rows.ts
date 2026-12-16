@@ -138,6 +138,18 @@ export class TreeRows {
     });
   }
 
+  /** A move or rename, inside the caller's transaction; the tree store checks the move first. */
+  updateNode(
+    tx: StoreTx,
+    id: string,
+    change: { readonly parentId: string | undefined; readonly title: string },
+  ): void {
+    tx.db
+      .prepare("UPDATE nodes SET parent_id = ?, title = ? WHERE id = ?")
+      .run(change.parentId ?? null, change.title, id);
+    tx.changed({ table: "nodes", key: id, op: "update" });
+  }
+
   setStatus(id: string, status: NodeStatus): void {
     this.store.transaction((tx) => {
       const result = tx.db

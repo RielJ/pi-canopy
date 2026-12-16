@@ -10,7 +10,10 @@
  *   marks it started before it runs; a replay that finds the mark without a result returns an error
  *   instead of repeating those effects.
  * - A tool the node's role does not have is an error result and runs nothing.
+ * - A tool with an `approval` request waits for the user's answer (`approve`) before its
+ *   transaction; a refusal is an error result and is not logged, so a retry asks again.
  */
+import type { ApprovalRequest } from "@pi-canopy/shared/threads/approval";
 import type { NodeEngine } from "@/features/engine/ports/node-engine";
 import type { NodeRecord, TreeStore, TreeTx } from "@/features/engine/ports/tree-store";
 import {
@@ -39,6 +42,13 @@ export interface ToolCallLog {
   ): Promise<CanopyToolResult>;
 }
 
+export type ApprovalReply =
+  | { readonly approved: true }
+  | { readonly approved: false; readonly blockReason: string };
+
+export const NO_APPROVALS_TEXT =
+  "This call needs the user's approval, and no one can give it here.";
+
 export const INTERRUPTED_TEXT =
   "This tool call was interrupted before it finished and is not run again, because running it twice could repeat its effect. Check its effect, then call it again with a new call if needed.";
 
@@ -62,6 +72,11 @@ export class ToolRouter {
       readonly log: ToolCallLog;
       /** The tools a node may call, from its role. */
       readonly toolsFor: (node: NodeRecord) => readonly CanopyTool[];
+      /** Asks the user; without it, a call that needs approval is refused. */
+      readonly approve?: (input: {
+        readonly nodeId: string;
+        readonly request: ApprovalRequest;
+      }) => Promise<ApprovalReply>;
     },
   ) {}
 
@@ -86,10 +101,20 @@ export class ToolRouter {
     if (logged?.state === "done") return logged.result;
     if (logged?.state === "started") return toolError(INTERRUPTED_TEXT);
 
+    let approved = false;
+    const request = await tool.approval?.(rawArgs, call, { store, engine });
+    if (request !== undefined) {
+      const reply = await this.deps.approve?.({ nodeId: call.nodeId, request });
+      if (reply === undefined) return toolError(NO_APPROVALS_TEXT);
+      if (!reply.approved) return toolError(reply.blockReason);
+      approved = true;
+    }
+    const run = approved ? { ...call, approved } : call;
+
     if (tool.replay === "unsafe") await log.start(call, name);
     try {
       return await log.transactCall(call, name, (tx) =>
-        tool.run(rawArgs, call, { store: joined(tx), engine }),
+        tool.run(rawArgs, run, { store: joined(tx), engine }),
       );
     } catch (error) {
       if (tool.replay === "unsafe") await log.forget(call);

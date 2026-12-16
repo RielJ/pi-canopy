@@ -16,7 +16,7 @@ const list = createPiToolList({ tasks: () => tasks });
 
 const MESSAGING = ["ask", "message_node", "reply", "report"];
 const TASKS = tasks.map((tool) => tool.name);
-const LEAD = ["list_nodes", "propose_children"];
+const LEAD = ["list_nodes", "move_node", "propose_children", "remove_node", "update_node"];
 
 const OFFERED: Readonly<Record<ThreadRole, readonly string[]>> = {
   improve_head: [...MESSAGING, ...TASKS],

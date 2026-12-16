@@ -9,6 +9,7 @@
  */
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { ToolDescriptor } from "@pi-canopy/host/protocol/messages";
+import type { ApprovalRequest } from "@pi-canopy/shared/threads/approval";
 import { z } from "zod";
 import type { NodeEngine } from "@/features/engine/ports/node-engine";
 import type { TreeStore } from "@/features/engine/ports/tree-store";
@@ -25,6 +26,8 @@ export interface CanopyToolCall {
   readonly toolCallId: string;
   /** The engine's clock, for times a replay compares against. */
   readonly now: () => number;
+  /** True when the user approved the tool's {@link CanopyTool.approval} request for this call. */
+  readonly approved?: boolean;
 }
 
 /** A key unique across nodes for writes the call makes: `<nodeId>:<toolCallId>`. */
@@ -70,6 +73,16 @@ export interface CanopyTool {
   /** JSON Schema of the arguments, without `$schema`. */
   readonly parameters: Record<string, unknown>;
   readonly replay: ToolReplay;
+  /**
+   * What the user must approve before this call runs, or undefined when it needs nothing. Read
+   * before the call's transaction, so `run` checks again with {@link CanopyToolCall.approved}.
+   * Only the pi engine's router asks; the Durable adapter refuses a tool that has it.
+   */
+  readonly approval?: (
+    rawArgs: unknown,
+    call: CanopyToolCall,
+    ports: CanopyPorts,
+  ) => Promise<ApprovalRequest | undefined>;
   /** Invalid arguments return an error result and run nothing. Errors `execute` throws propagate. */
   run(rawArgs: unknown, call: CanopyToolCall, ports: CanopyPorts): Promise<CanopyToolResult>;
 }
@@ -85,14 +98,29 @@ export function defineCanopyTool<S extends z.ZodType>(spec: {
     call: CanopyToolCall,
     ports: CanopyPorts,
   ) => Promise<CanopyToolResult>;
+  readonly approval?: (
+    args: z.output<S>,
+    call: CanopyToolCall,
+    ports: CanopyPorts,
+  ) => Promise<ApprovalRequest | undefined>;
 }): CanopyTool {
   const { $schema: _dropped, ...parameters } = z.toJSONSchema(spec.args, { io: "input" });
+  const { approval } = spec;
   return {
     name: spec.name,
     label: spec.label,
     description: spec.description,
     parameters,
     replay: spec.replay,
+    ...(approval === undefined
+      ? {}
+      : {
+          approval: async (rawArgs: unknown, call: CanopyToolCall, ports: CanopyPorts) => {
+            // Invalid arguments need no approval: `run` turns them into an error.
+            const args = spec.args.safeParse(rawArgs);
+            return args.success ? approval(args.data, call, ports) : undefined;
+          },
+        }),
     run: async (rawArgs, call, ports) => {
       const args = spec.args.safeParse(rawArgs);
       if (!args.success) return toolError(z.prettifyError(args.error));

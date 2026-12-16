@@ -22,11 +22,17 @@ import {
 export const WAVE_CAP = 6;
 
 /**
- * `parked`: started, then held on a card past the hold (plan D3). Its session is closed, so it
- * frees its wave slot until the answer resumes it.
+ * - `parked`: started, then held on a card past the hold (plan D3). Its session is closed, so it
+ *   frees its wave slot until the answer resumes it.
+ * - `dropped`: removed with `remove_node`. Like `done`, it holds nothing up and never starts.
  */
-export const CHILD_STATES = ["waiting", "started", "parked", "done"] as const;
+export const CHILD_STATES = ["waiting", "started", "parked", "done", "dropped"] as const;
 export type ChildState = (typeof CHILD_STATES)[number];
+
+/** A child that will not run again: done or dropped. */
+export function isSettled(state: ChildState): boolean {
+  return state === "done" || state === "dropped";
+}
 
 export const PiChildSchema = z.object({
   parentId: z.string().min(1),
@@ -37,6 +43,8 @@ export const PiChildSchema = z.object({
   state: z.enum(CHILD_STATES),
   /** Creation order in the tree, so children start in the order they were proposed. */
   order: z.int().min(0),
+  /** Repo paths `update_node` added to what the child owns. */
+  ownsGranted: z.array(z.string().min(1)).optional(),
 });
 export type PiChild = z.infer<typeof PiChildSchema>;
 
@@ -57,9 +65,9 @@ export async function childrenOf(tx: TreeTx, treeId: string): Promise<StoredEntr
   return (await tx.list(PiChildDocs, treeId)).toSorted((a, b) => a.value.order - b.value.order);
 }
 
-/** A dependency no longer in the tree (removed) holds nothing up. */
+/** A settled dependency, or one no longer in the tree, holds nothing up. */
 function isReady(child: PiChild, states: ReadonlyMap<string, ChildState>): boolean {
-  return child.dependsOn.every((dep) => (states.get(dep) ?? "done") === "done");
+  return child.dependsOn.every((dep) => isSettled(states.get(dep) ?? "done"));
 }
 
 /**
@@ -115,14 +123,14 @@ export async function unparkChild(tx: TreeTx, nodeId: string): Promise<void> {
 
 /**
  * Marks a child done and starts the children that were waiting on it, or on a wave slot. Returns
- * the ids it started; nothing for a node that is not a child or is already done.
+ * the ids it started; nothing for a node that is not a child or is already done or dropped.
  */
 export async function settleChild(tx: TreeTx, nodeId: string): Promise<string[]> {
   const node = await tx.node(nodeId);
   if (node === undefined) return [];
   const key = childKey(node.treeId, nodeId);
   const child = await tx.read(PiChildDocs, key);
-  if (child === undefined || child.state === "done") return [];
+  if (child === undefined || isSettled(child.state)) return [];
   await tx.put(PiChildDocs, key, { ...child, state: "done" });
   return startReady(tx, node.treeId);
 }
@@ -137,7 +145,7 @@ export interface ChildLinks {
 
 export function childLinks(children: readonly StoredEntry<PiChild>[]): Map<string, ChildLinks> {
   const states = new Map(children.map((child) => [child.key, child.value.state]));
-  const open = (id: string) => (states.get(id) ?? "done") !== "done";
+  const open = (id: string) => !isSettled(states.get(id) ?? "done");
   const links = new Map<string, { waitingOn: string[]; unblocks: string[] }>();
   const linksOf = (id: string) => {
     let found = links.get(id);
@@ -152,7 +160,7 @@ export function childLinks(children: readonly StoredEntry<PiChild>[]): Map<strin
     for (const dep of value.dependsOn) {
       if (!open(dep)) continue;
       own.waitingOn.push(dep);
-      if (value.state !== "done") linksOf(dep).unblocks.push(key);
+      if (!isSettled(value.state)) linksOf(dep).unblocks.push(key);
     }
   }
   return links;

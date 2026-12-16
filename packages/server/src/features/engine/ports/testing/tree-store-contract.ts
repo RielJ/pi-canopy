@@ -163,6 +163,56 @@ export function describeTreeStore(
         ).rejects.toThrow("no node missing");
       }));
 
+    it("moves and renames nodes in the transaction, committed and staged ones alike", () =>
+      withStore(async (store, _sent, _delivery, node) => {
+        const [a, b] = await store.transact(async (tx) => [
+          await tx.addNode({ parentId: node.id, role: "sub_head", title: "A" }),
+          await tx.addNode({ parentId: node.id, role: "plain_build", title: "B" }),
+        ]);
+        if (a === undefined || b === undefined) throw new Error("nodes not added");
+        const staged = await store.transact(async (tx) => {
+          const moved = await tx.updateNode(b.id, { parentId: a.id });
+          expect(moved).toEqual({ ...b, parentId: a.id });
+          expect(await tx.node(b.id)).toEqual(moved);
+          await tx.updateNode(a.id, { title: "A2" });
+          expect((await tx.members(node.treeId)).map((each) => each.title)).toEqual([
+            node.title,
+            "A2",
+            "B",
+          ]);
+          const c = await tx.addNode({ parentId: node.id, role: "helper", title: "C" });
+          return tx.updateNode(c.id, { parentId: b.id, title: "C2" });
+        });
+        expect(await store.node(b.id)).toEqual({ ...b, parentId: a.id });
+        expect(await store.node(a.id)).toEqual({ ...a, title: "A2" });
+        expect(await store.node(staged.id)).toEqual(staged);
+        expect(staged).toMatchObject({ parentId: b.id, title: "C2" });
+      }));
+
+    it("refuses a move of the root, under the node itself or below it, or to an unknown parent", () =>
+      withStore(async (store, _sent, _delivery, node) => {
+        const a = await store.transact((tx) =>
+          tx.addNode({ parentId: node.id, role: "sub_head", title: "A" }),
+        );
+        const b = await store.transact((tx) =>
+          tx.addNode({ parentId: a.id, role: "plain_build", title: "B" }),
+        );
+        const move = (id: string, parentId: string) =>
+          store.transact((tx) => tx.updateNode(id, { parentId }));
+        await expect(move(node.id, a.id)).rejects.toThrow("is a tree's root");
+        await expect(move(a.id, a.id)).rejects.toThrow("or below it");
+        await expect(move(a.id, b.id)).rejects.toThrow("or below it");
+        await expect(move(a.id, "missing")).rejects.toThrow("no node missing");
+        await expect(move("missing", a.id)).rejects.toThrow("no node missing");
+        await expect(
+          store.transact(async (tx) => {
+            await tx.updateNode(b.id, { parentId: node.id, title: "Gone" });
+            throw new Error("boom");
+          }),
+        ).rejects.toThrow("boom");
+        expect(await store.node(b.id)).toEqual(b);
+      }));
+
     it("throws on a read whose stored value fails the kind's schema", () =>
       withStore(async (store) => {
         const Loose = docKind("contract.note", z.unknown());

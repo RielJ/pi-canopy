@@ -4,13 +4,14 @@
  * records deliveries and ignores a repeated `requestId`, like the real ones.
  */
 import type { NodeDelivery, NodeEngine, NodeRunState } from "@/features/engine/ports/node-engine";
-import type {
-  DocKey,
-  DocKind,
-  NodeRecord,
-  StoredEntry,
-  TreeStore,
-  TreeTx,
+import {
+  assertMovable,
+  type DocKey,
+  type DocKind,
+  type NodeRecord,
+  type StoredEntry,
+  type TreeStore,
+  type TreeTx,
 } from "@/features/engine/ports/tree-store";
 import { z } from "zod";
 
@@ -86,6 +87,20 @@ export function memoryTreeStore(): MemoryTreeStore {
             };
             stagedNodes.set(node.id, node);
             return node;
+          },
+          updateNode: async (nodeId, change) => {
+            const node = stagedNodes.get(nodeId);
+            if (node === undefined) throw new Error(`no node ${nodeId}`);
+            if (change.parentId !== undefined) {
+              assertMovable((id) => stagedNodes.get(id), node, change.parentId);
+            }
+            const updated: NodeRecord = {
+              ...node,
+              ...(change.parentId === undefined ? {} : { parentId: change.parentId }),
+              ...(change.title === undefined ? {} : { title: change.title }),
+            };
+            stagedNodes.set(nodeId, updated);
+            return updated;
           },
           read: readFrom(staged),
           list: listFrom(staged),
