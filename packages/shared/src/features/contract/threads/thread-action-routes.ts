@@ -1,35 +1,30 @@
-// CP3b-2: move schema into the contract
 import {
-  AbortRequestSchema,
   AckResponseSchema,
-  AddBranchRequestSchema,
-  AgentResolveIntegrationRequestSchema,
+  type ContractRoute,
+  RequestOnlySchema,
+  ThreadParamsSchema,
+} from "../route";
+import { GateViewSchema } from "./gate";
+import {
   AgentResolveIntegrationResponseSchema,
   AnswerAskRequestSchema,
-  CancelForkRequestSchema,
+  DecideApprovalRequestSchema,
+  DecideOutsideReadRequestSchema,
+  ResolveIntegrationResponseSchema,
+  SendMessageRequestSchema,
+} from "./message-requests";
+import {
+  AddBranchRequestSchema,
   CompactRequestSchema,
   CompleteRequestSchema,
   CreatedThreadResponseSchema,
-  DecideApprovalRequestSchema,
-  DecideOutsideReadRequestSchema,
   DropRequestSchema,
   ForkGroupParamsSchema,
   ForkRequestSchema,
-  PullForkGroupRequestSchema,
   PullSummaryRequestSchema,
-  ReopenRequestSchema,
-  RerunGateRequestSchema,
-  ResolveIntegrationRequestSchema,
-  ResolveIntegrationResponseSchema,
-  RetryRequestSchema,
-  SendMessageRequestSchema,
-  SendMessageResponseSchema,
   SideQuestRequestSchema,
   SplitRequestSchema,
-  ThreadParamsSchema,
-} from "../../api/endpoints";
-import { GateViewSchema } from "../../gate/gate";
-import type { ContractRoute } from "../route";
+} from "./thread-requests";
 
 /** What a user does to a thread: send, fork, finish, answer, resolve. */
 export const threadActionRoutes = {
@@ -38,7 +33,7 @@ export const threadActionRoutes = {
     path: "/threads/:id/messages",
     params: ThreadParamsSchema,
     body: SendMessageRequestSchema,
-    response: SendMessageResponseSchema,
+    response: AckResponseSchema,
   },
   fork: {
     method: "POST",
@@ -65,7 +60,7 @@ export const threadActionRoutes = {
     method: "POST",
     path: "/forks/:groupId/cancel",
     params: ForkGroupParamsSchema,
-    body: CancelForkRequestSchema,
+    body: RequestOnlySchema,
     response: AckResponseSchema,
   },
   pull: {
@@ -79,14 +74,14 @@ export const threadActionRoutes = {
     method: "POST",
     path: "/threads/:id/reopen",
     params: ThreadParamsSchema,
-    body: ReopenRequestSchema,
+    body: RequestOnlySchema,
     response: AckResponseSchema,
   },
   pullForkGroup: {
     method: "POST",
     path: "/forks/:groupId/pull",
     params: ForkGroupParamsSchema,
-    body: PullForkGroupRequestSchema,
+    body: RequestOnlySchema,
     response: AckResponseSchema,
   },
   /** Needs the `compact` capability. */
@@ -101,14 +96,14 @@ export const threadActionRoutes = {
     method: "POST",
     path: "/threads/:id/abort",
     params: ThreadParamsSchema,
-    body: AbortRequestSchema,
+    body: RequestOnlySchema,
     response: AckResponseSchema,
   },
   retry: {
     method: "POST",
     path: "/threads/:id/retry",
     params: ThreadParamsSchema,
-    body: RetryRequestSchema,
+    body: RequestOnlySchema,
     response: AckResponseSchema,
   },
   decideOutsideRead: {
@@ -136,21 +131,21 @@ export const threadActionRoutes = {
     method: "POST",
     path: "/threads/:id/gate-rerun",
     params: ThreadParamsSchema,
-    body: RerunGateRequestSchema,
+    body: RequestOnlySchema,
     response: GateViewSchema,
   },
   resolveIntegration: {
     method: "POST",
     path: "/threads/:id/resolve-integration",
     params: ThreadParamsSchema,
-    body: ResolveIntegrationRequestSchema,
+    body: RequestOnlySchema,
     response: ResolveIntegrationResponseSchema,
   },
   agentResolveIntegration: {
     method: "POST",
     path: "/threads/:id/agent-resolve-integration",
     params: ThreadParamsSchema,
-    body: AgentResolveIntegrationRequestSchema,
+    body: RequestOnlySchema,
     response: AgentResolveIntegrationResponseSchema,
   },
   // ---- deferred: designed and schematized, not built yet ----

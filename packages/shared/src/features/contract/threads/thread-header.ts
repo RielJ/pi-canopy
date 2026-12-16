@@ -1,8 +1,7 @@
 import { z } from "zod";
-import { GateViewSchema } from "../../gate/gate";
-import { TagSchema } from "../../threads/tags";
 import { TreeHarnessSchema } from "../harness";
-import { ThreadIdSchema, TreeIdSchema } from "../keys";
+import { TagSchema, ThreadIdSchema, TreeIdSchema } from "../keys";
+import { GateViewSchema } from "./gate";
 import { GrowViewSchema } from "../grow/grow";
 import {
   ArchivedAncestorSchema,

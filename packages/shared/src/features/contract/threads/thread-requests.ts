@@ -1,0 +1,164 @@
+import { z } from "zod";
+import {
+  KeySchema,
+  ProjectIdSchema,
+  TagInputSchema,
+  TagListInputSchema,
+  ThreadIdSchema,
+} from "../keys";
+import { RequestIdSchema } from "../route";
+import { BuildExecutionSchema, ThreadModeSchema } from "./thread-fields";
+
+/** Bodies and queries of the thread routes (`thread-routes.ts`, `thread-action-routes.ts`). */
+
+export const TextSchema = z.string().trim().min(1);
+export const TitleSchema = z.string().trim().min(1).max(200);
+/** Free text the agent reads (extra instructions, a split hint); bounded so it cannot flood the context. */
+export const InstructionsSchema = z.string().trim().min(1).max(8000);
+
+/** `GET /chats`. Query strings arrive as text. */
+export const ListChatsQuerySchema = z.object({
+  rootId: z.string().min(1).optional(),
+  /** Only threads of this project. */
+  projectId: ProjectIdSchema.optional(),
+  /** Include archived threads. Default false. */
+  archived: z.stringbool().optional(),
+});
+export type ListChatsQuery = z.infer<typeof ListChatsQuerySchema>;
+
+export const ModelRefSchema = z.object({ provider: z.string(), id: z.string() });
+export type ModelRef = z.infer<typeof ModelRefSchema>;
+
+export const ThinkingLevelSchema = z.enum([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
+export type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>;
+
+/** How a finished turn asks for the user: a question card, or plain text. */
+export const NeedsYouModeSchema = z.enum(["ask_user", "text"]);
+export type NeedsYouMode = z.infer<typeof NeedsYouModeSchema>;
+
+/** A change to a thread's run settings. `null` clears the thread's own value, so it inherits. */
+export const RunSettingsPatchSchema = z.object({
+  model: ModelRefSchema.nullable().optional(),
+  thinkingLevel: ThinkingLevelSchema.nullable().optional(),
+  needsYouMode: NeedsYouModeSchema.nullable().optional(),
+  buildExecution: BuildExecutionSchema.nullable().optional(),
+  /** Start the completion turn when a build run succeeds. Branches only. */
+  autoComplete: z.boolean().nullable().optional(),
+  /** Added to the agent's system context. */
+  extraInstructions: InstructionsSchema.nullable().optional(),
+});
+export type RunSettingsPatch = z.infer<typeof RunSettingsPatchSchema>;
+
+export const PatchThreadRequestSchema = z
+  .object({
+    requestId: RequestIdSchema,
+    title: TitleSchema.optional(),
+    mode: ThreadModeSchema.optional(),
+    dependsOn: z.array(ThreadIdSchema).optional(),
+    /** Archiving also stops the thread from starting on its own. */
+    archived: z.boolean().optional(),
+    settings: RunSettingsPatchSchema.optional(),
+    /** Replaces the thread's tags. A tag that becomes a user tag leaves `suggestedTags`. */
+    tags: TagListInputSchema.optional(),
+  })
+  .refine(
+    (b) =>
+      b.title !== undefined ||
+      b.mode !== undefined ||
+      b.dependsOn !== undefined ||
+      b.archived !== undefined ||
+      b.settings !== undefined ||
+      b.tags !== undefined,
+    { message: "PATCH needs at least one field to change" },
+  );
+export type PatchThreadRequest = z.infer<typeof PatchThreadRequestSchema>;
+
+/** Accept or dismiss one suggested tag. */
+export const TagRequestSchema = z.object({ requestId: RequestIdSchema, tag: TagInputSchema });
+export type TagRequest = z.infer<typeof TagRequestSchema>;
+
+/** `confirm` must equal the thread's title. */
+export const DeleteThreadRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  confirm: z.string(),
+});
+export type DeleteThreadRequest = z.infer<typeof DeleteThreadRequestSchema>;
+
+/** Fork at the transcript row `anchorKey`. Absent: at the latest row. */
+export const ForkRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  anchorKey: KeySchema.optional(),
+  title: TitleSchema,
+  execution: BuildExecutionSchema.optional(),
+  mode: ThreadModeSchema.optional(),
+});
+export type ForkRequest = z.infer<typeof ForkRequestSchema>;
+
+/** Split with AI at the transcript row `anchorKey`. Absent: at the latest row. */
+export const SplitRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  hint: InstructionsSchema.optional(),
+  anchorKey: KeySchema.optional(),
+  execution: BuildExecutionSchema.optional(),
+  mode: ThreadModeSchema.optional(),
+});
+export type SplitRequest = z.infer<typeof SplitRequestSchema>;
+
+export const SideQuestRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  title: TitleSchema,
+  instruction: TextSchema.optional(),
+  mode: ThreadModeSchema.optional(),
+});
+export type SideQuestRequest = z.infer<typeof SideQuestRequestSchema>;
+
+export const AddBranchRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  title: TitleSchema,
+  brief: TextSchema,
+  mode: ThreadModeSchema,
+  /** Threads the branch waits on: live threads in the same tree, not the branch's descendants. */
+  dependsOn: z.array(ThreadIdSchema).optional(),
+  /** Without it the branch inherits its parent's setting. */
+  execution: BuildExecutionSchema.optional(),
+});
+export type AddBranchRequest = z.infer<typeof AddBranchRequestSchema>;
+
+export const CompleteRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  summary: TextSchema.optional(),
+});
+export type CompleteRequest = z.infer<typeof CompleteRequestSchema>;
+
+export const DropRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  reason: TextSchema.optional(),
+});
+export type DropRequest = z.infer<typeof DropRequestSchema>;
+
+export const PullSummaryRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  fromThreadId: ThreadIdSchema,
+});
+export type PullSummaryRequest = z.infer<typeof PullSummaryRequestSchema>;
+
+export const CompactRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  instructions: TextSchema.optional(),
+});
+export type CompactRequest = z.infer<typeof CompactRequestSchema>;
+
+/** `POST /fork-groups/:groupId/…` */
+export const ForkGroupParamsSchema = z.object({ groupId: z.string().min(1) });
+export type ForkGroupParams = z.infer<typeof ForkGroupParamsSchema>;
+
+export const CreatedThreadResponseSchema = z.object({ threadId: ThreadIdSchema });
+export type CreatedThreadResponse = z.infer<typeof CreatedThreadResponseSchema>;

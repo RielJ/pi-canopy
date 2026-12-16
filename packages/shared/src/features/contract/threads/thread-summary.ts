@@ -1,14 +1,12 @@
 import { z } from "zod";
-import { ShortIdSchema } from "../../threads/short-id";
-import { TagSchema } from "../../threads/tags";
+import { ShortIdSchema, TagSchema, ThreadIdSchema, TreeIdSchema, TsSchema } from "../keys";
 import {
+  CloseOutcomeSchema,
   ThreadKindSchema,
   ThreadLifecycleSchema,
   ThreadModeSchema,
-} from "../../threads/thread-fields";
-import { ThreadStatusSchema } from "../../threads/thread-status";
-import { CloseOutcomeSchema } from "../../threads/thread-doc";
-import { ThreadIdSchema, TreeIdSchema, TsSchema } from "../keys";
+  ThreadStatusSchema,
+} from "./thread-fields";
 
 /** One thread anywhere in a list. The base of `ChatRow`, `TreeNode` and `ThreadHeader`. */
 export const ThreadSummarySchema = z.object({

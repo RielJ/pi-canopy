@@ -1,23 +1,22 @@
 import { z } from "zod";
-// CP3b-2: move schema into the contract
 import {
-  AcceptTagRequestSchema,
   AckResponseSchema,
-  DeleteThreadRequestSchema,
-  DismissTagRequestSchema,
-  ListThreadsQuerySchema,
-  PatchThreadRequestSchema,
-  StartThreadRequestSchema,
+  type ContractRoute,
+  RequestOnlySchema,
   ThreadParamsSchema,
-} from "../../api/endpoints";
-import type { ContractRoute } from "../route";
+} from "../route";
 import { KeySchema } from "../keys";
 import { TranscriptRowSchema } from "../transcript/transcript-rows";
 import { ChatRowSchema } from "./chat-list";
 import { ThreadHeaderSchema } from "./thread-header";
+import {
+  DeleteThreadRequestSchema,
+  ListChatsQuerySchema,
+  PatchThreadRequestSchema,
+  TagRequestSchema,
+} from "./thread-requests";
 
-/** `GET /chats` (replaces `GET /threads` and `GET /tracker`). Query strings arrive as text. */
-export const ListChatsQuerySchema = ListThreadsQuerySchema;
+/** `GET /chats` (replaces `GET /threads` and `GET /tracker`). */
 export const ListChatsResponseSchema = z.object({ chats: z.array(ChatRowSchema) });
 export type ListChatsResponse = z.infer<typeof ListChatsResponseSchema>;
 
@@ -78,21 +77,21 @@ export const threadRoutes = {
     method: "POST",
     path: "/threads/:id/tags/accept",
     params: ThreadParamsSchema,
-    body: AcceptTagRequestSchema,
+    body: TagRequestSchema,
     response: ThreadResponseSchema,
   },
   dismissTag: {
     method: "POST",
     path: "/threads/:id/tags/dismiss",
     params: ThreadParamsSchema,
-    body: DismissTagRequestSchema,
+    body: TagRequestSchema,
     response: ThreadResponseSchema,
   },
   startThread: {
     method: "POST",
     path: "/threads/:id/start",
     params: ThreadParamsSchema,
-    body: StartThreadRequestSchema,
+    body: RequestOnlySchema,
     response: AckResponseSchema,
   },
   deleteThread: {
