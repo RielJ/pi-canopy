@@ -1,6 +1,6 @@
 import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
-import type { CloseTreeRequest } from "@pi-canopy/shared/api/endpoints";
+import type { CloseTreeRequest } from "@pi-canopy/shared/contract/tree/tree-requests";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { TreeTarget } from "./close-tree";

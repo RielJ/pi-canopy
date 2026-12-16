@@ -1,4 +1,4 @@
-import { ApiErrorSchema, type ApiError } from "@pi-canopy/shared/api/endpoints";
+import { ApiErrorSchema, type ApiError } from "@pi-canopy/shared/contract/errors";
 import type {
   InstallPreview,
   InstallRequest,

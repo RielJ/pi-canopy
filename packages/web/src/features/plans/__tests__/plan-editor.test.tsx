@@ -1,6 +1,6 @@
 import { createMockApi } from "@/mocks/handlers";
 import { pendingPlan, planBranch } from "@/mocks/plans-mock";
-import { UpdatePlanRequestSchema } from "@pi-canopy/shared/api/endpoints";
+import { UpdatePlanRequestSchema } from "@pi-canopy/shared/contract/plans/plan-view";
 import type { PendingPlanView } from "@pi-canopy/shared/api/views";
 import type { PlanBranchInput } from "@pi-canopy/shared/threads/plan";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

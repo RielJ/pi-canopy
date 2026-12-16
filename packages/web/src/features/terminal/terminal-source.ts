@@ -2,7 +2,7 @@ import type { ChatSource } from "@/features/chat/chat-source";
 import { contractRequest } from "@/lib/api/client";
 import type { TerminalSendMode } from "@pi-canopy/shared/contract/terminal/terminal-requests";
 import type { TerminalTabId } from "@pi-canopy/shared/contract/terminal/terminal-tab";
-import { terminalThreadId } from "@pi-canopy/shared/terminal/terminal-api";
+import { terminalThreadId } from "@pi-canopy/shared/contract/terminal/terminal-tab";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { terminalTabsKey } from "./queries";

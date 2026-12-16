@@ -28,7 +28,7 @@ import { type SlashCommands, useSkillPicker } from "./skill-picker";
 import { START_MESSAGE, StartAnywayDialog } from "./start-anyway-dialog";
 import { WhenBusyToggle } from "./when-busy-toggle";
 import { composerPlaceholder } from "../header/thread-header";
-import type { WhenBusy } from "@pi-canopy/shared/api/endpoints";
+import type { WhenBusy } from "@pi-canopy/shared/contract/threads/message-requests";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 
 type Draft = {

@@ -7,6 +7,14 @@ import { ModelRefSchema } from "../threads/thread-requests";
 export const TerminalTabIdSchema = z.string().min(1);
 export type TerminalTabId = z.infer<typeof TerminalTabIdSchema>;
 
+/**
+ * A tab's transcript streams on the sync `thread` topic under this id, so the chat page reads a
+ * Terminal tab the way it reads a tree thread.
+ */
+export function terminalThreadId(tabId: TerminalTabId): string {
+  return `terminal:${tabId}`;
+}
+
 export const TerminalSessionStatusSchema = z.enum([
   "opening",
   "idle",

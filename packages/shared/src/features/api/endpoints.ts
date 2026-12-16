@@ -5,6 +5,7 @@ import { NewTreeEngineSchema } from "../engine/tree-engine";
 import { ArchivedRootsResponseSchema } from "../archive/archive-api";
 import { CloseOutcomeSchema, MAX_CLOSE_REASON_LENGTH } from "../threads/thread-doc";
 import { ImageAttachmentSchema, MAX_IMAGES_PER_MESSAGE } from "./image-attachment";
+import { OutsideReadDecisionSchema } from "../contract/threads/outside-read";
 import { RequestIdSchema } from "./request-id";
 import {
   BackgroundMemberFileResponseSchema,
@@ -1013,22 +1014,14 @@ export type AbortRequest = z.infer<typeof AbortRequestSchema>;
 export const RetryRequestSchema = z.object({ requestId: RequestIdSchema });
 export type RetryRequest = z.infer<typeof RetryRequestSchema>;
 
-/** `details.kind` of a discuss tool result that asks the user to allow reading a folder. */
-export const OUTSIDE_READ_REQUEST_KIND = "outside-read-request";
-
-/**
- * `details` of that tool result (`read`, `ls`, `grep`, `run`): the path the model asked for, as
- * written, and the real folder a grant would cover.
- */
-export const OutsideReadRequestDetailsSchema = z.object({
-  kind: z.literal(OUTSIDE_READ_REQUEST_KIND),
-  path: z.string(),
-  dir: z.string().startsWith("/"),
-});
-export type OutsideReadRequestDetails = z.infer<typeof OutsideReadRequestDetailsSchema>;
-
-export const OutsideReadDecisionSchema = z.enum(["allow", "deny"]);
-export type OutsideReadDecision = z.infer<typeof OutsideReadDecisionSchema>;
+// Moved to the contract; CP3b-3c deletes this file and repoints the server.
+export {
+  OUTSIDE_READ_REQUEST_KIND,
+  OutsideReadDecisionSchema,
+  OutsideReadRequestDetailsSchema,
+  type OutsideReadDecision,
+  type OutsideReadRequestDetails,
+} from "../contract/threads/outside-read";
 
 /**
  * POST /threads/:id/outside-reads: answer an outside-read request card. `allow` adds `dir` to the

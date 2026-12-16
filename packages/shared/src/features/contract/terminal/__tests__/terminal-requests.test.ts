@@ -3,8 +3,13 @@ import {
   BackgroundRunBadgeSchema,
   BackgroundRunSchema,
 } from "../../background-runs/background-runs";
-import { TerminalCommandSchema, TerminalSendRequestSchema } from "../terminal-requests";
-import { TerminalTabIdSchema } from "../terminal-tab";
+import {
+  TERMINAL_BUILTIN_COMMANDS,
+  TerminalCommandSchema,
+  TerminalControlSchema,
+  TerminalSendRequestSchema,
+} from "../terminal-requests";
+import { TerminalTabIdSchema, terminalThreadId } from "../terminal-tab";
 
 describe("terminal contract", () => {
   it("accepts any non-empty tab id", () => {
@@ -15,6 +20,19 @@ describe("terminal contract", () => {
   it("names a harness command source `harness`, not `extension`", () => {
     expect(TerminalCommandSchema.safeParse({ source: "harness", name: "x" }).success).toBe(true);
     expect(TerminalCommandSchema.safeParse({ source: "extension", name: "x" }).success).toBe(false);
+  });
+
+  it("names a tab's sync thread `terminal:<tabId>`", () => {
+    expect(terminalThreadId("tab-1")).toBe("terminal:tab-1");
+  });
+
+  it("has one built-in row per control, each a valid command", () => {
+    expect(TERMINAL_BUILTIN_COMMANDS.map((row) => row.control)).toEqual(
+      TerminalControlSchema.options,
+    );
+    for (const row of TERMINAL_BUILTIN_COMMANDS) {
+      expect(TerminalCommandSchema.safeParse(row).success).toBe(true);
+    }
   });
 
   it("rejects an empty send", () => {

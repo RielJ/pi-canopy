@@ -6,8 +6,9 @@ import { ModelPicker, type ModelPick } from "@/features/run-settings/model-chip"
 import { useImageDraft } from "@/features/improve/image-draft";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
-import type { NewThreadSettings } from "@pi-canopy/shared/api/endpoints";
-import type { ImageAttachment } from "@pi-canopy/shared/api/image-attachment";
+import type { NewThreadSettings } from "@pi-canopy/shared/contract/threads/thread-requests";
+import type { ImageAttachment } from "@pi-canopy/shared/contract/threads/image-attachment";
+import { ThinkingLevelSchema } from "@pi-canopy/shared/threads/run-settings";
 import { ArrowUpIcon, ImagePlusIcon, XIcon } from "lucide-react";
 import { useId, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useDropzone } from "react-dropzone";
@@ -187,7 +188,7 @@ export function NewThreadComposer({
               </Button>
               <ModelPicker
                 model={settings.model ?? null}
-                thinkingLevel={settings.thinkingLevel ?? null}
+                thinkingLevel={ThinkingLevelSchema.safeParse(settings.thinkingLevel).data ?? null}
                 onPick={(pick) => setSettings((current) => withPick(current, pick))}
                 note={MODEL_NOTE}
               />

@@ -1,4 +1,4 @@
-import type { SendMessageRequest } from "@pi-canopy/shared/api/endpoints";
+import type { SendMessageRequest } from "@pi-canopy/shared/contract/threads/message-requests";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 
 /** What a run replays of a send. */

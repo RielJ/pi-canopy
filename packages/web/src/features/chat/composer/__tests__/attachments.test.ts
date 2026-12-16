@@ -1,4 +1,7 @@
-import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE } from "@pi-canopy/shared/api/image-attachment";
+import {
+  MAX_IMAGE_BYTES,
+  MAX_IMAGES_PER_MESSAGE,
+} from "@pi-canopy/shared/contract/threads/image-attachment";
 import { describe, expect, it } from "vitest";
 import { checkFiles, readFiles } from "../attachments";
 

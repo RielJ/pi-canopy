@@ -3,7 +3,7 @@ import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
 import { mockTerminalTab } from "@/mocks/terminal-mock";
 import { textPart } from "@/mocks/row-builder";
 import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
-import { terminalThreadId } from "@pi-canopy/shared/terminal/terminal-api";
+import { terminalThreadId } from "@pi-canopy/shared/contract/terminal/terminal-tab";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";

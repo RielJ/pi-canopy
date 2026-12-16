@@ -5,15 +5,13 @@ import type {
   TerminalCommand,
   TerminalSendRequest,
 } from "@pi-canopy/shared/contract/terminal/terminal-requests";
-import type {
-  TerminalHistoryEntry,
-  TerminalTab,
-} from "@pi-canopy/shared/contract/terminal/terminal-tab";
-import type { ModelRef } from "@pi-canopy/shared/contract/threads/thread-requests";
 import {
-  TERMINAL_BUILTIN_COMMANDS,
   terminalThreadId,
-} from "@pi-canopy/shared/terminal/terminal-api";
+  type TerminalHistoryEntry,
+  type TerminalTab,
+} from "@pi-canopy/shared/contract/terminal/terminal-tab";
+import { TERMINAL_BUILTIN_COMMANDS } from "@pi-canopy/shared/contract/terminal/terminal-requests";
+import type { ModelRef } from "@pi-canopy/shared/contract/threads/thread-requests";
 import { mockContractRoute, mockError } from "./mock-route";
 import { threadView, type ThreadView } from "./thread-fixtures";
 

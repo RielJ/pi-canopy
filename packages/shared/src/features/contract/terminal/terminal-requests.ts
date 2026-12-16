@@ -68,6 +68,15 @@ export const TerminalCommandSchema = z.discriminatedUnion("source", [
 ]);
 export type TerminalCommand = z.infer<typeof TerminalCommandSchema>;
 
+/** The `/` rows for the TUI built-ins, each named after the control it opens. */
+export const TERMINAL_BUILTIN_COMMANDS = [
+  { source: "builtin", name: "model", control: "model", description: "Pick the model" },
+  { source: "builtin", name: "new", control: "new", description: "Open a new tab" },
+  { source: "builtin", name: "compact", control: "compact", description: "Compact the context" },
+  { source: "builtin", name: "resume", control: "resume", description: "Resume a past session" },
+  { source: "builtin", name: "fork", control: "fork", description: "Fork from a message" },
+] as const satisfies readonly TerminalCommand[];
+
 export const TerminalCommandsResponseSchema = z.object({
   commands: z.array(TerminalCommandSchema),
 });

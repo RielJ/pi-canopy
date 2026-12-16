@@ -19,7 +19,7 @@ import {
 import { StartTaskForm } from "@/features/tracker/compose/start-task-dialog";
 import { TaskPicker } from "@/features/tracker/compose/task-picker";
 import { errorMessage } from "@/lib/api/errors";
-import type { RootTaskRequest } from "@pi-canopy/shared/api/endpoints";
+import type { RootTaskRequest } from "@pi-canopy/shared/contract/tree/tree-requests";
 import type { CreateTreeResponse } from "@pi-canopy/shared/contract/tree/tree-routes";
 import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { ArrowLeftIcon, SparklesIcon } from "lucide-react";

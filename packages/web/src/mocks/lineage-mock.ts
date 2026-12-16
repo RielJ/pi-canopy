@@ -1,4 +1,4 @@
-import { type PullSummaryRequest } from "@pi-canopy/shared/api/endpoints";
+import { type PullSummaryRequest } from "@pi-canopy/shared/contract/threads/thread-requests";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
 import { formatDependsOnError, validateDependsOn } from "@pi-canopy/shared/threads/dependencies";

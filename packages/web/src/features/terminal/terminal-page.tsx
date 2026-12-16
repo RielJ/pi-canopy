@@ -18,7 +18,7 @@ import type {
   TerminalSessionHolder,
   TerminalTab,
 } from "@pi-canopy/shared/contract/terminal/terminal-tab";
-import { terminalThreadId } from "@pi-canopy/shared/terminal/terminal-api";
+import { terminalThreadId } from "@pi-canopy/shared/contract/terminal/terminal-tab";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { FolderIcon, GitForkIcon, LockIcon } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";

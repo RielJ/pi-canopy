@@ -1,4 +1,4 @@
-import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/api/endpoints";
+import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/contract/threads/outside-read";
 import type { JsonObject } from "@pi-canopy/shared/contract/json";
 import { assistantRow, toolCall, userRow as userRowOf } from "@/mocks/row-builder";
 import { describe, expect, it } from "vitest";

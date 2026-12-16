@@ -1,4 +1,4 @@
-import type { AnswerAskRequest } from "@pi-canopy/shared/api/endpoints";
+import type { AnswerAskRequest } from "@pi-canopy/shared/contract/threads/message-requests";
 import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
 import { mockContractRoute, mockError } from "./mock-route";

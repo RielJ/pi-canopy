@@ -1,4 +1,4 @@
-import type { CloseTreeResponse } from "@pi-canopy/shared/api/endpoints";
+import type { CloseTreeResponse } from "@pi-canopy/shared/contract/tree/tree-requests";
 import type { ThreadFacts } from "@/features/chat/header/thread-facts";
 import type { ClosedTreeView } from "@pi-canopy/shared/api/views";
 import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";

@@ -1,4 +1,7 @@
-import type { PatchThreadRequest, RunSettingsPatch } from "@pi-canopy/shared/api/endpoints";
+import type {
+  PatchThreadRequest,
+  RunSettingsPatch,
+} from "@pi-canopy/shared/contract/threads/thread-requests";
 import type { ThreadFacts } from "@/features/chat/header/thread-facts";
 import type { ModelOption as ListedModel } from "@pi-canopy/shared/contract/settings/models";
 import type {

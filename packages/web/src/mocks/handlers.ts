@@ -1,8 +1,6 @@
 import type { CreateRootRequest } from "@pi-canopy/shared/contract/tree/tree-requests";
-import {
-  type ListBranchesResponse,
-  type SendMessageRequest,
-} from "@pi-canopy/shared/api/endpoints";
+import type { ListBranchesResponse } from "@pi-canopy/shared/contract/projects/project-requests";
+import type { SendMessageRequest } from "@pi-canopy/shared/contract/threads/message-requests";
 import type { ModelsView } from "@pi-canopy/shared/contract/settings/models";
 import type { PatchThreadRequest } from "@pi-canopy/shared/contract/threads/thread-requests";
 import type { ChatListItem, NextRow, PlanView, RootSummary } from "@pi-canopy/shared/api/views";
