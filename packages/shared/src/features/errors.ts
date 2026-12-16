@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CapabilitySchema } from "./harness";
 import { INSTALL_OUTPUT_TAIL_MAX } from "./installs/install";
 import { LiveThreadRefSchema } from "./projects/project";
 
@@ -41,6 +42,10 @@ export const ApiErrorCodeSchema = z.enum([
   "update_unavailable",
   /** 409: the thread belongs to an archived tree, which takes no more changes. */
   "read_only",
+  /** 501: a deferred route, designed and schematized but not built yet. */
+  "not_built",
+  /** 409: the tree's harness lacks the capability; see `details.capability`. */
+  "unsupported",
   "internal",
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCodeSchema>;
@@ -56,8 +61,13 @@ export const ApiErrorSchema = z.object({
     liveThreads: z.array(LiveThreadRefSchema).optional(),
     /** `install_failed` only: the last lines of install output. */
     outputTail: z.array(z.string()).max(INSTALL_OUTPUT_TAIL_MAX).optional(),
-    /** Structured facts behind the message; `files`: repo-relative paths still unmerged. */
-    details: z.object({ files: z.array(z.string()).optional() }).optional(),
+    /**
+     * Structured facts behind the message; `files`: repo-relative paths still unmerged;
+     * `capability`: the one an `unsupported` error names.
+     */
+    details: z
+      .object({ files: z.array(z.string()).optional(), capability: CapabilitySchema.optional() })
+      .optional(),
   }),
 });
 export type ApiError = z.infer<typeof ApiErrorSchema>;
