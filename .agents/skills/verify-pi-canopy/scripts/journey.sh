@@ -24,6 +24,8 @@
 #                (journeys/decisions.sh)
 #   bg-run       a background run on a pi chat: the run card and status line, the graph badge,
 #                the peek (transcript, prompt), Compare, the settled card, phone (journeys/bg-run.sh)
+#   pi-tree      a whole pi tree: children on the graph, a guard approval on a child, a Discuss
+#                child moving into its worktree, the HEAD's report, a fork (journeys/pi-tree.sh)
 #
 # Every journey works in one project: the scratch repo, added on first run through Add project.
 # A RUN_DIR whose instance already has other projects but not the scratch repo fails add-project.
@@ -45,7 +47,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
@@ -53,6 +55,8 @@ source "$HERE/journeys/terminal.sh"
 source "$HERE/journeys/decisions.sh"
 # shellcheck source=journeys/bg-run.sh
 source "$HERE/journeys/bg-run.sh"
+# shellcheck source=journeys/pi-tree.sh
+source "$HERE/journeys/pi-tree.sh"
 
 usage() {
   echo "usage: journey.sh --list | journey.sh [RUN_DIR] [JOURNEY...]   (journeys: $JOURNEYS)" >&2
@@ -222,6 +226,8 @@ JSLIB='
 const all = (s, r = document) => [...r.querySelectorAll(s)];
 const txt = (e) => (e?.innerText ?? "").trim();
 const conversation = () => txt(document.querySelector("section[aria-label=Conversation]"));
+// The conversation on one line: every whitespace run (newlines, nbsp) is one space.
+const flat = () => conversation().replace(/\s+/g, " ");
 const replies = () => (conversation().match(/shows it arriving\./g) ?? []).length;
 const dialog = (title) => all("[role=dialog]").find((d) => txt(d).includes(title));
 const branchLink = (title) => all("section[data-fork-group] a").find((a) => txt(a) === title);

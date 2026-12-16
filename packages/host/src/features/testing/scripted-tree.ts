@@ -5,8 +5,8 @@
  * numbers a script cannot know).
  *
  * - The HEAD proposes a build child and a discuss child that waits for it.
- * - The build child writes `a.txt`, then writes outside its worktree: the guard asks, the card
- *   outlives the hold, and the node parks. After the late answer it reports.
+ * - The build child writes `a.txt`, then writes outside its worktree: the guard asks. Answered
+ *   live, the same turn reports; answered after the node parked, the resume prompt reports.
  * - The discuss child calls `start_editing`, ends its turn, and once moved writes `b.txt` and
  *   reports. Landing commits what each child left.
  * - The last report makes the HEAD report to the user and message the neighbour tree's HEAD.
@@ -49,7 +49,8 @@ const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
   [BUILD_BRIEF]: [
     tools("call_write_a", "write", { path: "a.txt", content: "a\n" }),
     tools("call_outside", "write", { path: OUTSIDE_FILE, content: "x\n" }),
-    say("Waiting on the card."),
+    tools("call_report_a", "report", { text: "Wrote `a.txt`." }),
+    say("Done."),
   ],
   [DISCUSS_BRIEF]: [tools("call_start_editing", "start_editing", {}), say("Moving.")],
   // The test kills the host while this answer is pending.
