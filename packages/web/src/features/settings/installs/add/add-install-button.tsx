@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { ResponsivePanel, usePanelState } from "@/components/ui/responsive-panel";
-import type { InstallKind, InstallTarget } from "@pi-canopy/shared/installs/install";
+import type { InstallKind, InstallTarget } from "@pi-canopy/shared/contract/installs/install";
 import { PlusIcon } from "lucide-react";
 import { AddInstallFlow } from "./add-install-flow";
 

@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import type {
   ApplyUpdateRequest,
   AvailableUpdate,
@@ -7,7 +7,7 @@ import type {
   InstallRef,
   InstallTarget,
   UninstallRequest,
-} from "@pi-canopy/shared/installs/install";
+} from "@pi-canopy/shared/contract/installs/install";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { noteToolsNeedRestart } from "../restart/restart-store";
 import { refKey } from "./install-ref";
@@ -38,7 +38,7 @@ export function useUninstall() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ requestId, ...body }: WithRequestId<UninstallRequest>) =>
-      apiRequest("uninstall", { body, requestId }),
+      contractRequest("uninstall", { body, requestId }),
     onSuccess: async ({ toolsNeedRestart }) => {
       noteToolsNeedRestart(toolsNeedRestart);
       await invalidateInstalledLists(queryClient);
@@ -62,7 +62,7 @@ export function useCheckUpdates(kind: InstallKind) {
       const results = await Promise.all(
         targets.map(async (target) => ({
           target,
-          response: await apiRequest("checkInstallUpdates", {
+          response: await contractRequest("checkInstallUpdates", {
             body: { kind, target },
           }),
         })),
@@ -85,7 +85,8 @@ export function useCheckUpdates(kind: InstallKind) {
 export function useUpdatePreview(ref: InstallRef, target: InstallTarget) {
   return useQuery({
     queryKey: ["installUpdatePreview", refKey(ref, target)],
-    queryFn: ({ signal }) => apiRequest("previewInstallUpdate", { body: { ref, target }, signal }),
+    queryFn: ({ signal }) =>
+      contractRequest("previewInstallUpdate", { body: { ref, target }, signal }),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
     retry: false,
@@ -97,7 +98,7 @@ export function useApplyUpdate() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ requestId, ...body }: WithRequestId<ApplyUpdateRequest>) =>
-      apiRequest("applyInstallUpdate", { body, requestId }),
+      contractRequest("applyInstallUpdate", { body, requestId }),
     onSuccess: async ({ toolsNeedRestart }) => {
       noteToolsNeedRestart(toolsNeedRestart);
       await invalidateInstalledLists(queryClient);

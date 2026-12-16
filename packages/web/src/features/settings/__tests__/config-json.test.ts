@@ -1,13 +1,20 @@
-import { GlobalSettingsSchema, ProjectSettingsSchema } from "@pi-canopy/shared/projects/settings";
+import {
+  GlobalSettingsViewSchema,
+  ProjectSettingsViewSchema,
+} from "@pi-canopy/shared/contract/settings/project-settings";
 import { describe, expect, it } from "vitest";
 import { formatConfig, formatIssuePath, parseConfig } from "../config-json";
 
 describe("parseConfig", () => {
   it("parses valid settings and fills the defaults", () => {
-    const result = parseConfig('{"name":"shop","baseBranch":"main"}', ProjectSettingsSchema);
+    const result = parseConfig(
+      '{"harness":"pi","name":"shop","baseBranch":"main"}',
+      ProjectSettingsViewSchema,
+    );
     expect(result).toEqual({
       ok: true,
       value: {
+        harness: "pi",
         name: "shop",
         baseBranch: "main",
         skills: {},
@@ -20,15 +27,20 @@ describe("parseConfig", () => {
   });
 
   it("rejects text that is not JSON", () => {
-    const result = parseConfig("{name: shop}", ProjectSettingsSchema);
+    const result = parseConfig("{name: shop}", ProjectSettingsViewSchema);
     expect(result.ok).toBe(false);
     expect(!result.ok && result.errors[0]).toMatch(/^Invalid JSON: /);
   });
 
   it("lists schema errors with their field paths", () => {
     const result = parseConfig(
-      JSON.stringify({ buildCap: 0, browseRoots: ["~/code"], skills: { tdd: "yes" } }),
-      GlobalSettingsSchema,
+      JSON.stringify({
+        harness: "pi",
+        buildCap: 0,
+        browseRoots: ["~/code"],
+        skills: { tdd: "yes" },
+      }),
+      GlobalSettingsViewSchema,
     );
     expect(result.ok).toBe(false);
     const errors = result.ok ? [] : result.errors;
@@ -38,7 +50,7 @@ describe("parseConfig", () => {
   });
 
   it("names the root when the value is not an object", () => {
-    const result = parseConfig("[]", ProjectSettingsSchema);
+    const result = parseConfig("[]", ProjectSettingsViewSchema);
     expect(!result.ok && result.errors[0]).toMatch(/^\(root\): /);
   });
 });

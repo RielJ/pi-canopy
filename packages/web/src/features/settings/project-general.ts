@@ -1,5 +1,8 @@
 import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
-import { ProjectSettingsSchema, type ProjectSettings } from "@pi-canopy/shared/projects/settings";
+import {
+  ProjectSettingsViewSchema,
+  type ProjectSettingsView,
+} from "@pi-canopy/shared/contract/settings/project-settings";
 
 /** The select value for "use the global default". Radix Select can't hold an empty string. */
 export const INHERIT = "inherit";
@@ -25,7 +28,7 @@ function modelFromKey(key: string): ModelRef | undefined {
   return { provider: key.slice(0, slash), id: key.slice(slash + 1) };
 }
 
-export function draftFromSettings(settings: ProjectSettings): GeneralDraft {
+export function draftFromSettings(settings: ProjectSettingsView): GeneralDraft {
   return {
     name: settings.name,
     baseBranch: settings.baseBranch,
@@ -36,7 +39,7 @@ export function draftFromSettings(settings: ProjectSettings): GeneralDraft {
 }
 
 export type DraftResult =
-  | { ok: true; settings: ProjectSettings }
+  | { ok: true; settings: ProjectSettingsView }
   /** Messages keyed by draft field. */
   | { ok: false; errors: Partial<Record<keyof GeneralDraft, string>> };
 
@@ -44,7 +47,7 @@ export type DraftResult =
  * `settings` with the General fields replaced by `draft`, checked with the settings schema. Skills,
  * extensions and the wave cap are kept. The build limit has no upper bound.
  */
-export function applyDraft(settings: ProjectSettings, draft: GeneralDraft): DraftResult {
+export function applyDraft(settings: ProjectSettingsView, draft: GeneralDraft): DraftResult {
   const errors: Partial<Record<keyof GeneralDraft, string>> = {};
   const limitText = draft.buildLimit.trim();
   const buildLimit = limitText === "" ? undefined : Number(limitText);
@@ -58,7 +61,7 @@ export function applyDraft(settings: ProjectSettings, draft: GeneralDraft): Draf
     ...(draft.defaultMode === INHERIT ? {} : { defaultMode: draft.defaultMode }),
     ...(buildLimit === undefined ? {} : { buildLimit }),
   };
-  const parsed = ProjectSettingsSchema.safeParse(candidate);
+  const parsed = ProjectSettingsViewSchema.safeParse(candidate);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const field = issue.path[0];

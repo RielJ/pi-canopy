@@ -8,9 +8,9 @@ import type {
   PackageSearchResult,
   SkillPreviewItem,
   SkillSearchResult,
-} from "@pi-canopy/shared/installs/install";
+} from "@pi-canopy/shared/contract/installs/install";
 import { delay, HttpResponse, type AnyHandler } from "msw";
-import { mockError, mockRoute, type MockErrorResponse } from "./mock-route";
+import { mockContractRoute, mockError, type MockErrorResponse } from "./mock-route";
 
 /**
  * The Add dialog's routes (install spec W1–W4): catalog search, preview and install, with worst
@@ -216,6 +216,7 @@ function packagePreview(
   const version = at > 0 ? spec.slice(at + 1) : (hit?.version ?? "1.0.0");
   const postinstall = name === "pi-postinstall-demo";
   return {
+    harness: "pi",
     kind: "package",
     previewId,
     source: `npm:${name}@${version}`,
@@ -269,7 +270,7 @@ function installedItems(preview: InstallPreview, request: InstallRequest): Insta
 export function installsAddHandlers(state: InstallsAddMockState): AnyHandler[] {
   let nextPreview = 1;
   return [
-    mockRoute("searchSkillCatalog", async ({ query }) => {
+    mockContractRoute("searchSkillCatalog", async ({ query }) => {
       await delay(state.latencyMs);
       const q = query.q.toLowerCase();
       if (q === "down") {
@@ -277,7 +278,7 @@ export function installsAddHandlers(state: InstallsAddMockState): AnyHandler[] {
       }
       return { results: SKILL_CATALOG.filter((hit) => hit.id.toLowerCase().includes(q)) };
     }),
-    mockRoute("searchPackageCatalog", async ({ query }) => {
+    mockContractRoute("searchPackageCatalog", async ({ query }) => {
       await delay(state.latencyMs);
       const q = query.q.toLowerCase();
       if (q === "down") {
@@ -291,7 +292,7 @@ export function installsAddHandlers(state: InstallsAddMockState): AnyHandler[] {
       );
       return { results, total: results.length };
     }),
-    mockRoute("previewInstall", async ({ body }) => {
+    mockContractRoute("previewInstall", async ({ body }) => {
       await delay(state.latencyMs);
       const previewId = `preview-${nextPreview++}`;
       const expiresAt = state.now + PREVIEW_TTL_MS;
@@ -314,6 +315,7 @@ export function installsAddHandlers(state: InstallsAddMockState): AnyHandler[] {
         body.kind === "package"
           ? packagePreview(body.source, body.target, previewId, expiresAt)
           : {
+              harness: "pi",
               kind: "skill",
               previewId,
               source: body.source,
@@ -325,7 +327,7 @@ export function installsAddHandlers(state: InstallsAddMockState): AnyHandler[] {
       state.previews.set(previewId, preview);
       return preview;
     }),
-    mockRoute("install", async ({ body }) => {
+    mockContractRoute("install", async ({ body }) => {
       await delay(state.latencyMs);
       state.installs.push(body);
       const preview = state.previews.get(body.previewId);

@@ -1,7 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { errorMessage } from "@/lib/api/errors";
-import type { InstallKind, InstallRef, InstallTarget } from "@pi-canopy/shared/installs/install";
+import type {
+  InstallKind,
+  InstallRef,
+  InstallTarget,
+} from "@pi-canopy/shared/contract/installs/install";
 import type { ReactNode } from "react";
 import { refKey, refLabel } from "./install-ref";
 import { useCheckUpdates } from "./manage-queries";

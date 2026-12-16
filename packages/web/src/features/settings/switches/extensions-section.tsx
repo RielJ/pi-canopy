@@ -2,7 +2,10 @@ import { Badge } from "@/components/ui/badge";
 import { useSectionUpdates } from "@/features/settings/installs/manage/check-updates";
 import { extensionRef, rowTarget } from "@/features/settings/installs/manage/install-ref";
 import { InstalledByBadge, RowActions } from "@/features/settings/installs/manage/row-actions";
-import type { ExtensionLevel, ExtensionView } from "@pi-canopy/shared/extensions/extension-view";
+import type {
+  ExtensionLevel,
+  ExtensionView,
+} from "@pi-canopy/shared/contract/installs/skills-extensions";
 import type { Switches } from "@pi-canopy/shared/projects/settings";
 import { useState, type ComponentProps } from "react";
 import { useProjectExtensions, type SwitchChange } from "../queries";

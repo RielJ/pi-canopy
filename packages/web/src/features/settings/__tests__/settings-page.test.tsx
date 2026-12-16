@@ -155,6 +155,7 @@ describe("SettingsPage", () => {
     fireEvent.change(editor, {
       target: {
         value: JSON.stringify({
+          harness: "pi",
           name: "shop",
           baseBranch: "develop",
           buildLimit: 0,
@@ -173,7 +174,14 @@ describe("SettingsPage", () => {
     const { state } = renderPage();
     const editor = await screen.findByLabelText("Project config JSON");
     fireEvent.change(editor, {
-      target: { value: JSON.stringify({ name: "Shop", baseBranch: "develop", driverWaveCap: 3 }) },
+      target: {
+        value: JSON.stringify({
+          harness: "pi",
+          name: "Shop",
+          baseBranch: "develop",
+          driverWaveCap: 3,
+        }),
+      },
     });
     await userEvent.click(screen.getByRole("button", { name: "Save config" }));
     await waitFor(() =>
@@ -190,7 +198,7 @@ describe("SettingsPage", () => {
     renderPage();
     const editor = await screen.findByLabelText("Project config JSON");
     fireEvent.change(editor, {
-      target: { value: JSON.stringify({ name: "shop", baseBranch: "nope" }) },
+      target: { value: JSON.stringify({ harness: "pi", name: "shop", baseBranch: "nope" }) },
     });
     await userEvent.click(screen.getByRole("button", { name: "Save config" }));
     expect(await screen.findByText("Branch nope does not exist.")).toBeInTheDocument();
@@ -222,7 +230,7 @@ describe("SettingsPage", () => {
   it("validates the global config editor with the global schema", async () => {
     renderPage({ tab: "global" });
     const editor = await screen.findByLabelText("Global config JSON");
-    fireEvent.change(editor, { target: { value: JSON.stringify({ buildCap: 0 }) } });
+    fireEvent.change(editor, { target: { value: JSON.stringify({ harness: "pi", buildCap: 0 }) } });
     await userEvent.click(screen.getByRole("button", { name: "Save config" }));
     expect(await screen.findByRole("alert", { name: "Config errors" })).toHaveTextContent(
       "buildCap:",

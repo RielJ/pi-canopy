@@ -1,4 +1,4 @@
-import type { SkillPick } from "@pi-canopy/shared/installs/install";
+import type { SkillPick } from "@pi-canopy/shared/contract/installs/install";
 
 /** What the user chose in a preview; the install request carries it (FR-14, FR-18). */
 export interface InstallChoices {

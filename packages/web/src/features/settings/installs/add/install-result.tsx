@@ -1,7 +1,7 @@
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import type { InstallResponse } from "@pi-canopy/shared/installs/install";
+import type { InstallResponse } from "@pi-canopy/shared/contract/installs/install";
 import { CircleCheckIcon, CircleXIcon, RotateCwIcon } from "lucide-react";
 
 /** The install request is running; it cannot be cancelled (the server rolls back on failure). */

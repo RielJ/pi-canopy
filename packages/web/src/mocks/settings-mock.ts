@@ -1,18 +1,20 @@
-import type { PiCheckProjectConfig } from "@pi-canopy/shared/api/endpoints";
-import type { ExtensionView } from "@pi-canopy/shared/extensions/extension-view";
+import type {
+  ExtensionView,
+  DuplicateSkill,
+  SkillView,
+} from "@pi-canopy/shared/contract/installs/skills-extensions";
+import {
+  GlobalSettingsViewSchema,
+  ProjectSettingsViewSchema,
+  type GlobalSettingsView,
+  type ProjectChecksView,
+  type ProjectSettingsView,
+} from "@pi-canopy/shared/contract/settings/project-settings";
 import type { FsEntry } from "@pi-canopy/shared/projects/fs-entry";
 import type { LiveThreadRef, Project, ProjectView } from "@pi-canopy/shared/projects/project";
-import {
-  GlobalSettingsSchema,
-  isExtensionEnabled,
-  skillMode,
-  ProjectSettingsSchema,
-  type GlobalSettings,
-  type ProjectSettings,
-} from "@pi-canopy/shared/projects/settings";
-import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/skills/skill-view";
+import { isExtensionEnabled, skillMode } from "@pi-canopy/shared/projects/settings";
 import { type AnyHandler } from "msw";
-import { mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 
 /** One mock folder: whether it holds a git repo, and its current branch when it does. */
 export interface MockFolder {
@@ -27,9 +29,9 @@ export interface MockFolder {
 export interface SettingsMockState {
   /** Every project, removed ones too. `needsYou` is filled in per response by the list. */
   projects: ProjectView[];
-  projectSettings: Map<string, ProjectSettings>;
-  projectCheckConfigs: Map<string, PiCheckProjectConfig>;
-  global: GlobalSettings;
+  projectSettings: Map<string, ProjectSettingsView>;
+  projectCheckConfigs: Map<string, ProjectChecksView>;
+  global: GlobalSettingsView;
   /** Absolute folder paths under the browse roots. Parents are implied by the paths. */
   folders: Map<string, MockFolder>;
   /** Threads that block Remove, per project id (FR-P6). */
@@ -67,10 +69,11 @@ export function createSettingsMockState(now: number = Date.now()): SettingsMockS
       lastUsedAt: now - 3_600_000,
     },
   ];
-  const projectSettings = new Map<string, ProjectSettings>(
+  const projectSettings = new Map<string, ProjectSettingsView>(
     records.map((project) => [
       project.id,
-      ProjectSettingsSchema.parse({
+      ProjectSettingsViewSchema.parse({
+        harness: "pi",
         name: project.name,
         baseBranch: project.baseBranch,
         // The demo's main project can run a preview, so a HEAD shows its Run preview tab.
@@ -104,7 +107,7 @@ export function createSettingsMockState(now: number = Date.now()): SettingsMockS
     projects: records.map((project) => projectView(folders, project)),
     projectSettings,
     projectCheckConfigs: new Map(records.map((project) => [project.id, {}])),
-    global: GlobalSettingsSchema.parse({}),
+    global: GlobalSettingsViewSchema.parse({ harness: "pi" }),
     folders,
     liveThreads,
     ...createSkillsAndExtensions(),
@@ -300,7 +303,7 @@ function findProject(state: SettingsMockState, id: string): ProjectView | undefi
  */
 export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
   return [
-    mockRoute(
+    mockContractRoute(
       "addProject",
       ({ body }) => {
         const path = trimSlash(body.path);
@@ -348,7 +351,11 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
         state.projects.push(project);
         state.projectSettings.set(
           project.id,
-          ProjectSettingsSchema.parse({ name: project.name, baseBranch: project.baseBranch }),
+          ProjectSettingsViewSchema.parse({
+            harness: "pi",
+            name: project.name,
+            baseBranch: project.baseBranch,
+          }),
         );
         state.projectCheckConfigs.set(project.id, {});
         return { project };
@@ -357,7 +364,7 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       { status: 201 },
     ),
 
-    mockRoute("removeProject", ({ params }) => {
+    mockContractRoute("removeProject", ({ params }) => {
       const project = findProject(state, params.id);
       if (project === undefined) return noSuchProject();
       const live = state.liveThreads.get(project.id) ?? [];
@@ -373,7 +380,7 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       return { ok: true };
     }),
 
-    mockRoute("stopAllProject", ({ params }) => {
+    mockContractRoute("stopAllProject", ({ params }) => {
       const project = findProject(state, params.id);
       if (project === undefined) return noSuchProject();
       const live = state.liveThreads.get(project.id) ?? [];
@@ -385,14 +392,14 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       };
     }),
 
-    mockRoute("getProjectSettings", ({ params }) => {
+    mockContractRoute("getProjectSettings", ({ params }) => {
       const project = findProject(state, params.id);
       const settings = project && state.projectSettings.get(project.id);
       if (settings === undefined) return noSuchProject();
       return { settings };
     }),
 
-    mockRoute("putProjectSettings", ({ body, params }) => {
+    mockContractRoute("putProjectSettings", ({ body, params }) => {
       const project = findProject(state, params.id);
       if (project === undefined) return noSuchProject();
       const { settings } = body;
@@ -410,19 +417,19 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       return { settings };
     }),
 
-    mockRoute("getProjectCheckConfig", ({ params }) => {
+    mockContractRoute("getProjectChecks", ({ params }) => {
       const config = state.projectCheckConfigs.get(params.id);
       if (config === undefined) return noSuchProject();
       return { available: true, config, errors: [] };
     }),
 
-    mockRoute("putProjectCheckConfig", ({ body, params }) => {
+    mockContractRoute("putProjectChecks", ({ body, params }) => {
       if (!state.projectCheckConfigs.has(params.id)) return noSuchProject();
       state.projectCheckConfigs.set(params.id, body.config);
       return { available: true, config: body.config, errors: [] };
     }),
 
-    mockRoute("listSkills", ({ params }) => {
+    mockContractRoute("listSkills", ({ params }) => {
       const project = findProject(state, params.id);
       if (project === undefined) return noSuchProject();
       const settings = state.projectSettings.get(project.id);
@@ -433,7 +440,7 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       return { skills, duplicates: state.duplicates };
     }),
 
-    mockRoute("readSkillFile", ({ params }) => {
+    mockContractRoute("readSkillFile", ({ params }) => {
       if (findProject(state, params.id) === undefined) return noSuchProject();
       const skill = state.skills.find(
         (s) => s.scope === params.scope && s.name === params.name && !s.missing,
@@ -444,7 +451,7 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       return { text: mockSkillMd(skill) };
     }),
 
-    mockRoute("listExtensions", ({ params }) => {
+    mockContractRoute("listExtensions", ({ params }) => {
       const project = findProject(state, params.id);
       if (project === undefined) return noSuchProject();
       const settings = state.projectSettings.get(project.id);
@@ -459,14 +466,14 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       return { extensions };
     }),
 
-    mockRoute("getGlobalSettings", () => ({ settings: state.global })),
+    mockContractRoute("getGlobalSettings", () => ({ settings: state.global })),
 
-    mockRoute("putGlobalSettings", ({ body }) => {
+    mockContractRoute("putGlobalSettings", ({ body }) => {
       state.global = body.settings;
       return { settings: state.global };
     }),
 
-    mockRoute("browseFs", ({ query }) => {
+    mockContractRoute("browseFs", ({ query }) => {
       if (query.path === undefined) {
         return {
           path: null,
@@ -487,7 +494,7 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       };
     }),
 
-    mockRoute("gitInit", ({ body }) => {
+    mockContractRoute("gitInit", ({ body }) => {
       const path = trimSlash(body.path);
       if (!underRoots(state, path)) return outsideRoots(path);
       if (state.folders.get(path)?.isGit === true) {

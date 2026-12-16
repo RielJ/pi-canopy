@@ -1,5 +1,6 @@
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
-import { effectiveDefaultModel, ProjectSettingsSchema } from "@pi-canopy/shared/projects/settings";
+import { ProjectSettingsViewSchema } from "@pi-canopy/shared/contract/settings/project-settings";
+import { effectiveDefaultModel } from "@pi-canopy/shared/projects/settings";
 import { StatusViewSchema, type StatusView } from "@pi-canopy/shared/projects/status-view";
 import { type AnyHandler } from "msw";
 import { mockError, mockRoute } from "./mock-route";
@@ -80,7 +81,8 @@ function settingsFor(projects: ProjectView[]): SettingsMockState {
     projectSettings: new Map(
       projects.map((project) => [
         project.id,
-        ProjectSettingsSchema.parse({
+        ProjectSettingsViewSchema.parse({
+          harness: "pi",
           name: project.name,
           baseBranch: project.baseBranch,
           previews: base.projectSettings.get(project.id)?.previews ?? [],

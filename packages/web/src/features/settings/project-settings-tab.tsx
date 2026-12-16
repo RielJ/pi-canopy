@@ -1,8 +1,8 @@
 import {
   DEFAULT_BUILD_CAP,
-  ProjectSettingsSchema,
-  type ProjectSettings,
-} from "@pi-canopy/shared/projects/settings";
+  ProjectSettingsViewSchema,
+  type ProjectSettingsView,
+} from "@pi-canopy/shared/contract/settings/project-settings";
 import { useState, type ReactNode } from "react";
 import { AllowedCommandsSection } from "./allowed-commands-section";
 import { ConfigEditor } from "./config-editor";
@@ -110,7 +110,7 @@ export function ProjectSettingsTab({
         <ConfigEditor
           key={version}
           label="Project config JSON"
-          schema={ProjectSettingsSchema}
+          schema={ProjectSettingsViewSchema}
           value={current}
           onSave={(value) => saveConfig.mutate(value)}
           saving={saveConfig.isPending}
@@ -129,7 +129,7 @@ function ProjectGeneralForm({
   buildCap,
 }: {
   projectId: string;
-  settings: ProjectSettings;
+  settings: ProjectSettingsView;
   buildCap: number;
 }) {
   const save = usePutProjectSettings(projectId);

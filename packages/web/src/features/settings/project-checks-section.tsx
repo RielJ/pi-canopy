@@ -1,7 +1,7 @@
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import type { PiCheckProjectConfig } from "@pi-canopy/shared/api/endpoints";
+import type { ProjectChecksView } from "@pi-canopy/shared/contract/settings/project-settings";
 import { useId, useState } from "react";
 import { SaveRow, TabStatus } from "./settings-form-status";
 import { useProjectCheckConfig, usePutProjectCheckConfig } from "./queries";
@@ -55,7 +55,7 @@ type ChecksDraft = {
   extraKeyPaths: string;
 };
 
-function draftOf(config: PiCheckProjectConfig): ChecksDraft {
+function draftOf(config: ProjectChecksView): ChecksDraft {
   const text = (values: readonly string[] | undefined) => values?.join("\n") ?? "";
   return {
     reuse: config.reuse ?? true,
@@ -66,7 +66,7 @@ function draftOf(config: PiCheckProjectConfig): ChecksDraft {
   };
 }
 
-function configOf(draft: ChecksDraft): PiCheckProjectConfig {
+function configOf(draft: ChecksDraft): ProjectChecksView {
   const optional = (text: string) => {
     const values = [
       ...new Set(
@@ -78,7 +78,7 @@ function configOf(draft: ChecksDraft): PiCheckProjectConfig {
     ];
     return values.length === 0 ? undefined : values;
   };
-  const config: PiCheckProjectConfig = { reuse: draft.reuse };
+  const config: ProjectChecksView = { reuse: draft.reuse };
   const neverReuse = optional(draft.neverReuse);
   const produces = optional(draft.produces);
   const keyEnv = optional(draft.keyEnv);
@@ -90,7 +90,7 @@ function configOf(draft: ChecksDraft): PiCheckProjectConfig {
   return config;
 }
 
-function ChecksForm({ projectId, config }: { projectId: string; config: PiCheckProjectConfig }) {
+function ChecksForm({ projectId, config }: { projectId: string; config: ProjectChecksView }) {
   const save = usePutProjectCheckConfig(projectId);
   const initial = draftOf(config);
   const [draft, setDraft] = useState(initial);

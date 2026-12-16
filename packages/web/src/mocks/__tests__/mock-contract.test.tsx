@@ -46,14 +46,24 @@ describe("the mock's handler list", () => {
     const missing = routes.filter((route) => !keys.has(route.key)).map((route) => route.name);
     // listEntries: mock threads send whole transcripts as their view, so nothing pages older entries.
     // treeMetrics: no web page reads it yet.
+    // The rest are legacy `apiRoutes` the web no longer calls: their mocks now answer the contract
+    // route of the same job (`terminalModels` is `listModels`). CP3b step 3 deletes `apiRoutes`.
     expect(missing).toEqual([
       "graph",
       "compact",
       "deleteThread",
       "listEntries",
+      "tracker",
       "next",
       "listPlans",
+      "getProjectEngine",
+      "putProjectEngine",
       "treeMetrics",
+      "threadStats",
+      "terminalModels",
+      "listProjectCards",
+      "engineStatus",
+      "setDenyList",
     ]);
   });
 });

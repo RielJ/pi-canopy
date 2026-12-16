@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearRestartNeeded } from "./restart-store";
 import { waitForRestart } from "./wait-for-restart";
@@ -7,7 +7,7 @@ import { waitForRestart } from "./wait-for-restart";
 export function useRestartStatus() {
   return useQuery({
     queryKey: ["server", "restart"],
-    queryFn: ({ signal }) => apiRequest("restartStatus", { signal }),
+    queryFn: ({ signal }) => contractRequest("restartStatus", { signal }),
     staleTime: 0,
     gcTime: 0,
   });
@@ -15,7 +15,7 @@ export function useRestartStatus() {
 
 async function serverAnswers() {
   try {
-    await apiRequest("restartStatus", {});
+    await contractRequest("restartStatus", {});
     return true;
   } catch {
     return false;
@@ -30,7 +30,7 @@ export function useRestartServer({ wait = waitForRestart }: { wait?: typeof wait
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (requestId: string) => {
-      await apiRequest("restartServer", { body: {}, requestId });
+      await contractRequest("restartServer", { body: {}, requestId });
       await wait({ probe: serverAnswers });
     },
     onSuccess: async () => {

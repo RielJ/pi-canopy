@@ -1,11 +1,11 @@
 import { projectExtensionsKey, projectsKey } from "@/features/settings/queries";
 import { projectSkillsQueryKey } from "@/features/skills/queries";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import type {
   InstallKind,
   InstallRequest,
   InstallTarget,
-} from "@pi-canopy/shared/installs/install";
+} from "@pi-canopy/shared/contract/installs/install";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 /** Catalog answers are cached on the server too (FR-3); a minute here saves re-typing round trips. */
@@ -15,7 +15,7 @@ const CATALOG_STALE_MS = 60_000;
 export function useSkillCatalog(q: string, enabled: boolean) {
   return useQuery({
     queryKey: ["catalog", "skills", q],
-    queryFn: ({ signal }) => apiRequest("searchSkillCatalog", { query: { q }, signal }),
+    queryFn: ({ signal }) => contractRequest("searchSkillCatalog", { query: { q }, signal }),
     enabled,
     staleTime: CATALOG_STALE_MS,
     placeholderData: keepPreviousData,
@@ -28,7 +28,7 @@ export function useSkillCatalog(q: string, enabled: boolean) {
 export function usePackageCatalog(q: string, enabled: boolean) {
   return useQuery({
     queryKey: ["catalog", "packages", q],
-    queryFn: ({ signal }) => apiRequest("searchPackageCatalog", { query: { q }, signal }),
+    queryFn: ({ signal }) => contractRequest("searchPackageCatalog", { query: { q }, signal }),
     enabled,
     staleTime: CATALOG_STALE_MS,
     placeholderData: keepPreviousData,
@@ -43,7 +43,7 @@ export function usePackageCatalog(q: string, enabled: boolean) {
 export function usePreviewInstall() {
   return useMutation({
     mutationFn: (input: { kind: InstallKind; source: string; target: InstallTarget }) =>
-      apiRequest("previewInstall", { body: input }),
+      contractRequest("previewInstall", { body: input }),
   });
 }
 
@@ -57,7 +57,8 @@ export interface InstallInput {
 export function useInstall(target: InstallTarget) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ body, requestId }: InstallInput) => apiRequest("install", { body, requestId }),
+    mutationFn: ({ body, requestId }: InstallInput) =>
+      contractRequest("install", { body, requestId }),
     onSuccess: () => {
       if (target.scope === "project") {
         return Promise.all([

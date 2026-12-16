@@ -12,7 +12,10 @@ import {
   usePutProjectSettings,
 } from "@/features/settings/queries";
 import { errorMessage } from "@/lib/api/errors";
-import { DEFAULT_BUILD_CAP, type ProjectSettings } from "@pi-canopy/shared/projects/settings";
+import {
+  DEFAULT_BUILD_CAP,
+  type ProjectSettingsView,
+} from "@pi-canopy/shared/contract/settings/project-settings";
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import { useState } from "react";
 
@@ -53,7 +56,7 @@ function SetupForm({
   onDone,
 }: {
   projectId: string;
-  settings: ProjectSettings;
+  settings: ProjectSettingsView;
   buildCap: number;
   onDone: () => void;
 }) {

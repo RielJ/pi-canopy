@@ -13,7 +13,7 @@ import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useRequestId } from "@/lib/use-request-id";
-import type { AvailableUpdate, InstallTarget } from "@pi-canopy/shared/installs/install";
+import type { AvailableUpdate, InstallTarget } from "@pi-canopy/shared/contract/installs/install";
 import { useId, useState } from "react";
 import { InstallError } from "./install-error";
 import { refLabel } from "./install-ref";

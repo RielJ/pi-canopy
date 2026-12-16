@@ -1,15 +1,17 @@
 import { ApiErrorSchema, type ApiError } from "@pi-canopy/shared/api/endpoints";
-import type { ExtensionView } from "@pi-canopy/shared/extensions/extension-view";
 import type {
   AvailableUpdate,
   InstallRef,
   InstallTarget,
   UpdatePreview,
-} from "@pi-canopy/shared/installs/install";
+} from "@pi-canopy/shared/contract/installs/install";
+import type {
+  ExtensionView,
+  SkillView,
+} from "@pi-canopy/shared/contract/installs/skills-extensions";
 import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
-import type { SkillView } from "@pi-canopy/shared/skills/skill-view";
 import { HttpResponse, type AnyHandler } from "msw";
-import { mockError, mockRoute, type MockErrorResponse } from "./mock-route";
+import { mockContractRoute, mockError, type MockErrorResponse } from "./mock-route";
 import type { SettingsMockState } from "./settings-mock";
 
 const HOME = "/Users/dev";
@@ -235,7 +237,7 @@ function uninstall(state: InstallsManageMockState, ref: InstallRef, target: Inst
  */
 export function installsManageHandlers(state: InstallsManageMockState): AnyHandler[] {
   return [
-    mockRoute("uninstall", ({ body }) => {
+    mockContractRoute("uninstall", ({ body }) => {
       state.requests.push({ route: "uninstall", body });
       if (state.failUninstall.delete(mockRefKey(body.ref, body.target))) {
         return installFailed(`Could not remove ${refId(body.ref)}.`, [
@@ -255,7 +257,7 @@ export function installsManageHandlers(state: InstallsManageMockState): AnyHandl
       state.available.delete(mockRefKey(body.ref, body.target));
       return result;
     }),
-    mockRoute("checkInstallUpdates", ({ body }) => {
+    mockContractRoute("checkInstallUpdates", ({ body }) => {
       state.requests.push({ route: "checkInstallUpdates", body });
       const prefix = `${body.target.scope}:${body.kind}:`;
       const pick = <T>(map: Map<string, T>) =>
@@ -271,7 +273,7 @@ export function installsManageHandlers(state: InstallsManageMockState): AnyHandl
         })),
       };
     }),
-    mockRoute("previewInstallUpdate", ({ body }) => {
+    mockContractRoute("previewInstallUpdate", ({ body }) => {
       state.requests.push({ route: "previewInstallUpdate", body });
       const update = state.available.get(mockRefKey(body.ref, body.target));
       if (update === undefined) {
@@ -289,7 +291,7 @@ export function installsManageHandlers(state: InstallsManageMockState): AnyHandl
       state.previews.set(preview.previewId, preview);
       return preview;
     }),
-    mockRoute("applyInstallUpdate", ({ body }) => {
+    mockContractRoute("applyInstallUpdate", ({ body }) => {
       state.requests.push({ route: "applyInstallUpdate", body });
       const preview = state.previews.get(body.previewId);
       if (preview === undefined) {
@@ -316,7 +318,7 @@ export function installsManageHandlers(state: InstallsManageMockState): AnyHandl
       }
       return { installed: [], toolsNeedRestart: preview.ref.kind === "package" };
     }),
-    mockRoute("restartStatus", () => {
+    mockContractRoute("restartStatus", () => {
       const { restart } = state;
       if (restart.downProbes > 0) {
         restart.downProbes -= 1;
@@ -324,7 +326,7 @@ export function installsManageHandlers(state: InstallsManageMockState): AnyHandl
       }
       return { supervised: restart.supervised, runningThreads: restart.runningThreads };
     }),
-    mockRoute("restartServer", ({ body }) => {
+    mockContractRoute("restartServer", ({ body }) => {
       state.requests.push({ route: "restartServer", body });
       const { restart } = state;
       if (!restart.supervised) {

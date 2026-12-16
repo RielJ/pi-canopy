@@ -9,7 +9,10 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useModels } from "@/features/run-settings/queries";
-import { GlobalSettingsSchema, type GlobalSettings } from "@pi-canopy/shared/projects/settings";
+import {
+  GlobalSettingsViewSchema,
+  type GlobalSettingsView,
+} from "@pi-canopy/shared/contract/settings/project-settings";
 import { useId, useState } from "react";
 import { ConfigEditor } from "./config-editor";
 import { RestartBanner } from "./installs/restart/restart-banner";
@@ -32,7 +35,7 @@ interface GlobalDraft {
 
 type GlobalErrors = Partial<Record<keyof GlobalDraft, string>>;
 
-function draftFromGlobal(settings: GlobalSettings): GlobalDraft {
+function draftFromGlobal(settings: GlobalSettingsView): GlobalDraft {
   return {
     buildCap: String(settings.buildCap),
     defaultModel: settings.defaultModel ? modelKey(settings.defaultModel) : INHERIT,
@@ -42,16 +45,16 @@ function draftFromGlobal(settings: GlobalSettings): GlobalDraft {
 }
 
 function applyGlobalDraft(
-  settings: GlobalSettings,
+  settings: GlobalSettingsView,
   draft: GlobalDraft,
-): { ok: true; settings: GlobalSettings } | { ok: false; errors: GlobalErrors } {
+): { ok: true; settings: GlobalSettingsView } | { ok: false; errors: GlobalErrors } {
   const roots = draft.browseRoots
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "");
   const slash = draft.defaultModel.indexOf("/");
   const { defaultModel: _model, browseRoots: _roots, ...rest } = settings;
-  const parsed = GlobalSettingsSchema.safeParse({
+  const parsed = GlobalSettingsViewSchema.safeParse({
     ...rest,
     buildCap: draft.buildCap.trim() === "" ? Number.NaN : Number(draft.buildCap),
     defaultMode: draft.defaultMode,
@@ -129,7 +132,7 @@ export function GlobalSettingsTab({
         <ConfigEditor
           key={version}
           label="Global config JSON"
-          schema={GlobalSettingsSchema}
+          schema={GlobalSettingsViewSchema}
           value={current}
           onSave={(value) => saveConfig.mutate(value)}
           saving={saveConfig.isPending}
@@ -141,7 +144,7 @@ export function GlobalSettingsTab({
   );
 }
 
-function GlobalGeneralForm({ settings }: { settings: GlobalSettings }) {
+function GlobalGeneralForm({ settings }: { settings: GlobalSettingsView }) {
   const id = useId();
   const save = usePutGlobalSettings();
   const models = useModels({ enabled: true });

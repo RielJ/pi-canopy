@@ -6,7 +6,11 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Markdown } from "@/features/chat/content/markdown";
-import type { SkillPick, SkillPreview, SkillPreviewItem } from "@pi-canopy/shared/installs/install";
+import type {
+  SkillPick,
+  SkillPreview,
+  SkillPreviewItem,
+} from "@pi-canopy/shared/contract/installs/install";
 import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { PreviewFacts, type InstallChoices } from "./preview-facts";

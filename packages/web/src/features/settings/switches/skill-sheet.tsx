@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Markdown } from "@/features/chat/content/markdown";
 import { useSkillFile } from "@/features/skills/queries";
 import { errorMessage } from "@/lib/api/errors";
-import type { SkillView } from "@pi-canopy/shared/skills/skill-view";
+import type { SkillView } from "@pi-canopy/shared/contract/installs/skills-extensions";
 import type { ReactNode } from "react";
 import { skillMdBody } from "../installs/add/skill-preview";
 import { MODE_HINTS, scopeLabel } from "./skill-row";

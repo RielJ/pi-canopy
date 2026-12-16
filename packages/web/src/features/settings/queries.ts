@@ -1,11 +1,14 @@
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import type {
   GlobalSettingsResponse,
-  PiCheckProjectConfig,
-  ProjectCheckConfigResponse,
+  ProjectChecksResponse,
   ProjectSettingsResponse,
-} from "@pi-canopy/shared/api/endpoints";
-import type { GlobalSettings, ProjectSettings } from "@pi-canopy/shared/projects/settings";
+} from "@pi-canopy/shared/contract/settings/settings-routes";
+import type {
+  GlobalSettingsView,
+  ProjectChecksView,
+  ProjectSettingsView,
+} from "@pi-canopy/shared/contract/settings/project-settings";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { projectSkillsQueryKey } from "@/features/skills/queries";
 import { withChange, type SwitchChange } from "./switches/switches";
@@ -24,7 +27,8 @@ export const projectExtensionsKey = (projectId: string) =>
 export function useProjectExtensions(projectId: string) {
   return useQuery({
     queryKey: projectExtensionsKey(projectId),
-    queryFn: ({ signal }) => apiRequest("listExtensions", { params: { id: projectId }, signal }),
+    queryFn: ({ signal }) =>
+      contractRequest("listExtensions", { params: { id: projectId }, signal }),
   });
 }
 
@@ -56,8 +60,8 @@ export function useSetProjectSwitch(projectId: string) {
   const mutation = useMutation({
     mutationKey: [...key, "switch"],
     scope: { id: `project-switch:${projectId}` },
-    mutationFn: (settings: ProjectSettings) =>
-      apiRequest("putProjectSettings", { params: { id: projectId }, body: { settings } }),
+    mutationFn: (settings: ProjectSettingsView) =>
+      contractRequest("putProjectSettings", { params: { id: projectId }, body: { settings } }),
     onSettled: async () => {
       if (queryClient.isMutating({ mutationKey: [...key, "switch"] }) > 1) return;
       await Promise.all([
@@ -82,8 +86,8 @@ export function useSetGlobalSwitch() {
   const mutation = useMutation({
     mutationKey: [...globalSettingsKey, "switch"],
     scope: { id: "global-switch" },
-    mutationFn: (settings: GlobalSettings) =>
-      apiRequest("putGlobalSettings", { body: { settings } }),
+    mutationFn: (settings: GlobalSettingsView) =>
+      contractRequest("putGlobalSettings", { body: { settings } }),
     onSettled: async () => {
       if (queryClient.isMutating({ mutationKey: [...globalSettingsKey, "switch"] }) > 1) return;
       await Promise.all([
@@ -105,7 +109,7 @@ export function useSetGlobalSwitch() {
 export function useProjects() {
   return useQuery({
     queryKey: projectsKey,
-    queryFn: ({ signal }) => apiRequest("listProjects", { signal }),
+    queryFn: ({ signal }) => contractRequest("listProjects", { signal }),
   });
 }
 
@@ -113,7 +117,7 @@ export function useProjectSettings(projectId: string) {
   return useQuery({
     queryKey: projectSettingsKey(projectId),
     queryFn: ({ signal }) =>
-      apiRequest("getProjectSettings", { params: { id: projectId }, signal }),
+      contractRequest("getProjectSettings", { params: { id: projectId }, signal }),
   });
 }
 
@@ -121,22 +125,22 @@ export function useProjectCheckConfig(projectId: string) {
   return useQuery({
     queryKey: projectCheckConfigKey(projectId),
     queryFn: ({ signal }) =>
-      apiRequest("getProjectCheckConfig", { params: { id: projectId }, signal }),
+      contractRequest("getProjectChecks", { params: { id: projectId }, signal }),
   });
 }
 
 export function useGlobalSettings() {
   return useQuery({
     queryKey: globalSettingsKey,
-    queryFn: ({ signal }) => apiRequest("getGlobalSettings", { signal }),
+    queryFn: ({ signal }) => contractRequest("getGlobalSettings", { signal }),
   });
 }
 
 export function usePutProjectSettings(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (settings: ProjectSettings) =>
-      apiRequest("putProjectSettings", { params: { id: projectId }, body: { settings } }),
+    mutationFn: (settings: ProjectSettingsView) =>
+      contractRequest("putProjectSettings", { params: { id: projectId }, body: { settings } }),
     onSuccess: async (response: ProjectSettingsResponse) => {
       queryClient.setQueryData(projectSettingsKey(projectId), response);
       // Name and base branch also live on the project record the switcher lists.
@@ -148,9 +152,9 @@ export function usePutProjectSettings(projectId: string) {
 export function usePutProjectCheckConfig(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (config: PiCheckProjectConfig) =>
-      apiRequest("putProjectCheckConfig", { params: { id: projectId }, body: { config } }),
-    onSuccess: (response: ProjectCheckConfigResponse) => {
+    mutationFn: (config: ProjectChecksView) =>
+      contractRequest("putProjectChecks", { params: { id: projectId }, body: { config } }),
+    onSuccess: (response: ProjectChecksResponse) => {
       queryClient.setQueryData(projectCheckConfigKey(projectId), response);
     },
   });
@@ -159,8 +163,8 @@ export function usePutProjectCheckConfig(projectId: string) {
 export function usePutGlobalSettings() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (settings: GlobalSettings) =>
-      apiRequest("putGlobalSettings", { body: { settings } }),
+    mutationFn: (settings: GlobalSettingsView) =>
+      contractRequest("putGlobalSettings", { body: { settings } }),
     onSuccess: (response: GlobalSettingsResponse) => {
       queryClient.setQueryData(globalSettingsKey, response);
       // The browse roots and the build cap change what other screens show.
@@ -172,7 +176,7 @@ export function usePutGlobalSettings() {
 export function useRemoveProject(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => apiRequest("removeProject", { params: { id: projectId }, body: {} }),
+    mutationFn: () => contractRequest("removeProject", { params: { id: projectId }, body: {} }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: projectsKey }),
   });
 }
@@ -180,7 +184,7 @@ export function useRemoveProject(projectId: string) {
 export function useStopAllProject(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => apiRequest("stopAllProject", { params: { id: projectId }, body: {} }),
+    mutationFn: () => contractRequest("stopAllProject", { params: { id: projectId }, body: {} }),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: projectsKey }),

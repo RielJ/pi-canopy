@@ -1,5 +1,5 @@
-import { apiRequest } from "@/lib/api/client";
-import type { SkillView } from "@pi-canopy/shared/skills/skill-view";
+import { contractRequest } from "@/lib/api/client";
+import type { SkillView } from "@pi-canopy/shared/contract/installs/skills-extensions";
 import { useQuery } from "@tanstack/react-query";
 
 export function projectSkillsQueryKey(projectId: string) {
@@ -18,7 +18,7 @@ export function useSkillFile({
     queryKey: ["skillFile", { projectId, scope: skill?.scope, name: skill?.name }] as const,
     queryFn: ({ signal }) => {
       if (skill === undefined) throw new Error("no skill to read");
-      return apiRequest("readSkillFile", {
+      return contractRequest("readSkillFile", {
         params: { id: projectId, scope: skill.scope, name: skill.name },
         signal,
       });
@@ -34,7 +34,7 @@ export function useProjectSkills(
 ) {
   return useQuery({
     queryKey: projectSkillsQueryKey(projectId),
-    queryFn: ({ signal }) => apiRequest("listSkills", { params: { id: projectId }, signal }),
+    queryFn: ({ signal }) => contractRequest("listSkills", { params: { id: projectId }, signal }),
     enabled,
   });
 }

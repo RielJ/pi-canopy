@@ -1,6 +1,10 @@
 import type { ExtensionView } from "@pi-canopy/shared/extensions/extension-view";
-import type { InstallRef, InstallScope, InstallTarget } from "@pi-canopy/shared/installs/install";
-import type { SkillView } from "@pi-canopy/shared/skills/skill-view";
+import type {
+  InstallRef,
+  InstallScope,
+  InstallTarget,
+} from "@pi-canopy/shared/contract/installs/install";
+import type { SkillView } from "@pi-canopy/shared/contract/installs/skills-extensions";
 
 /** The extension id prefix the server gives a pi package (`package:<source>`). */
 const PACKAGE_ID_PREFIX = "package:";

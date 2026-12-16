@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
-import type { PackagePreview, PackageProvides } from "@pi-canopy/shared/installs/install";
+import type { PackagePreview, PackageProvides } from "@pi-canopy/shared/contract/installs/install";
 import { ExternalLinkIcon, TriangleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { PreviewFacts, type InstallChoices } from "./preview-facts";

@@ -7,7 +7,7 @@ import type {
   InstallPreview,
   InstallResponse,
   InstallTarget,
-} from "@pi-canopy/shared/installs/install";
+} from "@pi-canopy/shared/contract/installs/install";
 import { useEffect, useRef, useState } from "react";
 import { GlobalConfirmStep } from "./global-confirm";
 import { DoneStep, FailedStep, InstallingStep } from "./install-result";

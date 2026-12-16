@@ -9,7 +9,7 @@ import {
   PreviewCommandSchema,
   PreviewCommandsSchema,
 } from "@pi-canopy/shared/contract/previews/preview";
-import type { ProjectSettings } from "@pi-canopy/shared/projects/settings";
+import type { ProjectSettingsView } from "@pi-canopy/shared/contract/settings/project-settings";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { usePutProjectSettings } from "./queries";
@@ -25,7 +25,7 @@ export function PreviewsSection({
   settings,
 }: {
   projectId: string;
-  settings: ProjectSettings;
+  settings: ProjectSettingsView;
 }) {
   const save = usePutProjectSettings(projectId);
   const previews = settings.previews;

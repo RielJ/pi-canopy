@@ -1,7 +1,10 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { errorMessage } from "@/lib/api/errors";
-import type { ProjectSettings, RunCommand } from "@pi-canopy/shared/projects/settings";
+import type {
+  ProjectSettingsView,
+  RunCommand,
+} from "@pi-canopy/shared/contract/settings/project-settings";
 import { XIcon } from "lucide-react";
 import { usePutProjectSettings } from "./queries";
 import { SettingsSection } from "./settings-section";
@@ -16,7 +19,7 @@ export function AllowedCommandsSection({
   settings,
 }: {
   projectId: string;
-  settings: ProjectSettings;
+  settings: ProjectSettingsView;
 }) {
   const save = usePutProjectSettings(projectId);
   const commands = settings.runCommands;

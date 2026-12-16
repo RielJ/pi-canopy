@@ -13,7 +13,10 @@ import {
   type SkillMode,
   type SkillModes,
 } from "@pi-canopy/shared/projects/settings";
-import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/skills/skill-view";
+import type {
+  DuplicateSkill,
+  SkillView,
+} from "@pi-canopy/shared/contract/installs/skills-extensions";
 import { useState } from "react";
 import { SettingsSection } from "../settings-section";
 import { SectionToolbar, tabTarget } from "./section-toolbar";

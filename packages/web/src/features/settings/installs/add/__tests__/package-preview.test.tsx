@@ -1,4 +1,4 @@
-import type { SkillPreview } from "@pi-canopy/shared/installs/install";
+import type { SkillPreview } from "@pi-canopy/shared/contract/installs/install";
 import { projectExtensionsKey } from "@/features/settings/queries";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -120,6 +120,7 @@ describe("global install confirmation (W4)", () => {
 
   it("lists a renamed skill's folder for a global skill install", () => {
     const preview: SkillPreview = {
+      harness: "pi",
       kind: "skill",
       previewId: "p",
       source: "acme/agent-skills",
