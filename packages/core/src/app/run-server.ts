@@ -1,0 +1,100 @@
+/**
+ * The process entry's body: paths, logging, the data-dir lock, the free-port check, the server,
+ * graceful shutdown, and the one printed pairing link. Features are added to {@link composeFeatures}
+ * as they are ported; C1 has the pairing-link route only.
+ */
+import { join } from "node:path";
+import closeWithGrace from "close-with-grace";
+import { pino } from "pino";
+import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
+import { writePairQr } from "@/features/auth/pair-link/pair-link";
+import { defaultServerPaths, ensureServerDirs, loadNetworkConfig, readReleaseSha } from "./config";
+import { createServer } from "./create-server";
+import { acquireDataDirLock, DataDirLockedError } from "./data-dir-lock";
+import type { ServerFeature } from "./feature";
+import { assertPortFree, PortUnavailableError, portUnavailable } from "./port-check";
+
+/** Authorization and cookie headers never reach the log, wherever they are nested. */
+const REDACT = [
+  "headers.authorization",
+  "headers.cookie",
+  'headers["set-cookie"]',
+  "*.headers.authorization",
+  "*.headers.cookie",
+  '*.headers["set-cookie"]',
+];
+
+/** The live server's features, in hook order. */
+export function composeFeatures(): readonly ServerFeature[] {
+  return [createPairLinkFeature()];
+}
+
+export async function runServer(): Promise<void> {
+  const paths = defaultServerPaths();
+  await ensureServerDirs(paths);
+  const log = pino(
+    { name: "pi-canopy-core", redact: REDACT },
+    pino.multistream([
+      { stream: process.stdout },
+      { stream: pino.destination({ dest: join(paths.logsDir, "core.log"), mkdir: true }) },
+    ]),
+  );
+
+  const network = await loadNetworkConfig({ paths });
+  const release = await readReleaseSha();
+  // Set once the graceful shutdown exists. Until then a server that lost the data dir just exits.
+  let stopAfterLostLock = (): void => process.exit(1);
+  // One server per data dir: exit 1 when another server holds it.
+  const dataDirLock = await acquireDataDirLock({
+    dataDir: paths.dataDir,
+    port: network.port,
+    release,
+    onCompromised: ({ reacquired, heldByOther, error }) => {
+      if (reacquired) {
+        log.warn({ err: error }, "data dir lock was lost and taken again");
+        return;
+      }
+      log.error({ err: error }, "data dir lock was lost and could not be taken again");
+      if (!heldByOther) return;
+      log.error("another pi-canopy server took the data dir; shutting down");
+      stopAfterLostLock();
+    },
+  }).catch((error: unknown) => {
+    if (!(error instanceof DataDirLockedError)) throw error;
+    log.error(error.message);
+    process.exit(1);
+  });
+  const address = { bind: network.bind, port: network.port, configJson: paths.configJson };
+  await assertPortFree(address).catch(async (error: unknown) => {
+    if (!(error instanceof PortUnavailableError)) throw error;
+    log.error(error.message);
+    await dataDirLock.release();
+    process.exit(1);
+  });
+  log.info({ release: release ?? "working tree" }, "pi-canopy release");
+
+  const server = await createServer({ paths, network, features: composeFeatures(), log });
+
+  let lostLock = false;
+  const grace = closeWithGrace({ delay: 10_000, logger: log }, async ({ signal, err }) => {
+    if (err instanceof PortUnavailableError) log.error(err.message);
+    else if (err !== undefined) log.error({ err }, "shutting down after an error");
+    else log.info({ signal }, "shutting down");
+    await server.close();
+    await dataDirLock.release();
+    if (lostLock) process.exit(1);
+  });
+  stopAfterLostLock = () => {
+    lostLock = true;
+    grace.close();
+  };
+
+  const { port } = await server.listen().catch((error: unknown) => {
+    throw portUnavailable(error, address) ?? error;
+  });
+  log.info({ host: network.bind, port, dataDir: paths.dataDir }, "server listening");
+  const link = await server.mintPairingLink({ port });
+  // The one place a pairing token is logged. It is single use and expires.
+  log.info({ pairUrl: link.url, expiresAt: link.expiresAt.toISOString() }, "pair a device");
+  await writePairQr({ url: link.url, out: process.stdout });
+}
