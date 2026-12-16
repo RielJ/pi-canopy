@@ -47,6 +47,14 @@ describe("a booted core server", () => {
     expect(ApiErrorSchema.parse(await res.json()).error.code).toBe("not_built");
   });
 
+  it("opens canopy.sqlite with only the migrations table", () => {
+    const tables = server.store.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((row) => row["name"]);
+    expect(tables).toEqual(["schema_migrations"]);
+  });
+
   it("listens on a free loopback port and serves /healthz over HTTP", async () => {
     const listening = await bootTestServer({ dir: join(dir, "listen"), port: 0 });
     try {

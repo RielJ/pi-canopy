@@ -10,6 +10,7 @@ import { type CanopyAuth, type OpenedAuth, openAuth } from "@/features/auth/crea
 import { ensureOwner, type OwnerId, type PairingLink } from "@/features/auth/owner";
 import { mintPairLink } from "@/features/auth/pair-link/pair-link";
 import { loadOrCreateAuthSecret } from "@/features/auth/secret";
+import { openStore, type Store } from "@/features/store/store";
 import {
   cliTailscaleLookups,
   resolveTailscaleSignInPolicy,
@@ -40,6 +41,8 @@ export type CanopyServer = {
   readonly app: Hono;
   readonly auth: CanopyAuth;
   readonly owner: OwnerId;
+  /** `<dataDir>/canopy.sqlite`, migrated. Closed by `close()`. */
+  readonly store: Store;
   /**
    * A fresh single-use pairing link at {@link appOrigin}: `network.publicOrigin` when set, else
    * `http://<bind>:<port>` (`port` defaults to `network.port`). The caller prints it; nothing else may.
@@ -120,11 +123,14 @@ export async function createServer(input: CreateServerInput): Promise<CanopyServ
   };
 
   try {
+    const store = await openStore({ path: paths.canopyDb });
+    cleanups.push(() => store.close());
     const { auth } = openedAuth;
     const owner = await ensureOwner(auth);
     const baseFor = (feature: ServerFeature): FeatureBaseContext => ({
       paths,
       network,
+      store,
       log: log.child({ feature: feature.name }),
     });
 
@@ -147,6 +153,7 @@ export async function createServer(input: CreateServerInput): Promise<CanopyServ
       app,
       auth,
       owner,
+      store,
       mintPairingLink: ({ port } = {}) =>
         mintPairLink({
           opened: openedAuth,

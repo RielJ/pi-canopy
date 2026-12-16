@@ -13,6 +13,7 @@ import type { Hono } from "hono";
 import type { Logger } from "pino";
 import type { CanopyAuth } from "@/features/auth/create-auth";
 import type { SessionVariables } from "@/features/auth/session";
+import type { Store } from "@/features/store/store";
 import type { NetworkConfig, ServerPaths } from "./config";
 
 /** Hono env of the `/api` router: `c.var.session` is the caller's better-auth session. */
@@ -22,6 +23,8 @@ export type ApiEnv = { Variables: SessionVariables };
 export type FeatureBaseContext = {
   readonly paths: ServerPaths;
   readonly network: NetworkConfig;
+  /** `canopy.sqlite`, opened by `createServer` and closed with it. */
+  readonly store: Store;
   /** A child logger named after the feature. */
   readonly log: Logger;
 };
