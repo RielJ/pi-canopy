@@ -4,7 +4,7 @@ import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provide
 import { useRoots } from "@/features/threads/queries";
 import { OutcomeChip } from "@/features/tree-close/outcome-chip";
 import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
-import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
+import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Link, useCanGoBack, useRouter } from "@tanstack/react-router";

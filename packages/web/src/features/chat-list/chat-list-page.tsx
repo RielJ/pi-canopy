@@ -1,7 +1,7 @@
 import { Sapling } from "@/lib/icons/sapling";
 import type { ClosedTreeView } from "@pi-canopy/shared/contract/threads/thread-summary";
 import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
-import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { formatThreadStatus } from "@pi-canopy/shared/contract/threads/thread-status";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArchiveIcon,

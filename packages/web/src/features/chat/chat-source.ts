@@ -2,7 +2,7 @@ import { contractRequest } from "@/lib/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import type { WhenBusy } from "@pi-canopy/shared/contract/threads/message-requests";
 import type { ImageAttachment } from "@pi-canopy/shared/contract/threads/image-attachment";
-import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import type { ThreadMode } from "@pi-canopy/shared/contract/threads/thread-fields";
 import { useMemo } from "react";
 
 export type SendInput = {

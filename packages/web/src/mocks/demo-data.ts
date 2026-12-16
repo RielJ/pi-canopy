@@ -5,9 +5,11 @@ import type { JsonObject } from "@pi-canopy/shared/contract/json";
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import type { Task } from "@pi-canopy/shared/contract/tasks/task";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
-import type { ThreadLifecycle } from "@pi-canopy/shared/threads/thread-fields";
-import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
-import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
+import type {
+  ThreadLifecycle,
+  ThreadStatus,
+} from "@pi-canopy/shared/contract/threads/thread-fields";
+import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
 import type { MockForkGroup } from "./fork-mock";
 import type { MockApi, MockApiOptions, MockScenario, MockScenarioPush } from "./handlers";
 import {

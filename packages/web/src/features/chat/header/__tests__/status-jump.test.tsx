@@ -1,4 +1,4 @@
-import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";

@@ -1,7 +1,7 @@
 import type { ChatListItem } from "./chat-list-item";
 import type { RootSummary } from "./root-summary";
-import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
-import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
+import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
 import type { MockForkGroup } from "./fork-mock";
 import { assistantRow, textPart, userRow } from "./row-builder";
 import { threadView, type ThreadView } from "./thread-fixtures";

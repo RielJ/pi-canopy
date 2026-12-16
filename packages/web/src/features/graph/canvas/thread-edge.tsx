@@ -1,4 +1,4 @@
-import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
 import { BaseEdge, type Edge, type EdgeProps } from "@xyflow/react";
 import { useGraphState } from "@/features/sync/sync-provider";
 import { statusTone } from "@/features/threads/status-chip";

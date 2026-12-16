@@ -1,9 +1,11 @@
 import {
   formatThreadStatus,
   THREAD_STATUS_PRECEDENCE,
-  type ThreadStatus,
-  type ThreadStatusKind,
-} from "@pi-canopy/shared/threads/thread-status";
+} from "@pi-canopy/shared/contract/threads/thread-status";
+import type {
+  ThreadStatus,
+  ThreadStatusKind,
+} from "@pi-canopy/shared/contract/threads/thread-fields";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { statusTone, ThreadStatusChip, type StatusTone } from "../status-chip";

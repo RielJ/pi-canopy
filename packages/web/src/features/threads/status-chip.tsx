@@ -1,9 +1,6 @@
 import { Badge } from "@/components/ui/badge";
-import {
-  assertNever,
-  formatThreadStatus,
-  type ThreadStatus,
-} from "@pi-canopy/shared/threads/thread-status";
+import { assertNever, formatThreadStatus } from "@pi-canopy/shared/contract/threads/thread-status";
+import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
 import { cva } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";

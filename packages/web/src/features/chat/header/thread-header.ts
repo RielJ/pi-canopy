@@ -1,6 +1,5 @@
 import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
-import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
-import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import type { BuildExecution, ThreadMode } from "@pi-canopy/shared/contract/threads/thread-fields";
 
 /**
  * The open thread's ancestry from the root's HEAD down to the thread itself (W10.1), from the root

@@ -6,7 +6,7 @@ import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { DriverState } from "@pi-canopy/shared/contract/grow/grow";
 import { DriverLineage } from "./driver-lineage";
 import { LINK } from "./link-style";
-import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { formatThreadStatus } from "@pi-canopy/shared/contract/threads/thread-status";
 import { CanopyIcon } from "@/lib/icons/canopy-icons";
 import { PanelTabs, type ThreadPanes } from "@/features/thread-panel/panel-tabs";
 import { Link } from "@tanstack/react-router";

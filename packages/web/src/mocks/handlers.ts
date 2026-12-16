@@ -13,11 +13,11 @@ import {
   type TreePatchMessage,
   type TreesPatchMessage,
 } from "@pi-canopy/shared/contract/sync/sync";
-import type { RunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
 import {
+  type RunSettingsView,
   defaultRunSettingsView,
-  ThinkingLevelSchema,
-} from "@pi-canopy/shared/threads/run-settings";
+} from "@pi-canopy/shared/contract/settings/run-settings";
+import { ThinkingLevelSchema } from "@/features/run-settings/thinking-level";
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
 import type { Task } from "@pi-canopy/shared/contract/tasks/task";

@@ -9,7 +9,7 @@ import type { ChatListItem } from "@/mocks/chat-list-item";
 import type { RootSummary } from "@/mocks/root-summary";
 import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { ServerMessage } from "@pi-canopy/shared/contract/sync/sync";
-import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
+import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";

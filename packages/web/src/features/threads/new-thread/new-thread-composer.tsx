@@ -8,7 +8,7 @@ import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
 import type { NewThreadSettings } from "@pi-canopy/shared/contract/threads/thread-requests";
 import type { ImageAttachment } from "@pi-canopy/shared/contract/threads/image-attachment";
-import { ThinkingLevelSchema } from "@pi-canopy/shared/threads/run-settings";
+import { ThinkingLevelSchema } from "@/features/run-settings/thinking-level";
 import { ArrowUpIcon, ImagePlusIcon, XIcon } from "lucide-react";
 import { useId, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useDropzone } from "react-dropzone";

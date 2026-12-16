@@ -19,3 +19,18 @@ export const RunSettingsViewSchema = z.object({
   extraInstructions: z.string().nullable(),
 });
 export type RunSettingsView = z.infer<typeof RunSettingsViewSchema>;
+
+/**
+ * The run settings a thread has with no overrides anywhere: Needs-you mode `text`, so a thread
+ * whose turn ends without being Done shows Needs you. A new object on every call.
+ */
+export function defaultRunSettingsView(): RunSettingsView {
+  return {
+    model: null,
+    thinkingLevel: null,
+    needsYouMode: "text",
+    buildExecution: "queued",
+    autoComplete: false,
+    extraInstructions: null,
+  };
+}

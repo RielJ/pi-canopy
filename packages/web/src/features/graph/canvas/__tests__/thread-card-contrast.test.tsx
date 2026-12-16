@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
 import { render } from "@testing-library/react";
 import { wcagContrast } from "culori";
 import { describe, expect, it } from "vitest";

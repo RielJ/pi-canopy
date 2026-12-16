@@ -5,8 +5,8 @@ import type { ComposerState } from "@pi-canopy/shared/contract/transcript/compos
 import {
   defaultRunSettingsView,
   type RunSettingsView,
-  ThinkingLevelSchema,
-} from "@pi-canopy/shared/threads/run-settings";
+} from "@pi-canopy/shared/contract/settings/run-settings";
+import { ThinkingLevelSchema } from "@/features/run-settings/thinking-level";
 import { useMemo } from "react";
 import { useStore } from "zustand";
 

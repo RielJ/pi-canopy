@@ -1,5 +1,5 @@
 import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
-import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { formatThreadStatus } from "@pi-canopy/shared/contract/threads/thread-status";
 import type { BackgroundRunBadge } from "@pi-canopy/shared/contract/background-runs/background-runs";
 import { LayersIcon } from "lucide-react";
 import { useState, type KeyboardEvent, type Ref } from "react";

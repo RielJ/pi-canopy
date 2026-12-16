@@ -1,7 +1,7 @@
 import type { ChatListItem } from "./chat-list-item";
 import type { RootSummary } from "./root-summary";
 import type { Task } from "@pi-canopy/shared/contract/tasks/task";
-import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
+import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
 import { improveRootSummary, improveThread, MOCK_IMPROVE_ROOT_ID } from "./improve-mock";
 import { MOCK_PROJECT_ID } from "./projects-mock";
 

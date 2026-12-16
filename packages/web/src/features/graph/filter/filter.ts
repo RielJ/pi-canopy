@@ -1,6 +1,6 @@
 import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
-import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
-import { assertNever, type ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import type { ThreadMode, ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
+import { assertNever } from "@pi-canopy/shared/contract/threads/thread-status";
 
 /**
  * W8 status groups, in the order the filter shows them. `idle` (active, nothing running, nothing

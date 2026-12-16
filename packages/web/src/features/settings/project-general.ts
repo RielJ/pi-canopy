@@ -1,4 +1,4 @@
-import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
+import type { ModelRef } from "@pi-canopy/shared/contract/threads/thread-requests";
 import {
   ProjectSettingsViewSchema,
   type ProjectSettingsView,

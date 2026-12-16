@@ -14,7 +14,7 @@ import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
 import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
 import type { DriverState } from "@pi-canopy/shared/contract/grow/grow";
-import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { formatThreadStatus } from "@pi-canopy/shared/contract/threads/thread-status";
 import { CanopyIcon } from "@/lib/icons/canopy-icons";
 import { Link } from "@tanstack/react-router";
 import { CheckIcon, LinkIcon, XIcon } from "lucide-react";

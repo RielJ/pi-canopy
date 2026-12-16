@@ -1,7 +1,7 @@
 import {
   defaultRunSettingsView,
   type RunSettingsView,
-} from "@pi-canopy/shared/threads/run-settings";
+} from "@pi-canopy/shared/contract/settings/run-settings";
 import { describe, expect, it } from "vitest";
 import {
   draftOf,

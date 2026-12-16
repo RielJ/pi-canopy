@@ -15,8 +15,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
-import { BuildExecutionSchema, type BuildExecution } from "@pi-canopy/shared/threads/run-settings";
-import { ThreadModeSchema } from "@pi-canopy/shared/threads/thread-fields";
+import {
+  BuildExecutionSchema,
+  type BuildExecution,
+  ThreadModeSchema,
+} from "@pi-canopy/shared/contract/threads/thread-fields";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";

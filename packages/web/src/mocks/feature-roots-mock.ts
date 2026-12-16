@@ -1,7 +1,7 @@
 import type { FeatureView } from "@pi-canopy/shared/contract/grow/grow";
 import type { ChatListItem } from "./chat-list-item";
 import type { RootSummary } from "./root-summary";
-import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
+import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
 import { type AnyHandler } from "msw";
 import { mockContractRoute, mockError } from "./mock-route";
 import { threadView, userEntry } from "./thread-fixtures";

@@ -6,12 +6,12 @@ import {
 } from "@pi-canopy/shared/contract/cards/fork-group";
 import type { ThreadForksMessage } from "@pi-canopy/shared/contract/sync/sync";
 import type { ForkGroupState } from "@pi-canopy/shared/threads/fork-group";
-import {
-  defaultRunSettingsView,
-  type BuildExecution,
-} from "@pi-canopy/shared/threads/run-settings";
-import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
-import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
+import type {
+  BuildExecution,
+  ThreadMode,
+  ThreadStatus,
+} from "@pi-canopy/shared/contract/threads/thread-fields";
 import { type AnyHandler } from "msw";
 import { pullSummaryInto } from "./lineage-mock";
 import { mockContractRoute, mockError } from "./mock-route";

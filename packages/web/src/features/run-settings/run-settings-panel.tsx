@@ -22,8 +22,12 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
 import type { ThreadFacts } from "@/features/chat/header/thread-facts";
-import { BuildExecutionSchema, NeedsYouModeSchema } from "@pi-canopy/shared/threads/run-settings";
-import { ThreadModeSchema, type ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import {
+  BuildExecutionSchema,
+  ThreadModeSchema,
+  type ThreadMode,
+} from "@pi-canopy/shared/contract/threads/thread-fields";
+import { NeedsYouModeSchema } from "@pi-canopy/shared/contract/threads/thread-requests";
 import { ChevronRightIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";

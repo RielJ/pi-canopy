@@ -14,7 +14,7 @@ import { THINKING_LABEL } from "@/features/run-settings/model-chip";
 import { useModels } from "@/features/run-settings/queries";
 import { modelKey, modelShortName } from "@/features/run-settings/run-settings";
 import { errorMessage } from "@/lib/api/errors";
-import { ThinkingLevelSchema } from "@pi-canopy/shared/threads/run-settings";
+import { ThinkingLevelSchema } from "@/features/run-settings/thinking-level";
 import type { ModelOption } from "@pi-canopy/shared/contract/settings/models";
 import type { TerminalTab } from "@pi-canopy/shared/contract/terminal/terminal-tab";
 import { ChevronDownIcon, CpuIcon } from "lucide-react";

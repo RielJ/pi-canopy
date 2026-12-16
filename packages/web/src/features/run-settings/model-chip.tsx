@@ -13,11 +13,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { useRequestId } from "@/lib/use-request-id";
 import type { ThreadFacts } from "@/features/chat/header/thread-facts";
 import type { ModelOption as ListedModel } from "@pi-canopy/shared/contract/settings/models";
-import {
-  ThinkingLevelSchema,
-  type ModelRef,
-  type ThinkingLevel,
-} from "@pi-canopy/shared/threads/run-settings";
+import { ThinkingLevelSchema, type ThinkingLevel } from "@/features/run-settings/thinking-level";
+import type { ModelRef } from "@pi-canopy/shared/contract/threads/thread-requests";
 import { ChevronDownIcon, CpuIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
@@ -247,7 +244,7 @@ export function ModelChip({
   return (
     <ModelPicker
       model={thread.settings.model}
-      thinkingLevel={thread.settings.thinkingLevel}
+      thinkingLevel={ThinkingLevelSchema.safeParse(thread.settings.thinkingLevel).data ?? null}
       onPick={onPick}
       disabled={disabled}
       pending={patch.isPending}

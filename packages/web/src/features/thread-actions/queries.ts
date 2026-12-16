@@ -9,7 +9,7 @@ import type {
   SideQuestRequest,
   SplitRequest,
 } from "@pi-canopy/shared/contract/threads/thread-requests";
-import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import type { ThreadMode } from "@pi-canopy/shared/contract/threads/thread-fields";
 import { SplitRequestSchema } from "@pi-canopy/shared/contract/threads/thread-requests";
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";

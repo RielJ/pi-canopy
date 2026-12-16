@@ -11,10 +11,11 @@ import { useRequestId } from "@/lib/use-request-id";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   BuildExecutionSchema,
-  defaultRunSettingsView,
   type BuildExecution,
-} from "@pi-canopy/shared/threads/run-settings";
-import { ThreadModeSchema, type ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+  ThreadModeSchema,
+  type ThreadMode,
+} from "@pi-canopy/shared/contract/threads/thread-fields";
+import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
 import { ChevronRightIcon, PlusIcon, SplitIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";

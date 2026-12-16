@@ -5,7 +5,8 @@ import { cn } from "@/lib/utils";
 import type { ForkBranchView } from "@pi-canopy/shared/contract/cards/fork-group";
 import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
 import type { ForkGroupState } from "@pi-canopy/shared/threads/fork-group";
-import { assertNever, type ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { assertNever } from "@pi-canopy/shared/contract/threads/thread-status";
+import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
 import { CanopyIcon } from "@/lib/icons/canopy-icons";
 import { Link } from "@tanstack/react-router";
 import {
