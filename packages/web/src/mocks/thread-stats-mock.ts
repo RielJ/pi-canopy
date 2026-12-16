@@ -1,9 +1,9 @@
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
-import type { ThreadStats } from "@pi-canopy/shared/tree-metrics/thread-stats";
-import { mockError, mockRoute } from "./mock-route";
+import type { ThreadOverview } from "@pi-canopy/shared/contract/side-panel/side-panel";
+import { mockContractRoute, mockError } from "./mock-route";
 
 /**
- * `GET /threads/:id/stats` (chat side panel SP-5 to SP-8): numbers derived from the thread id, so
+ * `GET /threads/:id/overview` (chat side panel SP-5 to SP-8): numbers derived from the thread id, so
  * each mock thread shows the same panel on every load. A thread with no activity yet has none.
  */
 export function threadStatsHandlers({
@@ -14,7 +14,7 @@ export function threadStatsHandlers({
   wait: () => Promise<void>;
 }) {
   return [
-    mockRoute("threadStats", async ({ params }) => {
+    mockContractRoute("overview", async ({ params }) => {
       await wait();
       const thread = threads().find((each) => each.id === params.id);
       if (thread === undefined) {
@@ -25,15 +25,14 @@ export function threadStatsHandlers({
   ];
 }
 
-function mockThreadStats(thread: Pick<ChatListItem, "id" | "lastActivityAt">): ThreadStats {
+function mockThreadStats(thread: Pick<ChatListItem, "id" | "lastActivityAt">): ThreadOverview {
   const n = [...thread.id].reduce((sum, char) => sum + char.charCodeAt(0), 0);
   const requests = 4 + (n % 30);
   const cacheRead = requests * 38_000;
   return {
     context: {
       tokens: 40_000 + ((n * 7919) % 120_000),
-      provider: "anthropic",
-      model: "claude-opus-5-5",
+      model: "anthropic/claude-opus-5-5",
       window: 200_000,
       compactAt: 147_232,
     },

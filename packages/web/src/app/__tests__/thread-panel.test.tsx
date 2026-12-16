@@ -7,7 +7,7 @@ import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transc
 import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/contract/previews/preview";
 import type { Task } from "@pi-canopy/shared/tasks/task";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
-import type { ThreadStats } from "@pi-canopy/shared/tree-metrics/thread-stats";
+import type { ThreadOverview } from "@pi-canopy/shared/contract/side-panel/side-panel";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { HttpHandler } from "msw";
@@ -57,11 +57,10 @@ const HEAD: ChatListItem = {
   lastActivityAt: 1_700_000_000_000,
 };
 
-const STATS: ThreadStats = {
+const STATS: ThreadOverview = {
   context: {
     tokens: 124_000,
-    provider: "anthropic",
-    model: "claude-opus-5-5",
+    model: "anthropic/claude-opus-5-5",
     window: 200_000,
     compactAt: 147_232,
   },
@@ -121,7 +120,7 @@ async function openFold(panel: ReturnType<typeof within>, name: RegExp): Promise
 
 async function openHead(
   tasks: Task[] = [],
-  stats: ThreadStats = STATS,
+  stats: ThreadOverview = STATS,
   entries: TranscriptRow[] = [userEntry(1, "Hi")],
   /** The build node's diff; served from the first request, since the Files tab count loads it. */
   patch = "",
@@ -140,7 +139,7 @@ async function openHead(
   server = app.server;
   router = app.router;
   app.server.use(
-    mockRoute("threadStats", () => stats),
+    mockContractRoute("overview", () => stats),
     mockRoute("diff", () => ({
       branch: "canopy/head-1",
       startSha: "a",
@@ -190,7 +189,7 @@ async function openDiscussHead() {
   server = app.server;
   router = app.router;
   app.server.use(
-    mockRoute("threadStats", () => STATS),
+    mockContractRoute("overview", () => STATS),
     mockRoute("diff", ({ params }) => ({
       branch: `canopy/${String(params.id)}`,
       startSha: "a",
@@ -243,7 +242,7 @@ describe("outline sidebar", () => {
     });
     server = app.server;
     router = app.router;
-    app.server.use(mockRoute("threadStats", () => STATS));
+    app.server.use(mockContractRoute("overview", () => STATS));
     const outline = within(await screen.findByRole("navigation", { name: "Outline" }));
     const section = within(outline.getByRole("group", { name: "Brief" }));
     expect(section.getByText("pin drag")).toBeVisible();

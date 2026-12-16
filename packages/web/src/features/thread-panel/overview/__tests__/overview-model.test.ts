@@ -10,7 +10,7 @@ import {
   totalCalls,
 } from "../overview-model";
 
-const model = { provider: "anthropic", model: "opus" };
+const model = { model: "anthropic/opus" };
 
 describe("contextBar", () => {
   it("shows the prompt over the window, where compaction starts, and how far off it is", () => {
@@ -77,6 +77,11 @@ describe("promptMix", () => {
   it("is empty before anything was sent", () => {
     expect(promptMix({ ...usage, input: 0, cacheRead: 0, cacheWrite: 0 })).toEqual([]);
   });
+
+  it("leaves out a kind the harness does not report", () => {
+    const parts = promptMix({ ...usage, cacheRead: null, cacheWrite: null });
+    expect(parts.map((part) => part.kind)).toEqual(["input"]);
+  });
 });
 
 describe("shortOwn", () => {
@@ -104,6 +109,7 @@ describe("cacheHitPercent", () => {
     const usage = { requests: 2, input: 100, output: 5, cacheRead: 700, cacheWrite: 200, cost: 0 };
     expect(cacheHitPercent(usage)).toBe(70);
     expect(cacheHitPercent({ ...usage, input: 0, cacheRead: 0, cacheWrite: 0 })).toBeNull();
+    expect(cacheHitPercent({ ...usage, cacheRead: null })).toBeNull();
   });
 });
 

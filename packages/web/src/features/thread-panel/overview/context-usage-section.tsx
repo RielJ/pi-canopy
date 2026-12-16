@@ -2,7 +2,7 @@ import { formatRelativeTime } from "@/features/chat-list/relative-time";
 import { formatWorked } from "@/features/chat/transcript/turn-work";
 import { cn } from "@/lib/utils";
 import { money } from "@pi-canopy/shared/tree-metrics/tree-budget";
-import type { ThreadStats } from "@pi-canopy/shared/tree-metrics/thread-stats";
+import type { ThreadOverview } from "@pi-canopy/shared/contract/side-panel/side-panel";
 import { GaugeIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { Attention, Fold } from "./fold";
@@ -38,7 +38,7 @@ function Side({ value, label }: { value: string; label: string }) {
   );
 }
 
-function ContextBlock({ context }: { context: NonNullable<ThreadStats["context"]> }) {
+function ContextBlock({ context }: { context: NonNullable<ThreadOverview["context"]> }) {
   const bar = contextBar(context);
   return (
     <div>
@@ -114,13 +114,18 @@ function LegendRow({ swatch, label, value }: { swatch: ReactNode; label: string;
   );
 }
 
-function UsageBlock({ usage }: { usage: ThreadStats["usage"] }) {
+/** The thread's spend; a dash when the harness reports no cost. */
+function usageCost(usage: NonNullable<ThreadOverview["usage"]>): string {
+  return usage.cost === null ? "—" : money(usage.cost);
+}
+
+function UsageBlock({ usage }: { usage: NonNullable<ThreadOverview["usage"]> }) {
   const hit = cacheHitPercent(usage);
   const mix = promptMix(usage);
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
-        <Headline value={money(usage.cost)} />
+        <Headline value={usageCost(usage)} />
         {hit === null ? null : <Side value={`${hit}%`} label="from cache" />}
       </div>
       {mix.length === 0 ? null : (
@@ -179,27 +184,32 @@ export function ContextUsageSection({
   now,
 }: {
   threadId: string;
-  stats: ThreadStats;
+  stats: ThreadOverview;
   /** When these stats arrived, for "Last ran". */
   now: number;
 }) {
   const { context, usage } = stats;
   const percent = context === null ? null : contextBar(context).percent;
+  const cost = usage === null ? "—" : usageCost(usage);
   return (
     <Fold
       fold="context"
       threadId={threadId}
       icon={GaugeIcon}
       title="Context & usage"
-      summary={percent === null ? money(usage.cost) : `${percent}% · ${money(usage.cost)}`}
+      summary={percent === null ? cost : `${percent}% · ${cost}`}
     >
       {context === null ? (
         <p className="text-xs text-muted-foreground">No requests yet.</p>
       ) : (
         <ContextBlock context={context} />
       )}
-      <div className="my-3.5 h-px bg-border/70" />
-      <UsageBlock usage={usage} />
+      {usage === null ? null : (
+        <>
+          <div className="my-3.5 h-px bg-border/70" />
+          <UsageBlock usage={usage} />
+        </>
+      )}
       {stats.turns === 0 ? null : (
         <dl className="mt-3.5 grid grid-cols-3 gap-2 border-t border-border/70 pt-3">
           <Fact label="Turns" value={String(stats.turns)} />

@@ -6,7 +6,7 @@ import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import type { GraphSync } from "@/features/sync/graph-store";
 import type { GraphNode } from "@pi-canopy/shared/api/views";
-import type { ThreadStats } from "@pi-canopy/shared/tree-metrics/thread-stats";
+import type { ThreadOverview } from "@pi-canopy/shared/contract/side-panel/side-panel";
 import { Link } from "@tanstack/react-router";
 import {
   FileCodeIcon,
@@ -23,7 +23,7 @@ import { ContextUsageSection } from "./context-usage-section";
 import { Attention, Fold } from "./fold";
 import { linkedSeeds, shortOwn, totalCalls, type SeedLink } from "./overview-model";
 import { PreviewsSection } from "./previews-section";
-import { useThreadStats } from "./queries";
+import { useThreadOverview } from "./queries";
 import { ROW_BUTTON, SkillsSection, Tag } from "./skills-section";
 
 function plural(count: number, one: string, many = `${one}s`): string {
@@ -36,7 +36,7 @@ function ToolCallsSection({
   waiting,
 }: {
   threadId: string;
-  toolCalls: ThreadStats["toolCalls"];
+  toolCalls: ThreadOverview["toolCalls"];
   waiting: number;
 }) {
   const total = totalCalls(toolCalls);
@@ -99,7 +99,7 @@ function OwnRow({ glob }: { glob: string }) {
   );
 }
 
-function OwnsSection({ threadId, owns }: { threadId: string; owns: ThreadStats["owns"] }) {
+function OwnsSection({ threadId, owns }: { threadId: string; owns: ThreadOverview["owns"] }) {
   if (owns === null) return null;
   return (
     <Fold
@@ -191,7 +191,7 @@ export function OverviewPanel({
   /** The thread's graph, for a head's checklist of children. */
   graph: GraphSync;
 }) {
-  const stats = useThreadStats({ threadId, activityAt: node?.lastActivityAt });
+  const stats = useThreadOverview({ threadId, activityAt: node?.lastActivityAt });
   // Relative times count from when these stats arrived, and move on when they refetch.
   const now = stats.dataUpdatedAt;
   return (

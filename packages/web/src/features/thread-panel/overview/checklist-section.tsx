@@ -3,7 +3,7 @@ import { useThreadSync } from "@/features/sync/sync-provider";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import type { GraphNode } from "@pi-canopy/shared/api/views";
-import type { TodoItem, TodoStatus } from "@pi-canopy/shared/todos/todo";
+import type { TodoItem, TodoStatus } from "@pi-canopy/shared/contract/side-panel/side-panel";
 import { CheckIcon, CircleDotIcon, CircleIcon, ListChecksIcon } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { useStore } from "zustand";

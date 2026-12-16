@@ -1,7 +1,7 @@
 import { SkillSheet } from "@/features/settings/switches/skill-sheet";
 import { useProjectSkills } from "@/features/skills/queries";
 import { cn } from "@/lib/utils";
-import type { ThreadSkillsView } from "@pi-canopy/shared/tree-metrics/thread-stats";
+import type { ThreadSkillsView } from "@pi-canopy/shared/contract/side-panel/side-panel";
 import { BookOpenIcon, ChevronRightIcon, CircleOffIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Attention, Fold } from "./fold";

@@ -1,7 +1,10 @@
 import { formatTokens } from "@/features/chat/transcript/transcript-model";
 import type { TaskRow } from "@pi-canopy/shared/tasks/task";
-import type { ThreadContext, ToolCallCount } from "@pi-canopy/shared/tree-metrics/thread-stats";
-import type { UsageTotals } from "@pi-canopy/shared/tree-metrics/tree-metrics";
+import type {
+  ContextGauge,
+  ToolCallCount,
+  UsageTotalsView,
+} from "@pi-canopy/shared/contract/side-panel/side-panel";
 
 /** What the Context readout shows (SP-5): token counts already formatted ("86.4k"). */
 export interface ContextBar {
@@ -34,7 +37,7 @@ function trimZero(fixed: string): string {
   return fixed.endsWith(".0") ? fixed.slice(0, -2) : fixed;
 }
 
-export function contextBar(context: ThreadContext): ContextBar {
+export function contextBar(context: ContextGauge): ContextBar {
   const { tokens, window, compactAt } = context;
   const compactionSoon = compactAt !== null && tokens >= compactAt;
   return {
@@ -61,14 +64,15 @@ export interface PromptPart {
 }
 
 /** The Usage bar's segments (SP-6), largest kind first; empty before any input was sent. */
-export function promptMix(usage: UsageTotals): readonly PromptPart[] {
-  const sent = usage.input + usage.cacheRead + usage.cacheWrite;
+export function promptMix(usage: UsageTotalsView): readonly PromptPart[] {
+  const { input, cacheRead, cacheWrite } = usage;
+  const sent = input + (cacheRead ?? 0) + (cacheWrite ?? 0);
   if (sent === 0) return [];
-  const parts = [
-    { kind: "cacheRead", tokens: usage.cacheRead },
-    { kind: "cacheWrite", tokens: usage.cacheWrite },
-    { kind: "input", tokens: usage.input },
-  ] as const;
+  const parts: readonly Pick<PromptPart, "kind" | "tokens">[] = [
+    ...(cacheRead === null ? [] : [{ kind: "cacheRead" as const, tokens: cacheRead }]),
+    ...(cacheWrite === null ? [] : [{ kind: "cacheWrite" as const, tokens: cacheWrite }]),
+    { kind: "input", tokens: input },
+  ];
   return parts.map((part) => ({ ...part, percent: (part.tokens / sent) * 100 }));
 }
 
@@ -89,9 +93,13 @@ export function shortOwn(glob: string): ShortOwn {
   return { package: pkg, short, folder: /[*?]|\/$/.test(short) };
 }
 
-/** Cache read over everything sent as input, 0–100 rounded; null before any input (SP-6). */
-export function cacheHitPercent(usage: UsageTotals): number | null {
-  const sent = usage.input + usage.cacheRead + usage.cacheWrite;
+/**
+ * Cache read over everything sent as input, 0–100 rounded; null before any input, or when the
+ * harness reports no cache reads (SP-6).
+ */
+export function cacheHitPercent(usage: UsageTotalsView): number | null {
+  if (usage.cacheRead === null) return null;
+  const sent = usage.input + usage.cacheRead + (usage.cacheWrite ?? 0);
   return sent === 0 ? null : Math.round((usage.cacheRead / sent) * 100);
 }
 
