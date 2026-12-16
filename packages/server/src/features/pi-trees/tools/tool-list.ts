@@ -42,6 +42,11 @@ const READ_ONLY_ROLES = new Set<ThreadRole>([
   "plain_discuss",
 ]);
 
+/** Whether a node with `role` may write files in its folder. */
+export function nodeWrites(role: ThreadRole): boolean {
+  return !READ_ONLY_ROLES.has(role);
+}
+
 export interface PiToolListOptions {
   /** The task tools (`tasks` feature); read late, since that feature is composed after this one. */
   readonly tasks: () => readonly CanopyTool[];
@@ -68,7 +73,7 @@ export function createPiToolList({ tasks }: PiToolListOptions): PiToolList {
     policy: ({ role, parentId, cwd, git }) =>
       NodePolicy.parse({
         root: cwd,
-        writes: !READ_ONLY_ROLES.has(role),
+        writes: nodeWrites(role),
         hiddenTools: parentId === undefined ? [] : [...SUBAGENT_TOOLS],
         ...(git === undefined ? {} : { git }),
       }),

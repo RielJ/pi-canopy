@@ -19,6 +19,7 @@ import { NodeCards } from "./cards/node-cards";
 import { PiChildDocs } from "./children/children";
 import { droppedAwareEngine } from "./children/dropped-engine";
 import { settleWhenQuiet } from "./children/settle";
+import { answerContextHook } from "./context/context-hook";
 import {
   closedKey,
   closedView,
@@ -238,7 +239,13 @@ export function createPiTreesFeature({
           hook: async (request, signal) =>
             request.hook === "approval"
               ? { messages: [], ...(await nodeCards.get().approve(request, signal)) }
-              : { messages: [] },
+              : answerContextHook({
+                  store: treeStore,
+                  row,
+                  hook: request.hook,
+                  onError: (err) =>
+                    log.error({ err, nodeId: row.id, hook: request.hook }, "a context hook failed"),
+                }),
           dialog: (request, signal) => nodeCards.get().dialog(request, signal),
         }),
         waitsOnCard: (nodeId) => engine.cards().openFor(nodeId).length > 0,
