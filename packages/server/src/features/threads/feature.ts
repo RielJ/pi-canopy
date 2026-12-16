@@ -59,9 +59,10 @@ import { createThreadNamer, type NameThread } from "./title/thread-namer";
 import { createThreadUpdates } from "./update/thread-update";
 import { registerUpdateRoutes } from "./update/update-routes";
 import { type PiRootList, registerViewRoutes } from "./views/view-routes";
-import { chatListItem } from "./views/views";
+import { chatListItem, listThreads } from "./views/views";
 import { ThreadDocs } from "./thread-docs";
 import { ownsWithGranted } from "@pi-canopy/shared/threads/plan-structure";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { THREAD_PLANNING_EXTENSION, TREE_LEAD_EXTENSION } from "@/features/runs/agent-for";
 import { createAreaReviewer } from "./lifecycle/roll-up/area-review";
 import { createJudge, type ReopenChildHandler } from "./lifecycle/judge";
@@ -88,6 +89,11 @@ export type ThreadsFeature = ServerFeature & {
    * Undefined for an unknown or deleted thread. Available from `routes` on, like `projection`.
    */
   settings(threadId: string): RunSettingsView | undefined;
+  /**
+   * Every live thread's list row, archived subtrees too: `GET /threads?archived=true` across all
+   * projects. Available from `routes` on, like `projection`.
+   */
+  rows(): ChatListItem[];
   /** The pending-plan store (W12) and branch service. Available from `routes` on, like `projection`. */
   plans(): PlanStore;
   branches(): BranchService;
@@ -208,6 +214,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       if (thread === undefined || thread.doc.deletedAt !== undefined) return undefined;
       return effectiveSettings(built, thread, defaults);
     },
+    rows: () => listThreads(projection.get(), { archived: true }, defaults),
     plans: planStore.get,
     branches: branchService.get,
     journal: journalStore.get,

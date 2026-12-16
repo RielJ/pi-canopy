@@ -259,6 +259,34 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 10,
+    name: "archive",
+    up(db) {
+      // Read-only snapshots of the Durable trees (S45). One `archive_trees` row per root, holding
+      // the root's list rows and graph nodes and edges as the server last served them;
+      // `archive_threads` holds each thread's whole view, the `thread` topic's first value.
+      // `entries` is the view's entry count, checked against Durable's at export.
+      db.exec(`
+        CREATE TABLE archive_trees (
+          root_id TEXT PRIMARY KEY,
+          project_id TEXT,
+          title TEXT NOT NULL,
+          rows TEXT NOT NULL,
+          nodes TEXT NOT NULL,
+          edges TEXT NOT NULL,
+          exported_at INTEGER NOT NULL
+        ) STRICT, WITHOUT ROWID;
+        CREATE TABLE archive_threads (
+          thread_id TEXT PRIMARY KEY,
+          root_id TEXT NOT NULL REFERENCES archive_trees (root_id) ON DELETE CASCADE,
+          view TEXT NOT NULL,
+          entries INTEGER NOT NULL CHECK (entries >= 0)
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX archive_threads_root ON archive_threads (root_id);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

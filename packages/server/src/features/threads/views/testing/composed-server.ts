@@ -37,9 +37,12 @@ export async function bootComposed({
   dir,
   provider,
   onCreated,
+  newTreeEngine = "durable",
 }: {
   dir: string;
   provider: ScriptedProvider;
+  /** Default `durable`; `pi` boots as production does, which archives the Durable trees. */
+  newTreeEngine?: "durable" | "pi";
   /** Runs synchronously once `createServer` resolved, before pairing awaits anything. */
   onCreated?: (booted: Omit<ComposedServer, "token">) => void;
 }): Promise<ComposedServer> {
@@ -53,7 +56,7 @@ export async function bootComposed({
     homeDir: join(dir, "home"),
     modelTitles: false,
     // Written for Durable trees; slice 47 moves these tests to pi.
-    newTreeEngine: "durable",
+    newTreeEngine,
     // Checks start at once: a full test run loads the machine past its cores (K5 load wait).
   });
   const server = await createServer({

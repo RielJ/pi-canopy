@@ -35,6 +35,22 @@ export type GraphOptions = {
   readonly modelShortName: (model: ModelRef | undefined) => string | null;
 };
 
+/** The graph options the server runs with: a thread's model, else the default, by short name. */
+export function graphOptionsFor({
+  defaultModelId,
+  shortName,
+}: {
+  defaultModelId: string | undefined;
+  shortName: (modelId: string) => string;
+}): GraphOptions {
+  return {
+    modelShortName: (model) => {
+      const id = model?.modelId ?? defaultModelId;
+      return id === undefined ? null : shortName(id);
+    },
+  };
+}
+
 function labelOf(thread: ProjectedThread): GraphNode["label"] {
   if (thread.doc.kind === "head") return "HEAD";
   return thread.messageCount === 0 ? "DRAFT" : "THREAD";

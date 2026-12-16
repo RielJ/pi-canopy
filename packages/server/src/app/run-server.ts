@@ -8,7 +8,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Provider } from "@earendil-works/pi-ai/models";
-import type { NewTreeEngine } from "@pi-canopy/shared/engine/tree-engine";
+import { DEFAULT_NEW_TREE_ENGINE, type NewTreeEngine } from "@pi-canopy/shared/engine/tree-engine";
 import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
 import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
@@ -59,6 +59,7 @@ import {
   type EngineFeatureOptions,
 } from "@/features/engine/feature";
 import { createTerminalFeature } from "@/features/terminal/feature";
+import { type ArchiveFeature, createArchiveFeature } from "@/features/archive/feature";
 import { createPiTreesFeature, type PiTreesFeature } from "@/features/pi-trees/feature";
 import { createSkillsFeature } from "@/features/skills/feature";
 import { createStatusFeature } from "@/features/status/feature";
@@ -243,6 +244,7 @@ export function composeFeatures({
   readonly tasks: TasksFeature;
   readonly piTrees: PiTreesFeature;
   readonly engine: EngineFeature;
+  readonly archive: ArchiveFeature;
   /** The feature-merge service, read per call (it exists once `routes` built it). */
   readonly featureMerge: Pick<FeatureMerge, "idle" | "integrationConflict">;
   /** The driver auto-wake (FR-I8), once `routes` built it. */
@@ -390,6 +392,13 @@ export function composeFeatures({
   // run plain pi sessions on it, outside any tree.
   const engine = createEngineFeature(engineOptions);
   const terminal = createTerminalFeature({ engine, projects });
+  // S45: once pi runs new trees, the Durable trees are archived read-only at start.
+  const archive = createArchiveFeature({
+    store: () => engine.store(),
+    threads,
+    exportOnStart: (newTreeEngine ?? DEFAULT_NEW_TREE_ENGINE) === "pi",
+    shortName: shortNameOf,
+  });
   // Pi-engine trees (R4): rows, engine switch, node runtime and outbox. A project switched to pi
   // launches its feature roots there.
   const piTrees = createPiTreesFeature({
@@ -437,6 +446,8 @@ export function composeFeatures({
     projects,
     modelsFeature,
     driver,
+    // Its write guard refuses changes to an archived Durable tree before any thread route.
+    archive,
     // The driver's delete middleware runs before this feature's delete route. Its run settings
     // read the project's default model.
     requiring(threads, [driver.name, projects.name]),
@@ -488,6 +499,8 @@ export function composeFeatures({
     ),
     next,
     engine,
+    // S45: archives the Durable trees in the background; reads threads and canopy.sqlite.
+    archive.exporter,
     terminal,
     piTrees,
     createSyncFeature({
@@ -550,6 +563,7 @@ export function composeFeatures({
     tasks,
     piTrees,
     engine,
+    archive,
     featureMerge: {
       idle: () => featureMerge.service().idle(),
       integrationConflict: (nodeId) => featureMerge.service().integrationConflict(nodeId),

@@ -577,8 +577,8 @@ describe("apiRoutes", () => {
     );
   });
 
-  it("covers the 17 §5.4, 5 W10, 10 M5, 13 LF.1a, 5 LF.1b 2 merge, 10 install, 1 DR.2 retry, 1 New chat branches, 1 outside-reads, 1 approvals, 1 ask-answer, 2 server update, 1 skill-file, 1 entries, 2 tree-metrics (tree and thread stats), 2 close-tree, 1 gate-log, 1 pair-links, 3 project-check, 5 preview, 11 Terminal, 2 card, 2 engine, 2 project-engine and 2 background-run endpoints (W13's 3 removed, F6; tree-budget removed: spend is tracked, not capped)", () => {
-    expect(Object.keys(apiRoutes)).toHaveLength(114);
+  it("covers the 17 §5.4, 5 W10, 10 M5, 13 LF.1a, 5 LF.1b 2 merge, 10 install, 1 DR.2 retry, 1 New chat branches, 1 outside-reads, 1 approvals, 1 ask-answer, 2 server update, 1 skill-file, 1 entries, 2 tree-metrics (tree and thread stats), 2 close-tree, 1 gate-log, 1 pair-links, 3 project-check, 5 preview, 11 Terminal, 2 card, 2 engine, 2 project-engine, 2 background-run and 1 archive endpoints (W13's 3 removed, F6; tree-budget removed: spend is tracked, not capped)", () => {
+    expect(Object.keys(apiRoutes)).toHaveLength(115);
   });
 
   it("routes the M5 endpoints (W11, W12, FR-11a)", () => {

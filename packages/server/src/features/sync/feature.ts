@@ -69,7 +69,14 @@ import { openMemberRelay } from "@/features/engine/background/member-relay";
 import type { ProjectsFeature } from "@/features/projects/feature";
 import type { TaskStore } from "@/features/tasks/task-store";
 import type { NextRow } from "@pi-canopy/shared/api/views";
-import { buildGraph, diffGraph, EMPTY_GRAPH, type Graph, scopeGraph } from "./graph";
+import {
+  buildGraph,
+  diffGraph,
+  EMPTY_GRAPH,
+  type Graph,
+  graphOptionsFor,
+  scopeGraph,
+} from "./graph";
 import { registerThreadEntriesRoute } from "./thread-entries";
 import { openThreadRelay, windowFrom } from "./thread-topic";
 import { decideUpgrade, headersOf, type UpgradeDecision } from "./upgrade";
@@ -257,13 +264,10 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
       const plans = options.threads.plans();
       const allowedHosts = new Set(network.allowedHosts);
       const trustedOrigins = new Set(network.trustedOrigins);
-      const defaultModelId = modelConfig.defaultModel?.id;
-      const graphOptions = {
-        modelShortName: (model: { readonly modelId: string } | undefined) => {
-          const id = model?.modelId ?? defaultModelId;
-          return id === undefined ? null : shortName(id);
-        },
-      };
+      const graphOptions = graphOptionsFor({
+        defaultModelId: modelConfig.defaultModel?.id,
+        shortName,
+      });
       const wss = new WebSocketServer({ noServer: true, maxPayload });
       const pendingCookies = new WeakMap<IncomingMessage, readonly string[]>();
       wss.on("headers", (headers, req) => {

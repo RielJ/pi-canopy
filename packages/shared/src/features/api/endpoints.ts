@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ThreadModeSchema } from "../threads/thread-fields";
 import { EngineStatusSchema, SetDenyListRequestSchema } from "../engine/engine-status";
 import { NewTreeEngineSchema } from "../engine/tree-engine";
+import { ArchivedRootsResponseSchema } from "../archive/archive-api";
 import { CloseOutcomeSchema, MAX_CLOSE_REASON_LENGTH } from "../threads/thread-doc";
 import { ImageAttachmentSchema, MAX_IMAGES_PER_MESSAGE } from "./image-attachment";
 import { RequestIdSchema } from "./request-id";
@@ -203,6 +204,8 @@ export const ApiErrorSchema = z.object({
       "update_running",
       /** 409: `POST /server/update` outside a supervised production release; see the status `reason`. */
       "update_unavailable",
+      /** 409: the thread belongs to an archived Durable tree, which takes no more changes (S45). */
+      "read_only",
       "internal",
     ]),
     message: z.string(),
@@ -2139,6 +2142,13 @@ export const apiRoutes = {
     path: "/engine/deny-list",
     body: SetDenyListRequestSchema,
     response: EngineStatusSchema,
+  },
+  /** The archived Durable trees (S45): read-only, shown from their snapshot. */
+  listArchivedRoots: {
+    milestone: "later",
+    method: "GET",
+    path: "/archive/roots",
+    response: ArchivedRootsResponseSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 
