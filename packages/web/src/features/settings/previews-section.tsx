@@ -8,7 +8,7 @@ import {
   type PreviewCommand,
   PreviewCommandSchema,
   PreviewCommandsSchema,
-} from "@pi-canopy/shared/previews/preview";
+} from "@pi-canopy/shared/contract/previews/preview";
 import type { ProjectSettings } from "@pi-canopy/shared/projects/settings";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";

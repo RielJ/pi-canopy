@@ -1,10 +1,10 @@
-import { mockRoute } from "@/mocks/mock-route";
+import { mockContractRoute, mockRoute } from "@/mocks/mock-route";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
 import { toolCall } from "@/mocks/row-builder";
 import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
-import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/previews/preview";
+import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/contract/previews/preview";
 import type { Task } from "@pi-canopy/shared/tasks/task";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadStats } from "@pi-canopy/shared/tree-metrics/thread-stats";
@@ -541,7 +541,6 @@ function readyPreview(overrides: Partial<PreviewView> = {}): PreviewView {
     url: "https://mac.tail1.ts.net:7431/",
     localUrl: "http://127.0.0.1:7431/",
     startedAt: 1_700_000_000_000,
-    lastRequestAt: null,
     exit: null,
     error: null,
     ...overrides,
@@ -555,17 +554,17 @@ function previewHandlers(state: {
   available?: boolean;
 }): HttpHandler[] {
   return [
-    mockRoute("threadPreviews", () => ({
+    mockContractRoute("threadPreviews", () => ({
       entries: state.entries,
       previews: state.previews,
       available: state.available ?? true,
     })),
-    mockRoute("startPreview", ({ body }) => {
+    mockContractRoute("startPreview", ({ body }) => {
       const preview = readyPreview({ name: body.name });
       state.previews = [preview];
       return preview;
     }),
-    mockRoute("stopPreview", () => {
+    mockContractRoute("stopPreview", () => {
       const preview = readyPreview({ state: "stopped", exit: { code: null, signal: "SIGTERM" } });
       state.previews = [preview];
       return preview;

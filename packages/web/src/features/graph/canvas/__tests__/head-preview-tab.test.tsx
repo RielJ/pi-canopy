@@ -1,5 +1,5 @@
-import { mockRoute } from "@/mocks/mock-route";
-import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/previews/preview";
+import { mockContractRoute } from "@/mocks/mock-route";
+import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/contract/previews/preview";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -18,7 +18,6 @@ function preview(overrides: Partial<PreviewView> = {}): PreviewView {
     url: "https://mac.tail1.ts.net:7431/",
     localUrl: "http://127.0.0.1:7431/",
     startedAt: 1_700_000_000_000,
-    lastRequestAt: null,
     exit: null,
     error: null,
     ...overrides,
@@ -33,14 +32,14 @@ const state: { entries: PreviewCommand[]; previews: PreviewView[]; available: bo
 const started: string[] = [];
 
 const server = setupServer(
-  mockRoute("threadPreviews", () => state),
-  mockRoute("startPreview", ({ body }) => {
+  mockContractRoute("threadPreviews", () => state),
+  mockContractRoute("startPreview", ({ body }) => {
     started.push(body.name);
     const next = preview({ name: body.name });
     state.previews = [next];
     return next;
   }),
-  mockRoute("stopPreview", () => {
+  mockContractRoute("stopPreview", () => {
     const next = preview({ state: "stopped", exit: { code: null, signal: "SIGTERM" } });
     state.previews = [next];
     return next;

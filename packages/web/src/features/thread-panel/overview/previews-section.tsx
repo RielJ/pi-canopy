@@ -3,7 +3,11 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { CopyButton, copyText } from "@/features/files/copy-button";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
-import type { PreviewCommand, PreviewState, PreviewView } from "@pi-canopy/shared/previews/preview";
+import type {
+  PreviewCommand,
+  PreviewState,
+  PreviewView,
+} from "@pi-canopy/shared/contract/previews/preview";
 import { Link } from "@tanstack/react-router";
 import {
   AppWindowIcon,

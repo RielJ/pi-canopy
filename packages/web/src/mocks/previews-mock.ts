@@ -1,6 +1,6 @@
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
-import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/previews/preview";
-import { mockError, mockRoute, type MockErrorResponse } from "./mock-route";
+import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/contract/previews/preview";
+import { mockContractRoute, mockError, type MockErrorResponse } from "./mock-route";
 
 /** How long a mock preview stays `starting` before it answers. */
 const MOCK_START_MS = 1200;
@@ -41,7 +41,7 @@ export function previewsHandlers({
   }
 
   return [
-    mockRoute("threadPreviews", async ({ params }) => {
+    mockContractRoute("threadPreviews", async ({ params }) => {
       await wait();
       const thread = threads().find((each) => each.id === params.id);
       if (thread === undefined) {
@@ -54,7 +54,7 @@ export function previewsHandlers({
         available: entries !== undefined,
       };
     }),
-    mockRoute("startPreview", async ({ params, body }) => {
+    mockContractRoute("startPreview", async ({ params, body }) => {
       await wait();
       const thread = threads().find((each) => each.id === params.id);
       const entry =
@@ -82,7 +82,6 @@ export function previewsHandlers({
         url: `https://mac.tail1.ts.net:${port}/`,
         localUrl: `http://127.0.0.1:${port}/`,
         startedAt: Date.now(),
-        lastRequestAt: null,
         exit: null,
         error: null,
       };
@@ -90,7 +89,7 @@ export function previewsHandlers({
       logs.set(preview.id, [`[pi-canopy] $ ${preview.command}`, "> vite --port " + port]);
       return preview;
     }),
-    mockRoute("stopPreview", async ({ params }) => {
+    mockContractRoute("stopPreview", async ({ params }) => {
       await wait();
       const preview = byId(params.previewId);
       if (!("state" in preview)) return preview;
@@ -99,7 +98,7 @@ export function previewsHandlers({
       logs.get(preview.id)?.push("[pi-canopy] Stopped");
       return preview;
     }),
-    mockRoute("refreshPreview", async ({ params }) => {
+    mockContractRoute("refreshPreview", async ({ params }) => {
       await wait();
       const preview = byId(params.previewId);
       if (!("state" in preview)) return preview;
@@ -109,7 +108,7 @@ export function previewsHandlers({
       logs.get(preview.id)?.push("[pi-canopy] Refreshing");
       return preview;
     }),
-    mockRoute("previewLog", async ({ params }) => {
+    mockContractRoute("previewLog", async ({ params }) => {
       await wait();
       const preview = byId(params.previewId);
       if (!("state" in preview)) return preview;
