@@ -247,6 +247,15 @@ function assistantParts(args: {
   });
 }
 
+function isZero(usage: z.infer<typeof PiUsage>): boolean {
+  return (
+    usage.input === 0 &&
+    usage.output === 0 &&
+    (usage.cacheRead ?? 0) === 0 &&
+    (usage.cacheWrite ?? 0) === 0
+  );
+}
+
 function sumUsage(replies: readonly z.infer<typeof AssistantMessage>[]): UsageView | undefined {
   let input = 0;
   let output = 0;
@@ -257,7 +266,9 @@ function sumUsage(replies: readonly z.infer<typeof AssistantMessage>[]): UsageVi
   for (const reply of replies) {
     if (reply.model !== undefined && reply.model !== "") model = reply.model;
     const usage = reply.usage;
-    if (usage === undefined) continue;
+    // pi fills zeros when a provider reports nothing, and skips all-zero usage itself: unknown,
+    // not zero (US-2).
+    if (usage === undefined || isZero(usage)) continue;
     reported = true;
     input += usage.input;
     output += usage.output;

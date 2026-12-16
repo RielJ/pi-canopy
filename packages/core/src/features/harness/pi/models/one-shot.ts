@@ -16,8 +16,9 @@ export async function runOneShot(args: {
   readonly request: OneShotRequest;
 }): Promise<OneShotResult> {
   const { models, model: ref, request } = args;
-  if (ref === undefined) return err({ reason: "no_small_model" });
+  // Aborted first: a caller that gave up hears that, whatever else is wrong (contract suite).
   if (request.signal.aborted) return err({ reason: "aborted" });
+  if (ref === undefined) return err({ reason: "no_small_model" });
   const model = models.getModel(ref.provider, ref.id);
   if (model === undefined) {
     return err({ reason: "failed", message: `pi has no model ${ref.provider}/${ref.id}.` });
