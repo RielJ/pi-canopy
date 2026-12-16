@@ -41,12 +41,11 @@ export const NODE_DENY_LIST: readonly DenyEntry[] = [
   { name: "git-worktrees", reason: "canopy owns worktrees" },
   {
     name: "pi-lens",
-    reason: "answers from another session's worktree in a shared host (needs the rpc host class)",
+    reason:
+      "answers from another session's worktree in a shared host; its language servers cost about 1 GB per session",
   },
-  {
-    name: "pi-agent-browser-native",
-    reason: "keys its lock by pid and reads process.cwd() (needs the rpc host class)",
-  },
+  // pi-agent-browser-native is allowed: two sessions in one host each get their own browser
+  // session and lock claim, and closing a session closes its browser (spikes/sp4.md, addendum).
 ];
 
 /** A terminal tab has its own host, so only what cannot work outside pi's TUI stays out. */
