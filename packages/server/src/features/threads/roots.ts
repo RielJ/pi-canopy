@@ -85,6 +85,24 @@ export type RootProjects = {
   forPath(repoPath: string): Promise<Project | undefined>;
 };
 
+/**
+ * Starts a plain root on the pi engine when the project's setting says so (option1-rewrite.md
+ * S41: "new trees run on"). The pi-trees feature implements it.
+ */
+export type PiRootStarter = {
+  runsOnPi(projectId: string): boolean;
+  /**
+   * Writes a pi tree whose HEAD (a `plain_root`) gets `message` as its first prompt, and returns
+   * the HEAD's id, which is the root id. Absent `message`: the HEAD waits for the user.
+   */
+  start(input: {
+    readonly projectId: string;
+    readonly title: string;
+    readonly message: string | undefined;
+    readonly repo: NonNullable<ThreadDoc["repo"]>;
+  }): string;
+};
+
 /** `system` marks the one Improve root (W13.1); `POST /roots` never sets it. */
 export type CreateRootInput = CreateRootRequest & { readonly system?: "improve" };
 
@@ -136,11 +154,14 @@ export function createRootService({
   now = Date.now,
   nameThread,
   tasks,
+  pi,
 }: {
   harness: Harness;
   projection: ThreadProjection;
   context: Context;
   now?: () => number;
+  /** Absent, or a project on Durable: every root is a Durable conversation. */
+  pi?: () => PiRootStarter | undefined;
   /** Absent: a request with `task.from === "existing"` is refused as `not_found`. */
   tasks?: () => RootTasks | undefined;
   /**
@@ -179,10 +200,32 @@ export function createRootService({
       };
     }
 
-    const result = await create(input, check.repo, {
-      title: input.title ?? firstLineTitle(input.message ?? ""),
-      message: input.message,
-    });
+    const title = input.title ?? firstLineTitle(input.message ?? "");
+    const starter = pi?.();
+    // Images, run settings and tasks have no pi path yet, so such a root stays on Durable.
+    if (
+      starter !== undefined &&
+      input.projectId !== undefined &&
+      input.system === undefined &&
+      input.task === undefined &&
+      (input.images ?? []).length === 0 &&
+      input.settings === undefined &&
+      starter.runsOnPi(input.projectId)
+    ) {
+      const rootId = starter.start({
+        projectId: input.projectId,
+        title,
+        message: input.message,
+        repo: check.repo,
+      });
+      // A crash before this commit leaves the tree without its record; a retry starts another.
+      await harness.commit(async (tx) => {
+        await tx.doc(RootRequests, input.requestId, { threadId: rootId });
+      }, context);
+      return { kind: "created", rootId };
+    }
+
+    const result = await create(input, check.repo, { title, message: input.message });
     if (input.title === undefined && input.message !== undefined) {
       nameThread?.({ threadId: result.rootId, text: input.message });
     }

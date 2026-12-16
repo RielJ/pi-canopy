@@ -42,7 +42,7 @@ import {
 } from "./forks/propose-threads";
 import { createPullService } from "./lifecycle/pull";
 import { type ProjectPaths, refuseSendsWhilePathMissing } from "./lifecycle/project-path";
-import { createRootService, type RootProjects, type RootTasks } from "./roots";
+import { createRootService, type PiRootStarter, type RootProjects, type RootTasks } from "./roots";
 import { createSplitService, createSplitterExtension, createSplitThreadsTool } from "./forks/split";
 import { userInRun } from "./forks/user-turn";
 import {
@@ -144,6 +144,8 @@ export type ThreadsFeatureOptions = {
   readonly titleGenerator?: (models: Pick<Models, "getModel" | "completeSimple">) => GenerateTitle;
   /** Pi trees' `GET /roots` rows, read per request. Unwired: thread trees only. */
   readonly piRoots?: () => PiRootList | undefined;
+  /** `POST /roots` in a project whose new trees run on pi. Unwired: every root is Durable. */
+  readonly piRootStarter?: () => PiRootStarter | undefined;
 };
 
 export function createThreadsFeature(options: ThreadsFeatureOptions = {}): ThreadsFeature {
@@ -293,6 +295,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         context,
         nameThread,
         tasks: () => options.tasks?.(),
+        pi: () => options.piRootStarter?.(),
       });
       const branches = createBranchService({ harness, projection: built, context });
       const areaReviewer = createAreaReviewer(models, (threadId) => {

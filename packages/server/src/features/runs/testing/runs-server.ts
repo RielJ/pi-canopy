@@ -12,7 +12,11 @@ import type { ServerFeature } from "@/app/feature";
 import { modelsFeature } from "@/app/models-feature";
 import { EMPTY_AUTH_CONTEXT, pair, TEST_ORIGIN, writeJson } from "@/app/testing";
 import { createPlansFeature } from "@/features/plans/feature";
-import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
+import {
+  createThreadsFeature,
+  type ThreadsFeature,
+  type ThreadsFeatureOptions,
+} from "@/features/threads/feature";
 import {
   createRunsFeature,
   NO_RUN_PARTICIPANTS,
@@ -41,6 +45,7 @@ export async function bootRunsServer({
   runs = {},
   after,
   settings = {},
+  threadsOptions = {},
 }: {
   dir: string;
   provider: Provider;
@@ -55,6 +60,8 @@ export async function bootRunsServer({
   after?: (runs: RunsFeature, threads: ThreadsFeature) => ServerFeature[];
   /** More `settings.json` fields, such as `compaction`. */
   settings?: Readonly<Record<string, unknown>>;
+  /** The pi engine's hooks into the threads feature. */
+  threadsOptions?: Pick<ThreadsFeatureOptions, "piRoots" | "piRootStarter">;
 }): Promise<RunsServer> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
@@ -63,7 +70,7 @@ export async function bootRunsServer({
     defaultModel: modelId,
     ...settings,
   });
-  const threads = createThreadsFeature({ needsYouMode: () => needsYouMode });
+  const threads = createThreadsFeature({ needsYouMode: () => needsYouMode, ...threadsOptions });
   const features: ServerFeature[] = [modelsFeature, threads];
   if (withPlans) features.push(createPlansFeature({ threads }));
   if (withRuns) {

@@ -20,8 +20,8 @@ export function launchRequestId(treeId: number): string {
 export interface PiTreeLaunch {
   readonly projectId: string;
   readonly title: string;
-  /** The HEAD's first prompt. */
-  readonly brief: string;
+  /** The HEAD's first prompt. Absent: the HEAD waits for the user's first message. */
+  readonly brief?: string;
   /** The HEAD's working directory: the project's checkout or the feature branch's worktree. */
   readonly cwd: string;
   readonly role: ThreadRole;
@@ -78,18 +78,20 @@ export function launchPiTree({
           expectedVersion: null,
         });
       }
-      enqueueDeliveries(
-        tx,
-        [
-          {
-            nodeId: created.root.id,
-            requestId: launchRequestId(created.tree.id),
-            kind: "prompt",
-            text: launch.brief,
-          },
-        ],
-        now(),
-      );
+      if (launch.brief !== undefined) {
+        enqueueDeliveries(
+          tx,
+          [
+            {
+              nodeId: created.root.id,
+              requestId: launchRequestId(created.tree.id),
+              kind: "prompt",
+              text: launch.brief,
+            },
+          ],
+          now(),
+        );
+      }
     },
   );
   return { tree, head: root };

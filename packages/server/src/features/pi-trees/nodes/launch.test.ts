@@ -154,6 +154,20 @@ describe("launchPiTree", () => {
     }
   }, 30_000);
 
+  it("queues nothing for a HEAD launched without a brief", () => {
+    const rows = new TreeRows(store, { legacyMaxTreeId: () => 0, now: () => 1 });
+    const docs = createDocsRepo({ db: store.db, now: () => 1 });
+    const { tree, head } = launchPiTree({
+      rows,
+      docs,
+      launch: { projectId: "p1", title: "Chat", cwd: root, role: "plain_root" },
+    });
+    expect(head.role).toBe("plain_root");
+    expect(
+      store.db.prepare("SELECT * FROM outbox WHERE request_id = ?").get(launchRequestId(tree.id)),
+    ).toBeUndefined();
+  });
+
   it("rolls the brief back with the tree", () => {
     const rows = new TreeRows(store, { legacyMaxTreeId: () => 0, now: () => 1 });
     const count = () =>

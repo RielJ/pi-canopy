@@ -12,6 +12,7 @@ import { createPiNodeEngine } from "@/features/engine/ports/node-engine-pi";
 import type { CanopyTool } from "@/features/engine/tools/canopy-tool";
 import { ToolRouter } from "@/features/engine/tools/tool-router";
 import type { ThreadsFeature } from "@/features/threads/feature";
+import type { PiRootStarter } from "@/features/threads/roots";
 import type { ProjectedThread } from "@/features/threads/views/projection";
 import { late } from "@/lib/late";
 import { createDocsRepo, type DocsRepo } from "@/features/store/docs-repo";
@@ -81,6 +82,8 @@ export type PiTreesFeature = ServerFeature & {
   launch(launch: PiTreeLaunch): { tree: TreeRow; head: NodeRow };
   /** Feature-root Launch's pi branch. */
   rootLauncher(): PiRootLauncher;
+  /** `POST /roots`'s pi branch: a plain chat whose HEAD is a pi session. */
+  rootStarter(): PiRootStarter;
   /** Node transcripts for the sync `thread` topic. */
   views(): PiNodeViews;
   /** Pi trees' canvas nodes and edges. */
@@ -214,6 +217,24 @@ export function createPiTreesFeature({
     projectOf: (rootId) => piProjectOf(rows.get(), rootId),
     subscribe,
     launch: (launch) => launchPiTree({ rows: rows.get(), docs: docsRepo(), launch, now }),
+    rootStarter: () => ({
+      runsOnPi: (projectId) => engines.get().forNewTrees(projectId) === "pi",
+      start: ({ projectId, title, message, repo }) =>
+        launchPiTree({
+          rows: rows.get(),
+          docs: docsRepo(),
+          launch: {
+            projectId,
+            title,
+            ...(message === undefined ? {} : { brief: message }),
+            cwd: repo.path,
+            role: "plain_root",
+            // Build children branch from the checked-out branch and land back on it.
+            git: { repoPath: repo.path, branch: repo.baseBranch, baseSha: repo.baseSha },
+          },
+          now,
+        }).head.id,
+    }),
     rootLauncher: () => ({
       runsOnPi: (projectId) => engines.get().forNewTrees(projectId) === "pi",
       // A pi tree is addressed by its HEAD's `pt_` id: its decimal tree id can match a Durable root.

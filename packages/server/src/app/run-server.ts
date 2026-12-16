@@ -247,6 +247,8 @@ export function composeFeatures({
     tasks: () => tasks.service(),
     // Pi trees join `GET /roots`; `piTrees` is created below, read per request.
     piRoots: () => piTrees.rootSummaries,
+    // New chats in a project set to pi start pi trees (option1-rewrite.md S41).
+    piRootStarter: () => piTrees.rootStarter(),
     // New roots without a title and new Improve drivers get a model-written title.
     ...(modelTitles ? { titleGenerator: createModelTitleGenerator } : {}),
   });

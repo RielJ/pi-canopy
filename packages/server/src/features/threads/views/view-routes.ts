@@ -104,7 +104,10 @@ export function registerViewRoutes(input: ViewRoutesInput): void {
         const status = result.code === "not_found" ? 404 : 409;
         return apiErrorResponse({ status, code: result.code, message: result.message });
       }
-      const root = rootSummary(projection, result.rootId);
+      // A pi root is not in the Durable projection; the pi trees' list has it.
+      const root =
+        rootSummary(projection, result.rootId) ??
+        piRoots?.()?.({ projectId: request.projectId }).find((each) => each.id === result.rootId);
       if (root === undefined) throw new Error(`root ${result.rootId} is not in the projection`);
       return c.json({ root } satisfies CreateRootResponse, result.kind === "created" ? 201 : 200);
     },
