@@ -11,6 +11,7 @@ import { Cards } from "@/features/engine/cards/cards";
 import { registerCardRoutes } from "@/features/engine/cards/cards-routes";
 import { type HostManagerOptions, HostManager } from "@/features/engine/hosts/host-manager";
 import { SessionRouter } from "@/features/engine/hosts/session-router";
+import { BackgroundRuns } from "@/features/engine/background/background-runs";
 import { DenyListStore } from "@/features/engine/status/deny-list";
 import { registerEngineStatusRoutes } from "@/features/engine/status/engine-status-routes";
 import { openStore, type Store } from "@/features/store/open-store";
@@ -22,6 +23,8 @@ export type EngineFeature = ServerFeature & {
   /** `canopy.sqlite`; available from this feature's `routes` hook on. */
   store(): Store;
   router(): SessionRouter;
+  /** Background runs (`plan_multi`, reviews, headless subagents) per session key. */
+  background(): BackgroundRuns;
   /** Dialogs, approvals and asks waiting on the user. */
   cards(): Cards;
   /** The extension deny-lists Settings edits; `session.open` sends them to hosts. */
@@ -39,6 +42,7 @@ export type EngineFeatureOptions = Partial<
 export function createEngineFeature(options: EngineFeatureOptions = {}): EngineFeature {
   const store = late<Store>("canopy store");
   const router = late<SessionRouter>("session router");
+  const background = late<BackgroundRuns>("background runs");
   const cards = late<Cards>("cards");
   const denyLists = late<DenyListStore>("deny lists");
   const usage = late<UsageLedger>("usage ledger");
@@ -62,6 +66,7 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
     name: "engine",
     store: store.get,
     router: router.get,
+    background: background.get,
     cards: cards.get,
     denyLists: denyLists.get,
     usage: usage.get,
@@ -73,7 +78,8 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
           onListenerError: (err) => log.error({ err }, "canopy store listener failed"),
         }),
       );
-      const sessions = new SessionRouter({ log });
+      background.set(new BackgroundRuns({ dataDir: paths.dataDir, log }));
+      const sessions = new SessionRouter({ log, background: background.get() });
       router.set(sessions);
       cards.set(new Cards({ store: store.get(), log }));
       usage.set(sqliteUsageLedger({ store: store.get() }));

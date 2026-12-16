@@ -3,7 +3,7 @@
  * The server refuses to attach to a host whose protocol version differs from its own: it drains
  * that host instead and starts a new one (option1-rewrite.md, slice 10).
  */
-export const HOST_PROTOCOL_VERSION = 2;
+export const HOST_PROTOCOL_VERSION = 3;
 
 /**
  * The pi releases the host is tested against. An installed release outside this range is not

@@ -8,8 +8,10 @@ import type {
   ParamsOut,
   ResultIn,
   SessionEvent,
+  ServerToHost,
   SessionStatus,
 } from "@pi-canopy/host/protocol/messages";
+import type { BackgroundRuns } from "../background/background-runs";
 import type { HostConnection } from "./host-client";
 import type { HostLostReason } from "./host-manager";
 
@@ -40,6 +42,8 @@ export interface SessionHandler {
 
 export interface SessionRouterOptions {
   log: { warn: (fields: object, message: string) => void };
+  /** Hears every session's pi children and statuses, owned or not (option1-rewrite.md S42a). */
+  background?: BackgroundRuns;
 }
 
 export class SessionRouter {
@@ -60,6 +64,14 @@ export class SessionRouter {
     };
   }
 
+  /** A `session.replay`'s children, for an owner reattaching after a server restart. */
+  children(
+    sessionKey: string,
+    children: ResultIn<typeof ServerToHost, "session.replay">["children"],
+  ): void {
+    if (children !== undefined) void this.options.background?.children(sessionKey, children);
+  }
+
   /** The `HostManager`'s `onHostLost`: tells each session's owner. */
   hostLost(sessionKeys: readonly string[], reason: HostLostReason): void {
     for (const key of sessionKeys) this.handlers.get(key)?.lost(reason);
@@ -72,7 +84,11 @@ export class SessionRouter {
       this.handlers.get(event.sessionKey)?.event(event);
     });
     connection.onNotification("session.status", ({ sessionKey, status, detail }) => {
+      void this.options.background?.status(sessionKey, status);
       this.handlers.get(sessionKey)?.status(status, detail);
+    });
+    connection.onNotification("session.children", ({ sessionKey, children }) => {
+      void this.options.background?.children(sessionKey, children);
     });
     // Fire-and-forget extension UI (notify, status, widgets) has no surface yet.
     connection.onNotification("session.ui", () => {});

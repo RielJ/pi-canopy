@@ -15,6 +15,7 @@ import {
   type HostToServer,
   type NodePolicy,
   type ParamsOut,
+  type PiChild,
   type PiEvent,
   type ResultIn,
   type ResultOut,
@@ -81,6 +82,11 @@ export interface StatusUpdate {
   detail?: string;
 }
 
+export interface ChildrenUpdate {
+  sessionKey: string;
+  children: PiChild[];
+}
+
 export interface SessionRegistryOptions {
   sdk: Sdk;
   agentDir: string;
@@ -93,6 +99,8 @@ export interface SessionRegistryOptions {
   replayCapacity?: number;
   onEvent: (event: SessionEvent) => void;
   onStatus: (update: StatusUpdate) => void;
+  /** A session's live pi children changed (`session.children`). */
+  onChildren?: (update: ChildrenUpdate) => void;
   /** Fire-and-forget extension UI (`session.ui`). */
   onUi?: (update: UiUpdate) => void;
   /** Sends an extension dialog to the server. Without it, every dialog is refused. */
@@ -494,7 +502,11 @@ export class SessionRegistry {
 
   replay(params: Params<"session.replay">): Result<"session.replay"> {
     const live = this.require(params.sessionKey);
-    return { ...live.stream.replay(params.sinceSeq), status: live.status };
+    return {
+      ...live.stream.replay(params.sinceSeq),
+      status: live.status,
+      children: this.childList(live.key),
+    };
   }
 
   async close(params: Params<"session.close">): Promise<Result<"session.close">> {
@@ -568,9 +580,17 @@ export class SessionRegistry {
     this.setStatus(live, "idle");
   }
 
+  private childList(sessionKey: string): PiChild[] {
+    return this.children.children(sessionKey).map(({ pid, sessionFile }) => ({
+      pid,
+      ...(sessionFile === undefined ? {} : { sessionFile }),
+    }));
+  }
+
   private childrenChanged(sessionKey: string): void {
     const live = this.sessions.get(sessionKey);
     if (live === undefined) return;
+    this.options.onChildren?.({ sessionKey, children: this.childList(sessionKey) });
     if (this.children.count(sessionKey) === 0 && !live.running) {
       clearTimeout(live.childGrace);
       live.childGrace = setTimeout(() => {

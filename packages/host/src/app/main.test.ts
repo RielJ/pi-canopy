@@ -170,6 +170,8 @@ describe("host process", () => {
       PI_OFFLINE: "1",
       PI_PEERS_DISABLE: "1",
       PI_CANOPY_HOST: "1",
+      // superpowers' run dir: canopy's own, not the terminal pi's (option1-rewrite.md S42a).
+      PI_MULTI_RUNS_DIR: join(host.root, "data", "multi-runs"),
     });
     expect(existsSync(`${opened.file}.lock`)).toBe(true);
 

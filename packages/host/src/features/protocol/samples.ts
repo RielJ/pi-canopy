@@ -106,6 +106,7 @@ export const PROTOCOL_SAMPLES = {
       result: {
         events: [{ sessionKey: key, seq: 4, event: { type: "agent_end", messages: [] } }],
         gap: { fromSeq: 1, toSeq: 3 },
+        children: [{ pid: 4242 }],
       },
     },
     "session.compact": {
@@ -159,6 +160,12 @@ export const PROTOCOL_SAMPLES = {
       },
     },
     "session.status": { params: { sessionKey: key, status: "running" } },
+    "session.children": {
+      params: {
+        sessionKey: key,
+        children: [{ pid: 4242, sessionFile: "/data/multi-runs/r1/A.session.jsonl" }],
+      },
+    },
     "session.ui": { params: { sessionKey: key, method: "notify", args: ["done", "info"] } },
     "dialog.request": {
       params: {

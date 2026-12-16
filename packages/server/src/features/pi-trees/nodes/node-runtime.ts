@@ -42,7 +42,7 @@ export const NODE_IDLE_MS = 10 * 60_000;
 export interface NodeRuntimeOptions {
   rows: Pick<TreeRows, "node" | "setSession" | "setStatus" | "trees" | "nodes">;
   hosts: () => Promise<Pick<HostManager, "acquire" | "hostFor" | "releaseSession">>;
-  router: Pick<SessionRouter, "register">;
+  router: Pick<SessionRouter, "register" | "children">;
   /** Where new node session files go (`<dataDir>/sessions`). */
   sessionDir: string;
   log: Pick<Logger, "info" | "warn">;
@@ -258,6 +258,7 @@ export class NodeRuntime implements PiNodeSessions {
           sinceSeq: Number.MAX_SAFE_INTEGER,
         });
         if (now.status !== undefined && now.status !== "closed") status = now.status;
+        options.router.children(row.id, now.children);
       }
       live = {
         nodeId: row.id,

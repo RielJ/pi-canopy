@@ -195,6 +195,14 @@ function notification<P extends z.ZodType>(params: P): NotificationSpec<P> {
   return { kind: "notification", params };
 }
 
+/**
+ * A live `pi --mode json` process a session started: a `plan_multi` planner, a review, a headless
+ * subagent (option1-rewrite.md S42a). `sessionFile` is its `--session` argument, which points
+ * into its run dir (`<PI_MULTI_RUNS_DIR>/<runId>/<member>.session.jsonl`).
+ */
+export const PiChild = z.object({ pid: z.int().positive(), sessionFile: z.string().optional() });
+export type PiChild = z.infer<typeof PiChild>;
+
 /** Methods the server calls on a host. */
 export const ServerToHost = {
   "host.hello": request(
@@ -313,6 +321,8 @@ export const ServerToHost = {
       gap: z.object({ fromSeq: z.int().positive(), toSeq: z.int().positive() }).optional(),
       /** The session's status now; a server reattaching after a restart starts from it. */
       status: SessionStatus.optional(),
+      /** The session's live pi children now, like the last `session.children`. */
+      children: z.array(PiChild).optional(),
     }),
   ),
   "session.compact": request(SessionRequest.extend({ instructions: z.string().optional() }), Ok),
@@ -374,6 +384,10 @@ export const HostToServer = {
   "session.event": notification(SessionEvent),
   "session.status": notification(
     z.object({ sessionKey: SessionKey, status: SessionStatus, detail: z.string().optional() }),
+  ),
+  /** The session's live pi children changed; the full list each time. */
+  "session.children": notification(
+    z.object({ sessionKey: SessionKey, children: z.array(PiChild) }),
   ),
   /** Fire-and-forget extension UI (`notify`, `setStatus`, widgets); the server may drop it. */
   "session.ui": notification(
