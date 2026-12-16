@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SessionEvent } from "@pi-canopy/host/protocol/messages";
+import { readSessionFile } from "@pi-canopy/host/protocol/read-session";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { HostManager } from "@/features/engine/hosts/host-manager";
@@ -307,6 +308,44 @@ describe("NodeRuntime", () => {
     expect(await nodes.state(quiet)).toBe("closed");
     expect(crashed).toEqual([busy]);
     // Reopening waits for the dead host's file lock to go stale (10 s); the outbox retries until then.
+  });
+
+  it("opens a fork as a copy of its source under the source's pi session id", async () => {
+    const first = runtime();
+    const engine = createPiNodeEngine(first);
+    const source = newNode();
+    await engine.deliver({ nodeId: source, ...prompt("say hello") });
+    await vi.waitFor(() => expect(rows.node(source)?.status).toBe("idle"), { timeout: 15_000 });
+    const sourceRow = rows.node(source);
+    if (sourceRow?.sessionFile === undefined) throw new Error("no source session");
+    const from = sourceRow.sessionFile;
+    const { header, entries } = await readSessionFile(from);
+    const leaf = entries[0]?.entry.id ?? "";
+    const [fork] = rows.addNodes(sourceRow.treeId, [
+      { parentId: sourceRow.id, role: "plain_build", title: "fork", cwd, fork: { from, leaf } },
+    ]);
+    const id = fork?.id ?? "";
+
+    await first.ensureOpen(id);
+
+    const file = rows.node(id)?.sessionFile ?? "";
+    expect(dirname(file)).toBe(join(root, "sessions", id));
+    const copy = await readSessionFile(file);
+    expect(copy.header?.id).toBe(header?.id);
+    // The copy ends at `leaf`; opening it appends the session's own setup entries after that.
+    const ids = copy.entries.map(({ entry }) => entry.id);
+    expect(ids[0]).toBe(leaf);
+    expect(entries.slice(1).filter(({ entry }) => ids.includes(entry.id))).toEqual([]);
+
+    // The server dies after the host wrote the fork and before the row recorded it.
+    await first.close(id);
+    store.db.prepare("UPDATE nodes SET session_file = NULL, host_id = NULL WHERE id = ?").run(id);
+    const second = runtime();
+    await second.reattach();
+    await vi.waitFor(() => expect(rows.node(id)?.sessionFile).toBe(file));
+    const sessions = readdirSync(dirname(file)).filter((name) => name.endsWith(".jsonl"));
+    expect(sessions).toEqual([basename(file)]);
+    await second.close(id);
   });
 
   it("reattaches after a server restart: a run that ended meanwhile reports idle", async () => {

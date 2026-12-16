@@ -12,9 +12,13 @@
  * The file is written whole under a temporary name and renamed, so a crash leaves either nothing
  * or a complete file. Two forks with one id in one millisecond would share a file name; callers
  * give each node its own `sessionDir`.
+ *
+ * Forking again into a folder that already holds a fork of `source` returns that fork: the caller
+ * died after the file was written and before it recorded the path, and the fork may have grown
+ * since.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readSessionFile } from "@/features/protocol/read-session";
 import type { WireSessionEntry } from "@/features/protocol/session-entries";
@@ -35,6 +39,8 @@ export class ForkSourceError extends Error {}
 /** The fork's path. */
 export async function writeSessionFork(options: SessionForkOptions): Promise<string> {
   const { source, cwd, sessionDir } = options;
+  const existing = await forkIn(sessionDir, source);
+  if (existing !== undefined) return existing;
   const contents = await readSessionFile(source);
   if (contents.header === undefined) {
     throw new ForkSourceError(`cannot fork ${source}: no session header`);
@@ -55,6 +61,20 @@ export async function writeSessionFork(options: SessionForkOptions): Promise<str
   await writeFile(temporary, lines, { flag: "wx" });
   await rename(temporary, file);
   return file;
+}
+
+/** A session file in `sessionDir` forked from `source`, if there is one. */
+async function forkIn(sessionDir: string, source: string): Promise<string | undefined> {
+  const names = await readdir(sessionDir).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  });
+  for (const name of names.filter((n) => n.endsWith(".jsonl")).toSorted()) {
+    const file = join(sessionDir, name);
+    const { header } = await readSessionFile(file);
+    if (header?.parentSession === source) return file;
+  }
+  return undefined;
 }
 
 /** The entries from the first one to `leafId` (or the newest), oldest first. */

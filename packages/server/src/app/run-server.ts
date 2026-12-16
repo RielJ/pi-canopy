@@ -249,6 +249,8 @@ export function composeFeatures({
     piRoots: () => piTrees.rootSummaries,
     // New chats in a project set to pi start pi trees (option1-rewrite.md S41).
     piRootStarter: () => piTrees.rootStarter(),
+    // Fork on a pi node adds a node with a copy of its conversation (option1-rewrite.md S34).
+    piForks: () => piTrees.forks(),
     // New roots without a title and new Improve drivers get a model-written title.
     ...(modelTitles ? { titleGenerator: createModelTitleGenerator } : {}),
   });

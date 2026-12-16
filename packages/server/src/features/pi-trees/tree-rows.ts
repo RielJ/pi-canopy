@@ -34,6 +34,17 @@ export interface NodeRow {
   hostId: string | undefined;
   status: NodeStatus;
   createdAt: number;
+  /** Where a forked node's first session comes from; it is opened from `sessionFile` after that. */
+  fork: NodeFork | undefined;
+  /** The fork request that created the node, if one did. */
+  requestId: string | undefined;
+}
+
+export interface NodeFork {
+  /** The parent's session file when the node forked. */
+  readonly from: string;
+  /** The pi entry the fork ends with; undefined for the source's newest entry. */
+  readonly leaf?: string;
 }
 
 export interface NodeDraft {
@@ -41,6 +52,8 @@ export interface NodeDraft {
   readonly role: ThreadRole;
   readonly title: string;
   readonly cwd?: string;
+  readonly fork?: NodeFork;
+  readonly requestId?: string;
 }
 
 const TreeSql = z.object({
@@ -64,6 +77,9 @@ const NodeSql = z.object({
   host_id: z.string().nullable(),
   status: z.enum(NODE_STATUSES),
   created_at: z.int(),
+  fork_from: z.string().nullable(),
+  fork_leaf: z.string().nullable(),
+  request_id: z.string().nullable(),
 });
 
 function toTree(raw: unknown): TreeRow {
@@ -92,6 +108,11 @@ function toNode(raw: unknown): NodeRow {
     hostId: row.host_id ?? undefined,
     status: row.status,
     createdAt: row.created_at,
+    fork:
+      row.fork_from === null
+        ? undefined
+        : { from: row.fork_from, ...(row.fork_leaf === null ? {} : { leaf: row.fork_leaf }) },
+    requestId: row.request_id ?? undefined,
   };
 }
 
@@ -112,6 +133,12 @@ export class TreeRows {
 
   node(id: string): NodeRow | undefined {
     const row = this.store.db.prepare("SELECT * FROM nodes WHERE id = ?").get(id);
+    return row === undefined ? undefined : toNode(row);
+  }
+
+  /** The node a fork request created, if it did. */
+  nodeByRequest(requestId: string): NodeRow | undefined {
+    const row = this.store.db.prepare("SELECT * FROM nodes WHERE request_id = ?").get(requestId);
     return row === undefined ? undefined : toNode(row);
   }
 
@@ -252,6 +279,8 @@ export class TreeRows {
         role: draft.role,
         title: draft.title,
         cwd: draft.cwd,
+        fork: draft.fork,
+        requestId: draft.requestId,
         at,
       }),
     );
@@ -268,14 +297,17 @@ function insertNode(
     role: ThreadRole;
     title: string;
     cwd: string | undefined;
+    fork?: NodeFork | undefined;
+    requestId?: string | undefined;
     at: number;
   },
 ): NodeRow {
   const id = input.id ?? newPiNodeId();
   tx.db
     .prepare(
-      `INSERT INTO nodes (id, tree_id, node_no, parent_id, role, title, cwd, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO nodes (id, tree_id, node_no, parent_id, role, title, cwd, created_at,
+         fork_from, fork_leaf, request_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -286,6 +318,9 @@ function insertNode(
       input.title,
       input.cwd ?? null,
       input.at,
+      input.fork?.from ?? null,
+      input.fork?.leaf ?? null,
+      input.requestId ?? null,
     );
   tx.changed({ table: "nodes", key: id, op: "insert" });
   return {
@@ -300,5 +335,7 @@ function insertNode(
     hostId: undefined,
     status: "idle",
     createdAt: input.at,
+    fork: input.fork,
+    requestId: input.requestId,
   };
 }

@@ -244,6 +244,21 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 9,
+    name: "nodes.fork",
+    up(db) {
+      // A forked node (S34): its first session is a copy of `fork_from` (the parent's session
+      // file) up to the pi entry `fork_leaf`, or to its newest entry when null. `request_id` is the
+      // fork request that created it, so a retried request finds it instead of forking again.
+      db.exec(`
+        ALTER TABLE nodes ADD COLUMN fork_from TEXT;
+        ALTER TABLE nodes ADD COLUMN fork_leaf TEXT;
+        ALTER TABLE nodes ADD COLUMN request_id TEXT;
+        CREATE UNIQUE INDEX nodes_request ON nodes (request_id) WHERE request_id IS NOT NULL;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

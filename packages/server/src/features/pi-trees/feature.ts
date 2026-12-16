@@ -15,6 +15,8 @@ import type { ThreadsFeature } from "@/features/threads/feature";
 import type { PiRootStarter } from "@/features/threads/roots";
 import type { PiNodeSends } from "@/features/runs/messaging/pi-node-sends";
 import { createPiNodeSends } from "./nodes/node-sends";
+import { createPiForks } from "./forks/fork-node";
+import type { PiForks } from "@/features/threads/forks/pi-forks";
 import type { ProjectedThread } from "@/features/threads/views/projection";
 import { late } from "@/lib/late";
 import { createDocsRepo, type DocsRepo } from "@/features/store/docs-repo";
@@ -108,6 +110,8 @@ export type PiTreesFeature = ServerFeature & {
   driverTrees(): PiDriverTrees | undefined;
   /** The composer's messages and Stop for pi nodes, or undefined before the routes are built. */
   nodeSends(): PiNodeSends | undefined;
+  /** Fork for pi nodes, or undefined before the routes are built. */
+  forks(): PiForks | undefined;
 };
 
 const MAIL_PREFIX = `${PiDriverMailDocs.kind}/`;
@@ -150,6 +154,7 @@ export function createPiTreesFeature({
   const graft = late<PiGraft>("pi graft");
   const driverTrees = late<PiDriverTrees>("pi driver trees");
   const nodeSends = late<PiNodeSends>("pi node sends");
+  const forks = late<PiForks>("pi forks");
   let mailbox: DriverMailbox | undefined;
   let stopMail: (() => void) | undefined;
   let docs: DocsRepo | undefined;
@@ -209,6 +214,7 @@ export function createPiTreesFeature({
     graftReady: graft.peek,
     driverTrees: driverTrees.peek,
     nodeSends: nodeSends.peek,
+    forks: forks.peek,
     nodeUsage: (id) => {
       if (!isPiThreadId(id)) return undefined;
       if (rows.peek()?.node(id) === undefined) return undefined;
@@ -424,6 +430,14 @@ export function createPiTreesFeature({
       }
       nodeSends.set(
         createPiNodeSends({ store, rows: trees, reader: treeStore, engine: nodeEngine, now }),
+      );
+      forks.set(
+        createPiForks({
+          rows: trees,
+          reader: treeStore,
+          open: (nodeId) => runtime.ensureOpen(nodeId),
+          log,
+        }),
       );
       closer.set(
         createPiTreeClose({

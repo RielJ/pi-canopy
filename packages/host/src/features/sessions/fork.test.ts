@@ -89,6 +89,17 @@ describe("writeSessionFork", () => {
     );
   });
 
+  it("returns the fork already in the folder, so a retry after a crash does not fork twice", async () => {
+    const src = source();
+    const sessionDir = join(root, "sessions", "n4");
+    const options = { source: src.file, cwd: "/fork", sessionDir, reuseSessionId: true };
+    const first = await writeSessionFork({ ...options, leafId: src.one });
+
+    expect(await writeSessionFork(options)).toBe(first);
+    expect(await readdir(sessionDir)).toHaveLength(1);
+    expect(await texts(first)).toEqual(["one"]);
+  });
+
   it("refuses an entry the source does not have", async () => {
     const src = source();
     await expect(

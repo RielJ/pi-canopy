@@ -18,6 +18,7 @@
  * Host statuses are written to the node's row, which the views read.
  */
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { ProtocolError } from "@pi-canopy/host/protocol/connection";
 import type { DenyEntry } from "@pi-canopy/host/protocol/deny-defaults";
 import {
@@ -158,10 +159,18 @@ export class NodeRuntime implements PiNodeSessions {
   async reattach(): Promise<void> {
     const { rows, log } = this.options;
     // Only a node whose row says its session is open can be on a host; with none, no host starts.
-    const candidates = rows
-      .trees()
-      .flatMap((tree) => rows.nodes(tree.id))
-      .filter((node) => node.status !== "closed" && node.sessionFile !== undefined);
+    // A fork whose file was written but never recorded (the server died between) opens again: the
+    // host finds the file in the node's own folder instead of forking twice.
+    const all = rows.trees().flatMap((tree) => rows.nodes(tree.id));
+    const candidates = all.filter(
+      (node) => node.status !== "closed" && node.sessionFile !== undefined,
+    );
+    for (const node of all) {
+      if (node.fork === undefined || node.sessionFile !== undefined) continue;
+      this.ensureOpen(node.id).catch((err: unknown) =>
+        log.warn({ err, nodeId: node.id }, "could not finish a pi node's fork"),
+      );
+    }
     if (candidates.length === 0) return;
     const hosts = await this.options.hosts();
     for (const node of candidates) {
@@ -238,8 +247,7 @@ export class NodeRuntime implements PiNodeSessions {
             requestId: randomUUID(),
             role: "node",
             cwd,
-            sessionDir: options.sessionDir,
-            ...(row.sessionFile === undefined ? {} : { file: row.sessionFile }),
+            ...sessionSource(row, options.sessionDir),
             ...(options.denyList === undefined ? {} : { deny: options.denyList() }),
             canopyTools: tools,
             ...(policy === undefined ? {} : { policy }),
@@ -350,6 +358,30 @@ export class NodeRuntime implements PiNodeSessions {
     live.unregister();
     if (this.live.get(live.nodeId) === live) this.live.delete(live.nodeId);
   }
+}
+
+/**
+ * Where `session.open` finds the node's session. A forked node lives in its own folder under
+ * `sessionDir`: it runs under its parent's pi session id (SP2, for the prompt cache), and pi names
+ * files by time and id, so two forks in one folder could collide. Its first open copies the
+ * parent's file up to the fork's entry; later opens resume the copy.
+ */
+export function sessionSource(
+  row: Pick<NodeRow, "id" | "sessionFile" | "fork">,
+  sessionDir: string,
+):
+  | { sessionDir: string; file: string }
+  | { sessionDir: string; forkFrom: string; forkLeaf?: string; reuseSessionId: true }
+  | { sessionDir: string } {
+  const dir = row.fork === undefined ? sessionDir : join(sessionDir, row.id);
+  if (row.sessionFile !== undefined) return { sessionDir: dir, file: row.sessionFile };
+  if (row.fork === undefined) return { sessionDir: dir };
+  return {
+    sessionDir: dir,
+    forkFrom: row.fork.from,
+    ...(row.fork.leaf === undefined ? {} : { forkLeaf: row.fork.leaf }),
+    reuseSessionId: true,
+  };
 }
 
 function runState(status: SessionStatus): NodeRunState {

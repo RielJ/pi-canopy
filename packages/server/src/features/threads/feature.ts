@@ -42,6 +42,7 @@ import {
 } from "./forks/propose-threads";
 import { createPullService } from "./lifecycle/pull";
 import { type ProjectPaths, refuseSendsWhilePathMissing } from "./lifecycle/project-path";
+import type { PiForks } from "./forks/pi-forks";
 import { createRootService, type PiRootStarter, type RootProjects, type RootTasks } from "./roots";
 import { createSplitService, createSplitterExtension, createSplitThreadsTool } from "./forks/split";
 import { userInRun } from "./forks/user-turn";
@@ -146,6 +147,8 @@ export type ThreadsFeatureOptions = {
   readonly piRoots?: () => PiRootList | undefined;
   /** `POST /roots` in a project whose new trees run on pi. Unwired: every root is Durable. */
   readonly piRootStarter?: () => PiRootStarter | undefined;
+  /** `POST /threads/:id/fork` for pi nodes, read per request. Unwired: a pi id is not found. */
+  readonly piForks?: () => PiForks | undefined;
 };
 
 export function createThreadsFeature(options: ThreadsFeatureOptions = {}): ThreadsFeature {
@@ -379,6 +382,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         lifecycle: lifecycleService,
         pull: pullService,
         split: splitService,
+        piForks: () => options.piForks?.(),
         ready: () => built.ready(),
       });
 

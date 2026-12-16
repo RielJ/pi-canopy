@@ -3,6 +3,7 @@
  * `/branches`, `/split`, and `POST /forks/:groupId/cancel` and `/pull`.
  */
 import { zValidator } from "@hono/zod-validator";
+import { runsOnPi } from "@pi-canopy/shared/engine/tree-engine";
 import {
   type AckResponse,
   apiRoutes,
@@ -15,6 +16,7 @@ import { lifecycleResponse } from "../lifecycle/lifecycle-response";
 import type { LifecycleService } from "../lifecycle/lifecycle-service";
 import type { PullService } from "../lifecycle/pull";
 import type { BranchResult, BranchService } from "./branches";
+import type { PiForks } from "./pi-forks";
 import type { SplitService } from "./split";
 
 type ForkRoutesInput = {
@@ -23,6 +25,8 @@ type ForkRoutesInput = {
   readonly lifecycle: Pick<LifecycleService, "cancelFork">;
   readonly pull: Pick<PullService, "pullGroup">;
   readonly split: SplitService;
+  /** Fork for pi nodes (`pt_` ids), read per request. Unwired: a pi id is not found. */
+  readonly piForks?: () => PiForks | undefined;
   /** Resolves once the thread projection has its first scan. */
   readonly ready: () => Promise<void>;
 };
@@ -50,8 +54,12 @@ function branchResponse(result: BranchResult): Response {
   }
 }
 
+const missingPiForks: PiForks = {
+  fork: async () => ({ kind: "not_found", message: "Unknown thread." }),
+};
+
 export function registerForkRoutes(input: ForkRoutesInput): void {
-  const { api, branches, lifecycle, pull, split, ready } = input;
+  const { api, branches, lifecycle, pull, split, ready, piForks } = input;
 
   api.post(
     apiRoutes.fork.path,
@@ -64,8 +72,9 @@ export function registerForkRoutes(input: ForkRoutesInput): void {
     async (c) => {
       const { id } = c.req.valid("param");
       const body = c.req.valid("json");
+      const forks = runsOnPi(id) ? (piForks?.() ?? missingPiForks) : branches;
       return branchResponse(
-        await branches.fork({
+        await forks.fork({
           parentId: id,
           requestId: body.requestId,
           title: body.title,
