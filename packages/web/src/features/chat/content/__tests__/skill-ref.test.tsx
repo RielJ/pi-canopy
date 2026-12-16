@@ -1,5 +1,4 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
+import { userRow } from "@/mocks/row-builder";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { UserRow } from "../../transcript/message-rows";
@@ -23,15 +22,13 @@ function spokenText(node: Node): string {
 }
 
 describe("/skill:name chips (F26)", () => {
-  // CP3a-2: retype to contract rows
-  it.skip("renders each reference in a user message as a chip and keeps the rest as text", async () => {
+  it("renders each reference in a user message as a chip and keeps the rest as text", async () => {
     const { container } = render(
       <UserRow
-        message={{
-          role: "user",
-          content: "/skill:tdd fix it, then (/skill:systematic-debugging). See `/skill:code`.",
-          timestamp: 1,
-        }}
+        message={userRow({
+          seq: 1,
+          text: "/skill:tdd fix it, then (/skill:systematic-debugging). See `/skill:code`.",
+        })}
       />,
     );
     const tdd = await screen.findByTitle("/skill:tdd");

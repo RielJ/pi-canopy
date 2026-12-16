@@ -1,68 +1,46 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
-import { createThreadSync } from "@/features/sync/thread-store";
-import {
-  assistantEntry,
-  assistantMessage,
-  threadView,
-  userEntry,
-  type WireAssistantPart,
-} from "@/mocks/thread-fixtures";
+import { assistantRow, textPart, toolCall } from "@/mocks/row-builder";
+import { userEntry } from "@/mocks/thread-fixtures";
+import type { AssistantPart } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
 import { describe, expect, it } from "vitest";
 import { turnEndKeys } from "../activity";
-import { toRows, type TranscriptRow } from "../transcript-model";
 import { formatWorked, turnWork } from "../turn-work";
 
-function rowsOf(entries: readonly unknown[]): TranscriptRow[] {
-  const sync = createThreadSync("t1");
-  sync.applyValue(threadView({ entries }));
-  return toRows(sync.store.getState().items);
+/** A reply whose `at` is `id` seconds after the epoch, so a turn's time spans whole seconds. */
+function reply(id: number, parts: readonly AssistantPart[]) {
+  return { ...assistantRow({ seq: id, parts }), at: 1_700_000_000_000 + id * 1000 };
 }
 
-function reply(id: number, parts: readonly WireAssistantPart[]) {
-  const entry = assistantEntry(id, assistantMessage({ content: [...parts] }));
-  // Fixture timestamps are 1 ms apart; spread them to seconds.
-  const [message] = entry.model;
-  return { ...entry, model: [{ ...message, timestamp: 1_700_000_000_000 + id * 1000 }] };
-}
-
-function workOf(entries: readonly unknown[]) {
-  const rows = rowsOf(entries);
+function workOf(rows: readonly TranscriptRow[]) {
   return turnWork(rows, turnEndKeys(rows));
 }
 
-const READ: WireAssistantPart = {
-  type: "toolCall",
-  id: "r",
-  name: "read",
-  arguments: { path: "a.ts" },
-};
-const WRITE: WireAssistantPart = {
-  type: "toolCall",
+const READ = toolCall({ id: "r", name: "read", args: { path: "a.ts" }, status: "done" });
+const WRITE = toolCall({
   id: "w",
   name: "write",
-  arguments: { path: "b.ts", content: "one\ntwo\n" },
-};
+  args: { path: "b.ts", content: "one\ntwo\n" },
+  status: "done",
+  diffStat: { added: 2, removed: 0 },
+});
 
-// CP3a-2: retype to contract rows
-describe.skip("turnWork", () => {
+describe("turnWork", () => {
   it("sums a turn's calls and the lines its writes changed, keyed by the answer", () => {
     const work = workOf([
       userEntry(1, "go"),
       reply(2, [READ]),
       reply(3, [WRITE]),
-      reply(4, [{ type: "text", text: "Done." }]),
+      reply(4, [textPart("Done.")]),
     ]);
-    // The write has no result in this fixture, so it changed no counted lines yet.
-    expect(work.get("4")).toMatchObject({ calls: 2 });
-    expect(work.get("4")?.ms).toBeGreaterThan(0);
-    expect([...work.keys()]).toEqual(["4"]);
+    expect(work.get("a4")).toMatchObject({ calls: 2, files: 1, added: 2, removed: 0 });
+    expect(work.get("a4")?.ms).toBeGreaterThan(0);
+    expect([...work.keys()]).toEqual(["a4"]);
   });
 
   it("skips a turn with no tool calls and a turn that ends without text", () => {
     const work = workOf([
       userEntry(1, "hi"),
-      reply(2, [{ type: "text", text: "Hello." }]),
+      reply(2, [textPart("Hello.")]),
       userEntry(3, "go"),
       reply(4, [READ]),
     ]);
@@ -73,13 +51,13 @@ describe.skip("turnWork", () => {
     const work = workOf([
       userEntry(1, "one"),
       reply(2, [READ]),
-      reply(3, [{ type: "text", text: "A." }]),
+      reply(3, [textPart("A.")]),
       userEntry(4, "two"),
       reply(5, [READ, { ...READ, id: "r2" }]),
-      reply(6, [{ type: "text", text: "B." }]),
+      reply(6, [textPart("B.")]),
     ]);
-    expect(work.get("3")?.calls).toBe(1);
-    expect(work.get("6")?.calls).toBe(2);
+    expect(work.get("a3")?.calls).toBe(1);
+    expect(work.get("a6")?.calls).toBe(2);
   });
 });
 

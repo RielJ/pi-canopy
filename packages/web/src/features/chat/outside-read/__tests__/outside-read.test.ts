@@ -1,86 +1,42 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
 import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/api/endpoints";
+import type { JsonObject } from "@pi-canopy/shared/contract/json";
+import { assistantRow, toolCall, userRow as userRowOf } from "@/mocks/row-builder";
 import { describe, expect, it } from "vitest";
-import type { ToolResultMessage, TranscriptRow } from "../../transcript/transcript-model";
 import { outsideReadDecisions, outsideReadRequest } from "../outside-read";
 
-type AssistantRow = Extract<TranscriptRow, { kind: "assistant" }>;
-type UserRow = Extract<TranscriptRow, { kind: "user" }>;
-
-function result(callId: string, details: ToolResultMessage["details"]): ToolResultMessage {
-  return {
-    role: "toolResult",
-    toolCallId: callId,
-    toolName: "read",
-    content: [],
-    details,
-    isError: false,
-    timestamp: 0,
-  };
+function request(callId: string, args: JsonObject) {
+  return toolCall({ id: callId, name: "read", args, status: "waiting" });
 }
 
-function requestRow(key: string, requests: readonly { callId: string; dir: string }[]) {
-  const row = {
-    kind: "assistant",
-    key,
-    message: {
-      role: "assistant",
-      content: requests.map(({ callId, dir }) => ({
-        type: "toolCall",
-        id: callId,
-        name: "read",
-        arguments: { path: `${dir}/a.ts` },
-      })),
-      api: "anthropic-messages",
-      provider: "anthropic",
-      model: "m",
-      usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: "toolUse",
-      timestamp: 0,
-    },
-    results: new Map(
-      requests.map(({ callId, dir }) => [
-        callId,
-        result(callId, { kind: OUTSIDE_READ_REQUEST_KIND, path: `${dir}/a.ts`, dir }),
-      ]),
+let seq = 0;
+
+function requestRow(_key: string, requests: readonly { callId: string; dir: string }[]) {
+  seq += 1;
+  return assistantRow({
+    seq,
+    parts: requests.map(({ callId, dir }) =>
+      request(callId, { kind: OUTSIDE_READ_REQUEST_KIND, path: `${dir}/a.ts`, dir }),
     ),
-  } satisfies Partial<AssistantRow>;
-  // Only the fields `outsideReadDecisions` reads; the rest of the row does not matter here.
-  return row as unknown as AssistantRow;
+  });
 }
 
-function userRow(key: string, text: string) {
-  const row = {
-    kind: "user",
-    key,
-    message: { role: "user", content: [{ type: "text", text }], timestamp: 0 },
-  } satisfies Partial<UserRow>;
-  return row as unknown as UserRow;
+function userRow(_key: string, text: string) {
+  seq += 1;
+  return userRowOf({ seq, text });
 }
 
-// CP3a-2: retype to contract rows
-describe.skip("outsideReadRequest", () => {
+describe("outsideReadRequest", () => {
   it("reads the request from a tool result's details and ignores other results", () => {
     expect(
       outsideReadRequest(
-        result("c1", { kind: OUTSIDE_READ_REQUEST_KIND, path: "/x/a", dir: "/x" }),
+        request("c1", { kind: OUTSIDE_READ_REQUEST_KIND, path: "/x/a", dir: "/x" }),
       ),
     ).toEqual({ kind: OUTSIDE_READ_REQUEST_KIND, path: "/x/a", dir: "/x" });
-    expect(outsideReadRequest(result("c1", { question: "?" }))).toBeUndefined();
-    expect(outsideReadRequest(undefined)).toBeUndefined();
+    expect(outsideReadRequest(request("c1", { path: "a.ts" }))).toBeUndefined();
   });
 });
 
-// CP3a-2: retype to contract rows
-describe.skip("outsideReadDecisions", () => {
+describe("outsideReadDecisions", () => {
   it("decides a request from the decision message after it", () => {
     const rows = [
       requestRow("a", [{ callId: "c1", dir: "/x" }]),

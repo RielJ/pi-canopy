@@ -1,25 +1,21 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
-import { toRows } from "@/features/chat/transcript/transcript-model";
-import { createThreadSync } from "@/features/sync/thread-store";
 import { graphNode } from "@/mocks/graph-mock";
-import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import { toolCall } from "@/mocks/row-builder";
+import { assistantEntry, userEntry } from "@/mocks/thread-fixtures";
+import type { JsonValue } from "@pi-canopy/shared/contract/json";
 import { describe, expect, it } from "vitest";
 import { checklistOf, childrenOf, isFinished, liveTodos } from "../checklist-model";
 
-function rowsOf(entries: unknown[]) {
-  const sync = createThreadSync("t1");
-  sync.applyValue(threadView({ entries }));
-  return toRows(sync.store.getState().items);
-}
-
-const todo = (id: number, items: unknown) =>
-  assistantEntry(
-    id,
-    assistantMessage({
-      content: [{ type: "toolCall", id: `call-${id}`, name: "todo_write", arguments: { items } }],
-    }),
-  );
+const todo = (seq: number, items: JsonValue) =>
+  assistantEntry(seq, {
+    parts: [
+      toolCall({
+        id: `call-${seq}`,
+        name: "todo_write",
+        args: { items },
+        status: "done",
+      }),
+    ],
+  });
 
 const PARSE = [{ content: "Parse", status: "in_progress" }];
 const RENDER = [
@@ -27,10 +23,9 @@ const RENDER = [
   { content: "Render", status: "in_progress" },
 ];
 
-// CP3a-2: retype to contract rows
-describe.skip("liveTodos", () => {
+describe("liveTodos", () => {
   it("is undefined when the window has no todo_write call", () => {
-    expect(liveTodos(rowsOf([userEntry(1, "Hi")]))).toBeUndefined();
+    expect(liveTodos([userEntry(1, "Hi")])).toBeUndefined();
   });
 
   it("returns the newest valid list and skips a newer invalid call", () => {
@@ -38,12 +33,7 @@ describe.skip("liveTodos", () => {
       { content: "A", status: "in_progress" },
       { content: "B", status: "in_progress" },
     ];
-    const rows = rowsOf([
-      userEntry(1, "Go"),
-      todo(2, PARSE),
-      todo(3, RENDER),
-      todo(4, twoInProgress),
-    ]);
+    const rows = [userEntry(1, "Go"), todo(2, PARSE), todo(3, RENDER), todo(4, twoInProgress)];
     expect(liveTodos(rows)).toEqual(RENDER);
   });
 });
