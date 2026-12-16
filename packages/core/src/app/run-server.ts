@@ -1,13 +1,14 @@
 /**
  * The process entry's body: paths, logging, the data-dir lock, the free-port check, the server,
  * graceful shutdown, and the one printed pairing link. Features are added to {@link composeFeatures}
- * as they are ported; C1 has the pairing-link route only.
+ * as they are ported; C1 has the pairing-link route and the sync socket (no topics until CP6).
  */
 import { join } from "node:path";
 import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
 import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
 import { writePairQr } from "@/features/auth/pair-link/pair-link";
+import { createSyncFeature } from "@/features/sync/feature";
 import { defaultServerPaths, ensureServerDirs, loadNetworkConfig, readReleaseSha } from "./config";
 import { createServer } from "./create-server";
 import { acquireDataDirLock, DataDirLockedError } from "./data-dir-lock";
@@ -26,7 +27,7 @@ const REDACT = [
 
 /** The live server's features, in hook order. */
 export function composeFeatures(): readonly ServerFeature[] {
-  return [createPairLinkFeature()];
+  return [createPairLinkFeature(), createSyncFeature()];
 }
 
 export async function runServer(): Promise<void> {

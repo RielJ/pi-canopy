@@ -17,6 +17,7 @@ export async function bootTestServer({
   publicUrl,
   tailscaleSignIn,
   tailscale,
+  trustedOrigins,
 }: {
   dir: string;
   features?: readonly ServerFeature[];
@@ -30,12 +31,15 @@ export async function bootTestServer({
   tailscaleSignIn?: Parameters<typeof networkConfigFor>[0]["tailscaleSignIn"];
   /** Fake Tailscale lookups. */
   tailscale?: TailscaleLookups;
+  /** Extra trusted origins, e.g. {@link TEST_ORIGIN} when the server listens on port 0. */
+  trustedOrigins?: readonly string[];
 }): Promise<CanopyServer> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   return createServer({
     paths,
     network: networkConfigFor({
       port,
+      ...(trustedOrigins === undefined ? {} : { trustedOrigins }),
       ...(publicUrl === undefined ? {} : { publicUrl }),
       ...(tailscaleSignIn === undefined ? {} : { tailscaleSignIn }),
     }),
