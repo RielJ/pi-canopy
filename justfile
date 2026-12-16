@@ -49,7 +49,7 @@ demo-deploy: demo-build
 
 # folder-size only warns (exit 0).
 # Static checks only: typecheck, lint, format check, no-barrels. No tests (`just test`).
-check: typecheck lint fmt-check no-barrels folder-size
+check: typecheck lint fmt-check no-barrels tests-location folder-size
 
 # The full gate: `check`, then all tests. Runs once per merge batch; slices use `test-affected`.
 ci: check test
@@ -73,6 +73,10 @@ folder-size:
 # Fail on any index.ts(x) under packages/*/src: no barrel files (AGENTS.md).
 no-barrels:
     pnpm run no-barrels
+
+# Fail on any *.test.ts(x) outside a __tests__/ folder in core, web, shared and host (AGENTS.md).
+tests-location:
+    pnpm run tests-location
 
 # All tests, or one path: `just test packages/web`. Skips the timing budgets (`just bench`).
 test *args:
