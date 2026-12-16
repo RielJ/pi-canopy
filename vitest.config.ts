@@ -30,7 +30,10 @@ const OFFLINE_GUARD = fileURLToPath(new URL("./scripts/vitest-offline-guard.ts",
 const WORKERS = { maxWorkers: "50%" } as const;
 const NODE_ONLY = { ...WORKERS, pool: "threads", isolate: false } as const;
 
-/** The server, shared and host packages: their own config, plus the bench exclusion. */
+/**
+ * The shared and host packages: their own config, plus the bench exclusion. The old server
+ * (`packages/server`) is frozen for the rewrite and left out of every gate (2026-12-17).
+ */
 function packageProject(name: "shared" | "server" | "host"): TestProjectInlineConfiguration {
   return {
     extends: `./packages/${name}/vitest.config.ts`,
@@ -56,7 +59,6 @@ export default defineConfig({
   test: {
     projects: [
       packageProject("shared"),
-      packageProject("server"),
       packageProject("host"),
       webProject({
         name: "web-unit",

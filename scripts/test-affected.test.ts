@@ -144,7 +144,8 @@ describe("planRun", () => {
 
   it("adds the packages that run a changed package's source", () => {
     const result = plan({ triggers: { ...base.triggers, "packages/shared/package.json": "s2" } });
-    expect(result).toMatchObject({ projects: ["host", "server", "shared", "web-dom", "web-unit"] });
+    // The old server is frozen for the rewrite, so it has no test projects.
+    expect(result).toMatchObject({ projects: ["host", "shared", "web-dom", "web-unit"] });
   });
 
   it("scopes a lockfile change to the importers whose closure changed", () => {

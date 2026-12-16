@@ -47,7 +47,7 @@ export function isFullRunTrigger(file: string): boolean {
 /** The vitest projects (root `vitest.config.ts`) that hold each package's tests. */
 export const PROJECTS_BY_PACKAGE: Readonly<Record<string, readonly string[]>> = {
   shared: ["shared"],
-  server: ["server"],
+  server: [], // frozen for the rewrite: not tested
   host: ["host"],
   web: ["web-unit", "web-dom"],
 };

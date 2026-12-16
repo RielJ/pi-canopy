@@ -9,7 +9,7 @@
     "node": true,
     "es2024": true
   },
-  "ignorePatterns": ["**/dist/**", "**/coverage/**", ".pi/**"],
+  "ignorePatterns": ["**/dist/**", "**/coverage/**", ".pi/**", "packages/server/**"],
   "rules": {
     "no-console": "error",
     "no-restricted-imports": [
