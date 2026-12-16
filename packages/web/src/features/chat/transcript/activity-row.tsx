@@ -104,7 +104,7 @@ export function ActivityRow({
           <UsageFooter message={last} usage={item.turnEnd} />
           {item.turnEnd ? (
             <div className={MENU_AT_FOOTER}>
-              <MessageActionsMenu entryId={last.key} text={assistantText(last.parts)} />
+              <MessageActionsMenu anchorKey={last.key} text={assistantText(last.parts)} />
             </div>
           ) : null}
         </>

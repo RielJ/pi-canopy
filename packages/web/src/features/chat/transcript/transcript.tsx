@@ -123,7 +123,7 @@ function MessageRow({
         <div className="min-w-0 flex-1">
           <StaticRow row={row} />
         </div>
-        <MessageActionsMenu entryId={row.key} text={text} />
+        <MessageActionsMenu anchorKey={row.key} text={text} />
       </div>
     );
   }
@@ -140,7 +140,7 @@ function MessageRow({
       />
       {footer ? (
         <div className={MENU_AT_FOOTER}>
-          <MessageActionsMenu entryId={row.key} text={text} />
+          <MessageActionsMenu anchorKey={row.key} text={text} />
         </div>
       ) : null}
     </div>

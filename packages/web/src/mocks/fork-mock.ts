@@ -13,7 +13,7 @@ import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { type AnyHandler } from "msw";
 import { pullSummaryInto } from "./lineage-mock";
-import { mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 import { threadView, type ThreadView } from "./thread-fixtures";
 
 /** A fork group as the mock keeps it; the wire view is derived from it and the thread list. */
@@ -264,7 +264,7 @@ export function forkHandlers({
   };
 
   return [
-    mockRoute(
+    mockContractRoute(
       "fork",
       async ({ body, params }) => {
         await wait();
@@ -277,8 +277,7 @@ export function forkHandlers({
           title: body.title,
           lifecycle: "active",
           status: { kind: "idle" },
-          // The request body still calls the row key `anchorEntryId`; CP3b renames it.
-          anchorKey: body.anchorEntryId,
+          anchorKey: body.anchorKey,
           execution: body.execution,
           mode: body.mode,
           // The child shares the parent's history; the mock copies it whole.
@@ -288,7 +287,7 @@ export function forkHandlers({
       CREATED,
     ),
 
-    mockRoute(
+    mockContractRoute(
       "sideQuest",
       async ({ body, params }) => {
         await wait();
@@ -319,7 +318,7 @@ export function forkHandlers({
       CREATED,
     ),
 
-    mockRoute(
+    mockContractRoute(
       "addBranch",
       async ({ body, params }) => {
         await wait();
@@ -342,7 +341,7 @@ export function forkHandlers({
 
     // Like the server (W10.4): acknowledged at once; the group shows the split running, then the
     // drafts join it, or it shows the failure for Retry.
-    mockRoute("split", async ({ body, params }) => {
+    mockContractRoute("split", async ({ body, params }) => {
       await wait();
       const parentId = String(params.id);
       if (!state.threads.some((thread) => thread.id === parentId)) return noSuchThread();
@@ -354,7 +353,7 @@ export function forkHandlers({
         group = {
           id: `g-${state.forkGroups.length + 1}-${Date.now()}`,
           parentId,
-          anchorKey: body.anchorEntryId ?? latestRowKey(state.threadViews[parentId]),
+          anchorKey: body.anchorKey ?? latestRowKey(state.threadViews[parentId]),
           state: "open",
           branchIds: [],
         };
@@ -390,7 +389,7 @@ export function forkHandlers({
     }),
 
     // The server runs a summary turn first (§12.3); the mock settles after `completeMs`.
-    mockRoute("complete", async ({ body, params }) => {
+    mockContractRoute("complete", async ({ body, params }) => {
       await wait();
       const threadId = String(params.id);
       state.forkCalls.push({ route: "complete", id: threadId, body });
@@ -408,7 +407,7 @@ export function forkHandlers({
       return { ok: true };
     }),
 
-    mockRoute("drop", async ({ body, params }) => {
+    mockContractRoute("drop", async ({ body, params }) => {
       await wait();
       const threadId = String(params.id);
       state.forkCalls.push({ route: "drop", id: threadId, body });
@@ -419,7 +418,7 @@ export function forkHandlers({
       return { ok: true };
     }),
 
-    mockRoute("cancelFork", async ({ body, params }) => {
+    mockContractRoute("cancelFork", async ({ body, params }) => {
       await wait();
       const groupId = String(params.groupId);
       state.forkCalls.push({ route: "cancelFork", id: groupId, body });
@@ -436,7 +435,7 @@ export function forkHandlers({
     }),
 
     // W10.5: a Done branch becomes active again, and a settled group opens again.
-    mockRoute("reopen", async ({ body, params }) => {
+    mockContractRoute("reopen", async ({ body, params }) => {
       await wait();
       const threadId = String(params.id);
       const thread = state.threads.find((item) => item.id === threadId);
@@ -458,7 +457,7 @@ export function forkHandlers({
     }),
 
     // W10.5 "Pull N completed now": every Done branch the parent has not pulled yet.
-    mockRoute("pullForkGroup", async ({ body, params }) => {
+    mockContractRoute("pullForkGroup", async ({ body, params }) => {
       await wait();
       const groupId = String(params.groupId);
       const group = state.forkGroups.find((item) => item.id === groupId);

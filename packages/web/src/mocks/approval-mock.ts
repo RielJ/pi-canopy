@@ -1,7 +1,7 @@
-import type { DecideApprovalRequest } from "@pi-canopy/shared/api/endpoints";
+import type { DecideApprovalRequest } from "@pi-canopy/shared/contract/threads/message-requests";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
-import { mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 
 export type ApprovalCall = DecideApprovalRequest & { threadId: string };
 
@@ -39,15 +39,15 @@ export function approvalHandlers({
   onDecided: (threadId: string) => void;
 }) {
   return [
-    mockRoute("decideApproval", async ({ body, params }) => {
+    mockContractRoute("decideApproval", async ({ body, params }) => {
       await wait();
       const threadId = String(params.id);
       calls.push({ ...body, threadId });
       const waiting = approvals.get(threadId) ?? [];
-      if (!waiting.some((approval) => approval.taskId === body.taskId)) {
+      if (!waiting.some((approval) => String(approval.taskId) === body.cardId)) {
         return mockError({ status: 409, code: "conflict", message: "Nothing waits for approval" });
       }
-      const left = waiting.filter((approval) => approval.taskId !== body.taskId);
+      const left = waiting.filter((approval) => String(approval.taskId) !== body.cardId);
       if (left.length === 0) approvals.delete(threadId);
       else approvals.set(threadId, left);
       onDecided(threadId);

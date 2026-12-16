@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import {
   type ApprovalGrant,
@@ -30,8 +30,12 @@ function useDecideApproval(threadId: string, taskId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ["decideApproval", threadId, taskId],
+    // The card's id is the pending call's `taskId` until the graph's approvals are contract ones.
     mutationFn: (decision: Decision) =>
-      apiRequest("decideApproval", { params: { id: threadId }, body: { taskId, ...decision } }),
+      contractRequest("decideApproval", {
+        params: { id: threadId },
+        body: { cardId: String(taskId), ...decision },
+      }),
     // A saved command shows in the project's settings, whichever project the thread is in.
     onSuccess: (_, decision) =>
       "allowAlways" in decision

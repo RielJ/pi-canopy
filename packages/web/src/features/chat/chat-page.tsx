@@ -251,7 +251,7 @@ function ChatBody({
     thread,
     nextBranchNumber: (openGroup?.total ?? 0) + 1,
     // Read when the dialog asks, so the count is the transcript as it is then.
-    inheritedTokens: (anchorEntryId) => inheritedTokens(sync.store.getState().rows, anchorEntryId),
+    inheritedTokens: (anchorKey) => inheritedTokens(sync.store.getState().rows, anchorKey),
   };
   return (
     <ThreadActionsProvider threadId={threadId} rootId={rootId} fork={fork}>

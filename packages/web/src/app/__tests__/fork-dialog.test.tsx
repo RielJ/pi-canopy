@@ -1,7 +1,7 @@
 import type { MockForkGroup } from "@/mocks/fork-mock";
 import { MOCK_USAGE, textPart } from "@/mocks/row-builder";
 import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
-import { SplitRequestSchema } from "@pi-canopy/shared/api/endpoints";
+import { SplitRequestSchema } from "@pi-canopy/shared/contract/threads/thread-requests";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -149,7 +149,7 @@ describe("fork conversation dialog", () => {
     const bodies = app.mock.state.forkCalls.map((call) => SplitRequestSchema.parse(call.body));
     expect(bodies).toEqual([
       { hint: "Routers", execution: "queued", requestId: expect.any(String) },
-      { hint: "Routers", execution: "queued", anchorEntryId: "a2", requestId: expect.any(String) },
+      { hint: "Routers", execution: "queued", anchorKey: "a2", requestId: expect.any(String) },
     ]);
     expect(bodies[1]?.requestId).not.toBe(bodies[0]?.requestId);
   });

@@ -118,9 +118,8 @@ describe("thread actions", () => {
 
     await waitFor(() => expect(app.mock.state.forkCalls).toHaveLength(1));
     expect(app.mock.state.forkCalls[0]?.body).toMatchObject({
-      // Rows are keyed `u<seq>`/`a<seq>` now; the menu sends the row key (see the BUG note in
-      // fork-groups.test.tsx: the server's anchor is still a numeric entry id).
-      anchorEntryId: "u1",
+      // Rows are keyed `u<seq>`/`a<seq>`; the menu sends the row key.
+      anchorKey: "u1",
       title: "Branch 1",
     });
   });

@@ -238,7 +238,7 @@ export function CompleteBranchButton({
  * A message's hover menu (W3): fork the conversation at this entry. Always shown on touch
  * screens, where there is no hover; on hover screens it fades in with the row.
  */
-export function MessageActionsMenu({ entryId, text }: { entryId: string; text: string }) {
+export function MessageActionsMenu({ anchorKey, text }: { anchorKey: string; text: string }) {
   const actions = useThreadActions();
   const trigger = useRef<HTMLButtonElement>(null);
   if (actions === null) return null;
@@ -260,7 +260,7 @@ export function MessageActionsMenu({ entryId, text }: { entryId: string; text: s
       <DropdownMenuContent align="start" collisionPadding={8} className="w-52">
         <DropdownMenuItem
           onSelect={() =>
-            actions.openDialog({ kind: "fork", anchor: { entryId, text } }, trigger.current)
+            actions.openDialog({ kind: "fork", anchor: { anchorKey, text } }, trigger.current)
           }
         >
           <GitForkIcon />

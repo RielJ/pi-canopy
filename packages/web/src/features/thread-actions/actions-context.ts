@@ -15,7 +15,7 @@ export type ActionDialog =
   | {
       readonly kind: "fork";
       readonly tab?: ForkTab;
-      readonly anchor?: { readonly entryId: string; readonly text: string };
+      readonly anchor?: { readonly anchorKey: string; readonly text: string };
     }
   | { readonly kind: "addBranch"; readonly group: ForkGroupView }
   | { readonly kind: "drop"; readonly branch: BranchRef }
@@ -32,7 +32,7 @@ export type ForkContext = {
   /** "Branch n" for a Manual draft with no hint: one more than the open group's branches. */
   readonly nextBranchNumber: number;
   /** About how many tokens a fork at the anchor (or the latest entry) inherits, if known. */
-  readonly inheritedTokens: (anchorEntryId: string | undefined) => number | undefined;
+  readonly inheritedTokens: (anchorKey: string | undefined) => number | undefined;
 };
 
 export type ThreadActions = {

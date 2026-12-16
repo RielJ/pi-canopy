@@ -39,7 +39,7 @@ function formatTokens(value: number): string {
   return `${Math.round(value / 1000)}k`;
 }
 
-type Anchor = { readonly entryId: string; readonly text: string };
+type Anchor = { readonly anchorKey: string; readonly text: string };
 
 /**
  * W10.4 Fork conversation: one dialog with a Multi-branch tab (hint, branch execution, Options,
@@ -138,8 +138,8 @@ function MultiBranchForm({
   const announce = useAnnounceBranch(rootId);
   const ids = { hint: useId(), execution: useId(), from: useId(), mode: useId() };
 
-  const anchorEntryId = fromAnchor ? anchor?.entryId : undefined;
-  const tokens = context.inheritedTokens(anchorEntryId);
+  const anchorKey = fromAnchor ? anchor?.anchorKey : undefined;
+  const tokens = context.inheritedTokens(anchorKey);
   const heavy = tokens !== undefined && tokens > SIDE_QUEST_SUGGESTION_TOKENS;
   const pending = fork.isPending || split.isPending;
 
@@ -149,7 +149,7 @@ function MultiBranchForm({
       title,
       execution,
       mode: mode ?? parentMode,
-      ...(anchorEntryId === undefined ? {} : { anchorEntryId }),
+      ...(anchorKey === undefined ? {} : { anchorKey }),
     };
     const created = await fork.mutateAsync({ ...body, requestId: requestId(body) });
     onDone();
@@ -163,7 +163,7 @@ function MultiBranchForm({
       execution,
       ...(mode === undefined ? {} : { mode }),
       ...(trimmed === "" ? {} : { hint: trimmed }),
-      ...(anchorEntryId === undefined ? {} : { anchorEntryId }),
+      ...(anchorKey === undefined ? {} : { anchorKey }),
     };
     await split.mutateAsync({ ...body, requestId: requestId({ split: body }) });
     onDone();

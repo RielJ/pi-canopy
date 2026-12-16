@@ -58,8 +58,7 @@ export function ForkGroupCardWithActions({
       onRetrySplit={(target) =>
         split.mutate({
           ...lastSplit,
-          // The request body still names an entry; CP3b moves it to `anchorKey`.
-          anchorEntryId: target.anchorKey,
+          anchorKey: target.anchorKey,
           requestId: crypto.randomUUID(),
         })
       }

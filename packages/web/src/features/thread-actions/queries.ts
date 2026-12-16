@@ -1,16 +1,16 @@
 import type { GraphState } from "@/features/sync/graph-store";
 import type { SyncClient } from "@/features/sync/sync-client";
 import { useSyncClient } from "@/features/sync/sync-provider";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import type {
   AddBranchRequest,
   ForkRequest,
   SideQuestRequest,
   SplitRequest,
-} from "@pi-canopy/shared/api/endpoints";
+} from "@pi-canopy/shared/contract/threads/thread-requests";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
-import { SplitRequestSchema } from "@pi-canopy/shared/api/endpoints";
+import { SplitRequestSchema } from "@pi-canopy/shared/contract/threads/thread-requests";
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -42,7 +42,7 @@ export function useFork(threadId: string) {
   return useMutation({
     mutationKey: ["fork", threadId],
     mutationFn: ({ requestId, ...body }: ForkInput) =>
-      apiRequest("fork", { params: { id: threadId }, body, requestId }),
+      contractRequest("fork", { params: { id: threadId }, body, requestId }),
     onSuccess: invalidate,
     onError: failed("fork the conversation"),
   });
@@ -56,7 +56,7 @@ export function useSideQuest(threadId: string) {
   return useMutation({
     mutationKey: ["sideQuest", threadId],
     mutationFn: ({ requestId, ...body }: SideQuestInput) =>
-      apiRequest("sideQuest", { params: { id: threadId }, body, requestId }),
+      contractRequest("sideQuest", { params: { id: threadId }, body, requestId }),
     onSuccess: invalidate,
     onError: failed("start the side quest"),
   });
@@ -77,7 +77,7 @@ export function useSplit(threadId: string) {
   return useMutation({
     mutationKey: splitKey(threadId),
     mutationFn: ({ requestId, ...body }: SplitInput) =>
-      apiRequest("split", { params: { id: threadId }, body, requestId }),
+      contractRequest("split", { params: { id: threadId }, body, requestId }),
     onError: failed("split the conversation"),
   });
 }
@@ -114,7 +114,7 @@ export function useAddBranch(parentId: string) {
   return useMutation({
     mutationKey: ["addBranch", parentId],
     mutationFn: ({ requestId, ...body }: AddBranchInput) =>
-      apiRequest("addBranch", { params: { id: parentId }, body, requestId }),
+      contractRequest("addBranch", { params: { id: parentId }, body, requestId }),
     onSuccess: invalidate,
     onError: failed("add the branch"),
   });
@@ -185,7 +185,7 @@ export function useCompleteBranch() {
   return useMutation({
     mutationKey: COMPLETE_KEY,
     mutationFn: ({ threadId }: { threadId: string; rootId: string; title: string }) =>
-      apiRequest("complete", { params: { id: threadId }, body: {} }),
+      contractRequest("complete", { params: { id: threadId }, body: {} }),
     onSuccess: (_data, variables) => {
       followCompletion(client, variables);
       return invalidate();
@@ -221,7 +221,7 @@ export function useReopenBranch() {
   return useMutation({
     mutationKey: REOPEN_KEY,
     mutationFn: ({ threadId, requestId }: { threadId: string } & WithRequestId) =>
-      apiRequest("reopen", { params: { id: threadId }, body: {}, requestId }),
+      contractRequest("reopen", { params: { id: threadId }, body: {}, requestId }),
     onSuccess: invalidate,
     onError: failed("reopen the branch"),
   });
@@ -241,7 +241,7 @@ export function usePullForkGroup() {
   return useMutation({
     mutationKey: ["pullForkGroup"],
     mutationFn: ({ groupId, requestId }: { groupId: string } & WithRequestId) =>
-      apiRequest("pullForkGroup", { params: { groupId }, body: {}, requestId }),
+      contractRequest("pullForkGroup", { params: { groupId }, body: {}, requestId }),
     onSuccess: invalidate,
     onError: failed("pull the completed branches"),
   });
@@ -255,7 +255,7 @@ export function useDropBranch() {
   return useMutation({
     mutationKey: ["drop"],
     mutationFn: ({ threadId, requestId, reason }: DropInput) =>
-      apiRequest("drop", {
+      contractRequest("drop", {
         params: { id: threadId },
         body: reason === undefined ? {} : { reason },
         requestId,
@@ -271,7 +271,7 @@ export function useCancelFork() {
   return useMutation({
     mutationKey: ["cancelFork"],
     mutationFn: ({ groupId, requestId }: { groupId: string } & WithRequestId) =>
-      apiRequest("cancelFork", { params: { groupId }, body: {}, requestId }),
+      contractRequest("cancelFork", { params: { groupId }, body: {}, requestId }),
     onSuccess: invalidate,
     onError: failed("cancel the fork"),
   });

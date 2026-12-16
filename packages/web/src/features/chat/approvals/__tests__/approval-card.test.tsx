@@ -52,7 +52,7 @@ describe("a tool call waiting for approval", () => {
     await userEvent.click(pending.getByRole("button", { name: "Deny" }));
     await waitFor(() =>
       expect(app.mock.state.approvalCalls).toEqual([
-        expect.objectContaining({ threadId: THREAD, taskId: 7, approve: false }),
+        expect.objectContaining({ threadId: THREAD, cardId: "7", approve: false }),
       ]),
     );
     await waitFor(() =>
@@ -69,7 +69,7 @@ describe("a tool call waiting for approval", () => {
     await userEvent.click(pending.getByRole("button", { name: button }));
     await waitFor(() =>
       expect(app.mock.state.approvalCalls).toEqual([
-        expect.objectContaining({ threadId: THREAD, taskId: 7, approve: true, grant }),
+        expect.objectContaining({ threadId: THREAD, cardId: "7", approve: true, grant }),
       ]),
     );
   });
@@ -96,7 +96,12 @@ describe("a tool call waiting for approval", () => {
     await userEvent.click(again.getByRole("button", { name: "Always allow" }));
     await waitFor(() =>
       expect(app.mock.state.approvalCalls).toEqual([
-        expect.objectContaining({ threadId: THREAD, taskId: 8, approve: true, allowAlways: true }),
+        expect.objectContaining({
+          threadId: THREAD,
+          cardId: "8",
+          approve: true,
+          allowAlways: true,
+        }),
       ]),
     );
   });
@@ -128,7 +133,7 @@ describe("a tool call waiting for approval", () => {
     await userEvent.click(pending.getByRole("button", { name: "Split" }));
     await waitFor(() =>
       expect(app.mock.state.approvalCalls).toEqual([
-        expect.objectContaining({ threadId: THREAD, taskId: 9, approve: true }),
+        expect.objectContaining({ threadId: THREAD, cardId: "9", approve: true }),
       ]),
     );
   });
