@@ -103,11 +103,11 @@ import {
   type TerminalMockState,
 } from "./terminal-mock";
 import {
-  engineHandlers,
-  engineMockState,
-  type EngineMockOptions,
-  type EngineMockState,
-} from "./engine-mock";
+  archiveHandlers,
+  archiveMockState,
+  type ArchiveMockOptions,
+  type ArchiveMockState,
+} from "./archive-mock";
 import {
   backgroundRunsHandlers,
   backgroundRunsMockState,
@@ -127,7 +127,7 @@ export interface MockApiOptions
     ImproveMockOptions,
     ProjectsMockOptions,
     TerminalMockOptions,
-    EngineMockOptions,
+    ArchiveMockOptions,
     BackgroundRunsMockOptions {
   /** The owner's sessions for `GET /api/auth/list-sessions`. Default: this Mac and an iPhone. */
   deviceSessions?: MockDeviceSession[];
@@ -270,7 +270,7 @@ export interface MockApi {
     LineageMockState &
     TasksMockState &
     TerminalMockState &
-    EngineMockState &
+    ArchiveMockState &
     BackgroundRunsMockState &
     DeviceSessionsMockState & {
       signedIn: boolean;
@@ -415,7 +415,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...deviceSessionsMockState(options.deviceSessions),
     ...tasksMockState(options),
     ...terminalMockState(options),
-    ...engineMockState(options),
+    ...archiveMockState(options),
     ...backgroundRunsMockState(options),
   };
   seedTerminalViews(state, state.threadViews);
@@ -1109,7 +1109,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...settingsHandlers(state.settings),
     ...deviceSessionsHandlers({ state, signedIn: () => state.signedIn, wait }),
     ...pairLinkHandlers({ state: state.pairLink, wait }),
-    ...engineHandlers({ state, wait }),
+    ...archiveHandlers({ state, wait }),
     ...backgroundRunsHandlers({ state, wait }),
     ...terminalHandlers({
       state,

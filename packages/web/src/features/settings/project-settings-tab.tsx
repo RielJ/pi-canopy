@@ -6,7 +6,6 @@ import {
 import { useState, type ReactNode } from "react";
 import { AllowedCommandsSection } from "./allowed-commands-section";
 import { ConfigEditor } from "./config-editor";
-import { EngineSwitchSection } from "./engine/engine-switch";
 import { RestartBanner } from "./installs/restart/restart-banner";
 import { applyDraft, draftFromSettings, type GeneralDraft } from "./project-general";
 import { ProjectGeneralFields } from "./project-general-fields";
@@ -86,7 +85,6 @@ export function ProjectSettingsTab({
           buildCap={buildCap}
         />
       </SettingsSection>
-      <EngineSwitchSection projectId={projectId} />
       <SkillsSection
         projectId={projectId}
         global={globalSwitches?.skills ?? {}}

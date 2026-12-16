@@ -17,7 +17,6 @@ import { INHERIT, modelKey } from "./project-general";
 import { SaveRow, TabStatus } from "./settings-form-status";
 import { useGlobalSettings, usePutGlobalSettings, useSetGlobalSwitch } from "./queries";
 import { SettingsSection } from "./settings-section";
-import { EngineStatusSection } from "./engine/engine-status-panel";
 import { DevicesSection } from "./sessions/devices-section";
 import { ExtensionsSection } from "./switches/extensions-section";
 import { SkillsSection } from "./switches/skills-section";
@@ -121,7 +120,6 @@ export function GlobalSettingsTab({
         onSet={setSwitch.set}
         error={setSwitch.error}
       />
-      <EngineStatusSection />
       <DevicesSection />
       <SettingsSection
         id="config"

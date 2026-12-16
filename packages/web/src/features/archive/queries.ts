@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 
 /**
  * The roots of the Durable trees archived read-only (option1-rewrite.md S45). The server archives
@@ -8,7 +8,7 @@ import { apiRequest } from "@/lib/api/client";
 export function useArchivedRootIds(): ReadonlySet<string> {
   const { data } = useQuery({
     queryKey: ["archive", "roots"],
-    queryFn: ({ signal }) => apiRequest("listArchivedRoots", { signal }),
+    queryFn: ({ signal }) => contractRequest("listArchivedRoots", { signal }),
     select: (response) => new Set(response.roots.map((root) => root.rootId)),
     staleTime: Number.POSITIVE_INFINITY,
   });
