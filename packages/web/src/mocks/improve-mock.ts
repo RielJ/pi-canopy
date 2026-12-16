@@ -1,8 +1,11 @@
-import { type StartProjectImproveRequest } from "@pi-canopy/shared/api/endpoints";
+import type { StartProjectImproveRequest } from "@pi-canopy/shared/contract/grow/grow";
 import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
-import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
+import {
+  defaultRunSettingsView,
+  ThinkingLevelSchema,
+} from "@pi-canopy/shared/threads/run-settings";
 import { type AnyHandler } from "msw";
-import { mockError, mockRoute } from "./mock-route";
+import { mockContractRoute, mockError } from "./mock-route";
 import { MOCK_PROJECT_ID } from "./projects-mock";
 import { Refusal, type createTasksMock } from "./tasks-mock";
 import { threadView, userEntry } from "./thread-fixtures";
@@ -180,7 +183,7 @@ export function improveHandlers({
   };
 
   return [
-    mockRoute(
+    mockContractRoute(
       "startProjectImprove",
       async ({ body, params }) => {
         await wait();
@@ -213,7 +216,13 @@ export function improveHandlers({
             title,
             lastActivityAt: now,
             // The picked model and thinking level are the driver's own settings.
-            settings: { ...defaultRunSettingsView(), ...body.settings },
+            settings: {
+              ...defaultRunSettingsView(),
+              ...(body.settings?.model === undefined ? {} : { model: body.settings.model }),
+              // The contract's level is a harness-named string; the mock's view holds the old enum.
+              thinkingLevel:
+                ThinkingLevelSchema.safeParse(body.settings?.thinkingLevel).data ?? null,
+            },
             ...(taskId === undefined ? {} : { taskId }),
           }),
         );
@@ -226,7 +235,7 @@ export function improveHandlers({
       { status: 201 },
     ),
 
-    mockRoute("confirmFeatureComplete", async ({ params }) => {
+    mockContractRoute("confirmFeatureComplete", async ({ params }) => {
       await wait();
       const index = state.threads.findIndex((thread) => thread.id === params.id);
       const thread = state.threads[index];

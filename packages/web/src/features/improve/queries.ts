@@ -1,8 +1,8 @@
 import { useActiveProjectId } from "@/features/projects/active-project";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import { rootsQueryKey } from "@/features/threads/queries";
-import { apiRequest } from "@/lib/api/client";
-import type { StartProjectImproveRequest } from "@pi-canopy/shared/api/endpoints";
+import { apiRequest, contractRequest } from "@/lib/api/client";
+import type { StartProjectImproveRequest } from "@pi-canopy/shared/contract/grow/grow";
 import type { ChatListItem, GraphNode, RootSummary } from "@pi-canopy/shared/api/views";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -142,7 +142,7 @@ export function useStartImprove(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ requestId, ...body }: StartImproveInput) =>
-      apiRequest("startProjectImprove", { params: { id: projectId }, body, requestId }),
+      contractRequest("startProjectImprove", { params: { id: projectId }, body, requestId }),
     // The first Start creates the Improve root, so the roots list gains it.
     onSuccess: () =>
       Promise.all([

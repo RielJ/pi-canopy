@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
@@ -44,7 +44,7 @@ export function useConfirmFeatureComplete(threadId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (requestId: string) =>
-      apiRequest("confirmFeatureComplete", {
+      contractRequest("confirmFeatureComplete", {
         params: { id: threadId },
         body: { requestId },
         requestId,
