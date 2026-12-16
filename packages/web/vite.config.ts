@@ -3,7 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { msw } from "msw/vite";
 import type { Plugin } from "vite";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import { scopeGuard } from "../../scripts/vitest-scope-guard";
 
 /**
@@ -118,6 +118,9 @@ export default defineConfig({
   test: {
     name: "web",
     include: ["src/**/*.test.{ts,tsx}"],
+    // Timing budgets run only through `just bench` (root `vitest.bench.config.ts`), so a run in
+    // this package under load cannot fail them. Same exclusion as the root config's BENCH_FILES.
+    exclude: [...configDefaults.exclude, "**/*.bench.test.{ts,tsx}"],
     environment: "jsdom",
     // The offline guard first: no test reaches the network or a model.
     setupFiles: ["../../scripts/vitest-offline-guard.ts", "./src/test/setup.ts"],
