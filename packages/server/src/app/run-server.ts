@@ -429,7 +429,15 @@ export function composeFeatures({
     engine,
     terminal,
     piTrees,
-    createSyncFeature({ threads, next, projects, tasks, terminal, shortName: shortNameOf }),
+    createSyncFeature({
+      threads,
+      next,
+      projects,
+      tasks,
+      terminal,
+      piTrees,
+      shortName: shortNameOf,
+    }),
     createFilesFeature({ threads }),
     // FR-I2: each new driver takes a feature task.
     improve,

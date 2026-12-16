@@ -52,6 +52,11 @@ export interface NodeRuntimeOptions {
   handler?: (node: NodeRow) => Pick<SessionHandler, "tool" | "hook" | "dialog">;
   /** Every event the node's session sends. */
   onEvent?: (nodeId: string, event: SessionEvent) => void;
+  /**
+   * A new session is about to open for the node. Its events may number from 1 again (another
+   * host), so a reader that skips repeats by `seq` starts over.
+   */
+  onOpen?: (nodeId: string) => void;
   idleMs?: number;
 }
 
@@ -130,6 +135,7 @@ export class NodeRuntime implements PiNodeSessions {
       const reattached = hosts.hostFor(row.id);
       const host = reattached ?? (await hosts.acquire("tree", row.id));
       if (reattached === undefined) {
+        options.onOpen?.(row.id);
         const tools = options.tools?.(row) ?? [];
         const policy = options.policy?.(row);
         const opened = await this.hostLock(host.hostId, () =>

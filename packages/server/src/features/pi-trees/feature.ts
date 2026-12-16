@@ -17,6 +17,8 @@ import { isPiThreadId } from "./ids";
 import { launchPiTree, type PiTreeLaunch } from "./nodes/launch";
 import { NodeRuntime } from "./nodes/node-runtime";
 import { TreeRows, type NodeRow, type TreeRow } from "./tree-rows";
+import { buildPiGraph, type PiGraph, piProjectOf } from "./views/pi-projection";
+import { PiNodeViews } from "./views/pi-thread-view";
 
 export type PiTreesFeature = ServerFeature & {
   /** Available from this feature's `routes` hook on. */
@@ -27,6 +29,14 @@ export type PiTreesFeature = ServerFeature & {
   launch(launch: PiTreeLaunch): { tree: TreeRow; head: NodeRow };
   /** Feature-root Launch's pi branch. */
   rootLauncher(): PiRootLauncher;
+  /** Node transcripts for the sync `thread` topic. */
+  views(): PiNodeViews;
+  /** Pi trees' canvas nodes and edges. */
+  graph(): PiGraph;
+  /** A pi tree's project by its root id; undefined for any other id. */
+  projectOf(rootId: string): string | undefined;
+  /** `listener` runs after a tree or node row changes. */
+  subscribe(listener: () => void): () => void;
 };
 
 /** The largest Durable thread id, or 0 when there are none. Durable ids are decimal. */
@@ -52,12 +62,22 @@ export function createPiTreesFeature({
   const engines = late<EngineSwitch>("engine switch");
   const nodes = late<NodeRuntime>("node runtime");
   const outbox = late<OutboxRuntime>("outbox");
+  const views = late<PiNodeViews>("pi node views");
   return {
     name: "pi-trees",
     requires: [engine.name, threads.name],
     rows: rows.get,
     engines: engines.get,
     nodes: nodes.get,
+    views: views.get,
+    graph: () => buildPiGraph(rows.get()),
+    projectOf: (rootId) => piProjectOf(rows.get(), rootId),
+    subscribe: (listener) =>
+      engine.store().subscribe((changes) => {
+        if (changes.some((change) => change.table === "trees" || change.table === "nodes")) {
+          listener();
+        }
+      }),
     launch: (launch) => launchPiTree({ rows: rows.get(), launch, now }),
     rootLauncher: () => ({
       runsOnPi: (projectId) => engines.get().forNewTrees(projectId) === "pi",
@@ -74,6 +94,7 @@ export function createPiTreesFeature({
       });
       rows.set(trees);
       engines.set(new EngineSwitch(store, trees, now));
+      let nodeViews: PiNodeViews | undefined;
       const runtime = new NodeRuntime({
         rows: trees,
         hosts: () => engine.hosts(),
@@ -81,8 +102,12 @@ export function createPiTreesFeature({
         sessionDir: path.join(paths.dataDir, "sessions"),
         denyList: () => engine.denyLists().forHost("tree"),
         log,
+        onEvent: (nodeId, event) => nodeViews?.onEvent(nodeId, event),
+        onOpen: (nodeId) => nodeViews?.onOpen(nodeId),
       });
       nodes.set(runtime);
+      nodeViews = new PiNodeViews({ rows: trees, nodes: runtime });
+      views.set(nodeViews);
       outbox.set(
         startOutbox({
           store,

@@ -28,6 +28,8 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { diffRevisions } from "@earendil-works/chord/delta";
+import type { JsonValue } from "@earendil-works/chord/json";
 import type { ConversationWatch, Harness } from "@earendil-works/pi-durable";
 import {
   ClientMessageSchema,
@@ -53,7 +55,10 @@ import type { ThreadsFeature } from "@/features/threads/feature";
 import type { ListScope } from "@/features/threads/views/views";
 import type { NextFeature, NextSource } from "@/features/next/feature";
 import type { TerminalFeature } from "@/features/terminal/feature";
-import { openTerminalRelay, type TerminalRelay } from "@/features/terminal/terminal-topic";
+import { openTerminalRelay } from "@/features/terminal/terminal-topic";
+import { isPiThreadId } from "@/features/pi-trees/ids";
+import type { PiTreesFeature } from "@/features/pi-trees/feature";
+import { openPiNodeRelay } from "@/features/pi-trees/views/pi-thread-view";
 import { tabIdOfThread, type TerminalTabId } from "@pi-canopy/shared/terminal/terminal-api";
 import type { ProjectsFeature } from "@/features/projects/feature";
 import type { TaskStore } from "@/features/tasks/task-store";
@@ -80,6 +85,8 @@ export type SyncFeatureOptions = {
   readonly tasks?: { readonly store: () => TaskStore };
   /** When set, a `thread` topic with a `terminal:<tabId>` id streams that Terminal tab. */
   readonly terminal?: Pick<TerminalFeature, "tabs">;
+  /** When set, pi trees join the graph and a `thread` topic with a `pt_` id streams that node. */
+  readonly piTrees?: Pick<PiTreesFeature, "views" | "graph" | "projectOf" | "subscribe">;
   readonly maxPayloadBytes?: number;
   readonly maxBufferedBytes?: number;
   readonly heartbeatMs?: number;
@@ -129,15 +136,24 @@ type TasksSub = {
   sent: Map<string, string> | undefined;
 };
 
-type TerminalSub = {
-  readonly kind: "terminal";
+type RelaySink = {
+  value(value: JsonValue): void;
+  ops(ops: ReturnType<typeof diffRevisions>): void;
+  retired(): void;
+};
+
+type OpenRelay = (sink: RelaySink) => Promise<{ stop(): void } | undefined>;
+
+/** A `thread` topic served by a relay of our own: a Terminal tab or a pi node. */
+type RelaySub = {
+  readonly kind: "relay";
   readonly topic: ThreadTopic;
   /** Set once the relay is open; a sub removed before that stops the relay when it arrives. */
-  relay: TerminalRelay | undefined;
+  relay: { stop(): void } | undefined;
   removed: boolean;
 };
 
-type Sub = ThreadSub | GraphSub | ProjectsSub | TasksSub | TerminalSub;
+type Sub = ThreadSub | GraphSub | ProjectsSub | TasksSub | RelaySub;
 
 type Client = {
   readonly ws: WebSocket;
@@ -256,6 +272,7 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
         tasks,
         plans,
         terminal: options.terminal,
+        piTrees: options.piTrees,
         harness,
         auth,
         log,
@@ -306,12 +323,14 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
       const unsubscribeNext = next?.subscribe(() => hub.nextChanged());
       const unsubscribeProjects = projects?.service().subscribe(() => hub.projectsChanged());
       const unsubscribeTasks = tasks?.subscribe((projectId) => hub.tasksChanged(projectId));
+      const unsubscribePiTrees = options.piTrees?.subscribe(() => hub.graphChanged());
       const unsubscribe = () => {
         unsubscribeProjection();
         unsubscribePlans();
         unsubscribeNext?.();
         unsubscribeProjects?.();
         unsubscribeTasks?.();
+        unsubscribePiTrees?.();
       };
       const heartbeat = setInterval(() => hub.heartbeat(), heartbeatMs);
       heartbeat.unref();
@@ -340,6 +359,7 @@ function createHub({
   tasks,
   plans,
   terminal,
+  piTrees,
   harness,
   auth,
   log,
@@ -353,6 +373,7 @@ function createHub({
   tasks: TaskStore | undefined;
   plans: PlanStore;
   terminal: SyncFeatureOptions["terminal"];
+  piTrees: SyncFeatureOptions["piTrees"];
   harness: Harness;
   auth: CanopyAuth;
   log: Logger;
@@ -404,7 +425,7 @@ function createHub({
   }
 
   function stopSub(sub: Sub): void {
-    if (sub.kind === "terminal") {
+    if (sub.kind === "relay") {
       sub.removed = true;
       sub.relay?.stop();
       return;
@@ -414,37 +435,36 @@ function createHub({
     void sub.handle?.stop();
   }
 
-  async function subscribeTerminal(
+  /**
+   * Serves a `thread` topic from one of our relays. `open` returns undefined for an id that does
+   * not exist; `missing` and `gone` word the `not_found` errors.
+   */
+  async function subscribeRelay(
     client: Client,
     topic: ThreadTopic,
-    tabId: TerminalTabId,
+    { open, missing, gone }: { open: OpenRelay | undefined; missing: string; gone: string },
   ): Promise<void> {
     const key = subKey(topic);
     const old = client.subs.get(key);
     if (old !== undefined) stopSub(old);
-    const tabs = terminal?.tabs();
-    if (tabs === undefined) {
+    if (open === undefined) {
       client.subs.delete(key);
-      send(client, errorMessage("unknown_topic", "Terminal tabs are not available", topic));
+      send(client, errorMessage("unknown_topic", `${missing}: not available`, topic));
       return;
     }
-    const sub: TerminalSub = { kind: "terminal", topic, relay: undefined, removed: false };
+    const sub: RelaySub = { kind: "relay", topic, relay: undefined, removed: false };
     client.subs.set(key, sub);
-    const relay = await openTerminalRelay({
-      tabs,
-      tabId,
-      sink: {
-        value: (value) => {
-          if (!sub.removed) send(client, { type: "thread.value", id: topic.id, value });
-        },
-        ops: (ops) => {
-          if (!sub.removed) send(client, { type: "thread.ops", id: topic.id, ops });
-        },
-        retired: () => {
-          stopSub(sub);
-          if (client.subs.get(key) === sub) client.subs.delete(key);
-          send(client, errorMessage("not_found", `terminal tab ${tabId} closed`, topic));
-        },
+    const relay = await open({
+      value: (value) => {
+        if (!sub.removed) send(client, { type: "thread.value", id: topic.id, value });
+      },
+      ops: (ops) => {
+        if (!sub.removed) send(client, { type: "thread.ops", id: topic.id, ops });
+      },
+      retired: () => {
+        stopSub(sub);
+        if (client.subs.get(key) === sub) client.subs.delete(key);
+        send(client, errorMessage("not_found", gone, topic));
       },
     }).catch((err: unknown) => {
       if (client.subs.get(key) === sub) client.subs.delete(key);
@@ -452,11 +472,43 @@ function createHub({
     });
     if (relay === undefined) {
       if (client.subs.get(key) === sub) client.subs.delete(key);
-      send(client, errorMessage("not_found", `no terminal tab ${tabId}`, topic));
+      send(client, errorMessage("not_found", missing, topic));
       return;
     }
     sub.relay = relay;
     if (sub.removed) relay.stop();
+  }
+
+  function subscribeTerminal(client: Client, topic: ThreadTopic, tabId: TerminalTabId) {
+    const tabs = terminal?.tabs();
+    return subscribeRelay(client, topic, {
+      open: tabs === undefined ? undefined : (sink) => openTerminalRelay({ tabs, tabId, sink }),
+      missing: `no terminal tab ${tabId}`,
+      gone: `terminal tab ${tabId} closed`,
+    });
+  }
+
+  function subscribePiNode(client: Client, topic: ThreadTopic) {
+    const views = piTrees?.views();
+    return subscribeRelay(client, topic, {
+      open:
+        views === undefined
+          ? undefined
+          : (sink) => openPiNodeRelay({ views, nodeId: topic.id, sink }),
+      missing: `no pi node ${topic.id}`,
+      gone: `pi node ${topic.id} closed`,
+    });
+  }
+
+  /** The Durable graph with the pi trees'. */
+  function fullGraph(): Graph {
+    const durable = buildGraph(projection, graphOptions);
+    const pi = piTrees?.graph();
+    if (pi === undefined || pi.nodes.size === 0) return durable;
+    return {
+      nodes: new Map([...durable.nodes, ...pi.nodes]),
+      edges: new Map([...durable.edges, ...pi.edges]),
+    };
   }
 
   function detach(client: Client): void {
@@ -568,7 +620,7 @@ function createHub({
     const version = nextVersion;
     const rows = await next?.rows(graphScope(topic));
     client.subs.set(key, sub);
-    flushGraphSub(client, sub, buildGraph(projection, graphOptions));
+    flushGraphSub(client, sub, fullGraph());
     if (rows !== undefined) sendNextRows(client, sub, seq, rows);
     // The rows changed while they were read, before this sub could hear about it: read again.
     if (nextVersion !== version) nextChanged();
@@ -617,7 +669,8 @@ function createHub({
       sub.topic.rootId,
       projectId === undefined
         ? undefined
-        : (rootId) => projection.thread(rootId)?.doc.projectId === projectId,
+        : (rootId) =>
+            (projection.thread(rootId)?.doc.projectId ?? piTrees?.projectOf(rootId)) === projectId,
     );
     const patch = diffGraph({
       before: sub.sent ?? EMPTY_GRAPH,
@@ -713,6 +766,8 @@ function createHub({
       const tabId = subscription.topic === "thread" ? tabIdOfThread(subscription.id) : undefined;
       if (subscription.topic === "thread" && tabId !== undefined) {
         await subscribeTerminal(client, subscription, tabId);
+      } else if (subscription.topic === "thread" && isPiThreadId(subscription.id)) {
+        await subscribePiNode(client, subscription);
       } else if (subscription.topic === "thread") await subscribeThread(client, subscription);
       else if (subscription.topic === "graph") await subscribeGraph(client, subscription);
       else if (subscription.topic === "projects") await subscribeProjects(client, subscription);
@@ -761,7 +816,7 @@ function createHub({
           ),
         );
         if (subs.length === 0) return;
-        const graph = buildGraph(projection, graphOptions);
+        const graph = fullGraph();
         for (const { client, sub } of subs) flushGraphSub(client, sub, graph);
       });
     },

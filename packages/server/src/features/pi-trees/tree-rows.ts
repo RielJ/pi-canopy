@@ -115,6 +115,11 @@ export class TreeRows {
     return row === undefined ? undefined : toNode(row);
   }
 
+  /** Every tree, oldest first. */
+  trees(): TreeRow[] {
+    return this.store.db.prepare("SELECT * FROM trees ORDER BY id").all().map(toTree);
+  }
+
   /** The tree's nodes by number. */
   nodes(treeId: number): NodeRow[] {
     return this.store.db
