@@ -6,6 +6,32 @@ import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 
 type Row = { readonly id: string; readonly doc: ThreadDoc };
 
+/**
+ * The HEAD of a tree a driver launched on the pi engine (option1-rewrite slice 39f). The driver is
+ * a thread; its pi trees are not in the thread projection, so they come through this port.
+ */
+export type PiHeadRef = {
+  readonly id: string;
+  readonly title: string;
+  /** Absent while the tree is open. */
+  readonly ended?: "merged" | "closed";
+};
+
+/**
+ * The pi side of a driver's trees: their HEADs, oldest first, and delivery of a driver's message
+ * to one of them. The message starts the HEAD's turn when it is idle and steers it when it runs.
+ */
+export type PiDriverTrees = {
+  headsOf(driverId: string): readonly PiHeadRef[];
+  /** A pi HEAD that has a driver; undefined for any other id. */
+  head(id: string): (PiHeadRef & { readonly driverId: string }) | undefined;
+  deliver(input: {
+    readonly headId: string;
+    readonly requestId: string;
+    readonly text: string;
+  }): Promise<void>;
+};
+
 export function driverTreesOf<T extends Row>(
   projection: { threads(): Iterable<T> },
   driverId: string,

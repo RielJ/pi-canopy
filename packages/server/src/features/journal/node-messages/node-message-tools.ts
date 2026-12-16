@@ -46,6 +46,8 @@ import {
   toolText,
 } from "@/features/engine/tools/canopy-tool";
 import { isDropped } from "@/features/pi-trees/children/children";
+import { queueDriverMail } from "@/features/pi-trees/driver/driver-mail";
+import { driverKey, PiDriverDocs } from "@/features/pi-trees/milestones/pi-milestones";
 import { AskDocs, JournalDocs, treeDoc } from "./node-message-docs";
 
 /** Ask kinds only the user can answer. */
@@ -89,6 +91,35 @@ async function post(
   await tx.send({ nodeId: to, requestId: `msg:${callKey(call)}`, kind: "prompt", text, whenBusy });
 }
 
+/**
+ * Journals `entry` and queues `text` for the driver thread `driverId`, in the caller's transaction
+ * (slice 39f). The driver mailbox hands it over after the commit.
+ */
+async function postToDriver(
+  tx: TreeTx,
+  {
+    entry,
+    me,
+    driverId,
+    text,
+  }: { entry: JournalEntry; me: NodeRecord; driverId: string; text: string },
+): Promise<void> {
+  await tx.put(JournalDocs, treeDoc(entry.rootId, entry.id), entry);
+  await queueDriverMail(tx, entry.id, {
+    driverId,
+    fromId: me.id,
+    fromTitle: me.title,
+    text,
+    at: entry.at,
+  });
+}
+
+/** The driver of `me`'s tree when `me` is its HEAD; undefined otherwise. */
+async function driverOfHead(tx: TreeReader, me: NodeRecord): Promise<string | undefined> {
+  if (me.parentId !== undefined) return undefined;
+  return (await tx.read(PiDriverDocs, driverKey(me.id)))?.driverId;
+}
+
 /** The node in `members` that `to` names by id or by title (case-insensitive, unique). */
 function named(
   members: readonly NodeRecord[],
@@ -113,9 +144,10 @@ export function createNodeMessageTools(): CanopyTool[] {
     name: REPORT_TOOL_NAME,
     label: "Report",
     description:
-      "Tell your parent what you did, found or need. A tree's HEAD reports to the user. Your " +
-      "parent reads it after its current turn, or at once when it is idle. Use it when you finish " +
-      "a piece of work or hit something your parent must decide; do not report every step.",
+      "Tell your parent what you did, found or need. A tree's HEAD reports to the driver that " +
+      "launched its tree, or to the user when there is none. Your parent reads it after its " +
+      "current turn, or at once when it is idle. Use it when you finish a piece of work or hit " +
+      "something your parent must decide; do not report every step.",
     args: ReportArgsSchema,
     replay: "safe",
     execute: async (args, call, { store }) =>
@@ -124,8 +156,28 @@ export function createNodeMessageTools(): CanopyTool[] {
         if (me === undefined) return toolError("This node has no row.");
         const entryId = `report:${callKey(call)}`;
         const parent = me.parentId === undefined ? undefined : await tx.node(me.parentId);
-        const sentTo = parent === undefined ? "the user" : who(parent);
+        const driverId = parent === undefined ? await driverOfHead(tx, me) : undefined;
+        const sentTo =
+          parent !== undefined ? who(parent) : driverId !== undefined ? "the driver" : "the user";
         if ((await replayed(tx, me.treeId, entryId)) !== undefined) {
+          return toolText(`Reported to ${sentTo}.`);
+        }
+        if (driverId !== undefined) {
+          await postToDriver(tx, {
+            entry: {
+              id: entryId,
+              rootId: me.treeId,
+              nodeId: me.id,
+              at: call.now(),
+              type: "send",
+              to: { kind: "node", nodeId: driverId },
+              text: clip(args.text),
+              delivered: true,
+            },
+            me,
+            driverId,
+            text: args.text,
+          });
           return toolText(`Reported to ${sentTo}.`);
         }
         const to: AskTarget = parent === undefined ? { kind: "you" } : { kind: "parent" };
@@ -159,15 +211,44 @@ export function createNodeMessageTools(): CanopyTool[] {
     name: MESSAGE_NODE_TOOL_NAME,
     label: "Message a tree",
     description:
-      "Send a message to the HEAD of another tree in this project, by its id or title. It reads " +
-      "the message after its current turn, or at once when it is idle. Inside your own tree, use " +
-      "report and ask instead.",
+      "Send a message to the HEAD of another tree in this project, by its id or title, or to " +
+      '"driver", the driver that launched your tree. It reads the message after its current ' +
+      "turn, or at once when it is idle. Inside your own tree, use report and ask instead.",
     args: MessageNodeArgsSchema,
     replay: "safe",
     execute: async (args, call, { store }) =>
       store.transact(async (tx): Promise<CanopyToolResult> => {
         const me = await tx.node(call.nodeId);
         if (me === undefined) return toolError("This node has no row.");
+        if (args.to.toLowerCase() === "driver") {
+          const driverId = await driverOfHead(tx, me);
+          if (driverId === undefined) {
+            return toolError(
+              me.parentId === undefined
+                ? "No driver launched this tree."
+                : "Only the HEAD reaches the driver. Use report to tell your parent.",
+            );
+          }
+          const entryId = `message:${callKey(call)}`;
+          const done = toolText("Sent to the driver.");
+          if ((await replayed(tx, me.treeId, entryId)) !== undefined) return done;
+          await postToDriver(tx, {
+            entry: {
+              id: entryId,
+              rootId: me.treeId,
+              nodeId: me.id,
+              at: call.now(),
+              type: "send",
+              to: { kind: "node", nodeId: driverId },
+              text: clip(args.text),
+              delivered: true,
+            },
+            me,
+            driverId,
+            text: args.text,
+          });
+          return done;
+        }
         if (me.projectId === undefined) return toolError("This node belongs to no project.");
         const heads = (await tx.heads(me.projectId)).filter((head) => head.treeId !== me.treeId);
         if (heads.length === 0) return toolError("No other tree in this project is open.");

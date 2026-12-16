@@ -25,7 +25,11 @@ import {
   type NodeState,
 } from "@/features/journal/messaging/messaging";
 import type { RouteNode, RouteView } from "@/features/journal/messaging/routing";
-import { driverTreesOf } from "@/features/feature-roots/driver-trees";
+import {
+  driverTreesOf,
+  type PiDriverTrees,
+  type PiHeadRef,
+} from "@/features/feature-roots/driver-trees";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import type { OpenAskKey } from "@/features/journal/messaging/ask-signal";
 import type { OpenAsk as RuntimeOpenAsk } from "@/features/threads/lifecycle/derive-status";
@@ -42,13 +46,23 @@ function inside(path: string, owned: string): boolean {
   return path === owned || path.startsWith(`${owned}/`);
 }
 
-/** The {@link RouteView} over the projection, the plan store and the journal. */
+/** A pi HEAD as routing sees it: a tree of its own, with no parent. */
+function piNode(head: PiHeadRef): RouteNode {
+  return { id: head.id, title: head.title, rootId: head.id, parentId: null };
+}
+
+/**
+ * The {@link RouteView} over the projection, the plan store and the journal. `piHeads`: the pi
+ * trees drivers launched, which a driver names like its thread trees (option1-rewrite slice 39f).
+ */
 export function routeViewOf(input: {
   readonly projection: Pick<ThreadProjection, "thread" | "threads">;
   readonly plans: () => Pick<PlanStore, "get"> | undefined;
   readonly journal: () => JournalStore | undefined;
+  readonly piHeads?: () => PiDriverTrees | undefined;
 }): RouteView {
   const { projection } = input;
+  const piHead = (id: string) => input.piHeads?.()?.head(id);
   const live = (id: string) => {
     const found = projection.thread(id);
     return found === undefined || found.doc.deletedAt !== undefined ? undefined : found;
@@ -63,7 +77,9 @@ export function routeViewOf(input: {
   return {
     thread: (id) => {
       const found = live(id);
-      return found === undefined ? undefined : node(found);
+      if (found !== undefined) return node(found);
+      const head = piHead(id);
+      return head === undefined ? undefined : piNode(head);
     },
     // A dropped node left the tree: it answers nothing and owns nothing, so no one may name it.
     members: (rootId) =>
@@ -85,11 +101,15 @@ export function routeViewOf(input: {
       const driver = driverId === undefined ? undefined : live(driverId);
       return driver === undefined ? undefined : node(driver);
     },
-    treesOf: (driverId) =>
-      driverTreesOf(projection, driverId)
+    treesOf: (driverId) => [
+      ...driverTreesOf(projection, driverId)
         .filter(({ doc }) => doc.lifecycle !== "dropped")
         .map(node),
+      ...(input.piHeads?.()?.headsOf(driverId) ?? []).map(piNode),
+    ],
     endedOf: (rootId) => {
+      const ended = piHead(rootId)?.ended;
+      if (ended !== undefined) return { kind: ended };
       const doc = live(rootId)?.doc;
       if (doc === undefined) return undefined;
       // The root itself has no plan: the nodes the plan's Launch created carry it.
@@ -185,6 +205,8 @@ export function createNodeMessaging(input: {
   readonly timeoutMs?: number;
   /** FR-I10 for asks to a driver: a project's driver wave cap. Absent or undefined: no cap. */
   readonly waveCap?: (projectId: string) => Promise<number | undefined>;
+  /** The pi trees drivers launched; read per message, since the pi feature is composed later. */
+  readonly piHeads?: () => PiDriverTrees | undefined;
 }): Messaging {
   const { projection, context } = input;
   const state = (threadId: string): NodeState => {
@@ -219,6 +241,14 @@ export function createNodeMessaging(input: {
   return createMessaging({
     view: routeViewOf(input),
     drivers,
+    piHeads: {
+      isHead: (id) => input.piHeads?.()?.head(id) !== undefined,
+      deliver: async (message) => {
+        const pi = input.piHeads?.();
+        if (pi === undefined) throw new Error("pi trees are not ready");
+        await pi.deliver(message);
+      },
+    },
     asks: input.asks,
     journal: input.journal,
     state,

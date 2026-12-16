@@ -133,6 +133,37 @@ describe("routeViewOf and rosterOf across a driver's trees (multi-tree Grow FR-X
     // A node inside a tree sees only its own tree.
     expect(rosterOf(view, "4").map(({ id }) => id)).toEqual(["3"]);
   });
+
+  it("adds the driver's pi trees after its thread trees, with how each ended (slice 39f)", () => {
+    const heads = [
+      { id: "pt_search", title: "Search" },
+      { id: "pt_old", title: "Old search", ended: "closed" as const },
+    ];
+    const withPi = routeViewOf({
+      projection,
+      plans: () => undefined,
+      journal: () => undefined,
+      piHeads: () => ({
+        headsOf: (driverId) => (driverId === "2" ? heads : []),
+        head: (id) => {
+          const found = heads.find((head) => head.id === id);
+          return found === undefined ? undefined : { ...found, driverId: "2" };
+        },
+        deliver: async () => {},
+      }),
+    });
+
+    expect(withPi.treesOf("2").map(({ id }) => id)).toEqual(["3", "5", "6", "pt_search", "pt_old"]);
+    expect(withPi.thread("pt_search")).toEqual({
+      id: "pt_search",
+      title: "Search",
+      rootId: "pt_search",
+      parentId: null,
+    });
+    expect(withPi.endedOf("pt_old")).toEqual({ kind: "closed" });
+    expect(withPi.endedOf("pt_search")).toBeUndefined();
+    expect(rosterOf(withPi, "2").map(({ id }) => id)).toContain("pt_search");
+  });
 });
 
 describe("runtimeOpenAsk (tree workflow C5b)", () => {

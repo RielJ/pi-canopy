@@ -14,7 +14,7 @@ import type { ProposeCheck } from "@/features/threads/forks/propose-threads";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
 import { RECOMMENDED_PLAN_BRANCHES } from "@pi-canopy/shared/threads/plan";
-import { driverTreesOf } from "@/features/feature-roots/driver-trees";
+import { driverTreesOf, type PiDriverTrees } from "@/features/feature-roots/driver-trees";
 import { isDriver } from "../start";
 import { checkDriverPlan, type DriverCatalog } from "./catalog";
 import { createDriverTools, type DriverToolOptions } from "./driver-tools";
@@ -195,6 +195,8 @@ export type DriverExtensionOptions = DriverOptions & {
   readonly tools?: Omit<DriverToolOptions, "projection">;
   /** `split_request`: the Improve starter for the new drivers. Absent: no split tool. */
   readonly split?: Pick<SplitRequestOptions, "start">;
+  /** The driver's pi trees: their HEADs join the section's list. */
+  readonly piHeads?: () => Pick<PiDriverTrees, "headsOf"> | undefined;
 };
 
 export function createDriverExtension({
@@ -202,6 +204,7 @@ export function createDriverExtension({
   catalog,
   tools,
   split,
+  piHeads,
 }: DriverExtensionOptions): RunParticipant {
   const snapshots = createRunSnapshots<string | undefined>();
   async function render(threadId: string): Promise<string | undefined> {
@@ -209,15 +212,24 @@ export function createDriverExtension({
     await built.ready();
     const projectId = driverProject(built, threadId);
     if (projectId === undefined) return undefined;
-    const headIds = driverTreesOf(built, threadId)
-      .filter((root) => isHeadLed(root.doc))
-      .map((root) => root.id);
+    const headIds = [
+      ...driverTreesOf(built, threadId)
+        .filter((root) => isHeadLed(root.doc))
+        .map((root) => root.id),
+      ...(piHeads?.()?.headsOf(threadId) ?? []).map((head) => head.id),
+    ];
     return renderDriverSection(await catalog(projectId), { headIds });
   }
   const extension = defineExtension({
     name: DRIVER_EXTENSION,
     tools: [
-      ...(tools === undefined ? [] : createDriverTools({ projection, ...tools })),
+      ...(tools === undefined
+        ? []
+        : createDriverTools({
+            projection,
+            ...tools,
+            ...(piHeads === undefined ? {} : { piHeads }),
+          })),
       ...(split === undefined ? [] : [createSplitRequestTool({ projection, start: split.start })]),
     ],
     sections: [

@@ -131,6 +131,18 @@ export type MessagingDeps = {
   readonly cheapAnswer?: CheapAnswer;
   /** Multi-tree Grow FR-X1, FR-X2: what a message between a driver and its trees changes. */
   readonly drivers?: DriverHooks;
+  /**
+   * Option1-rewrite slice 39f: the pi trees drivers launched. A driver's `send` to one of their
+   * HEADs goes through the pi engine; `ask` refuses them. Absent: no node is on pi.
+   */
+  readonly piHeads?: {
+    isHead(id: string): boolean;
+    deliver(input: {
+      readonly headId: string;
+      readonly requestId: string;
+      readonly text: string;
+    }): Promise<void>;
+  };
   readonly context: Context;
   readonly timeoutMs?: number;
 };
@@ -501,6 +513,22 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       return { ok: true, text: "Stored in the journal; the user sees it." };
     }
     const target = resolved.id;
+    const piHeads = deps.piHeads;
+    if (piHeads?.isHead(target) === true) {
+      // The pi outbox applies a request id once, so a replayed call queues nothing new.
+      await piHeads.deliver({
+        headId: target,
+        requestId: `${SEND_REQUEST_PREFIX}${input.entryId}`,
+        text: `[Message from ${ref(from)}]\n\n${input.text}`,
+      });
+      await api.commit(async (tx) => {
+        await appendJournalEntry(tx, entry(true));
+      }, context);
+      return {
+        ok: true,
+        text: `Delivered to ${ref(target)}; it acts on it now, or after its current step.`,
+      };
+    }
     const state = deps.state(target);
     const conversationId = deps.conversationOf(target);
     const conversation =
@@ -647,6 +675,12 @@ export function createMessaging(deps: MessagingDeps): Messaging {
           ? await resolveTarget(view, asker, args.to)
           : ({ kind: "you" } as const);
       if (resolved.kind === "unknown") return { kind: "error", text: resolved.message };
+      if (resolved.kind === "node" && deps.piHeads?.isHead(resolved.id) === true) {
+        return {
+          kind: "error",
+          text: `${ref(resolved.id)} runs on pi and takes no ask. Use send; its HEAD answers with a message.`,
+        };
+      }
       if (resolved.kind === "you") {
         const entry = questionEntry({
           asker,

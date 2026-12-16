@@ -97,6 +97,8 @@ type Tree = {
   attention: Map<string, IdleAttention>;
   /** The driver hooks called, as `wave:<driverId>` or `reopen:<rootId>`. */
   driverCalls: string[];
+  /** What the driver sent to the pi HEAD "Search". */
+  piDelivered: { headId: string; requestId: string; text: string }[];
 };
 
 let dir: string;
@@ -150,6 +152,8 @@ async function openTree(
     replyForks?: boolean;
     /** Multi-tree Grow: "Docs" is not a sibling but the driver of the tree "Theme" heads. */
     driver?: { ended?: TreeEnd; capReason?: string };
+    /** Slice 39f: the driver "Docs" also launched "Search", a pi tree. */
+    piHead?: true;
   } = {},
 ): Promise<Tree> {
   const provider = createScriptedProvider();
@@ -198,6 +202,13 @@ async function openTree(
         : { id: siblingId, title: "Docs", rootId: "improve", parentId: "improve" },
     ],
   ]);
+  const piHead: RouteNode = {
+    id: "pt_search",
+    title: "Search",
+    rootId: "pt_search",
+    parentId: null,
+  };
+  if (extra.piHead === true) nodes.set(piHead.id, piHead);
   const head = nodes.get(rootId);
   const docsNode = nodes.get(siblingId);
   const view: RouteView = {
@@ -207,7 +218,10 @@ async function openTree(
     ownsOf: () => [],
     lastChangedBy: async () => undefined,
     driverOf: (root) => (driver !== undefined && root === rootId ? docsNode : undefined),
-    treesOf: (id) => (driver !== undefined && id === siblingId && head !== undefined ? [head] : []),
+    treesOf: (id) =>
+      driver !== undefined && id === siblingId && head !== undefined
+        ? [head, ...(extra.piHead === true ? [piHead] : [])]
+        : [],
     endedOf: (root) => (root === rootId ? driver?.ended : undefined),
   };
   const driverCalls: string[] = [];
@@ -220,6 +234,7 @@ async function openTree(
       driverCalls.push(`reopen:${id}`);
     },
   };
+  const piDelivered: { headId: string; requestId: string; text: string }[] = [];
   const states = new Map<string, NodeState>();
   const attention = new Map<string, IdleAttention>();
   const asks = createAskTracker({ harness, log: pino({ level: "silent" }), context: ctx });
@@ -235,6 +250,16 @@ async function openTree(
     buildRequestOf: () => undefined,
     signal: (task, key, value) => harness.signal(task, NodeAskSignal, key, value, ctx),
     drivers,
+    ...(extra.piHead === true
+      ? {
+          piHeads: {
+            isHead: (id: string) => id === piHead.id,
+            deliver: async (message: { headId: string; requestId: string; text: string }) => {
+              piDelivered.push(message);
+            },
+          },
+        }
+      : {}),
     ...(extra.cheapAnswer === undefined ? {} : { cheapAnswer: extra.cheapAnswer }),
     ...(extra.replyForks === true
       ? {
@@ -261,6 +286,7 @@ async function openTree(
     states,
     attention,
     driverCalls,
+    piDelivered,
   };
 }
 
@@ -965,5 +991,53 @@ describe("messages between a driver and its trees (multi-tree Grow FR-X)", () =>
       '"Theme" is merged. Propose a new tree with after: ["plan-1"].',
     ]);
     expect(t.driverCalls).toEqual([]);
+  }, 20_000);
+});
+
+describe("a driver and its pi trees (option1-rewrite slice 39f)", () => {
+  function script(request: CapturedRequest) {
+    const message = last(request);
+    const text = message === undefined ? "" : textOf(message);
+    if (message?.role !== "user") return answer("ok");
+    if (text === "driver sends") {
+      return callTools(toolCall("send", { to: "Search", text: "Index titles too." }, "send-1"));
+    }
+    if (text === "driver asks") {
+      return callTools(
+        toolCall("ask", { to: "Search", kind: "brief", question: "Done yet?" }, "ask-1"),
+      );
+    }
+    return answer("ok");
+  }
+
+  it("the driver's send to a pi HEAD goes through the pi engine and is journaled", async () => {
+    const t = await openTree(script, undefined, undefined, { driver: {}, piHead: true });
+    tree = t;
+    const run = await t.sibling.submit({ type: "input", content: "driver sends" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "send")[0]).toContain('Delivered to "Search"');
+    expect(t.piDelivered).toEqual([
+      {
+        headId: "pt_search",
+        requestId: expect.stringMatching(/^node-send:/),
+        text: `[Message from "Docs" (thread:${String(t.sibling.id).slice(0, 6)})]\n\nIndex titles too.`,
+      },
+    ]);
+    const sent = await t.journal.query({ rootId: "improve", types: ["send"] });
+    expect(sent).toEqual([
+      expect.objectContaining({
+        to: { kind: "node", nodeId: "pt_search" },
+        delivered: true,
+      }),
+    ]);
+  }, 20_000);
+
+  it("the driver's ask to a pi HEAD is refused", async () => {
+    const t = await openTree(script, undefined, undefined, { driver: {}, piHead: true });
+    tree = t;
+    const run = await t.sibling.submit({ type: "input", content: "driver asks" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "ask")[0]).toContain("runs on pi and takes no ask");
+    expect(t.piDelivered).toEqual([]);
   }, 20_000);
 });

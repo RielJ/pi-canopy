@@ -21,6 +21,14 @@ import { droppedAwareEngine } from "./children/dropped-engine";
 import { settleWhenQuiet } from "./children/settle";
 import { answerContextHook } from "./context/context-hook";
 import {
+  createDriverMailbox,
+  type DriverMailbox,
+  PiDriverMailDocs,
+  type SendDriverMail,
+} from "./driver/driver-mail";
+import { createPiDriverTrees } from "./driver/pi-driver-trees";
+import type { PiDriverTrees } from "@/features/feature-roots/driver-trees";
+import {
   closedKey,
   closedView,
   createPiTreeClose,
@@ -90,7 +98,11 @@ export type PiTreesFeature = ServerFeature & {
   rootSummaries(query: { readonly projectId?: string | undefined }): RootSummary[];
   /** A pi node's spend, or undefined for any other id. */
   nodeUsage(id: string): { summary: UsageSummary } | undefined;
+  /** The pi trees drivers launched, or undefined before the routes are built. */
+  driverTrees(): PiDriverTrees | undefined;
 };
+
+const MAIL_PREFIX = `${PiDriverMailDocs.kind}/`;
 
 /** The largest Durable thread id, or 0 when there are none. Durable ids are decimal. */
 export function legacyMaxTreeId(threads: readonly ProjectedThread[]): number {
@@ -106,6 +118,7 @@ export function createPiTreesFeature({
   engine,
   threads,
   taskTools = () => [],
+  driverMail,
   now = Date.now,
 }: {
   engine: Pick<
@@ -115,6 +128,8 @@ export function createPiTreesFeature({
   threads: Pick<ThreadsFeature, "name" | "projection">;
   /** The task tools; read when a node opens, since the tasks feature is composed after this one. */
   taskTools?: () => readonly CanopyTool[];
+  /** Hands a pi HEAD's message to its driver thread. Absent: the mail waits in the store. */
+  driverMail?: SendDriverMail;
   now?: () => number;
 }): PiTreesFeature {
   const rows = late<TreeRows>("pi tree rows");
@@ -125,10 +140,16 @@ export function createPiTreesFeature({
   const nodeCards = late<NodeCards>("pi node cards");
   const closer = late<PiTreeClose>("pi tree close");
   const graft = late<PiGraft>("pi graft");
+  const driverTrees = late<PiDriverTrees>("pi driver trees");
+  let mailbox: DriverMailbox | undefined;
+  let stopMail: (() => void) | undefined;
   let docs: DocsRepo | undefined;
   const docsRepo = (): DocsRepo => (docs ??= createDocsRepo({ db: engine.store().db, now }));
   let milestones: { stop(): void } | undefined;
   const driverOf = (rootId: string) => docsRepo().read(PiDriverDocs, driverKey(rootId))?.value;
+  const merged = (rootId: string) =>
+    docsRepo().read(PiFeatureDocs, featureKey(rootId))?.value.mergeState === "merged";
+  const closed = (rootId: string) => docsRepo().read(PiClosedDocs, closedKey(rootId)) !== null;
   /** Docs whose change shows in the graph or the roots list. */
   const SHOWN_DOCS = [PiChildDocs, PiClosedDocs, PiFeatureDocs, PiDriverDocs].map(
     (kind) => `${kind.kind}/`,
@@ -167,6 +188,7 @@ export function createPiTreesFeature({
     cardsReady: nodeCards.peek,
     closeReady: closer.peek,
     graftReady: graft.peek,
+    driverTrees: driverTrees.peek,
     nodeUsage: (id) => {
       if (!isPiThreadId(id)) return undefined;
       if (rows.peek()?.node(id) === undefined) return undefined;
@@ -321,9 +343,8 @@ export function createPiTreesFeature({
           readers: {
             driver: driverOf,
             progress: (rootId) => piFeatureProgress(docsRepo().list(PiChildDocs, rootId), needsYou),
-            merged: (rootId) =>
-              docsRepo().read(PiFeatureDocs, featureKey(rootId))?.value.mergeState === "merged",
-            closed: (rootId) => docsRepo().read(PiClosedDocs, closedKey(rootId)) !== null,
+            merged,
+            closed,
           },
           ready: () => threads.projection().ready(),
           subscribe,
@@ -337,6 +358,30 @@ export function createPiTreesFeature({
         }),
         log,
       });
+      driverTrees.set(
+        createPiDriverTrees({
+          rows: trees,
+          store: treeStore,
+          readers: {
+            driverOf: (rootId) => driverOf(rootId)?.driverId,
+            merged,
+            closed,
+          },
+        }),
+      );
+      if (driverMail !== undefined) {
+        const box = createDriverMailbox({
+          store: treeStore,
+          send: driverMail,
+          onError: (err, entryId) =>
+            log.warn({ err, entryId }, "a pi HEAD's message to its driver waits for a retry"),
+        });
+        mailbox = box;
+        stopMail = store.subscribe((changes) => {
+          if (changes.some((c) => c.table === "docs" && c.key.startsWith(MAIL_PREFIX))) box.poke();
+        });
+        box.start();
+      }
       closer.set(
         createPiTreeClose({
           rows: trees,
@@ -393,6 +438,8 @@ export function createPiTreesFeature({
     },
     close() {
       milestones?.stop();
+      stopMail?.();
+      mailbox?.stop();
       outbox.peek()?.stop();
       nodes.peek()?.dispose();
     },

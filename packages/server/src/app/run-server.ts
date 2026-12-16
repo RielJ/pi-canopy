@@ -293,6 +293,8 @@ export function composeFeatures({
     tools: { plans: () => threads.plans(), launch: (input) => plans.launch(input) },
     // `split_request` starts each new driver as the composer's Send does; built in `routes`.
     split: { start: () => improve.starter() },
+    // A driver's pi trees: `piTrees` is created below, read per run.
+    piHeads: () => piTrees.driverTrees(),
   });
   const driverCheck = createDriverProposeCheck({ projection: () => threads.projection(), catalog });
   // Feature roots (FR-M2): integration into the feature branch, merge and cleanup routes.
@@ -323,6 +325,8 @@ export function composeFeatures({
     projects,
     driverWaveCap: async (projectId) =>
       (await projects.service().settings(projectId))?.driverWaveCap,
+    // A driver names and messages its pi trees' HEADs as it does its thread trees' (slice 39f).
+    piHeads: () => piTrees.driverTrees(),
     // "Always allow" on a `run` approval card: the project's saved commands.
     savedRunCommands: async (rootId) => {
       const project = projects.service().forRoot(rootId);
@@ -368,7 +372,19 @@ export function composeFeatures({
   const terminal = createTerminalFeature({ engine, projects });
   // Pi-engine trees (R4): rows, engine switch, node runtime and outbox. A project switched to pi
   // launches its feature roots there.
-  const piTrees = createPiTreesFeature({ engine, threads, taskTools: () => tasks.tools() });
+  const piTrees = createPiTreesFeature({
+    engine,
+    threads,
+    taskTools: () => tasks.tools(),
+    // A pi HEAD's report or message to its driver thread.
+    driverMail: (mail) =>
+      runs.piHeadMail({
+        driverId: mail.driverId,
+        from: { id: mail.fromId, title: mail.fromTitle },
+        text: mail.text,
+        requestId: mail.requestId,
+      }),
+  });
   const plans = createPlansFeature({
     threads,
     projects,

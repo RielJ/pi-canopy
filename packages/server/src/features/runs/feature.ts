@@ -82,6 +82,8 @@ import { REPLY_TOOL_NAME } from "@pi-canopy/shared/journal/messaging";
 import { createReadTools } from "./tools/read-tools";
 import type { ThreadProjection, ThreadRuntimeSource } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
+import type { PiDriverTrees } from "@/features/feature-roots/driver-trees";
+import { createPiHeadMail, type PiHeadMail, type PiHeadMailResult } from "./messaging/pi-head-mail";
 import { createAutoStart } from "@/features/threads/lifecycle/auto-start";
 import { missingPathRefusal, type ProjectPaths } from "@/features/threads/lifecycle/project-path";
 import type { ExtensionsFeature, RunExtensions } from "@/features/extensions/feature";
@@ -229,6 +231,11 @@ export type RunsFeatureOptions = {
    * tests never read the user's files. Default: pi's agent dir.
    */
   readonly projectContextAgentDir?: string | false;
+  /**
+   * The pi trees drivers launched: a driver's roster lists their HEADs and its `send` reaches them.
+   * Read per message; undefined until the pi feature is built.
+   */
+  readonly piHeads?: () => PiDriverTrees | undefined;
   /** The skills and feature participants (see {@link RunParticipants}). */
   readonly participants: RunParticipants;
   /**
@@ -311,6 +318,8 @@ export type RunsFeature = ServerFeature & {
   stop(threadId: string): Promise<SendResult>;
   /** What thread `threadId`'s agent may run (side panel): its shell or its `run` allowlist. */
   threadAccess(threadId: string): Promise<ThreadAccess>;
+  /** A pi HEAD's message to its driver (option1-rewrite slice 39f). Available from `routes` on. */
+  piHeadMail(mail: PiHeadMail): Promise<PiHeadMailResult>;
   /** Where thread `threadId`'s preview runs (`./preview-target`); undefined without a repo. */
   previewTarget(threadId: string): Promise<PreviewTarget | undefined>;
 };
@@ -403,6 +412,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   /** Tree workflow C5a: open asks between nodes, and the service behind ask/reply/send. */
   let askTracker: AskTracker | undefined;
   let messaging: Messaging | undefined;
+  let piHeadMail: ((mail: PiHeadMail) => Promise<PiHeadMailResult>) | undefined;
   let builds: BuildRuns | undefined;
   let agentResolve: AgentResolve | undefined;
   let unsubscribe: (() => void) | undefined;
@@ -582,6 +592,10 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       if (stopWith === undefined) throw new Error("runs: stop before routes");
       return stopWith(threadId);
     },
+    piHeadMail(mail) {
+      if (piHeadMail === undefined) throw new Error("runs: piHeadMail before routes");
+      return piHeadMail(mail);
+    },
     threadAccess,
     previewTarget,
     activity() {
@@ -639,6 +653,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
               projection: options.threads.projection(),
               plans: () => options.threads.plans?.(),
               journal: () => journal,
+              ...(options.piHeads === undefined ? {} : { piHeads: options.piHeads }),
             }),
             threadId,
           ),
@@ -894,8 +909,16 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         cheapAnswer: createModelCheapAnswer(models, smallModel),
         context,
         ...(options.driverWaveCap === undefined ? {} : { waveCap: options.driverWaveCap }),
+        ...(options.piHeads === undefined ? {} : { piHeads: options.piHeads }),
       });
       messaging = nodeMessaging;
+      piHeadMail = createPiHeadMail({
+        harness,
+        projection,
+        running: (threadId) => runTracker.runtime(threadId).run === "active",
+        now: Date.now,
+        context,
+      });
       // Run state from the tracker; queue position, start failures and conflicts from the builds.
       const runtime: ThreadRuntimeSource = (threadId) => {
         const run = {

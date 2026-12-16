@@ -32,7 +32,7 @@ import {
 } from "@pi-canopy/shared/threads/agent-tools";
 import { type HandoffDoc, renderHandoff } from "@pi-canopy/shared/threads/handoff";
 import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
-import { driverTreesOf } from "@/features/feature-roots/driver-trees";
+import { driverTreesOf, type PiDriverTrees } from "@/features/feature-roots/driver-trees";
 import type { FeatureBrief } from "@/features/feature-roots/launch/feature-launch";
 import type { Plan } from "@pi-canopy/shared/threads/plan";
 import { z } from "zod";
@@ -56,6 +56,8 @@ export type DriverToolOptions = {
   readonly projection: () => DriverProjection;
   readonly plans: () => { ready(): Promise<void>; get(id: string): Plan | undefined };
   readonly launch: LaunchPlan;
+  /** The driver's pi trees, which are HEAD-led. */
+  readonly piHeads?: () => Pick<PiDriverTrees, "headsOf"> | undefined;
 };
 
 export const NOT_A_DRIVER = "Only a feature driver can call this tool.";
@@ -163,6 +165,7 @@ export function createDriverTools({
   projection,
   plans,
   launch,
+  piHeads,
 }: DriverToolOptions): ToolRegistration[] {
   async function driver(threadId: string): Promise<boolean> {
     const built = projection();
@@ -176,6 +179,7 @@ export function createDriverTools({
     const legacy = built.thread(threadId)?.doc.featureRootId;
     const legacyRoot = legacy === undefined ? undefined : built.thread(legacy);
     if (legacyRoot !== undefined && isHeadLed(legacyRoot.doc)) return true;
+    if ((piHeads?.()?.headsOf(threadId).length ?? 0) > 0) return true;
     return driverTreesOf(built, threadId).some((tree) => isHeadLed(tree.doc));
   }
 

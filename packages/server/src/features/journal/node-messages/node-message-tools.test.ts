@@ -8,6 +8,8 @@ import {
 import type { NodeRecord } from "@/features/engine/ports/tree-store";
 import type { CanopyToolResult } from "@/features/engine/tools/canopy-tool";
 import { childKey, PiChildDocs } from "@/features/pi-trees/children/children";
+import { PiDriverMailDocs } from "@/features/pi-trees/driver/driver-mail";
+import { driverKey, PiDriverDocs } from "@/features/pi-trees/milestones/pi-milestones";
 import { AskDocs, JournalDocs, treeDoc } from "./node-message-docs";
 import { createNodeMessageTools } from "./node-message-tools";
 
@@ -141,6 +143,62 @@ describe("message_node", () => {
       });
     }
     expect(store.outbox).toEqual([]);
+  });
+});
+
+describe("a HEAD and its driver (slice 39f)", () => {
+  async function launchedBy(driverId: string): Promise<void> {
+    await store.transact((tx) => tx.put(PiDriverDocs, driverKey("pt_head"), { driverId }));
+  }
+
+  it("sends a HEAD's report to the driver that launched its tree", async () => {
+    await launchedBy("77");
+
+    const result = await call("report", { text: "Feature ready." }, "pt_head");
+
+    expect(text(result)).toBe("Reported to the driver.");
+    // The driver is a thread: the report waits in the mailbox, not the pi outbox.
+    expect(store.outbox).toEqual([]);
+    expect(await store.list(PiDriverMailDocs, "driver-mail")).toEqual([
+      {
+        key: "report:pt_head:c1",
+        value: {
+          driverId: "77",
+          fromId: "pt_head",
+          fromTitle: "Auth",
+          text: "Feature ready.",
+          at: 5,
+        },
+      },
+    ]);
+    expect(await store.read(JournalDocs, treeDoc("pt_head", "report:pt_head:c1"))).toMatchObject({
+      to: { kind: "node", nodeId: "77" },
+      delivered: true,
+    });
+
+    await call("report", { text: "Feature ready." }, "pt_head");
+    expect(await store.list(PiDriverMailDocs, "driver-mail")).toHaveLength(1);
+  });
+
+  it("lets only the HEAD message the driver", async () => {
+    await launchedBy("77");
+
+    const head = await call("message_node", { to: "Driver", text: "Need a decision." }, "pt_head");
+    const child = await call("message_node", { to: "driver", text: "Me too." }, "pt_api");
+
+    expect(text(head)).toBe("Sent to the driver.");
+    expect(child.isError).toBe(true);
+    expect(text(child)).toContain("Only the HEAD reaches the driver");
+    expect(
+      (await store.list(PiDriverMailDocs, "driver-mail")).map((mail) => mail.value.text),
+    ).toEqual(["Need a decision."]);
+  });
+
+  it("tells a HEAD with no driver so", async () => {
+    const result = await call("message_node", { to: "driver", text: "hi" }, "pt_head");
+
+    expect(result.isError).toBe(true);
+    expect(text(result)).toBe("No driver launched this tree.");
   });
 });
 
