@@ -1,11 +1,6 @@
 import { z } from "zod";
-import {
-  CacheFixSchema,
-  DenyListsSchema,
-  HostViewSchema,
-  PiReleaseSchema,
-} from "../../engine/engine-status";
-import { ModelRefSchema } from "../../threads/run-settings";
+import { ModelRefSchema } from "../threads/thread-requests";
+import { PiHarnessPanelSchema } from "./pi-panel";
 
 export const HarnessHealthSchema = z.object({
   state: z.enum(["ok", "degraded", "missing"]),
@@ -13,24 +8,13 @@ export const HarnessHealthSchema = z.object({
 });
 export type HarnessHealth = z.infer<typeof HarnessHealthSchema>;
 
-/** Today's engine status fields, renamed: only pi has hosts, a release and extension deny lists. */
-export const PiHarnessPanelSchema = z.object({
-  release: PiReleaseSchema,
-  testedRange: z.string().min(1),
-  cacheFix: CacheFixSchema,
-  hosts: z.array(HostViewSchema),
-  denyLists: DenyListsSchema,
-  defaultDenyLists: DenyListsSchema,
-});
-export type PiHarnessPanel = z.infer<typeof PiHarnessPanelSchema>;
-
 /** One harness's settings page. Another harness adds a variant with its own typed panel. */
 export const HarnessSettingsViewSchema = z.discriminatedUnion("harness", [
   z.object({
     harness: z.literal("pi"),
     installed: z.boolean(),
     health: HarnessHealthSchema,
-    /** SC-4. Null: none picked. */
+    /** Null: none picked. */
     smallModel: ModelRefSchema.nullable(),
     panel: PiHarnessPanelSchema,
   }),

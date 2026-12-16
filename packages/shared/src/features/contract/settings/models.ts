@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { ModelRefSchema } from "../../threads/run-settings";
 import { HarnessIdSchema } from "../harness";
+import { ModelRefSchema } from "../threads/thread-requests";
 
 /** One entry of a model picker. The harness defines its own thinking levels (Q8). */
 export const ModelOptionSchema = z.object({

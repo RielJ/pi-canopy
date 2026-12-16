@@ -1,20 +1,103 @@
 import { z } from "zod";
-import { PiCheckProjectConfigSchema } from "../../api/endpoints";
-import { GlobalSettingsSchema, ProjectSettingsSchema } from "../../projects/settings";
-import { HarnessIdSchema } from "../harness";
+import { PreviewCommandsSchema } from "../previews/preview";
+import { AbsolutePathSchema, BranchNameSchema, ProjectNameSchema } from "../projects/project";
+import { ModelRefSchema } from "../threads/thread-requests";
+import { ThreadModeSchema } from "../threads/thread-fields";
+
+/** Builds a project runs at once when neither it nor the global settings set a limit. */
+export const DEFAULT_BUILD_CAP = 2;
+/** Waves a driver launches before auto-wake stops. */
+export const DEFAULT_DRIVER_WAVE_CAP = 5;
+/** The most `run` commands a project saves. */
+export const MAX_RUN_COMMANDS = 100;
 
 /**
- * Project settings. `harness` is the harness new trees in this project use; it replaces the
- * engine switch.
+ * How the agent gets a skill:
+ * - `auto`: listed in the thread's skills catalog, so the agent loads it when the task matches.
+ * - `manual`: left out of the catalog; it loads only when picked with `/` or named as
+ *   `/skill:name`.
+ * - `off`: never loads.
  */
-export const ProjectSettingsViewSchema = ProjectSettingsSchema.extend({
-  harness: HarnessIdSchema,
-});
-export type ProjectSettingsView = z.infer<typeof ProjectSettingsViewSchema>;
+export const SkillModeSchema = z.enum(["off", "manual", "auto"]);
+export type SkillMode = z.infer<typeof SkillModeSchema>;
 
-export const GlobalSettingsViewSchema = GlobalSettingsSchema;
+/**
+ * On/off switches keyed by extension id. A missing key means "not set here": the next level
+ * decides, then the default (off).
+ */
+export const SwitchesSchema = z.record(z.string().min(1), z.boolean());
+export type Switches = z.infer<typeof SwitchesSchema>;
+
+/** Skill modes keyed by skill name. A skill with no mode at any level is `manual`. */
+export const SkillModesSchema = z.record(z.string().min(1), SkillModeSchema);
+export type SkillModes = z.infer<typeof SkillModesSchema>;
+
+/**
+ * A command the user allowed `run` to start in this project without asking: the argv as approved.
+ * A call matches when it starts with these tokens; it may add plain arguments after them, never
+ * options. No shell, so every token is literal.
+ */
+export const RunCommandSchema = z
+  .array(
+    z
+      .string()
+      .min(1)
+      .max(500)
+      .refine((token) => !token.includes("\0"), "A token cannot contain a NUL byte"),
+  )
+  .min(1)
+  .max(32);
+export type RunCommand = z.infer<typeof RunCommandSchema>;
+
+/** Global settings. Parse an empty object to get the defaults. */
+export const GlobalSettingsViewSchema = z.object({
+  /** Builds a project runs at once when it sets no `buildLimit`. Not a cap across projects. */
+  buildCap: z.int().min(1).default(DEFAULT_BUILD_CAP),
+  /** Absent: the harness's own default model. */
+  defaultModel: ModelRefSchema.optional(),
+  /** Mode of a new root's HEAD when the request names none. */
+  defaultMode: ThreadModeSchema.default("discuss"),
+  skills: SkillModesSchema.default({}),
+  extensions: SwitchesSchema.default({}),
+  /** Folders the browser and autocomplete may list. Absent: the user's home directory. */
+  browseRoots: z.array(AbsolutePathSchema).optional(),
+});
 export type GlobalSettingsView = z.infer<typeof GlobalSettingsViewSchema>;
 
-/** The project's check commands, formerly `PiCheckProjectConfig`. */
-export const ProjectChecksViewSchema = PiCheckProjectConfigSchema;
+/** The fields every harness shares. Absent `defaultModel` and `defaultMode` inherit the global. */
+const ProjectSettingsBaseSchema = z.object({
+  name: ProjectNameSchema,
+  baseBranch: BranchNameSchema,
+  defaultModel: ModelRefSchema.optional(),
+  defaultMode: ThreadModeSchema.optional(),
+  /** Builds this project runs at once. Absent: the global `buildCap`. */
+  buildLimit: z.int().min(1).optional(),
+  driverWaveCap: z.int().min(1).default(DEFAULT_DRIVER_WAVE_CAP),
+  /** Commands `run` starts without asking, saved from an approval card ("Always allow"). */
+  runCommands: z.array(RunCommandSchema).max(MAX_RUN_COMMANDS).default([]),
+  /** Long-running app commands a thread can preview. */
+  previews: PreviewCommandsSchema.default([]),
+});
+
+/**
+ * Project settings. `harness` is the harness new trees in this project use. Skill modes and
+ * extension switches are pi's, so they sit in the `pi` variant.
+ */
+export const ProjectSettingsViewSchema = z.discriminatedUnion("harness", [
+  ProjectSettingsBaseSchema.extend({
+    harness: z.literal("pi"),
+    skills: SkillModesSchema.default({}),
+    extensions: SwitchesSchema.default({}),
+  }),
+]);
+export type ProjectSettingsView = z.infer<typeof ProjectSettingsViewSchema>;
+
+/** The project's check commands. Missing fields inherit the global check rules. */
+export const ProjectChecksViewSchema = z.object({
+  reuse: z.boolean().optional(),
+  neverReuse: z.array(z.string().min(1)).optional(),
+  produces: z.array(z.string().min(1)).optional(),
+  keyEnv: z.array(z.string().min(1)).optional(),
+  extraKeyPaths: z.array(z.string().min(1)).optional(),
+});
 export type ProjectChecksView = z.infer<typeof ProjectChecksViewSchema>;

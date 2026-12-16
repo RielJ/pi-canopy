@@ -1,10 +1,9 @@
 import { z } from "zod";
-// CP3b-2: move schema into the contract
-import { SetDenyListRequestSchema, EngineStatusSchema } from "../../engine/engine-status";
 import { HarnessIdSchema } from "../harness";
 import type { ContractRoute } from "../route";
 import { ListHarnessesResponseSchema, SetSmallModelRequestSchema } from "./harness-settings";
 import { ModelsViewSchema } from "./models";
+import { SetDenyListRequestSchema } from "./pi-panel";
 
 export const ModelsQuerySchema = z.object({ harness: HarnessIdSchema });
 export type ModelsQuery = z.infer<typeof ModelsQuerySchema>;
@@ -33,12 +32,12 @@ export const modelRoutes = {
   },
   /**
    * Replaces one host class's deny-list. Sessions opened afterwards use it; running sessions keep
-   * their extensions. Pi's extension deny-lists: the typed pi panel keeps its editor.
+   * their extensions.
    */
   setDenyList: {
     method: "PUT",
-    path: "/engine/deny-list",
+    path: "/harnesses/pi/deny-list",
     body: SetDenyListRequestSchema,
-    response: EngineStatusSchema,
+    response: ListHarnessesResponseSchema,
   },
 } as const satisfies Record<string, ContractRoute>;

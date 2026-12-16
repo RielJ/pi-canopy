@@ -1,12 +1,11 @@
-// CP3b-2: move schema into the contract
+import { type ContractRoute, RequestOnlySchema, ThreadParamsSchema } from "../route";
 import {
-  PreviewActionRequestSchema,
+  PreviewLogResponseSchema,
+  PreviewParamsSchema,
+  PreviewViewSchema,
   StartPreviewRequestSchema,
-  ThreadParamsSchema,
-} from "../../api/endpoints";
-import { PreviewLogResponseSchema, PreviewParamsSchema } from "../../previews/preview";
-import type { ContractRoute } from "../route";
-import { PreviewViewSchema, ThreadPreviewsResponseSchema } from "./preview";
+  ThreadPreviewsResponseSchema,
+} from "./preview";
 
 /** P2 previews. Designed and schematized, not built yet. */
 export const previewRoutes = {
@@ -29,7 +28,7 @@ export const previewRoutes = {
     method: "POST",
     path: "/previews/:previewId/stop",
     params: PreviewParamsSchema,
-    body: PreviewActionRequestSchema,
+    body: RequestOnlySchema,
     response: PreviewViewSchema,
     deferred: true,
   },
@@ -37,7 +36,7 @@ export const previewRoutes = {
     method: "POST",
     path: "/previews/:previewId/refresh",
     params: PreviewParamsSchema,
-    body: PreviewActionRequestSchema,
+    body: RequestOnlySchema,
     response: PreviewViewSchema,
     deferred: true,
   },

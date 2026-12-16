@@ -1,8 +1,5 @@
 import { z } from "zod";
-// CP3b-2: move schema into the contract
-import { ProjectParamsSchema } from "../../api/endpoints";
-import { RequestIdSchema } from "../../api/request-id";
-import type { ContractRoute } from "../route";
+import { type ContractRoute, ProjectParamsSchema, RequestIdSchema } from "../route";
 import {
   GlobalSettingsViewSchema,
   ProjectChecksViewSchema,
