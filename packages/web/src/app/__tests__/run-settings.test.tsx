@@ -1,5 +1,5 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
-import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import { textPart } from "@/mocks/row-builder";
+import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -57,7 +57,7 @@ function thread(id: string, overrides: Partial<ChatListItem> = {}): ChatListItem
 const VIEW = threadView({
   entries: [
     userEntry(1, "Which router should we use?"),
-    assistantEntry(2, assistantMessage({ content: [{ type: "text", text: "Two options." }] })),
+    assistantEntry(2, { parts: [textPart("Two options.")], turnEnd: true }),
   ],
 });
 

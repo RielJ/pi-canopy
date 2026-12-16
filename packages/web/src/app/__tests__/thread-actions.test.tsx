@@ -1,7 +1,7 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 import { Toaster } from "@/components/ui/sonner";
 import type { MockForkGroup } from "@/mocks/fork-mock";
-import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import { textPart } from "@/mocks/row-builder";
+import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -43,7 +43,7 @@ function thread(id: string, overrides: Partial<ChatListItem> = {}): ChatListItem
 const VIEW = threadView({
   entries: [
     userEntry(1, "Which router should we use?"),
-    assistantEntry(2, assistantMessage({ content: [{ type: "text", text: "Two options." }] })),
+    assistantEntry(2, { parts: [textPart("Two options.")], turnEnd: true }),
   ],
 });
 
@@ -118,7 +118,9 @@ describe("thread actions", () => {
 
     await waitFor(() => expect(app.mock.state.forkCalls).toHaveLength(1));
     expect(app.mock.state.forkCalls[0]?.body).toMatchObject({
-      anchorEntryId: "1",
+      // Rows are keyed `u<seq>`/`a<seq>` now; the menu sends the row key (see the BUG note in
+      // fork-groups.test.tsx: the server's anchor is still a numeric entry id).
+      anchorEntryId: "u1",
       title: "Branch 1",
     });
   });

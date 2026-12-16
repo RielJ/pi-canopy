@@ -1,10 +1,9 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
+import { finishedCall, idleComposer, imagePart, toolCall } from "@/mocks/row-builder";
 import {
   assistantEntry,
-  assistantMessage,
   threadView,
+  type ThreadView,
   TINY_PNG,
-  toolResultEntry,
   userEntry,
 } from "@/mocks/thread-fixtures";
 import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE } from "@pi-canopy/shared/api/image-attachment";
@@ -40,7 +39,7 @@ function fileTransfer(files: readonly File[]) {
   };
 }
 
-async function openThread(view: unknown = threadView({ entries: [userEntry(1, "hi")] })) {
+async function openThread(view: ThreadView = threadView({ entries: [userEntry(1, "hi")] })) {
   const app = renderApp({
     path: PATH,
     api: { signedIn: true, threadViews: { [THREAD]: view } },
@@ -107,7 +106,7 @@ describe("mock mode fake replies", () => {
 
 const runningView = threadView({
   entries: [userEntry(1, "hi")],
-  docs: { "pi.live": { run: { taskId: "task-1", inputs: [], turns: 1 } } },
+  composer: idleComposer({ running: true }),
 });
 
 describe("composer", () => {
@@ -278,20 +277,15 @@ describe("composer images", () => {
 describe("images in the transcript", () => {
   it("opens a user image and a tool result image full size", async () => {
     const user = userEvent.setup();
-    const call = assistantMessage({
-      content: [{ type: "toolCall", id: "c1", name: "screenshot", arguments: {} }],
+    const screenshot = finishedCall(toolCall({ id: "c1", name: "screenshot" }), {
+      text: "captured",
+      images: [imagePart({ data: TINY_PNG, mimeType: "image/png" })],
     });
     await openThread(
       threadView({
         entries: [
           userEntry(1, "hi", [{ data: TINY_PNG, mimeType: "image/png" }]),
-          assistantEntry(2, call),
-          toolResultEntry(3, {
-            toolCallId: "c1",
-            toolName: "screenshot",
-            text: "captured",
-            images: [{ data: TINY_PNG, mimeType: "image/png" }],
-          }),
+          assistantEntry(2, { parts: [screenshot], turnEnd: true }),
         ],
       }),
     );

@@ -8,17 +8,19 @@ import type {
 } from "@pi-canopy/shared/terminal/terminal-api";
 import {
   TERMINAL_BUILTIN_COMMANDS,
-  TERMINAL_CARDS_DOC,
   terminalThreadId,
 } from "@pi-canopy/shared/terminal/terminal-api";
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/run-settings";
 import { mockError, mockRoute } from "./mock-route";
-import { threadView } from "./thread-fixtures";
+import { threadView, type ThreadView } from "./thread-fixtures";
 
 export type TerminalMockOptions = {
   /** Open Terminal tabs; each gets an empty transcript unless `threadViews` has one. */
   terminalTabs?: TerminalTab[];
-  /** Open cards of the tabs; each shows in its tab's `canopy.cards` doc. */
+  /**
+   * Open cards of the tabs, served by `listProjectCards` and answered by `answerCard`. They do not
+   * show in a tab's snapshot until CP3b gives the thread a card message for them.
+   */
   terminalCards?: Card[];
   /** The project's past sessions; History lists them for every project. */
   terminalHistory?: TerminalHistoryEntry[];
@@ -96,29 +98,14 @@ export function mockTerminalTab(
   };
 }
 
-/** The open cards of a tab, as its view's `canopy.cards` doc. */
-function cardsDoc(state: TerminalMockState, tabId: string) {
-  return {
-    cards: state.terminalCards.filter(
-      (card) =>
-        card.owner.type === "terminal" &&
-        card.owner.tabId === tabId &&
-        card.status.state === "open",
-    ),
-  };
-}
-
-function withCards(state: TerminalMockState, view: unknown, tabId: string): unknown {
-  const base = typeof view === "object" && view !== null ? view : threadView({ entries: [] });
-  const docs = "docs" in base && typeof base.docs === "object" ? base.docs : {};
-  return { ...base, docs: { ...docs, [TERMINAL_CARDS_DOC]: cardsDoc(state, tabId) } };
-}
-
-/** Gives each tab a transcript (empty unless one is set) and its open cards. */
-export function seedTerminalViews(state: TerminalMockState, views: Record<string, unknown>): void {
+/** Gives each tab a transcript (empty unless one is set). */
+export function seedTerminalViews(
+  state: TerminalMockState,
+  views: Record<string, ThreadView>,
+): void {
   for (const tab of state.terminalTabs) {
     const id = terminalThreadId(tab.id);
-    views[id] = withCards(state, views[id], tab.id);
+    views[id] ??= threadView({ entries: [] });
   }
 }
 
@@ -130,23 +117,19 @@ function clampThinking(model: TerminalModel, level: ThinkingLevel | undefined): 
 
 /**
  * The Terminal tab routes. A send streams the mock reply on the tab's `terminal:<id>` thread topic
- * through `reply`, the way the server streams pi's events. An answered card leaves its tab's view
- * through `push`.
+ * through `reply`, the way the server streams pi's events.
  */
 export function terminalHandlers({
   state,
   views,
   wait,
   reply,
-  push,
 }: {
   state: TerminalMockState;
-  views: Record<string, unknown>;
+  views: Record<string, ThreadView>;
   wait: () => Promise<void>;
   /** Streams the mock reply to the thread id's subscribers. */
   reply: (threadId: string, message: Pick<TerminalSendRequest, "text" | "images">) => void;
-  /** Sends the thread id's current view to its subscribers. */
-  push: (threadId: string) => void;
 }) {
   const find = (tabId: string) => state.terminalTabs.find((tab) => tab.id === tabId);
   const missing = () => mockError({ status: 404, code: "not_found", message: "No such tab." });
@@ -189,7 +172,7 @@ export function terminalHandlers({
         ...(entry?.busy === undefined || body.fork ? {} : { readOnly: { holder: entry.busy } }),
       });
       state.terminalTabs.push(tab);
-      views[terminalThreadId(tab.id)] = withCards(state, undefined, tab.id);
+      views[terminalThreadId(tab.id)] = threadView({ entries: [] });
       return tab;
     }),
     mockRoute("sendTerminal", async ({ params, body }) => {
@@ -278,11 +261,6 @@ export function terminalHandlers({
         status: { state: "answered", answer: body.answer, answeredAt: Date.now() },
       };
       state.terminalCards[index] = answered;
-      if (card.owner.type === "terminal") {
-        const id = terminalThreadId(card.owner.tabId);
-        views[id] = withCards(state, views[id], card.owner.tabId);
-        push(id);
-      }
       return { card: answered, deliveredLive: true };
     }),
   ];

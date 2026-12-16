@@ -1,12 +1,6 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 import { renderApp } from "@/app/render-app";
-import {
-  assistantEntry,
-  assistantMessage,
-  threadView,
-  toolResultEntry,
-  userEntry,
-} from "@/mocks/thread-fixtures";
+import { finishedCall, textPart, toolCall } from "@/mocks/row-builder";
+import { assistantEntry, threadView, type ThreadView, userEntry } from "@/mocks/thread-fixtures";
 import type { BackgroundRunView } from "@pi-canopy/shared/background-runs/background-run";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -54,8 +48,9 @@ function run(members: BackgroundRunView["members"]): BackgroundRunView {
 
 function openThread(
   runs: BackgroundRunView[],
-  details: Record<string, unknown>,
-  extra: { memberFiles?: MockMemberFiles; memberViews?: Record<string, unknown> } = {},
+  /** What the call started: a run, or (with `key`) a follow-up to one member, which has no card. */
+  started: { run: string; key?: string },
+  extra: { memberFiles?: MockMemberFiles; memberViews?: Record<string, ThreadView> } = {},
 ) {
   const app = renderApp({
     path: `/r/root-1/t/${THREAD}`,
@@ -68,21 +63,20 @@ function openThread(
         [THREAD]: threadView({
           entries: [
             userEntry(1, "plan it"),
-            assistantEntry(
-              2,
-              assistantMessage({
-                content: [
-                  { type: "text", text: "Asking four planners." },
-                  { type: "toolCall", id: "c1", name: "plan_multi", arguments: { task: "x" } },
-                ],
-                stopReason: "toolUse",
-              }),
-            ),
-            toolResultEntry(3, {
-              toolCallId: "c1",
-              toolName: "plan_multi",
-              text: "Started in the background.",
-              details,
+            assistantEntry(2, {
+              parts: [
+                textPart("Asking four planners."),
+                finishedCall(
+                  toolCall({
+                    id: "c1",
+                    name: "plan_multi",
+                    args: { task: "x" },
+                    ...(started.key === undefined ? { backgroundRunId: started.run } : {}),
+                  }),
+                  { text: "Started in the background." },
+                ),
+              ],
+              turnEnd: true,
             }),
           ],
         }),

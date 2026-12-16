@@ -1,11 +1,11 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 /**
  * The file viewer beside the chat page (W10.7). From lg up the chat page has side columns; the
  * viewer must not squeeze the chat column between them. A squeezed column reflows every row many
  * times taller, Virtuoso drops the clicked link's row from its range and mounts a new one, and
  * Escape then has no link to give focus back to (journey step file-viewer/escape-closes).
  */
-import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import { textPart } from "@/mocks/row-builder";
+import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { screen, waitFor } from "@testing-library/react";
@@ -62,10 +62,7 @@ function openChat() {
         [ROOT]: threadView({
           entries: [
             userEntry(1, "Open the app"),
-            assistantEntry(
-              2,
-              assistantMessage({ content: [{ type: "text", text: "See `src/app.ts:1-2`." }] }),
-            ),
+            assistantEntry(2, { parts: [textPart("See `src/app.ts:1-2`.")], turnEnd: true }),
           ],
         }),
       },

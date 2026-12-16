@@ -1,9 +1,9 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 /**
  * Build from the composer (spec W7.1): Build sends the composed message in build mode and the
  * thread switches to build mode. On a phone the same action sits in ⋯ Thread actions.
  */
-import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import { textPart } from "@/mocks/row-builder";
+import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -44,7 +44,7 @@ function thread(id: string, overrides: Partial<ChatListItem> = {}): ChatListItem
 const VIEW = threadView({
   entries: [
     userEntry(1, "Which router should we use?"),
-    assistantEntry(2, assistantMessage({ content: [{ type: "text", text: "Two options." }] })),
+    assistantEntry(2, { parts: [textPart("Two options.")], turnEnd: true }),
   ],
 });
 

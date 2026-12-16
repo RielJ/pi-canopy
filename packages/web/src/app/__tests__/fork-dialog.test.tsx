@@ -1,6 +1,6 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 import type { MockForkGroup } from "@/mocks/fork-mock";
-import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import { MOCK_USAGE, textPart } from "@/mocks/row-builder";
+import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
 import { SplitRequestSchema } from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
@@ -42,13 +42,11 @@ function viewWith(inputTokens: number) {
   return threadView({
     entries: [
       userEntry(1, "Which router should we use?"),
-      assistantEntry(
-        2,
-        assistantMessage({
-          content: [{ type: "text", text: "Two options." }],
-          usage: { input: inputTokens, output: 500 },
-        }),
-      ),
+      assistantEntry(2, {
+        parts: [textPart("Two options.")],
+        turnEnd: true,
+        usage: { ...MOCK_USAGE, input: inputTokens, output: 500, cacheRead: 0, cacheWrite: 0 },
+      }),
     ],
   });
 }

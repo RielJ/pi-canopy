@@ -1,8 +1,9 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 import { mockRoute } from "@/mocks/mock-route";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
-import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import { toolCall } from "@/mocks/row-builder";
+import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
 import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/previews/preview";
 import type { Task } from "@pi-canopy/shared/tasks/task";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
@@ -121,7 +122,7 @@ async function openFold(panel: ReturnType<typeof within>, name: RegExp): Promise
 async function openHead(
   tasks: Task[] = [],
   stats: ThreadStats = STATS,
-  entries: unknown[] = [userEntry(1, "Hi")],
+  entries: TranscriptRow[] = [userEntry(1, "Hi")],
   /** The build node's diff; served from the first request, since the Files tab count loads it. */
   patch = "",
   /** More handlers, installed before the panel's first requests. */
@@ -210,11 +211,10 @@ describe("outline sidebar", () => {
 
   it("stays closed while a build turn has nothing to list, and opens on request", async () => {
     const user = userEvent.setup();
-    const working = assistantMessage({
-      content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } }],
-      stopReason: "toolUse",
+    const working = assistantEntry(1, {
+      parts: [toolCall({ id: "c1", name: "bash", args: { command: "ls" } })],
     });
-    await openHead([], STATS, [assistantEntry(1, working)]);
+    await openHead([], STATS, [working]);
     expect(screen.queryByRole("navigation", { name: "Outline" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Show outline" }));
     const outline = within(screen.getByRole("navigation", { name: "Outline" }));
@@ -224,9 +224,8 @@ describe("outline sidebar", () => {
   });
 
   it("shows the brief while a build turn has nothing to list", async () => {
-    const working = assistantMessage({
-      content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } }],
-      stopReason: "toolUse",
+    const working = assistantEntry(1, {
+      parts: [toolCall({ id: "c1", name: "bash", args: { command: "ls" } })],
     });
     const brief = [
       "Fix the **pin drag** check.",
@@ -239,7 +238,7 @@ describe("outline sidebar", () => {
       api: {
         signedIn: true,
         threads: [{ ...HEAD, brief }],
-        threadViews: { [HEAD.id]: threadView({ entries: [assistantEntry(1, working)] }) },
+        threadViews: { [HEAD.id]: threadView({ entries: [working] }) },
       },
     });
     server = app.server;
@@ -256,25 +255,21 @@ describe("outline sidebar", () => {
 
 describe("thread side panel", () => {
   it("shows a build node's checklist from the transcript's latest todo_write", async () => {
-    const call = assistantEntry(
-      2,
-      assistantMessage({
-        content: [
-          {
-            type: "toolCall",
-            id: "call-2",
-            name: "todo_write",
-            arguments: {
-              items: [
-                { content: "Parse the patch", status: "done" },
-                { content: "Draw the tree", status: "in_progress" },
-                { content: "Test it", status: "pending" },
-              ],
-            },
+    const call = assistantEntry(2, {
+      parts: [
+        toolCall({
+          id: "call-2",
+          name: "todo_write",
+          args: {
+            items: [
+              { content: "Parse the patch", status: "done" },
+              { content: "Draw the tree", status: "in_progress" },
+              { content: "Test it", status: "pending" },
+            ],
           },
-        ],
-      }),
-    );
+        }),
+      ],
+    });
     // The stats have no list, so what shows came over the thread's sync topic.
     const panel = await openHead([], STATS, [userEntry(1, "Go"), call]);
     const toggle = await openFold(panel, /Checklist\s*1\/3/);

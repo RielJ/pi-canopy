@@ -1,13 +1,8 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
 import { renderApp } from "@/app/render-app";
-import {
-  assistantEntry,
-  assistantMessage,
-  threadView,
-  toolResultEntry,
-  userEntry,
-} from "@/mocks/thread-fixtures";
+import { finishedCall, textPart, toolCall } from "@/mocks/row-builder";
+import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
+import type { JsonObject } from "@pi-canopy/shared/contract/json";
+import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
@@ -27,28 +22,21 @@ const THREAD = "thread-1";
 const QUESTION = "Which host should the docs go on: GitHub Pages or Cloudflare Pages?";
 
 /** A reply that calls `ask_user` with `question`, then the tool's stored result. */
-function askEntries(id: number, callId: string, question: string) {
+function askEntries(id: number, callId: string, question: string): TranscriptRow[] {
   return [
-    assistantEntry(
-      id,
-      assistantMessage({
-        content: [
-          { type: "text", text: "I need one decision first." },
-          { type: "toolCall", id: callId, name: "ask_user", arguments: { question } },
-        ],
-        stopReason: "toolUse",
-      }),
-    ),
-    toolResultEntry(id + 1, {
-      toolCallId: callId,
-      toolName: "ask_user",
-      text: "The user sees your question. Stop here and do not answer it yourself.",
-      details: { question },
+    assistantEntry(id, {
+      parts: [
+        textPart("I need one decision first."),
+        finishedCall(toolCall({ id: callId, name: "ask_user", kind: "ask", args: { question } }), {
+          text: "The user sees your question. Stop here and do not answer it yourself.",
+        }),
+      ],
+      turnEnd: true,
     }),
   ];
 }
 
-function openThread(entries: readonly unknown[]) {
+function openThread(entries: readonly TranscriptRow[]) {
   const app = renderApp({
     path: `/r/root-1/t/${THREAD}`,
     api: { signedIn: true, threadViews: { [THREAD]: threadView({ entries }) } },
@@ -104,23 +92,26 @@ async function openThreeQuestions() {
 }
 
 /** A reply that calls `ask_user_question` with `questions`, then the stored result. */
-function structuredEntries(id: number, callId: string, questions: readonly object[]) {
+function structuredEntries(
+  id: number,
+  callId: string,
+  questions: readonly JsonObject[],
+): TranscriptRow[] {
   const parsed = questions.map((each) => ({ multiSelect: false, ...each }));
   return [
-    assistantEntry(
-      id,
-      assistantMessage({
-        content: [
-          { type: "toolCall", id: callId, name: "ask_user_question", arguments: { questions } },
-        ],
-        stopReason: "toolUse",
-      }),
-    ),
-    toolResultEntry(id + 1, {
-      toolCallId: callId,
-      toolName: "ask_user_question",
-      text: "The user sees your question. Stop here.",
-      details: { questions: parsed },
+    assistantEntry(id, {
+      parts: [
+        finishedCall(
+          toolCall({
+            id: callId,
+            name: "ask_user_question",
+            kind: "ask",
+            args: { questions: parsed },
+          }),
+          { text: "The user sees your question. Stop here." },
+        ),
+      ],
+      turnEnd: true,
     }),
   ];
 }
@@ -153,8 +144,7 @@ async function questionBlock(text: string) {
   return question.closest("[data-role=question]");
 }
 
-// CP3a-2: retype to contract rows
-describe.skip("an ask_user call in the transcript (design review finding 2)", () => {
+describe("an ask_user call in the transcript (design review finding 2)", () => {
   it("shows the latest unanswered question as body text, labelled, and points to the composer", async () => {
     openThread([userEntry(1, "Set up the docs site."), ...askEntries(2, "c1", QUESTION)]);
     const block = await questionBlock(QUESTION);

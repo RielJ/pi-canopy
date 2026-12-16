@@ -1,13 +1,8 @@
-// @ts-nocheck CP3a-2d: convert to contract rows
 import { renderApp } from "@/app/render-app";
-import {
-  assistantEntry,
-  assistantMessage,
-  threadView,
-  toolResultEntry,
-  userEntry,
-} from "@/mocks/thread-fixtures";
+import { finishedCall, toolCall } from "@/mocks/row-builder";
+import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
 import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/api/endpoints";
+import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
@@ -24,25 +19,26 @@ const DIR = "/Users/sam/code/billing-service/node_modules/@acme/payments-sdk/dis
 const PATH = `${DIR}/client.d.ts`;
 
 /** A reply whose `read` call got an outside-read request back. */
-function requestEntries(id: number, callId: string, dir = DIR, path = PATH) {
+function requestEntries(id: number, callId: string, dir = DIR, path = PATH): TranscriptRow[] {
   return [
-    assistantEntry(
-      id,
-      assistantMessage({
-        content: [{ type: "toolCall", id: callId, name: "read", arguments: { path } }],
-        stopReason: "toolUse",
-      }),
-    ),
-    toolResultEntry(id + 1, {
-      toolCallId: callId,
-      toolName: "read",
-      text: `${path} is outside the repo. The user sees a request to allow reading ${dir}.`,
-      details: { kind: OUTSIDE_READ_REQUEST_KIND, path, dir },
+    assistantEntry(id, {
+      parts: [
+        finishedCall(
+          // Until CP3b the web reads the request from the call's arguments.
+          toolCall({
+            id: callId,
+            name: "read",
+            args: { kind: OUTSIDE_READ_REQUEST_KIND, path, dir },
+          }),
+          { text: `${path} is outside the repo. The user sees a request to allow reading ${dir}.` },
+        ),
+      ],
+      turnEnd: true,
     }),
   ];
 }
 
-function openThread(entries: readonly unknown[]) {
+function openThread(entries: readonly TranscriptRow[]) {
   const app = renderApp({
     path: `/r/root-1/t/${THREAD}`,
     api: { signedIn: true, threadViews: { [THREAD]: threadView({ entries }) } },
