@@ -10,7 +10,7 @@ import {
   type TaskRow,
 } from "@pi-canopy/shared/tasks/task";
 import { findBlockerCycle, slugifyTaskTitle, toTaskRows } from "@pi-canopy/shared/tasks/task-graph";
-import { mockError, mockRoute, type MockErrorResponse } from "./mock-route";
+import { mockContractRoute, mockError, type MockErrorResponse } from "./mock-route";
 
 /**
  * The mock task API (tracker spec FR-T1–T8, FR-A5, FR-R10, FR-R11): the ten task routes and the
@@ -252,19 +252,19 @@ export function createTasksMock({
   }
 
   const handlers = [
-    mockRoute("listTasks", async ({ params }) => {
+    mockContractRoute("listTasks", async ({ params }) => {
       await wait();
       return { tasks: projectTaskRows(state, params.id) };
     }),
 
-    mockRoute("getTask", async ({ params }) => {
+    mockContractRoute("getTask", async ({ params }) => {
       await wait();
       const task = find(params.id);
       return task === undefined ? mockError(notFound().error) : { task: rowOf(task) };
     }),
 
     // FR-R10: created at once with the first line as its title and kind `question`.
-    mockRoute(
+    mockContractRoute(
       "createTask",
       ({ params, body }) =>
         writes.create(body.requestId, () => ({
@@ -280,7 +280,7 @@ export function createTasksMock({
     ),
 
     // FR-T8. The slug stays: links and agent arguments name it.
-    mockRoute("patchTask", ({ params, body }) =>
+    mockContractRoute("patchTask", ({ params, body }) =>
       writes.patch(body.requestId, () =>
         withTask(params.id, (task) => {
           const { title, body: text, kind, tags, priority } = body.edit;
@@ -303,19 +303,19 @@ export function createTasksMock({
     ),
 
     // FR-T5: closing a taken task does not stop its thread, so `takenBy` stays.
-    mockRoute("closeTask", ({ params, body }) =>
+    mockContractRoute("closeTask", ({ params, body }) =>
       writes.close(body.requestId, () =>
         withTask(params.id, (task) => ({ task: rowOf(update(task, { closed: body.closed })) })),
       ),
     ),
 
-    mockRoute("reopenTask", ({ params, body }) =>
+    mockContractRoute("reopenTask", ({ params, body }) =>
       writes.reopen(body.requestId, () =>
         withTask(params.id, (task) => ({ task: rowOf(update(task, { closed: null })) })),
       ),
     ),
 
-    mockRoute("deleteTask", ({ params, body }) =>
+    mockContractRoute("deleteTask", ({ params, body }) =>
       writes.delete(body.requestId, () =>
         withTask(params.id, (task): { ok: true } | Refusal => {
           if (isTaskReferenced(state, task)) {
@@ -332,7 +332,7 @@ export function createTasksMock({
     ),
 
     // FR-T6: a link that closes a cycle is refused with `cycle`, naming it by slug.
-    mockRoute("addTaskBlocker", ({ params, body }) =>
+    mockContractRoute("addTaskBlocker", ({ params, body }) =>
       writes.addBlocker(body.requestId, () =>
         withTask(params.id, (task) => {
           const blocker = find(body.blockerId);
@@ -359,7 +359,7 @@ export function createTasksMock({
       ),
     ),
 
-    mockRoute("removeTaskBlocker", ({ params, body }) =>
+    mockContractRoute("removeTaskBlocker", ({ params, body }) =>
       writes.removeBlocker(body.requestId, () =>
         withTask(params.id, (task) => {
           if (!task.blockedBy.includes(params.blockerId)) return { task: rowOf(task) };
@@ -370,7 +370,7 @@ export function createTasksMock({
     ),
 
     // FR-A5: delete when Delete would succeed, else close as dropped.
-    mockRoute("undoFileTask", ({ params, body }) =>
+    mockContractRoute("undoFileTask", ({ params, body }) =>
       writes.undoFile(body.requestId, () =>
         withTask(params.id, (task): { outcome: "deleted" | "dropped" } => {
           if (isTaskReferenced(state, task)) {

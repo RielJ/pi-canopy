@@ -1,5 +1,5 @@
 import { SyncProvider } from "@/features/sync/sync-provider";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { sampleTasks } from "@/mocks/fixtures";
 import { createMockApi } from "@/mocks/handlers";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
@@ -73,11 +73,14 @@ describe("useTasks", () => {
     await waitFor(() => expect(mock.state.sockets[0]?.tasksTopics.has(MOCK_PROJECT_ID)).toBe(true));
 
     // Closing the blocker makes both waiting tasks ready through the topic alone.
-    await apiRequest("closeTask", { params: { id: "task-1" }, body: { closed: "done" } });
+    await contractRequest("closeTask", { params: { id: "task-1" }, body: { closed: "done" } });
     expect(await screen.findByText("offline-banner:ready")).toBeTruthy();
     expect(screen.getByText("sync-socket-drops-on-resume:done")).toBeTruthy();
 
-    await apiRequest("createTask", { params: { id: MOCK_PROJECT_ID }, body: { text: "New one" } });
+    await contractRequest("createTask", {
+      params: { id: MOCK_PROJECT_ID },
+      body: { text: "New one" },
+    });
     expect(await screen.findByText("new-one:ready")).toBeTruthy();
   });
 });

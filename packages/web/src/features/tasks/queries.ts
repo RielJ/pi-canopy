@@ -1,6 +1,6 @@
 import { useSyncClient } from "@/features/sync/sync-provider";
-import { apiRequest } from "@/lib/api/client";
-import type { ListTasksResponse } from "@pi-canopy/shared/api/endpoints";
+import { contractRequest } from "@/lib/api/client";
+import type { ListTasksResponse } from "@pi-canopy/shared/contract/tasks/task-requests";
 import type { TasksPatchMessage } from "@pi-canopy/shared/sync/messages";
 import type { TaskClosed, TaskEdit, TaskPriority, TaskRow } from "@pi-canopy/shared/tasks/task";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -74,7 +74,7 @@ async function fetchTasks(
   const open = fetching.get(projectId) ?? new Set();
   fetching.set(projectId, open.add(missed));
   try {
-    const listed = await apiRequest("listTasks", { params: { id: projectId }, signal });
+    const listed = await contractRequest("listTasks", { params: { id: projectId }, signal });
     return missed.reduce<ListTasksResponse>(applyTasksPatch, listed);
   } finally {
     open.delete(missed);
@@ -123,7 +123,7 @@ export function useTaskWrites(projectId: string) {
         /** Seeds spec SP-27: absent leaves the task unset. */
         priority?: TaskPriority | undefined;
       }) =>
-        apiRequest("createTask", {
+        contractRequest("createTask", {
           params: { id: projectId },
           body: { text, ...(priority === undefined ? {} : { priority }) },
           requestId,
@@ -132,22 +132,22 @@ export function useTaskWrites(projectId: string) {
     }),
     patch: useMutation({
       mutationFn: ({ taskId, edit }: { taskId: string; edit: TaskEdit }) =>
-        apiRequest("patchTask", { params: { id: taskId }, body: { edit } }),
+        contractRequest("patchTask", { params: { id: taskId }, body: { edit } }),
       onSuccess: upsert,
     }),
     close: useMutation({
       mutationFn: ({ taskId, closed }: { taskId: string; closed: TaskClosed }) =>
-        apiRequest("closeTask", { params: { id: taskId }, body: { closed } }),
+        contractRequest("closeTask", { params: { id: taskId }, body: { closed } }),
       onSuccess: upsert,
     }),
     reopen: useMutation({
       mutationFn: (taskId: string) =>
-        apiRequest("reopenTask", { params: { id: taskId }, body: {} }),
+        contractRequest("reopenTask", { params: { id: taskId }, body: {} }),
       onSuccess: upsert,
     }),
     remove: useMutation({
       mutationFn: (taskId: string) =>
-        apiRequest("deleteTask", { params: { id: taskId }, body: {} }),
+        contractRequest("deleteTask", { params: { id: taskId }, body: {} }),
       onSuccess: (_reply, taskId) => {
         queryClient.setQueryData<ListTasksResponse>(tasksQueryKey(projectId), (current) =>
           applyTasksPatch(current, { reset: false, upsert: [], removeIds: [taskId] }),
@@ -164,6 +164,6 @@ export function useTaskWrites(projectId: string) {
 export function useUndoFileTask() {
   return useMutation({
     mutationFn: (taskId: string) =>
-      apiRequest("undoFileTask", { params: { id: taskId }, body: {} }),
+      contractRequest("undoFileTask", { params: { id: taskId }, body: {} }),
   });
 }

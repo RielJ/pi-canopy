@@ -3,7 +3,7 @@
  * server read before a write can arrive after that write's patch.
  */
 import { sampleTasks } from "@/mocks/fixtures";
-import type { ListTasksResponse } from "@pi-canopy/shared/api/endpoints";
+import type { ListTasksResponse } from "@pi-canopy/shared/contract/tasks/task-requests";
 import type { TasksPatchMessage } from "@pi-canopy/shared/sync/messages";
 import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -25,7 +25,7 @@ vi.mock("@/features/sync/sync-provider", () => ({
   }),
 }));
 vi.mock("@/lib/api/client", () => ({
-  apiRequest: () =>
+  contractRequest: () =>
     new Promise((resolve) => {
       wire.reply = resolve;
     }),

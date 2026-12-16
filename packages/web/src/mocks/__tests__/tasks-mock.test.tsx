@@ -1,5 +1,5 @@
 import { filterTaskRows } from "@/features/tasks/task-filter";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { apiErrorCode } from "@/lib/api/errors";
 import type { TasksPatchMessage } from "@pi-canopy/shared/sync/messages";
 import type { Task } from "@pi-canopy/shared/tasks/task";
@@ -40,7 +40,7 @@ async function failure(promise: Promise<unknown>): Promise<unknown> {
   throw new Error("expected the request to fail");
 }
 
-const rows = async () => (await apiRequest("listTasks", { params: { id: P } })).tasks;
+const rows = async () => (await contractRequest("listTasks", { params: { id: P } })).tasks;
 const ids = (list: readonly { id: string }[]) => list.map((t) => t.id);
 
 describe("tasks mock: list", () => {
@@ -77,16 +77,16 @@ describe("tasks mock: list", () => {
 
   it("answers 404 for an unknown task", async () => {
     start();
-    expect(apiErrorCode(await failure(apiRequest("getTask", { params: { id: "nope" } })))).toBe(
-      "not_found",
-    );
+    expect(
+      apiErrorCode(await failure(contractRequest("getTask", { params: { id: "nope" } }))),
+    ).toBe("not_found");
   });
 });
 
 describe("tasks mock: writes", () => {
   it("creates a question titled by the first line, with a unique slug", async () => {
     const { pushed } = start();
-    const { task } = await apiRequest("createTask", {
+    const { task } = await contractRequest("createTask", {
       params: { id: P },
       body: { text: "\n  Which router: TanStack or React Router?  \nMore detail." },
     });
@@ -106,12 +106,12 @@ describe("tasks mock: writes", () => {
 
   it("replays a write by requestId without a second change", async () => {
     const { state, pushed } = start();
-    const first = await apiRequest("createTask", {
+    const first = await contractRequest("createTask", {
       params: { id: P },
       body: { text: "Same click twice" },
       requestId: "r-1",
     });
-    const again = await apiRequest("createTask", {
+    const again = await contractRequest("createTask", {
       params: { id: P },
       body: { text: "Same click twice" },
       requestId: "r-1",
@@ -123,7 +123,7 @@ describe("tasks mock: writes", () => {
 
   it("patches fields and keeps the slug", async () => {
     start();
-    const { task } = await apiRequest("patchTask", {
+    const { task } = await contractRequest("patchTask", {
       params: { id: "task-2" },
       body: { edit: { title: "Offline banner while reconnecting", tags: ["UI"] } },
     });
@@ -136,7 +136,7 @@ describe("tasks mock: writes", () => {
 
   it("adds and removes blockers, refusing a cycle with its slugs", async () => {
     const { pushed } = start();
-    const added = await apiRequest("addTaskBlocker", {
+    const added = await contractRequest("addTaskBlocker", {
       params: { id: "task-5" },
       body: { blockerId: "task-2" },
     });
@@ -144,13 +144,16 @@ describe("tasks mock: writes", () => {
 
     // task-2 waits on task-1, so task-1 waiting on task-2 closes a cycle.
     const error = await failure(
-      apiRequest("addTaskBlocker", { params: { id: "task-1" }, body: { blockerId: "task-2" } }),
+      contractRequest("addTaskBlocker", {
+        params: { id: "task-1" },
+        body: { blockerId: "task-2" },
+      }),
     );
     expect(apiErrorCode(error)).toBe("cycle");
     expect(String(error)).toContain("sync-socket-drops-on-resume");
     expect(pushed).toHaveLength(1);
 
-    const removed = await apiRequest("removeTaskBlocker", {
+    const removed = await contractRequest("removeTaskBlocker", {
       params: { id: "task-2", blockerId: "task-1" },
       body: {},
     });
@@ -159,21 +162,21 @@ describe("tasks mock: writes", () => {
 
   it("closes, reopens, and refuses to delete a referenced task", async () => {
     start();
-    const closed = await apiRequest("closeTask", {
+    const closed = await contractRequest("closeTask", {
       params: { id: "task-4" },
       body: { closed: "done" },
     });
     // Closing a taken task keeps its thread.
     expect(closed.task).toMatchObject({ state: "done", takenBy: "t-auth" });
-    const reopened = await apiRequest("reopenTask", { params: { id: "task-4" }, body: {} });
+    const reopened = await contractRequest("reopenTask", { params: { id: "task-4" }, body: {} });
     expect(reopened.task.state).toBe("taken");
 
     // task-4 was taken; task-1 is in other tasks' blockedBy.
     for (const id of ["task-4", "task-1"]) {
-      const error = await failure(apiRequest("deleteTask", { params: { id }, body: {} }));
+      const error = await failure(contractRequest("deleteTask", { params: { id }, body: {} }));
       expect(apiErrorCode(error)).toBe("task_referenced");
     }
-    expect(await apiRequest("deleteTask", { params: { id: "task-6" }, body: {} })).toEqual({
+    expect(await contractRequest("deleteTask", { params: { id: "task-6" }, body: {} })).toEqual({
       ok: true,
     });
     expect(ids(await rows())).not.toContain("task-6");
@@ -181,7 +184,7 @@ describe("tasks mock: writes", () => {
 
   it("undo-file deletes an untouched task and drops a referenced one", async () => {
     const { pushed, state } = start();
-    expect(await apiRequest("undoFileTask", { params: { id: "task-3" }, body: {} })).toEqual({
+    expect(await contractRequest("undoFileTask", { params: { id: "task-3" }, body: {} })).toEqual({
       outcome: "deleted",
     });
     // task-3 is gone: task-1 now unblocks one task, not two, and task-4 none.
@@ -191,7 +194,7 @@ describe("tasks mock: writes", () => {
       ["task-4", 0],
     ]);
 
-    expect(await apiRequest("undoFileTask", { params: { id: "task-1" }, body: {} })).toEqual({
+    expect(await contractRequest("undoFileTask", { params: { id: "task-1" }, body: {} })).toEqual({
       outcome: "dropped",
     });
     expect(state.tasks.find((t) => t.id === "task-1")?.closed).toBe("dropped");
@@ -199,7 +202,7 @@ describe("tasks mock: writes", () => {
 
   it("sends the rows whose state or unblocks changed with the written row", async () => {
     const { pushed } = start();
-    await apiRequest("closeTask", { params: { id: "task-1" }, body: { closed: "done" } });
+    await contractRequest("closeTask", { params: { id: "task-1" }, body: { closed: "done" } });
     const [patch] = pushed;
     // task-1 closed; task-2 stops waiting, task-3 still waits on task-4. They are still open, so
     // task-1 unblocks 2.
