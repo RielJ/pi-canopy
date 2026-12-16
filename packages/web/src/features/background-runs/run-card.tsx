@@ -1,19 +1,19 @@
 import type {
   BackgroundMemberStatus,
-  BackgroundMemberView,
-  BackgroundRunView,
-} from "@pi-canopy/shared/background-runs/background-run";
-import { isRunLive } from "@pi-canopy/shared/background-runs/background-run";
+  BackgroundMember,
+  BackgroundRun,
+} from "@pi-canopy/shared/contract/background-runs/background-runs";
+import { isRunLive } from "@pi-canopy/shared/contract/background-runs/background-runs";
 import { money } from "@pi-canopy/shared/tree-metrics/tree-budget";
 import { Columns3Icon, LayersIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatDuration } from "@/features/chat/transcript/thinking";
-import { formatTokens } from "@/features/chat/transcript/transcript-model";
 import { useNow } from "@/features/chat-list/use-now";
 import { cn } from "@/lib/utils";
 import {
   STATUS_WORD,
   memberElapsed,
+  memberUsage,
   runCost,
   runElapsed,
   runSummary,
@@ -50,7 +50,7 @@ export function MemberStatus({ status }: { status: BackgroundMemberStatus }) {
 }
 
 /** One dot per member in its status color: the run at a glance (card header, status line). */
-export function MemberDots({ run }: { run: BackgroundRunView }) {
+export function MemberDots({ run }: { run: BackgroundRun }) {
   return (
     <span aria-hidden className="inline-flex gap-[3px]">
       {run.members.map((member) => (
@@ -68,7 +68,7 @@ function MemberRow({
   now,
   onPeek,
 }: {
-  member: BackgroundMemberView;
+  member: BackgroundMember;
   now: number;
   onPeek: ((key: string) => void) | undefined;
 }) {
@@ -96,8 +96,8 @@ function MemberRow({
       </span>
       <span className="col-start-3 row-start-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums @lg:col-auto @lg:row-auto">
         {formatDuration(memberElapsed(member, now))}
-        <span className="hidden @lg:inline"> · {formatTokens(member.tokens)}</span> ·{" "}
-        {money(member.cost)}
+        <span className="hidden @lg:inline"> · {memberUsage(member).tokens}</span> ·{" "}
+        {memberUsage(member).cost}
       </span>
     </>
   );
@@ -129,7 +129,7 @@ export function RunCard({
   onPeek,
   onCompare,
 }: {
-  run: BackgroundRunView;
+  run: BackgroundRun;
   /** Opens the member's peek view; rows are plain text without it. */
   onPeek?: (key: string) => void;
   onCompare?: () => void;

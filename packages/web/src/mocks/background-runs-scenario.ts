@@ -1,8 +1,8 @@
 import {
   memberThreadId,
-  type BackgroundMemberView,
-  type BackgroundRunView,
-} from "@pi-canopy/shared/background-runs/background-run";
+  type BackgroundMember,
+  type BackgroundRun,
+} from "@pi-canopy/shared/contract/background-runs/background-runs";
 import { memberFileKey, type BackgroundRunsMockOptions } from "./background-runs-mock";
 import { assistantRow, finishedCall, textPart, toolCall, userRow } from "./row-builder";
 import { threadView, type ThreadView } from "./thread-fixtures";
@@ -13,7 +13,7 @@ const RUN_ID = "plan-m1abc";
 const PLANNERS: readonly {
   key: string;
   model: string;
-  status: BackgroundMemberView["status"];
+  status: BackgroundMember["status"];
   line: string;
 }[] = [
   { key: "A", model: "anthropic/claude-opus-5-5", status: "done", line: "Plan ready: 6 slices." },
@@ -39,12 +39,12 @@ const PLANNERS: readonly {
 export function backgroundRunsScenario(now: number): BackgroundRunsMockOptions & {
   threadViews: Record<string, ThreadView>;
 } {
-  const members = PLANNERS.map((planner, index): BackgroundMemberView => ({
+  const members = PLANNERS.map((planner, index): BackgroundMember => ({
     key: planner.key,
     label: `Plan ${planner.key}`,
     model: planner.model,
     thinking: "high",
-    tools: "read, fffind, ffgrep, web_search",
+    tools: ["read", "fffind", "ffgrep", "web_search"],
     status: planner.status,
     ...(planner.status === "error" ? { failure: "The model returned 529 Overloaded twice." } : {}),
     followups: planner.key === "A" ? 1 : 0,
@@ -54,9 +54,8 @@ export function backgroundRunsScenario(now: number): BackgroundRunsMockOptions &
     updatedAt: planner.status === "running" ? now - 2_000 : now - 40_000 - index * 5_000,
     ...(planner.line === "" ? {} : { lastLine: planner.line }),
     hasOutput: planner.status === "done",
-    hasPrompt: true,
   }));
-  const run: BackgroundRunView = {
+  const run: BackgroundRun = {
     runId: RUN_ID,
     kind: "plan",
     task: "Rewrite canopy hosts on the pi SDK so a session with live children is never marked done",

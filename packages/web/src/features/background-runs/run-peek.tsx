@@ -1,16 +1,14 @@
 import {
   memberThreadId,
-  type BackgroundMemberView,
-  type BackgroundRunView,
-} from "@pi-canopy/shared/background-runs/background-run";
-import { money } from "@pi-canopy/shared/tree-metrics/tree-budget";
+  type BackgroundMember,
+  type BackgroundRun,
+} from "@pi-canopy/shared/contract/background-runs/background-runs";
 import { LayersIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Markdown } from "@/features/chat/content/markdown";
 import { formatDuration } from "@/features/chat/transcript/thinking";
 import { Transcript } from "@/features/chat/transcript/transcript";
-import { formatTokens } from "@/features/chat/transcript/transcript-model";
 import { ScrollerContext } from "@/features/chat/transcript/scroll/scroller";
 import { TranscriptNavContext } from "@/features/chat/transcript/scroll/transcript-nav";
 import { useNow } from "@/features/chat-list/use-now";
@@ -20,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { useBackgroundRuns, useMemberFile } from "./background-runs-api";
 import { COMPARE_TAB } from "./peek-route";
 import { MemberStatus, STATUS_COLOR } from "./run-card";
-import { STATUS_WORD, memberElapsed, runToolName, shortModel } from "./run-model";
+import { STATUS_WORD, memberElapsed, memberUsage, runToolName, shortModel } from "./run-model";
 
 type MemberView = "transcript" | "output" | "prompt";
 
@@ -171,7 +169,7 @@ function Notice({ text }: { text: string }) {
 }
 
 /** Model, status, time, tokens and cost for one member; times tick while it runs. */
-function MemberFacts({ member, className }: { member: BackgroundMemberView; className?: string }) {
+function MemberFacts({ member, className }: { member: BackgroundMember; className?: string }) {
   const now = useNow(member.status === "running" ? 1000 : 60_000);
   return (
     <span
@@ -186,8 +184,8 @@ function MemberFacts({ member, className }: { member: BackgroundMemberView; clas
       </span>
       <MemberStatus status={member.status} />
       <span className="text-xs text-muted-foreground tabular-nums">
-        {formatDuration(memberElapsed(member, now))} · {formatTokens(member.tokens)} ·{" "}
-        {money(member.cost)}
+        {formatDuration(memberElapsed(member, now))} · {memberUsage(member).tokens} ·{" "}
+        {memberUsage(member).cost}
       </span>
     </span>
   );
@@ -199,8 +197,8 @@ function MemberPeek({
   member,
 }: {
   threadId: string;
-  run: BackgroundRunView;
-  member: BackgroundMemberView;
+  run: BackgroundRun;
+  member: BackgroundMember;
 }) {
   // A finished member opens on what it wrote; a running one on what it is doing.
   const [view, setView] = useState<MemberView>(
@@ -264,8 +262,8 @@ function MemberTranscript({
   scroller,
 }: {
   threadId: string;
-  run: BackgroundRunView;
-  member: BackgroundMemberView;
+  run: BackgroundRun;
+  member: BackgroundMember;
   scroller: HTMLElement;
 }) {
   const sync = useThreadSync(
@@ -288,8 +286,8 @@ function MemberOutput({
   member,
 }: {
   threadId: string;
-  run: BackgroundRunView;
-  member: BackgroundMemberView;
+  run: BackgroundRun;
+  member: BackgroundMember;
 }) {
   const live = member.status === "running";
   const output = useMemberFile({
@@ -322,8 +320,8 @@ function MemberPrompt({
   member,
 }: {
   threadId: string;
-  run: BackgroundRunView;
-  member: BackgroundMemberView;
+  run: BackgroundRun;
+  member: BackgroundMember;
 }) {
   const prompt = useMemberFile({
     threadId,
@@ -332,10 +330,7 @@ function MemberPrompt({
     file: "prompt",
     live: false,
   });
-  const tools = (member.tools ?? "")
-    .split(",")
-    .map((tool) => tool.trim())
-    .filter((tool) => tool !== "");
+  const tools = member.tools ?? [];
   return (
     <div className="flex flex-col gap-4">
       {prompt.data === undefined ? (
@@ -375,7 +370,7 @@ function CompareView({
   onPeek,
 }: {
   threadId: string;
-  run: BackgroundRunView;
+  run: BackgroundRun;
   onPeek: (key: string) => void;
 }) {
   return (

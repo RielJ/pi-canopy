@@ -1,9 +1,9 @@
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import {
   isRunLive,
   type BackgroundMemberFile,
-  type BackgroundRunView,
-} from "@pi-canopy/shared/background-runs/background-run";
+  type BackgroundRun,
+} from "@pi-canopy/shared/contract/background-runs/background-runs";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 export const backgroundRunsKey = (threadId: string) => ["background-runs", threadId] as const;
@@ -13,7 +13,7 @@ export const LIVE_REFRESH_MS = 2000;
 
 /** True while the list should refresh: a member still runs, or the server has not seen a run yet. */
 export function needsRefresh(
-  runs: readonly BackgroundRunView[] | undefined,
+  runs: readonly BackgroundRun[] | undefined,
   expected: Iterable<string>,
 ): boolean {
   if (runs === undefined) return false;
@@ -30,7 +30,8 @@ export function needsRefresh(
 export function useBackgroundRuns(threadId: string, expected: ReadonlySet<string>) {
   return useQuery({
     queryKey: backgroundRunsKey(threadId),
-    queryFn: ({ signal }) => apiRequest("listBackgroundRuns", { params: { id: threadId }, signal }),
+    queryFn: ({ signal }) =>
+      contractRequest("listBackgroundRuns", { params: { id: threadId }, signal }),
     select: (response) => response.runs,
     enabled: expected.size > 0,
     refetchInterval: (query) =>
@@ -59,7 +60,7 @@ export function useMemberFile({
   return useQuery({
     queryKey: [...backgroundRunsKey(threadId), runId, memberKey, file, live] as const,
     queryFn: ({ signal }) =>
-      apiRequest("backgroundMemberFile", {
+      contractRequest("backgroundMemberFile", {
         params: { id: threadId, runId, key: memberKey, file },
         signal,
       }),

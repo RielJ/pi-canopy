@@ -1,11 +1,11 @@
-import type { BackgroundRunView } from "@pi-canopy/shared/background-runs/background-run";
+import type { BackgroundRun } from "@pi-canopy/shared/contract/background-runs/background-runs";
 import { createContext, use, useMemo, type ReactNode } from "react";
 import { useBackgroundRuns } from "./background-runs-api";
 import { RunCard } from "./run-card";
 import { COMPARE_TAB, usePeekRoute } from "./peek-route";
 
 /** The open thread's background runs, by the tool call that started each one. */
-const RunsContext = createContext<ReadonlyMap<string, BackgroundRunView> | null>(null);
+const RunsContext = createContext<ReadonlyMap<string, BackgroundRun> | null>(null);
 
 type RunsProviderProps = {
   threadId: string;
@@ -27,7 +27,7 @@ function FetchedRuns({ threadId, callOfRun, children }: RunsProviderProps) {
   const expected = useMemo(() => new Set(callOfRun.keys()), [callOfRun]);
   const { data: runs } = useBackgroundRuns(threadId, expected);
   const byCall = useMemo(() => {
-    const map = new Map<string, BackgroundRunView>();
+    const map = new Map<string, BackgroundRun>();
     for (const run of runs ?? []) {
       const call = callOfRun.get(run.runId);
       if (call !== undefined) map.set(call, run);
@@ -55,7 +55,7 @@ export function RunAtToolCall({
 }
 
 /** A run card whose rows open the peek overlay on that member, and Compare on every output. */
-function PeekableRunCard({ run }: { run: BackgroundRunView }) {
+function PeekableRunCard({ run }: { run: BackgroundRun }) {
   const peek = usePeekRoute();
   return (
     <RunCard

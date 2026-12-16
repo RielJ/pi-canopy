@@ -1,11 +1,11 @@
 import { renderApp } from "@/app/render-app";
 import { finishedCall, textPart, toolCall } from "@/mocks/row-builder";
 import { assistantEntry, threadView, type ThreadView, userEntry } from "@/mocks/thread-fixtures";
-import type { BackgroundRunView } from "@pi-canopy/shared/background-runs/background-run";
+import type { BackgroundRun } from "@pi-canopy/shared/contract/background-runs/background-runs";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { memberFileKey, type MockMemberFiles } from "@/mocks/background-runs-mock";
-import { memberThreadId } from "@pi-canopy/shared/background-runs/background-run";
+import { memberThreadId } from "@pi-canopy/shared/contract/background-runs/background-runs";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -18,7 +18,7 @@ afterEach(() => {
 const THREAD = "pt_00000000-0000-0000-0000-000000000002";
 const RUN_ID = "plan-1";
 
-function member(key: string, overrides: Partial<BackgroundRunView["members"][number]> = {}) {
+function member(key: string, overrides: Partial<BackgroundRun["members"][number]> = {}) {
   return {
     key,
     label: `Plan ${key}`,
@@ -31,12 +31,11 @@ function member(key: string, overrides: Partial<BackgroundRunView["members"][num
     updatedAt: 1_700_000_030_000,
     lastLine: `${key} reads the session registry`,
     hasOutput: false,
-    hasPrompt: true,
     ...overrides,
-  } satisfies BackgroundRunView["members"][number];
+  } satisfies BackgroundRun["members"][number];
 }
 
-function run(members: BackgroundRunView["members"]): BackgroundRunView {
+function run(members: BackgroundRun["members"]): BackgroundRun {
   return {
     runId: RUN_ID,
     kind: "plan",
@@ -47,7 +46,7 @@ function run(members: BackgroundRunView["members"]): BackgroundRunView {
 }
 
 function openThread(
-  runs: BackgroundRunView[],
+  runs: BackgroundRun[],
   /** What the call started: a run, or (with `key`) a follow-up to one member, which has no card. */
   started: { run: string; key?: string },
   extra: { memberFiles?: MockMemberFiles; memberViews?: Record<string, ThreadView> } = {},
@@ -118,7 +117,7 @@ describe("a background run", () => {
 describe("the peek overlay", () => {
   const runs = () => [
     run([
-      member("A", { status: "done", hasOutput: true, tools: "read, fffind" }),
+      member("A", { status: "done", hasOutput: true, tools: ["read", "fffind"] }),
       member("B", { status: "done", hasOutput: true }),
     ]),
   ];

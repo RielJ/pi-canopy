@@ -11,8 +11,8 @@ import { drawsAtBottom } from "@/features/plans/plans-context";
 import type { ThreadSync } from "@/features/sync/thread-store";
 import {
   isRunLive,
-  type BackgroundRunView,
-} from "@pi-canopy/shared/background-runs/background-run";
+  type BackgroundRun,
+} from "@pi-canopy/shared/contract/background-runs/background-runs";
 import { ClockIcon, GitForkIcon, type LucideIcon } from "lucide-react";
 import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { useStore } from "zustand";
@@ -116,7 +116,7 @@ function SegmentButton({
   );
 }
 
-function RunSegment({ run, onClick }: { run: BackgroundRunView; onClick: () => void }) {
+function RunSegment({ run, onClick }: { run: BackgroundRun; onClick: () => void }) {
   return (
     <SegmentButton onClick={onClick} label={`${runToolName(run)}, ${runProgress(run)} finished`}>
       <MemberDots run={run} />

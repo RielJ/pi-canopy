@@ -1,11 +1,11 @@
 import type {
-  BackgroundMemberView,
-  BackgroundRunView,
-} from "@pi-canopy/shared/background-runs/background-run";
+  BackgroundMember,
+  BackgroundRun,
+} from "@pi-canopy/shared/contract/background-runs/background-runs";
 import { describe, expect, it } from "vitest";
 import { memberElapsed, runCost, runProgress, runSummary, shortModel } from "../run-model";
 
-function member(status: BackgroundMemberView["status"], cost = 0.1): BackgroundMemberView {
+function member(status: BackgroundMember["status"], cost = 0.1): BackgroundMember {
   return {
     key: status,
     label: status,
@@ -17,11 +17,10 @@ function member(status: BackgroundMemberView["status"], cost = 0.1): BackgroundM
     startedAt: 1_000,
     updatedAt: 4_000,
     hasOutput: false,
-    hasPrompt: true,
   };
 }
 
-const run = (members: BackgroundMemberView[]): BackgroundRunView => ({
+const run = (members: BackgroundMember[]): BackgroundRun => ({
   runId: "r",
   kind: "review",
   task: "t",

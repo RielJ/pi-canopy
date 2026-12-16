@@ -76,3 +76,40 @@ export const BackgroundMemberFileResponseSchema = z.object({
   truncated: z.boolean(),
 });
 export type BackgroundMemberFileResponse = z.infer<typeof BackgroundMemberFileResponseSchema>;
+
+/** True while any member is still going: the card polls and the status line counts it. */
+export function isRunLive(run: { members: readonly Pick<BackgroundMember, "status">[] }): boolean {
+  return run.members.some((m) => m.status === "running");
+}
+
+/**
+ * A member's transcript streams on the sync `thread` topic under this id, so the peek overlay
+ * renders it with the node transcript. `owner` is the thread id the run belongs to.
+ */
+const MEMBER_THREAD_PREFIX = "bgrun:";
+
+export interface BackgroundMemberRef {
+  owner: string;
+  runId: string;
+  key: string;
+}
+
+export function memberThreadId({ owner, runId, key }: BackgroundMemberRef): string {
+  return `${MEMBER_THREAD_PREFIX}${[owner, runId, key].map(encodeURIComponent).join("/")}`;
+}
+
+/** The member a `bgrun:` thread id names; undefined for any other id. */
+export function memberOfThread(threadId: string): BackgroundMemberRef | undefined {
+  if (!threadId.startsWith(MEMBER_THREAD_PREFIX)) return undefined;
+  const parts = threadId.slice(MEMBER_THREAD_PREFIX.length).split("/");
+  if (parts.length !== 3) return undefined;
+  let decoded: string[];
+  try {
+    decoded = parts.map(decodeURIComponent);
+  } catch {
+    return undefined;
+  }
+  const [owner, runId, key] = decoded;
+  if (!owner || !runId || !key) return undefined;
+  return { owner, runId, key };
+}

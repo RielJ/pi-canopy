@@ -1,9 +1,9 @@
 import type {
   BackgroundMemberFile,
-  BackgroundRunView,
-} from "@pi-canopy/shared/background-runs/background-run";
+  BackgroundRun,
+} from "@pi-canopy/shared/contract/background-runs/background-runs";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
-import { mockRoute } from "./mock-route";
+import { mockContractRoute } from "./mock-route";
 
 /** A member's prompt and output, by `<runId>/<key>/<file>`. */
 export type MockMemberFiles = Record<string, string>;
@@ -14,12 +14,12 @@ export function memberFileKey(runId: string, key: string, file: BackgroundMember
 
 export type BackgroundRunsMockOptions = {
   /** Each thread's background runs, oldest first. */
-  backgroundRuns?: Record<string, BackgroundRunView[]>;
+  backgroundRuns?: Record<string, BackgroundRun[]>;
   memberFiles?: MockMemberFiles;
 };
 
 export type BackgroundRunsMockState = {
-  backgroundRuns: Record<string, BackgroundRunView[]>;
+  backgroundRuns: Record<string, BackgroundRun[]>;
   memberFiles: MockMemberFiles;
 };
 
@@ -40,11 +40,11 @@ export function backgroundRunsHandlers({
   wait: () => Promise<void>;
 }) {
   return [
-    mockRoute("listBackgroundRuns", async ({ params }) => {
+    mockContractRoute("listBackgroundRuns", async ({ params }) => {
       await wait();
       return { runs: state.backgroundRuns[params.id] ?? [] };
     }),
-    mockRoute("backgroundMemberFile", async ({ params }) => {
+    mockContractRoute("backgroundMemberFile", async ({ params }) => {
       await wait();
       const text = state.memberFiles[memberFileKey(params.runId, params.key, params.file)];
       return text === undefined ? { truncated: false } : { text, truncated: false };
@@ -55,7 +55,7 @@ export function backgroundRunsHandlers({
 /** Like the server: each node's runs with a member still running show as badges on its card. */
 export function withRunBadges(
   patch: GraphPatchMessage,
-  backgroundRuns: Record<string, BackgroundRunView[]>,
+  backgroundRuns: Record<string, BackgroundRun[]>,
 ): GraphPatchMessage {
   if (patch.upsertNodes === undefined) return patch;
   return {
