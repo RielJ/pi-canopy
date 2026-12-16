@@ -15,8 +15,8 @@ import { errorMessage } from "@/lib/api/errors";
 import {
   DEFAULT_BUILD_CAP,
   type ProjectSettingsView,
-} from "@pi-canopy/shared/contract/settings/project-settings";
-import type { ProjectView } from "@pi-canopy/shared/contract/projects/project";
+} from "@pi-canopy/shared/settings/project-settings";
+import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import { useState } from "react";
 
 /**

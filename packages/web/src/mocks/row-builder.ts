@@ -1,12 +1,12 @@
-import type { JsonObject } from "@pi-canopy/shared/contract/json";
-import type { ComposerState } from "@pi-canopy/shared/contract/transcript/composer";
+import type { JsonObject } from "@pi-canopy/shared/json";
+import type { ComposerState } from "@pi-canopy/shared/transcript/composer";
 import type {
   AssistantPart,
   ImagePart,
   ToolCallView,
   ToolKind,
   UserPart,
-} from "@pi-canopy/shared/contract/transcript/transcript-parts";
+} from "@pi-canopy/shared/transcript/transcript-parts";
 import type {
   AssistantRow,
   EarlierRow,
@@ -20,10 +20,10 @@ import type {
   ReplyEnd,
   SynthesisRow,
   UserRow,
-} from "@pi-canopy/shared/contract/transcript/transcript-rows";
+} from "@pi-canopy/shared/transcript/transcript-rows";
 
 /**
- * Builders for contract transcript rows (`@pi-canopy/shared/contract/transcript`). Keys are
+ * Builders for contract transcript rows (`@pi-canopy/shared/transcript`). Keys are
  * `<kind letter><seq>` so a row keeps its key across upserts; `seq` orders rows. Every tool call
  * carries `kind` and `paths`, as the server's adapter writes them.
  */

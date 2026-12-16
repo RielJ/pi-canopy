@@ -1,4 +1,4 @@
-import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import { useRef, useState, type ReactNode } from "react";
 import {
   ThreadActionsContext,

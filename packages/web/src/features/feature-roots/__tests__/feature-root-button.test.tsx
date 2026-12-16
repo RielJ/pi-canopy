@@ -2,7 +2,7 @@ import { sampleData } from "@/mocks/fixtures";
 import { MOCK_FEATURE_ROOT_IDS, seedFeatureRoots } from "@/mocks/feature-roots-mock";
 import { createMockApi } from "@/mocks/handlers";
 import { renderInProject } from "@/test/project-router";
-import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeSummary } from "@pi-canopy/shared/tree/tree";
 import { treeSummaryOf } from "@/mocks/tree-summary";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

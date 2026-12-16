@@ -1,4 +1,4 @@
-import type { FsEntry } from "@pi-canopy/shared/contract/projects/project";
+import type { FsEntry } from "@pi-canopy/shared/projects/project";
 
 /** `path` without a trailing slash; `/` stays `/`. */
 export function trimSlash(path: string): string {

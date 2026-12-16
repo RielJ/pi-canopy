@@ -1,4 +1,4 @@
-import { ApiErrorSchema } from "@pi-canopy/shared/contract/errors";
+import { ApiErrorSchema } from "@pi-canopy/shared/errors";
 import { type AnyHandler } from "msw";
 import { setupServer, type SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";

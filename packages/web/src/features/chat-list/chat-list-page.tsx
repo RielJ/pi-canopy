@@ -1,7 +1,7 @@
 import { Sapling } from "@/lib/icons/sapling";
-import type { ClosedTreeView } from "@pi-canopy/shared/contract/threads/thread-summary";
-import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
-import { formatThreadStatus } from "@pi-canopy/shared/contract/threads/thread-status";
+import type { ClosedTreeView } from "@pi-canopy/shared/threads/thread-summary";
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
+import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArchiveIcon,
@@ -33,7 +33,7 @@ import { OutcomeChip } from "@/features/tree-close/outcome-chip";
 import { useReopenTreeAction } from "@/features/tree-close/queries";
 import { SearchField } from "@/features/threads/search-field";
 import { BranchChip, PiEngineChip, ThreadStatusChip } from "@/features/threads/status-chip";
-import { runsOnPi } from "@pi-canopy/shared/contract/threads/node-id";
+import { runsOnPi } from "@pi-canopy/shared/threads/node-id";
 import { ArchivedChip } from "@/features/archive/archived-tree";
 import { useArchivedRootIds } from "@/features/archive/queries";
 import { MetaLine, ThreadRowLayout, type MetaPart } from "@/features/threads/thread-row";

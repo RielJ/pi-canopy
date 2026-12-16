@@ -1,7 +1,7 @@
 import type { ChatListItem } from "@/mocks/chat-list-item";
 import type { RootSummary } from "@/mocks/root-summary";
-import type { NextRow } from "@pi-canopy/shared/contract/sync/next-rows";
-import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
+import type { NextRow } from "@pi-canopy/shared/sync/next-rows";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";

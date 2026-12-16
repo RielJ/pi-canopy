@@ -1,6 +1,6 @@
 import { planAnchorId } from "@/features/plans/plan-card";
 import { drawsAtBottom } from "@/features/plans/plans-context";
-import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
+import type { PlanView } from "@pi-canopy/shared/plans/plan-view";
 import { useEffect, useRef } from "react";
 import { maxScrollTop, scrollTopFor, scrollTopOf, scrollToTop, type Scroller } from "./scroller";
 import type { TranscriptRow } from "../transcript-model";

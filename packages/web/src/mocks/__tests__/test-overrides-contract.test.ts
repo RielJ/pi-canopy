@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { contractRoutes } from "@pi-canopy/shared/contract/routes";
-import type { ContractRoute } from "@pi-canopy/shared/contract/route";
+import { contractRoutes } from "@pi-canopy/shared/routes";
+import type { ContractRoute } from "@pi-canopy/shared/route";
 import { describe, expect, it } from "vitest";
 import { API_BASE } from "@/lib/api/client";
 

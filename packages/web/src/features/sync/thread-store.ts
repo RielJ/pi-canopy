@@ -1,11 +1,11 @@
-import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
-import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
-import type { DecisionCard } from "@pi-canopy/shared/contract/cards/cards";
+import type { PlanView } from "@pi-canopy/shared/plans/plan-view";
+import type { ForkGroupView } from "@pi-canopy/shared/cards/fork-group";
+import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
 import {
   ListRowsResponseSchema,
   type ListRowsResponse,
-} from "@pi-canopy/shared/contract/threads/thread-routes";
-import type { Key } from "@pi-canopy/shared/contract/keys";
+} from "@pi-canopy/shared/threads/thread-routes";
+import type { Key } from "@pi-canopy/shared/keys";
 import type {
   ThreadCardsMessage,
   ThreadComposerMessage,
@@ -14,18 +14,15 @@ import type {
   ThreadSnapshotMessage,
   ThreadStreamMessage,
   ThreadToolOutputMessage,
-} from "@pi-canopy/shared/contract/sync/sync";
-import type { ThreadHeader } from "@pi-canopy/shared/contract/threads/thread-header";
-import type { ComposerState } from "@pi-canopy/shared/contract/transcript/composer";
-import type {
-  AssistantPart,
-  ToolOutputTail,
-} from "@pi-canopy/shared/contract/transcript/transcript-parts";
+} from "@pi-canopy/shared/sync/sync";
+import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
+import type { ComposerState } from "@pi-canopy/shared/transcript/composer";
+import type { AssistantPart, ToolOutputTail } from "@pi-canopy/shared/transcript/transcript-parts";
 import type {
   EarlierRow,
   GapRow,
   TranscriptRow,
-} from "@pi-canopy/shared/contract/transcript/transcript-rows";
+} from "@pi-canopy/shared/transcript/transcript-rows";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { API_BASE } from "@/lib/api/client";
 import { requestJson } from "@/lib/api/request-json";

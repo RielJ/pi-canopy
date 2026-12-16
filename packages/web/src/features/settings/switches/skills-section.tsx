@@ -12,11 +12,8 @@ import {
   SkillModeSchema,
   type SkillMode,
   type SkillModes,
-} from "@pi-canopy/shared/contract/settings/project-settings";
-import type {
-  DuplicateSkill,
-  SkillView,
-} from "@pi-canopy/shared/contract/installs/skills-extensions";
+} from "@pi-canopy/shared/settings/project-settings";
+import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/installs/skills-extensions";
 import { useState } from "react";
 import { SettingsSection } from "../settings-section";
 import { SectionToolbar, tabTarget } from "./section-toolbar";

@@ -4,8 +4,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { useTasks } from "@/features/tasks/queries";
 import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { errorMessage } from "@/lib/api/errors";
-import { matchesTaskQuery } from "@pi-canopy/shared/contract/tasks/task-graph";
-import type { TaskRow } from "@pi-canopy/shared/contract/tasks/task";
+import { matchesTaskQuery } from "@pi-canopy/shared/tasks/task-graph";
+import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { SearchIcon } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 

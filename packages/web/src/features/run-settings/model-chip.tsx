@@ -12,9 +12,9 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { useRequestId } from "@/lib/use-request-id";
 import type { ThreadFacts } from "@/features/chat/header/thread-facts";
-import type { ModelOption as ListedModel } from "@pi-canopy/shared/contract/settings/models";
+import type { ModelOption as ListedModel } from "@pi-canopy/shared/settings/models";
 import { ThinkingLevelSchema, type ThinkingLevel } from "@/features/run-settings/thinking-level";
-import type { ModelRef } from "@pi-canopy/shared/contract/threads/thread-requests";
+import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import { ChevronDownIcon, CpuIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";

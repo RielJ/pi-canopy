@@ -1,12 +1,9 @@
-import type { CompletionView } from "@pi-canopy/shared/contract/cards/fork-group";
+import type { CompletionView } from "@pi-canopy/shared/cards/fork-group";
 import type { ChatListItem } from "./chat-list-item";
 import type { RootSummary } from "./root-summary";
-import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
-import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/contract/threads/thread-status";
-import type {
-  ThreadStatus,
-  ThreadStatusKind,
-} from "@pi-canopy/shared/contract/threads/thread-fields";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
+import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/threads/thread-status";
+import type { ThreadStatus, ThreadStatusKind } from "@pi-canopy/shared/threads/thread-fields";
 import type { MockForkGroup } from "./fork-mock";
 import { assistantRow, finishedCall, textPart, toolCall } from "./row-builder";
 import { assistantEntry, type ThreadView, threadView, userEntry } from "./thread-fixtures";

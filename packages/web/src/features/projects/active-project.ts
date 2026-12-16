@@ -1,4 +1,4 @@
-import type { ProjectView } from "@pi-canopy/shared/contract/projects/project";
+import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import { useParams } from "@tanstack/react-router";
 import { useProject } from "./queries";
 

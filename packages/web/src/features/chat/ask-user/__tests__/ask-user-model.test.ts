@@ -1,7 +1,7 @@
 import { assistantRow, toolCall } from "@/mocks/row-builder";
 import { userEntry } from "@/mocks/thread-fixtures";
-import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
-import type { AskUserQuestion } from "@pi-canopy/shared/contract/canopy-tools/ask-user";
+import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
+import type { AskUserQuestion } from "@pi-canopy/shared/canopy-tools/ask-user";
 import { describe, expect, it } from "vitest";
 import { openQuestionId, questionAnswers } from "../ask-user";
 import { askedArgs, canSend, formatAnswers, parseAnswers, type Answer } from "../ask-user-answers";

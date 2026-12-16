@@ -9,7 +9,7 @@ import {
   type InstallKind,
   type PackageSearchResult,
   type SkillSearchResult,
-} from "@pi-canopy/shared/contract/installs/install";
+} from "@pi-canopy/shared/installs/install";
 import { ArrowRightIcon, SearchIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { pastedSource, SOURCE_FORMS_TEXT } from "./install-source";

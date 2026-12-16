@@ -3,7 +3,7 @@ import type {
   BackgroundMember,
   BackgroundRun,
   BackgroundRunKind,
-} from "@pi-canopy/shared/contract/background-runs/background-runs";
+} from "@pi-canopy/shared/background-runs/background-runs";
 import { money } from "@/lib/money";
 import { formatTokens } from "@/features/chat/transcript/transcript-model";
 

@@ -1,5 +1,5 @@
 import { statusTone, ThreadStatusChip } from "@/features/threads/status-chip";
-import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
 import { ArrowDownIcon } from "lucide-react";
 import { useStore } from "zustand";
 import { waitingLine, type JumpTargets } from "../transcript/jump-targets";

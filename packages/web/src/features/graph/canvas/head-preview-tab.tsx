@@ -14,7 +14,7 @@ import {
 } from "@/features/thread-panel/overview/previews-queries";
 import { shortUrl } from "@/features/thread-panel/overview/previews-section";
 import { cn } from "@/lib/utils";
-import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/contract/previews/preview";
+import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/previews/preview";
 import { ArrowUpRightIcon, CopyIcon, PlayIcon, RotateCcwIcon, SquareIcon } from "lucide-react";
 import type { Emphasis } from "./graph-context";
 

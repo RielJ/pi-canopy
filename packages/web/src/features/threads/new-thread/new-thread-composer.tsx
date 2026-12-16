@@ -6,8 +6,8 @@ import { ModelPicker, type ModelPick } from "@/features/run-settings/model-chip"
 import { useImageDraft } from "@/features/improve/image-draft";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
-import type { NewThreadSettings } from "@pi-canopy/shared/contract/threads/thread-requests";
-import type { ImageAttachment } from "@pi-canopy/shared/contract/threads/image-attachment";
+import type { NewThreadSettings } from "@pi-canopy/shared/threads/thread-requests";
+import type { ImageAttachment } from "@pi-canopy/shared/threads/image-attachment";
 import { ThinkingLevelSchema } from "@/features/run-settings/thinking-level";
 import { ArrowUpIcon, ImagePlusIcon, XIcon } from "lucide-react";
 import { useId, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";

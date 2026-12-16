@@ -2,12 +2,12 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
-import type { ApprovalCard as ApprovalCardView } from "@pi-canopy/shared/contract/cards/cards";
-import type { ApprovalGrant } from "@pi-canopy/shared/contract/threads/message-requests";
+import type { ApprovalCard as ApprovalCardView } from "@pi-canopy/shared/cards/cards";
+import type { ApprovalGrant } from "@pi-canopy/shared/threads/message-requests";
 import {
   SPLIT_REQUEST_TOOL_NAME,
   splitDetailParts,
-} from "@pi-canopy/shared/contract/canopy-tools/threads-tools";
+} from "@pi-canopy/shared/canopy-tools/threads-tools";
 import { projectsKey } from "@/features/settings/queries";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { GitForkIcon, ShieldAlertIcon } from "lucide-react";

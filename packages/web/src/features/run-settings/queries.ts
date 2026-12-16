@@ -1,5 +1,5 @@
 import { contractRequest } from "@/lib/api/client";
-import type { HarnessId } from "@pi-canopy/shared/contract/harness";
+import type { HarnessId } from "@pi-canopy/shared/harness";
 import { errorMessage } from "@/lib/api/errors";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";

@@ -1,5 +1,5 @@
 import type { GraphSync } from "@/features/sync/graph-store";
-import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import { FilesPanel } from "./files-panel";
 import type { DiffFile } from "./files-model";
 import { HeadFilesPanel } from "./head-files-panel";

@@ -1,7 +1,7 @@
 import { graphNode } from "@/mocks/graph-mock";
 import { toolCall } from "@/mocks/row-builder";
 import { assistantEntry, userEntry } from "@/mocks/thread-fixtures";
-import type { JsonValue } from "@pi-canopy/shared/contract/json";
+import type { JsonValue } from "@pi-canopy/shared/json";
 import { describe, expect, it } from "vitest";
 import { checklistOf, childrenOf, isFinished, liveTodos } from "../checklist-model";
 

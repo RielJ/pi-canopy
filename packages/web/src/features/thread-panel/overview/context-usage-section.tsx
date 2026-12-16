@@ -2,7 +2,7 @@ import { formatRelativeTime } from "@/features/chat-list/relative-time";
 import { formatWorked } from "@/features/chat/transcript/turn-work";
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/money";
-import type { ThreadOverview } from "@pi-canopy/shared/contract/side-panel/side-panel";
+import type { ThreadOverview } from "@pi-canopy/shared/side-panel/side-panel";
 import { GaugeIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { Attention, Fold } from "./fold";

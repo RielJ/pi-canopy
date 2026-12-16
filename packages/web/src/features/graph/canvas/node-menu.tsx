@@ -18,8 +18,8 @@ import type { TreeTarget } from "@/features/tree-close/close-tree";
 import { CloseTreeDialog } from "@/features/tree-close/close-tree-dialog";
 import { useReopenTreeAction } from "@/features/tree-close/queries";
 import { copyUrl } from "@/lib/copy-link";
-import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
-import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
+import type { TreeSummary } from "@pi-canopy/shared/tree/tree";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,

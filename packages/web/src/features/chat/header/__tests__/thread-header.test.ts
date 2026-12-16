@@ -1,5 +1,5 @@
 import { graphNode } from "@/mocks/graph-mock";
-import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import { describe, expect, it } from "vitest";
 import {
   composerPlaceholder,

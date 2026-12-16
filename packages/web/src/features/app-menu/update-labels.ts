@@ -1,4 +1,4 @@
-import type { UpdateStatus } from "@pi-canopy/shared/contract/devices/server-update";
+import type { UpdateStatus } from "@pi-canopy/shared/devices/server-update";
 
 /** The first 7 characters of a sha, as `git log --oneline` prints it. */
 export function shortSha(sha: string): string {

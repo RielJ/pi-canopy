@@ -7,7 +7,7 @@ import { errorMessage } from "@/lib/api/errors";
 import type {
   TerminalHistoryEntry,
   TerminalSessionHolder,
-} from "@pi-canopy/shared/contract/terminal/terminal-tab";
+} from "@pi-canopy/shared/terminal/terminal-tab";
 import { GitForkIcon } from "lucide-react";
 import { useTerminalHistory } from "./queries";
 

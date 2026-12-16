@@ -1,8 +1,8 @@
-import type { CompletionView } from "@pi-canopy/shared/contract/cards/fork-group";
-import type { DriverState, PendingCompletionView } from "@pi-canopy/shared/contract/grow/grow";
-import type { Tag } from "@pi-canopy/shared/contract/keys";
-import type { RunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
-import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
+import type { CompletionView } from "@pi-canopy/shared/cards/fork-group";
+import type { DriverState, PendingCompletionView } from "@pi-canopy/shared/grow/grow";
+import type { Tag } from "@pi-canopy/shared/keys";
+import type { RunSettingsView } from "@pi-canopy/shared/settings/run-settings";
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 
 /**
  * A mock thread: the fixtures' one row, from which the mock server projects the contract's

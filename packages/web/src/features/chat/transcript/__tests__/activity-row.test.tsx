@@ -8,7 +8,7 @@ import {
   thinkingPart,
   toolCall,
 } from "@/mocks/row-builder";
-import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
+import type { TranscriptRow } from "@pi-canopy/shared/transcript/transcript-rows";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { VirtuosoMockContext } from "react-virtuoso";

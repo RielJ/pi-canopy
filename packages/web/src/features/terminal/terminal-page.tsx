@@ -14,17 +14,14 @@ import { useThreadSync } from "@/features/sync/sync-provider";
 import { HeaderSlot } from "@/lib/header-slot";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
-import type {
-  TerminalSessionHolder,
-  TerminalTab,
-} from "@pi-canopy/shared/contract/terminal/terminal-tab";
-import { terminalThreadId } from "@pi-canopy/shared/contract/terminal/terminal-tab";
+import type { TerminalSessionHolder, TerminalTab } from "@pi-canopy/shared/terminal/terminal-tab";
+import { terminalThreadId } from "@pi-canopy/shared/terminal/terminal-tab";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { FolderIcon, GitForkIcon, LockIcon } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
-import type { CardId } from "@pi-canopy/shared/contract/cards/cards";
+import type { CardId } from "@pi-canopy/shared/cards/cards";
 import {
   useCloseTerminalTab,
   useCompactTerminal,

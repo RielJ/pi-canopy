@@ -1,6 +1,6 @@
 import { ImageActions } from "@/features/files/image-actions";
 import { ImageZoom } from "@/features/files/image-zoom";
-import type { ImagePart } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { ImagePart } from "@pi-canopy/shared/transcript/transcript-parts";
 
 function dataUrl(image: ImagePart): string {
   return `data:${image.mimeType};base64,${image.data}`;

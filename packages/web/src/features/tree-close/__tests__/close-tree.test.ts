@@ -1,7 +1,7 @@
 import { TREE_CLOSE_IDS, treeCloseData } from "@/mocks/tree-close-fixtures";
 import { MOCK_IMPROVE_ROOT_ID } from "@/mocks/improve-mock";
 import { treeSummaryOf } from "@/mocks/tree-summary";
-import type { ClosedTreeView } from "@pi-canopy/shared/contract/threads/thread-summary";
+import type { ClosedTreeView } from "@pi-canopy/shared/threads/thread-summary";
 import { describe, expect, it } from "vitest";
 import { closedTreeKind, closeTreeSummary, closeTreeTarget, reopenTreeTarget } from "../close-tree";
 

@@ -1,5 +1,5 @@
-import type { FeatureView } from "@pi-canopy/shared/contract/grow/grow";
-import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import type { FeatureView } from "@pi-canopy/shared/grow/grow";
+import type { TreeSummary } from "@pi-canopy/shared/tree/tree";
 
 /** What the put-away rule reads from a tree. */
 type PutAwayFields = Pick<TreeSummary, "system"> & {

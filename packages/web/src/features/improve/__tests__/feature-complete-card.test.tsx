@@ -1,7 +1,7 @@
 import { improveThread } from "@/mocks/improve-mock";
 import { chatRowOf } from "@/mocks/thread-fixtures";
 import { renderInProject } from "@/test/project-router";
-import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

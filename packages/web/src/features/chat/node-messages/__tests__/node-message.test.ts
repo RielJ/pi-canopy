@@ -1,5 +1,5 @@
 import { finishedCall, toolCall } from "@/mocks/row-builder";
-import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 import { describe, expect, it } from "vitest";
 import { isNodeMessageTool, nodeMessageOf, userAskOf } from "../node-message";
 

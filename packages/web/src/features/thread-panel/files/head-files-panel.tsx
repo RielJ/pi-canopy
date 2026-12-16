@@ -1,6 +1,6 @@
 import type { GraphSync } from "@/features/sync/graph-store";
 import { cn } from "@/lib/utils";
-import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
 import { ChevronRightIcon } from "lucide-react";
 import { useMemo, useState } from "react";

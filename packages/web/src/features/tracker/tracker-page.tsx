@@ -14,7 +14,7 @@ import { useThreads } from "@/features/chat-list/queries";
 import { useNow } from "@/features/chat-list/use-now";
 import { useTasks } from "@/features/tasks/queries";
 import { SearchField } from "@/features/threads/search-field";
-import type { TaskPriority } from "@pi-canopy/shared/contract/tasks/task";
+import type { TaskPriority } from "@pi-canopy/shared/tasks/task";
 import { useNavigate } from "@tanstack/react-router";
 import { SearchXIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";

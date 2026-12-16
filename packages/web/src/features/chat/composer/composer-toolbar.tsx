@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
+import type { ForkGroupView } from "@pi-canopy/shared/cards/fork-group";
 import { GitForkIcon, PlayIcon } from "lucide-react";
 import { ThreadActionsMenu } from "@/features/thread-actions/thread-actions-menu";
 import type { ComponentProps } from "react";

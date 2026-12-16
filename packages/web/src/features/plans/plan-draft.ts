@@ -1,5 +1,5 @@
-import type { PlanBranchView } from "@pi-canopy/shared/contract/plans/plan-view";
-import type { ThreadMode } from "@pi-canopy/shared/contract/threads/thread-fields";
+import type { PlanBranchView } from "@pi-canopy/shared/plans/plan-view";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import {
   overRecommendedPlanSize,
   type PlanBranchInput,
@@ -7,7 +7,7 @@ import {
   planBranchKey,
   type PlanDependency,
   RECOMMENDED_PLAN_BRANCHES,
-} from "@pi-canopy/shared/contract/plans/plan";
+} from "@pi-canopy/shared/plans/plan";
 
 /**
  * Branch fields Edit plan has no control for (F52). Save sends them back as they came; only

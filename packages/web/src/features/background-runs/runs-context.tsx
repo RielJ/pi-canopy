@@ -1,4 +1,4 @@
-import type { BackgroundRun } from "@pi-canopy/shared/contract/background-runs/background-runs";
+import type { BackgroundRun } from "@pi-canopy/shared/background-runs/background-runs";
 import { createContext, use, useMemo, type ReactNode } from "react";
 import { useBackgroundRuns } from "./background-runs-api";
 import { RunCard } from "./run-card";

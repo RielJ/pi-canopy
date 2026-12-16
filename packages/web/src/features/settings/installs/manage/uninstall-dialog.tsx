@@ -10,7 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useRequestId } from "@/lib/use-request-id";
-import type { InstallRef, InstallTarget } from "@pi-canopy/shared/contract/installs/install";
+import type { InstallRef, InstallTarget } from "@pi-canopy/shared/installs/install";
 import { useState } from "react";
 import { InstallError } from "./install-error";
 import { refLabel } from "./install-ref";

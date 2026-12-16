@@ -1,14 +1,11 @@
-import type { DecisionCard } from "@pi-canopy/shared/contract/cards/cards";
-import type { Capabilities } from "@pi-canopy/shared/contract/harness";
-import type { ThreadSnapshotMessage } from "@pi-canopy/shared/contract/sync/sync";
-import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
-import type { ThreadHeader } from "@pi-canopy/shared/contract/threads/thread-header";
-import type { ComposerState } from "@pi-canopy/shared/contract/transcript/composer";
-import type { ToolOutputTail } from "@pi-canopy/shared/contract/transcript/transcript-parts";
-import type {
-  QueuedRow,
-  TranscriptRow,
-} from "@pi-canopy/shared/contract/transcript/transcript-rows";
+import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
+import type { Capabilities } from "@pi-canopy/shared/harness";
+import type { ThreadSnapshotMessage } from "@pi-canopy/shared/sync/sync";
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
+import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
+import type { ComposerState } from "@pi-canopy/shared/transcript/composer";
+import type { ToolOutputTail } from "@pi-canopy/shared/transcript/transcript-parts";
+import type { QueuedRow, TranscriptRow } from "@pi-canopy/shared/transcript/transcript-rows";
 import type { ChatListItem } from "./chat-list-item";
 import { assistantRow, idleComposer, MOCK_EPOCH, queuedRow, userRow } from "./row-builder";
 

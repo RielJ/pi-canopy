@@ -1,4 +1,4 @@
-import type { TreeBudgetView } from "@pi-canopy/shared/contract/grow/grow";
+import type { TreeBudgetView } from "@pi-canopy/shared/grow/grow";
 import { money } from "@/lib/money";
 
 /** The feature bar's line: the spend, and the launch estimate when there is one. */

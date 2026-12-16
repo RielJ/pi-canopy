@@ -1,7 +1,7 @@
 import { applyProjectsNeedsYou, projectsQueryKey } from "@/features/projects/queries";
 import { MOCK_PROJECTS } from "@/mocks/projects-mock";
-import type { ListProjectsResponse } from "@pi-canopy/shared/contract/projects/project-requests";
-import { WS_CLOSE, type ClientMessage } from "@pi-canopy/shared/contract/sync/sync";
+import type { ListProjectsResponse } from "@pi-canopy/shared/projects/project-requests";
+import { WS_CLOSE, type ClientMessage } from "@pi-canopy/shared/sync/sync";
 import { QueryClient } from "@tanstack/react-query";
 import { ws } from "msw";
 import { setupServer } from "msw/node";

@@ -1,4 +1,4 @@
-import type { ServerMessage } from "@pi-canopy/shared/contract/sync/sync";
+import type { ServerMessage } from "@pi-canopy/shared/sync/sync";
 import { describe, expect, it } from "vitest";
 import { interruptMockRun } from "../live-mock";
 import { liveRow, textPart, userRow } from "../row-builder";

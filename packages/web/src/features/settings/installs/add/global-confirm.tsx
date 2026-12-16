@@ -2,7 +2,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
-import type { InstallPreview } from "@pi-canopy/shared/contract/installs/install";
+import type { InstallPreview } from "@pi-canopy/shared/installs/install";
 import { TriangleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { PreviewFacts, type InstallChoices, type PreviewFact } from "./preview-facts";

@@ -25,7 +25,7 @@ import {
 } from "./patch-preview";
 import { commandLabel } from "./shell-read";
 import { STEP_GRID, StepIcon } from "../transcript/step";
-import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 import { diffStat, isKnownTool, toolVerb, type DiffStat } from "./tool-summary";
 import { useToolOutput } from "../thread-context";
 import { formatCount, toolResultImages, toolResultText } from "../transcript/transcript-model";

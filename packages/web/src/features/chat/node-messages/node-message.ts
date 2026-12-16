@@ -11,9 +11,9 @@ import {
   ReplyArgsSchema,
   SEND_TOOL_NAME,
   SendArgsSchema,
-} from "@pi-canopy/shared/contract/canopy-tools/messaging";
-import type { AskUserArgs } from "@pi-canopy/shared/contract/canopy-tools/ask-user";
-import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+} from "@pi-canopy/shared/canopy-tools/messaging";
+import type { AskUserArgs } from "@pi-canopy/shared/canopy-tools/ask-user";
+import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 import { toolResultText } from "../transcript/transcript-model";
 
 /** Who answered an ask: a node (linked by short id) or the user. */

@@ -1,4 +1,4 @@
-import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeSummary } from "@pi-canopy/shared/tree/tree";
 import type { RootSummary } from "./root-summary";
 import { allCapabilities } from "./thread-fixtures";
 

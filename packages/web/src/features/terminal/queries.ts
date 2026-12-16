@@ -1,7 +1,7 @@
 import { contractRequest } from "@/lib/api/client";
-import type { CardAnswer, CardId } from "@pi-canopy/shared/contract/cards/cards";
-import type { TerminalTab } from "@pi-canopy/shared/contract/terminal/terminal-tab";
-import type { ModelRef } from "@pi-canopy/shared/contract/threads/thread-requests";
+import type { CardAnswer, CardId } from "@pi-canopy/shared/cards/cards";
+import type { TerminalTab } from "@pi-canopy/shared/terminal/terminal-tab";
+import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export const terminalTabsKey = (projectId: string) => ["terminalTabs", projectId] as const;

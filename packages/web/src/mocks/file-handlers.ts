@@ -1,4 +1,4 @@
-import type { FileView } from "@pi-canopy/shared/contract/side-panel/side-panel";
+import type { FileView } from "@pi-canopy/shared/side-panel/side-panel";
 import { mockContractRoute, mockError } from "./mock-route";
 import { POLYGLOT_FILES } from "./polyglot-mock";
 

@@ -3,7 +3,7 @@ import {
   isRunLive,
   type BackgroundMemberFile,
   type BackgroundRun,
-} from "@pi-canopy/shared/contract/background-runs/background-runs";
+} from "@pi-canopy/shared/background-runs/background-runs";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 export const backgroundRunsKey = (threadId: string) => ["background-runs", threadId] as const;

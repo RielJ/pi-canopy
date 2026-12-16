@@ -1,4 +1,4 @@
-import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import { act, render } from "@testing-library/react";
 import { Position } from "@xyflow/react";
 import { describe, expect, it } from "vitest";

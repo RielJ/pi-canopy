@@ -1,7 +1,7 @@
-import type { SendMessageRequest } from "@pi-canopy/shared/contract/threads/message-requests";
-import type { JsonObject } from "@pi-canopy/shared/contract/json";
-import type { ServerMessage } from "@pi-canopy/shared/contract/sync/sync";
-import type { AssistantPart } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { SendMessageRequest } from "@pi-canopy/shared/threads/message-requests";
+import type { JsonObject } from "@pi-canopy/shared/json";
+import type { ServerMessage } from "@pi-canopy/shared/sync/sync";
+import type { AssistantPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import { delay } from "msw";
 import {
   assistantRow,

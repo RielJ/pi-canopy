@@ -1,8 +1,8 @@
 import type {
   BackgroundMemberFile,
   BackgroundRun,
-} from "@pi-canopy/shared/contract/background-runs/background-runs";
-import type { TreePatchMessage } from "@pi-canopy/shared/contract/sync/sync";
+} from "@pi-canopy/shared/background-runs/background-runs";
+import type { TreePatchMessage } from "@pi-canopy/shared/sync/sync";
 import { mockContractRoute } from "./mock-route";
 
 /** A member's prompt and output, by `<runId>/<key>/<file>`. */

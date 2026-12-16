@@ -1,15 +1,15 @@
-import type { JsonObject } from "@pi-canopy/shared/contract/json";
+import type { JsonObject } from "@pi-canopy/shared/json";
 import type {
   AssistantPart,
   ToolCallView,
   ToolOutputTail,
-} from "@pi-canopy/shared/contract/transcript/transcript-parts";
+} from "@pi-canopy/shared/transcript/transcript-parts";
 import type {
   NoticeRow,
   ReplyEnd,
   SynthesisRow,
   TranscriptRow,
-} from "@pi-canopy/shared/contract/transcript/transcript-rows";
+} from "@pi-canopy/shared/transcript/transcript-rows";
 import {
   assistantRow,
   finishedCall,

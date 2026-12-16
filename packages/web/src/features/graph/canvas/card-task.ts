@@ -1,5 +1,5 @@
 import { useTasks } from "@/features/tasks/queries";
-import type { TaskRow } from "@pi-canopy/shared/contract/tasks/task";
+import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { createContext, use, useEffect, useState } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 import { useShallow } from "zustand/react/shallow";

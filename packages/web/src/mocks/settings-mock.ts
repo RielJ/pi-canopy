@@ -2,7 +2,7 @@ import type {
   ExtensionView,
   DuplicateSkill,
   SkillView,
-} from "@pi-canopy/shared/contract/installs/skills-extensions";
+} from "@pi-canopy/shared/installs/skills-extensions";
 import {
   GlobalSettingsViewSchema,
   ProjectSettingsViewSchema,
@@ -11,13 +11,13 @@ import {
   type ProjectSettingsView,
   isExtensionEnabled,
   skillMode,
-} from "@pi-canopy/shared/contract/settings/project-settings";
+} from "@pi-canopy/shared/settings/project-settings";
 import type {
   FsEntry,
   LiveThreadRef,
   Project,
   ProjectView,
-} from "@pi-canopy/shared/contract/projects/project";
+} from "@pi-canopy/shared/projects/project";
 import { type AnyHandler } from "msw";
 import { mockContractRoute, mockError } from "./mock-route";
 

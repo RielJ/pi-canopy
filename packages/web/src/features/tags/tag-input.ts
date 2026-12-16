@@ -3,7 +3,7 @@ import {
   MAX_TAGS_PER_THREAD,
   normalizeTag,
   TagSchema,
-} from "@pi-canopy/shared/contract/keys";
+} from "@pi-canopy/shared/keys";
 
 /** What adding typed text to a thread's tags would do (FR-11a). */
 export type TagAdd =

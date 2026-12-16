@@ -26,8 +26,8 @@ import {
   BuildExecutionSchema,
   ThreadModeSchema,
   type ThreadMode,
-} from "@pi-canopy/shared/contract/threads/thread-fields";
-import { NeedsYouModeSchema } from "@pi-canopy/shared/contract/threads/thread-requests";
+} from "@pi-canopy/shared/threads/thread-fields";
+import { NeedsYouModeSchema } from "@pi-canopy/shared/threads/thread-requests";
 import { ChevronRightIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";

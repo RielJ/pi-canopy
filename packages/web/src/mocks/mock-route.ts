@@ -1,6 +1,6 @@
-import { ApiErrorSchema, type ApiError } from "@pi-canopy/shared/contract/errors";
-import type { ContractRoute } from "@pi-canopy/shared/contract/route";
-import { contractRoutes, type ContractRouteName } from "@pi-canopy/shared/contract/routes";
+import { ApiErrorSchema, type ApiError } from "@pi-canopy/shared/errors";
+import type { ContractRoute } from "@pi-canopy/shared/route";
+import { contractRoutes, type ContractRouteName } from "@pi-canopy/shared/routes";
 import { API_BASE } from "@/lib/api/client";
 import { HttpHandler, HttpResponse } from "msw";
 import { z } from "zod";

@@ -1,7 +1,4 @@
-import type {
-  TreeEdge as WireEdge,
-  TreeNode as WireNode,
-} from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeEdge as WireEdge, TreeNode as WireNode } from "@pi-canopy/shared/tree/tree";
 
 export type TreeNode = Pick<WireNode, "id" | "rootId">;
 export type TreeEdge = Pick<WireEdge, "id" | "kind" | "source" | "target">;

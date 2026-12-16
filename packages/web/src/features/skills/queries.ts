@@ -1,5 +1,5 @@
 import { contractRequest } from "@/lib/api/client";
-import type { SkillView } from "@pi-canopy/shared/contract/installs/skills-extensions";
+import type { SkillView } from "@pi-canopy/shared/installs/skills-extensions";
 import { useQuery } from "@tanstack/react-query";
 
 export function projectSkillsQueryKey(projectId: string) {

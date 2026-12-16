@@ -1,4 +1,4 @@
-import type { FsEntry } from "@pi-canopy/shared/contract/projects/project";
+import type { FsEntry } from "@pi-canopy/shared/projects/project";
 import { describe, expect, it } from "vitest";
 import { filterEntries, pathStatus, suggestionSource, trimSlash } from "../fs-browser-path";
 

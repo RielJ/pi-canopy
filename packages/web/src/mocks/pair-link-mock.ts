@@ -1,4 +1,4 @@
-import { PAIRING_TOKEN_MINUTES } from "@pi-canopy/shared/contract/devices/pairing";
+import { PAIRING_TOKEN_MINUTES } from "@pi-canopy/shared/devices/pairing";
 import { type AnyHandler } from "msw";
 import { mockContractRoute, mockError } from "./mock-route";
 

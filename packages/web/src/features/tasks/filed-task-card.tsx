@@ -3,11 +3,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { useActiveProjectId } from "@/features/projects/active-project";
 import { apiErrorCode, errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
-import type { TaskKind, TaskRef } from "@pi-canopy/shared/contract/tasks/task";
+import type { TaskKind, TaskRef } from "@pi-canopy/shared/tasks/task";
 import {
   FileTaskResultSchema,
   type FileTaskResult,
-} from "@pi-canopy/shared/contract/canopy-tools/file-task";
+} from "@pi-canopy/shared/canopy-tools/file-task";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useUndoFileTask } from "./queries";

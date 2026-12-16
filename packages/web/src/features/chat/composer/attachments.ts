@@ -4,7 +4,7 @@ import {
   MAX_IMAGE_BYTES,
   MAX_IMAGES_PER_MESSAGE,
   type ImageAttachment,
-} from "@pi-canopy/shared/contract/threads/image-attachment";
+} from "@pi-canopy/shared/threads/image-attachment";
 
 /** An image picked for the next message: what is sent, plus a preview and a name for the UI. */
 export type Attachment = ImageAttachment & {

@@ -1,7 +1,7 @@
 import { assistantRow, textPart, toolCall } from "@/mocks/row-builder";
 import { userEntry } from "@/mocks/thread-fixtures";
-import type { AssistantPart } from "@pi-canopy/shared/contract/transcript/transcript-parts";
-import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
+import type { AssistantPart } from "@pi-canopy/shared/transcript/transcript-parts";
+import type { TranscriptRow } from "@pi-canopy/shared/transcript/transcript-rows";
 import { describe, expect, it } from "vitest";
 import { turnEndKeys } from "../activity";
 import { formatWorked, turnWork } from "../turn-work";

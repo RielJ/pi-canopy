@@ -1,10 +1,10 @@
-import type { CreateRootRequest } from "@pi-canopy/shared/contract/tree/tree-requests";
-import type { ListBranchesResponse } from "@pi-canopy/shared/contract/projects/project-requests";
-import type { SendMessageRequest } from "@pi-canopy/shared/contract/threads/message-requests";
-import type { ModelsView } from "@pi-canopy/shared/contract/settings/models";
-import type { PatchThreadRequest } from "@pi-canopy/shared/contract/threads/thread-requests";
-import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
-import type { NextRow } from "@pi-canopy/shared/contract/sync/next-rows";
+import type { CreateRootRequest } from "@pi-canopy/shared/tree/tree-requests";
+import type { ListBranchesResponse } from "@pi-canopy/shared/projects/project-requests";
+import type { SendMessageRequest } from "@pi-canopy/shared/threads/message-requests";
+import type { ModelsView } from "@pi-canopy/shared/settings/models";
+import type { PatchThreadRequest } from "@pi-canopy/shared/threads/thread-requests";
+import type { PlanView } from "@pi-canopy/shared/plans/plan-view";
+import type { NextRow } from "@pi-canopy/shared/sync/next-rows";
 import {
   ClientMessageSchema,
   type NextRowsMessage,
@@ -12,15 +12,15 @@ import {
   type ThreadPlansMessage,
   type TreePatchMessage,
   type TreesPatchMessage,
-} from "@pi-canopy/shared/contract/sync/sync";
+} from "@pi-canopy/shared/sync/sync";
 import {
   type RunSettingsView,
   defaultRunSettingsView,
-} from "@pi-canopy/shared/contract/settings/run-settings";
+} from "@pi-canopy/shared/settings/run-settings";
 import { ThinkingLevelSchema } from "@/features/run-settings/thinking-level";
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
-import type { Task } from "@pi-canopy/shared/contract/tasks/task";
+import type { Task } from "@pi-canopy/shared/tasks/task";
 import { tagHandlers, withTags, type TagAction } from "./tags-mock";
 import { createTreeCloseMock } from "./tree-close-mock";
 import {
@@ -48,7 +48,7 @@ import { mockContractRoute, mockError } from "./mock-route";
 import { plansHandlers } from "./plans-mock";
 import { approvalHandlers, withApprovals, type ApprovalCall } from "./approval-mock";
 import { askHandlers, withAsks, type AskAnswerCall } from "./ask-mock";
-import type { OpenAskView } from "@pi-canopy/shared/contract/canopy-tools/messaging";
+import type { OpenAskView } from "@pi-canopy/shared/canopy-tools/messaging";
 import { outsideReadHandlers, type OutsideReadCall } from "./outside-read-mock";
 import { settingsHandlers } from "./settings-mock";
 import {

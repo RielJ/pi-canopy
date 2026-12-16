@@ -8,7 +8,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { errorMessage } from "@/lib/api/errors";
-import type { FsEntry } from "@pi-canopy/shared/contract/projects/project";
+import type { FsEntry } from "@pi-canopy/shared/projects/project";
 import { CornerLeftUpIcon, FolderGit2Icon, FolderIcon } from "lucide-react";
 import { useBrowseFs } from "./fs-browser-queries";
 import {

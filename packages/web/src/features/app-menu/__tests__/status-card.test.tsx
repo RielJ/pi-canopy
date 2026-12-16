@@ -1,4 +1,4 @@
-import type { StatusView } from "@pi-canopy/shared/contract/projects/project-requests";
+import type { StatusView } from "@pi-canopy/shared/projects/project-requests";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { StatusCard, type StatusCardProps } from "../status-card";

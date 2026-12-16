@@ -2,8 +2,8 @@ import type {
   AssistantRow,
   TranscriptRow,
   UserRow,
-} from "@pi-canopy/shared/contract/transcript/transcript-rows";
-import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+} from "@pi-canopy/shared/transcript/transcript-rows";
+import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 import { describe, expect, it } from "vitest";
 import {
   assistantText,

@@ -1,7 +1,7 @@
-import type { StartProjectImproveRequest } from "@pi-canopy/shared/contract/grow/grow";
+import type { StartProjectImproveRequest } from "@pi-canopy/shared/grow/grow";
 import type { ChatListItem } from "./chat-list-item";
 import type { RootSummary } from "./root-summary";
-import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import { ThinkingLevelSchema } from "@/features/run-settings/thinking-level";
 import { type AnyHandler } from "msw";
 import { mockContractRoute, mockError } from "./mock-route";

@@ -1,4 +1,4 @@
-import type { TasksPatchMessage } from "@pi-canopy/shared/contract/sync/sync";
+import type { TasksPatchMessage } from "@pi-canopy/shared/sync/sync";
 import {
   MAX_TASK_BLOCKERS,
   MAX_TASK_TITLE_LENGTH,
@@ -8,12 +8,8 @@ import {
   type TaskClosed,
   type TaskPriority,
   type TaskRow,
-} from "@pi-canopy/shared/contract/tasks/task";
-import {
-  findBlockerCycle,
-  slugifyTaskTitle,
-  toTaskRows,
-} from "@pi-canopy/shared/contract/tasks/task-graph";
+} from "@pi-canopy/shared/tasks/task";
+import { findBlockerCycle, slugifyTaskTitle, toTaskRows } from "@pi-canopy/shared/tasks/task-graph";
 import { mockContractRoute, mockError, type MockErrorResponse } from "./mock-route";
 
 /**

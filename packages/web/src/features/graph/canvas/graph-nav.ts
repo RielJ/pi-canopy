@@ -1,4 +1,4 @@
-import type { TreeEdge } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeEdge } from "@pi-canopy/shared/tree/tree";
 import { getViewportForBounds } from "@xyflow/react";
 import { CARD_HEIGHT, CARD_WIDTH, type Point } from "../layout/layout";
 

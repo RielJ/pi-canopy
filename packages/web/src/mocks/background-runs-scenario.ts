@@ -2,7 +2,7 @@ import {
   memberThreadId,
   type BackgroundMember,
   type BackgroundRun,
-} from "@pi-canopy/shared/contract/background-runs/background-runs";
+} from "@pi-canopy/shared/background-runs/background-runs";
 import { memberFileKey, type BackgroundRunsMockOptions } from "./background-runs-mock";
 import { assistantRow, finishedCall, textPart, toolCall, userRow } from "./row-builder";
 import { threadView, type ThreadView } from "./thread-fixtures";

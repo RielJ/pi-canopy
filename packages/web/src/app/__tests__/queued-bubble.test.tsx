@@ -5,7 +5,7 @@
  */
 import { type ThreadView, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@/mocks/chat-list-item";
-import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";

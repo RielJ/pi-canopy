@@ -1,10 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { errorMessage } from "@/lib/api/errors";
-import type {
-  ProjectSettingsView,
-  RunCommand,
-} from "@pi-canopy/shared/contract/settings/project-settings";
+import type { ProjectSettingsView, RunCommand } from "@pi-canopy/shared/settings/project-settings";
 import { XIcon } from "lucide-react";
 import { usePutProjectSettings } from "./queries";
 import { SettingsSection } from "./settings-section";

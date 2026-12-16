@@ -6,12 +6,9 @@ import {
   toolCall,
   userRow,
 } from "@/mocks/row-builder";
-import type { JsonObject } from "@pi-canopy/shared/contract/json";
-import type {
-  AssistantPart,
-  ToolCallView,
-} from "@pi-canopy/shared/contract/transcript/transcript-parts";
-import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/contract/canopy-tools/threads-tools";
+import type { JsonObject } from "@pi-canopy/shared/json";
+import type { AssistantPart, ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/canopy-tools/threads-tools";
 import { describe, expect, it } from "vitest";
 import {
   activityCounts,

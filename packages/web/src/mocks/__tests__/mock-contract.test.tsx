@@ -1,5 +1,5 @@
-import { contractRoutes } from "@pi-canopy/shared/contract/routes";
-import type { ContractRoute } from "@pi-canopy/shared/contract/route";
+import { contractRoutes } from "@pi-canopy/shared/routes";
+import type { ContractRoute } from "@pi-canopy/shared/route";
 import { HttpHandler } from "msw";
 import { describe, expect, it } from "vitest";
 import { fileHandlers } from "../file-handlers";

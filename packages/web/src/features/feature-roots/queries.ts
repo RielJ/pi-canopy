@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import type { GraphSync } from "@/features/sync/graph-store";
 import { toast } from "sonner";
 import { rootsQueryKey } from "@/features/threads/queries";

@@ -5,8 +5,8 @@ import { useTasks } from "@/features/tasks/queries";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import type { GraphSync } from "@/features/sync/graph-store";
-import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
-import type { ThreadOverview } from "@pi-canopy/shared/contract/side-panel/side-panel";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
+import type { ThreadOverview } from "@pi-canopy/shared/side-panel/side-panel";
 import { Link } from "@tanstack/react-router";
 import {
   FileCodeIcon,

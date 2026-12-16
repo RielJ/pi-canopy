@@ -1,4 +1,4 @@
-import type { FeatureView } from "@pi-canopy/shared/contract/grow/grow";
+import type { FeatureView } from "@pi-canopy/shared/grow/grow";
 import type { RootSummary } from "@/mocks/root-summary";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

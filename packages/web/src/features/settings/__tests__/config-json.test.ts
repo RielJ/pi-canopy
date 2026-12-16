@@ -1,7 +1,7 @@
 import {
   GlobalSettingsViewSchema,
   ProjectSettingsViewSchema,
-} from "@pi-canopy/shared/contract/settings/project-settings";
+} from "@pi-canopy/shared/settings/project-settings";
 import { describe, expect, it } from "vitest";
 import { formatConfig, formatIssuePath, parseConfig } from "../config-json";
 

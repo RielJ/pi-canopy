@@ -1,5 +1,5 @@
-import { ThreadHeaderSchema } from "@pi-canopy/shared/contract/threads/thread-header";
-import { TreeSummarySchema } from "@pi-canopy/shared/contract/tree/tree";
+import { ThreadHeaderSchema } from "@pi-canopy/shared/threads/thread-header";
+import { TreeSummarySchema } from "@pi-canopy/shared/tree/tree";
 import { describe, expect, it } from "vitest";
 import { threadHeader } from "../thread-fixtures";
 import { treeSummaryOf } from "../tree-summary";

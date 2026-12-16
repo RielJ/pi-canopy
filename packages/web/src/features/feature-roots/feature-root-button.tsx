@@ -1,5 +1,5 @@
-import type { FeatureView } from "@pi-canopy/shared/contract/grow/grow";
-import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import type { FeatureView } from "@pi-canopy/shared/grow/grow";
+import type { TreeSummary } from "@pi-canopy/shared/tree/tree";
 import { CircleCheckIcon, GitMergeIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ResponsivePanel, usePanelState } from "@/components/ui/responsive-panel";

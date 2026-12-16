@@ -1,11 +1,11 @@
 import { useThreadSync } from "@/features/sync/sync-provider";
-import type { DriverState, PendingCompletionView } from "@pi-canopy/shared/contract/grow/grow";
-import type { ThreadHeader } from "@pi-canopy/shared/contract/threads/thread-header";
-import type { ComposerState } from "@pi-canopy/shared/contract/transcript/composer";
+import type { DriverState, PendingCompletionView } from "@pi-canopy/shared/grow/grow";
+import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
+import type { ComposerState } from "@pi-canopy/shared/transcript/composer";
 import {
   defaultRunSettingsView,
   type RunSettingsView,
-} from "@pi-canopy/shared/contract/settings/run-settings";
+} from "@pi-canopy/shared/settings/run-settings";
 import { ThinkingLevelSchema } from "@/features/run-settings/thinking-level";
 import { useMemo } from "react";
 import { useStore } from "zustand";

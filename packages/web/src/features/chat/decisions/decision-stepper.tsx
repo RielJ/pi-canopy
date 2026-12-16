@@ -5,8 +5,8 @@
  * reopens the stepper. Nothing is pinned under the transcript: each item leaves a one-line marker
  * there that opens the stepper on it, and a receipt once the user resolved it.
  */
-import type { CardAnswer } from "@pi-canopy/shared/contract/cards/cards";
-import type { NodeAsk } from "@pi-canopy/shared/contract/tree/tree";
+import type { CardAnswer } from "@pi-canopy/shared/cards/cards";
+import type { NodeAsk } from "@pi-canopy/shared/tree/tree";
 import { type ReactNode, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import type { ThreadSync } from "@/features/sync/thread-store";

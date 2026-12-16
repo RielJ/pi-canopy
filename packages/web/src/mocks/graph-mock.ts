@@ -1,8 +1,8 @@
 import type { ChatListItem } from "./chat-list-item";
-import type { TreePatchMessage } from "@pi-canopy/shared/contract/sync/sync";
-import type { TreeEdge, TreeNode } from "@pi-canopy/shared/contract/tree/tree";
-import { shortIds } from "@pi-canopy/shared/contract/threads/short-id";
-import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
+import type { TreePatchMessage } from "@pi-canopy/shared/sync/sync";
+import type { TreeEdge, TreeNode } from "@pi-canopy/shared/tree/tree";
+import { shortIds } from "@pi-canopy/shared/threads/short-id";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
 import { isArchivedInTree } from "./archive-tree";
 import { sampleData } from "./fixtures";
 

@@ -1,4 +1,4 @@
-import type { TreeEdge, TreeNode } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeEdge, TreeNode } from "@pi-canopy/shared/tree/tree";
 import { matchesFilter, type ThreadFilter } from "../filter/filter";
 
 /** One row of the list view (W8, §8): a thread, its depth in the tree, and what it waits on. */

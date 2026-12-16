@@ -1,6 +1,6 @@
-import type { ApprovalCard, DecisionCard } from "@pi-canopy/shared/contract/cards/cards";
-import type { ThreadCardsMessage, TreePatchMessage } from "@pi-canopy/shared/contract/sync/sync";
-import type { DecideApprovalRequest } from "@pi-canopy/shared/contract/threads/message-requests";
+import type { ApprovalCard, DecisionCard } from "@pi-canopy/shared/cards/cards";
+import type { ThreadCardsMessage, TreePatchMessage } from "@pi-canopy/shared/sync/sync";
+import type { DecideApprovalRequest } from "@pi-canopy/shared/threads/message-requests";
 import { mockContractRoute, mockError } from "./mock-route";
 import type { ThreadView } from "./thread-fixtures";
 

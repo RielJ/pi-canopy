@@ -10,7 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { busyLiveThreads, errorMessage } from "@/lib/api/errors";
-import type { LiveThreadRef, ProjectView } from "@pi-canopy/shared/contract/projects/project";
+import type { LiveThreadRef, ProjectView } from "@pi-canopy/shared/projects/project";
 import { useState } from "react";
 import { useProjects, useRemoveProject, useStopAllProject } from "./queries";
 import { SettingsSection } from "./settings-section";

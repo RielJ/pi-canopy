@@ -1,10 +1,7 @@
-import { type PullSummaryRequest } from "@pi-canopy/shared/contract/threads/thread-requests";
+import { type PullSummaryRequest } from "@pi-canopy/shared/threads/thread-requests";
 import type { ChatListItem } from "./chat-list-item";
-import type { TreePatchMessage } from "@pi-canopy/shared/contract/sync/sync";
-import {
-  formatDependsOnError,
-  validateDependsOn,
-} from "@pi-canopy/shared/contract/plans/dependencies";
+import type { TreePatchMessage } from "@pi-canopy/shared/sync/sync";
+import { formatDependsOnError, validateDependsOn } from "@pi-canopy/shared/plans/dependencies";
 import { graphEdge, graphPatch } from "./graph-mock";
 import { mockContractRoute, mockError } from "./mock-route";
 import { pulledRow } from "./row-builder";

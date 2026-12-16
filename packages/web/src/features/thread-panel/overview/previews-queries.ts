@@ -1,8 +1,5 @@
 import { contractRequest } from "@/lib/api/client";
-import type {
-  PreviewState,
-  ThreadPreviewsResponse,
-} from "@pi-canopy/shared/contract/previews/preview";
+import type { PreviewState, ThreadPreviewsResponse } from "@pi-canopy/shared/previews/preview";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 /** A preview still on its way up: the list polls fast until it is ready or failed. */

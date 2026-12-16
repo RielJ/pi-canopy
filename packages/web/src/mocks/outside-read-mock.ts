@@ -1,6 +1,6 @@
-import type { DecideOutsideReadRequest } from "@pi-canopy/shared/contract/threads/message-requests";
-import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/contract/threads/outside-read";
-import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { DecideOutsideReadRequest } from "@pi-canopy/shared/threads/message-requests";
+import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/threads/outside-read";
+import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 import { mockContractRoute, mockError } from "./mock-route";
 import { assistantRow, finishedCall, textPart, toolCall, userRow } from "./row-builder";
 import { threadView, type ThreadView } from "./thread-fixtures";

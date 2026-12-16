@@ -1,5 +1,5 @@
-import type { TaskKind, TaskRow, TaskState } from "@pi-canopy/shared/contract/tasks/task";
-import { matchesTaskQuery } from "@pi-canopy/shared/contract/tasks/task-graph";
+import type { TaskKind, TaskRow, TaskState } from "@pi-canopy/shared/tasks/task";
+import { matchesTaskQuery } from "@pi-canopy/shared/tasks/task-graph";
 
 /**
  * The Tracker's list filters (tracker spec FR-R2–R4). `GET /projects/:id/tasks` returns every row,

@@ -1,15 +1,12 @@
-import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
+import type { PlanView } from "@pi-canopy/shared/plans/plan-view";
 import type { ChatListItem } from "./chat-list-item";
 import type { RootSummary } from "./root-summary";
-import type { JsonObject } from "@pi-canopy/shared/contract/json";
-import type { ProjectView } from "@pi-canopy/shared/contract/projects/project";
-import type { Task } from "@pi-canopy/shared/contract/tasks/task";
-import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/contract/canopy-tools/threads-tools";
-import type {
-  ThreadLifecycle,
-  ThreadStatus,
-} from "@pi-canopy/shared/contract/threads/thread-fields";
-import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
+import type { JsonObject } from "@pi-canopy/shared/json";
+import type { ProjectView } from "@pi-canopy/shared/projects/project";
+import type { Task } from "@pi-canopy/shared/tasks/task";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/canopy-tools/threads-tools";
+import type { ThreadLifecycle, ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import type { MockForkGroup } from "./fork-mock";
 import type { MockApi, MockApiOptions, MockScenario, MockScenarioPush } from "./handlers";
 import {

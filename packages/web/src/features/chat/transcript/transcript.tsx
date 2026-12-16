@@ -2,7 +2,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { ThreadSync } from "@/features/sync/thread-store";
 import { MessageActionsMenu } from "@/features/thread-actions/thread-actions-menu";
-import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
+import type { ForkGroupView } from "@pi-canopy/shared/cards/fork-group";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { groupActivity, type ListItem, type RowRail } from "./activity";

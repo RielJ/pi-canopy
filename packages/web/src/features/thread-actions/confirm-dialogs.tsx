@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
+import type { ForkGroupView } from "@pi-canopy/shared/cards/fork-group";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { BranchRef } from "./actions-context";

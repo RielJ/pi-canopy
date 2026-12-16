@@ -1,5 +1,5 @@
 import type { ChatListItem } from "./chat-list-item";
-import type { ThreadOverview } from "@pi-canopy/shared/contract/side-panel/side-panel";
+import type { ThreadOverview } from "@pi-canopy/shared/side-panel/side-panel";
 import { mockContractRoute, mockError } from "./mock-route";
 
 /**

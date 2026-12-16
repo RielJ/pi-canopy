@@ -1,12 +1,9 @@
-import type { ProjectView } from "@pi-canopy/shared/contract/projects/project";
+import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import {
   ProjectSettingsViewSchema,
   effectiveDefaultModel,
-} from "@pi-canopy/shared/contract/settings/project-settings";
-import {
-  StatusViewSchema,
-  type StatusView,
-} from "@pi-canopy/shared/contract/projects/project-requests";
+} from "@pi-canopy/shared/settings/project-settings";
+import { StatusViewSchema, type StatusView } from "@pi-canopy/shared/projects/project-requests";
 import { type AnyHandler } from "msw";
 import { mockContractRoute, mockError } from "./mock-route";
 import { createSettingsMockState, type SettingsMockState } from "./settings-mock";

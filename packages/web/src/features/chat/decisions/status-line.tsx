@@ -9,10 +9,7 @@ import { MemberDots } from "@/features/background-runs/run-card";
 import { runProgress, runToolName } from "@/features/background-runs/run-model";
 import { drawsAtBottom } from "@/features/plans/plans-context";
 import type { ThreadSync } from "@/features/sync/thread-store";
-import {
-  isRunLive,
-  type BackgroundRun,
-} from "@pi-canopy/shared/contract/background-runs/background-runs";
+import { isRunLive, type BackgroundRun } from "@pi-canopy/shared/background-runs/background-runs";
 import { ClockIcon, GitForkIcon, type LucideIcon } from "lucide-react";
 import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { useStore } from "zustand";

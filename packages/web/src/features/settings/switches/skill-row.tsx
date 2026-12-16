@@ -1,11 +1,8 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import {
-  SkillModeSchema,
-  type SkillMode,
-} from "@pi-canopy/shared/contract/settings/project-settings";
-import type { SkillView } from "@pi-canopy/shared/contract/installs/skills-extensions";
+import { SkillModeSchema, type SkillMode } from "@pi-canopy/shared/settings/project-settings";
+import type { SkillView } from "@pi-canopy/shared/installs/skills-extensions";
 import { useId, type ReactNode } from "react";
 import type { SkillState } from "./switches";
 

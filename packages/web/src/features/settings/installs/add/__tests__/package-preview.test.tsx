@@ -1,4 +1,4 @@
-import type { SkillPreview } from "@pi-canopy/shared/contract/installs/install";
+import type { SkillPreview } from "@pi-canopy/shared/installs/install";
 import { projectExtensionsKey } from "@/features/settings/queries";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

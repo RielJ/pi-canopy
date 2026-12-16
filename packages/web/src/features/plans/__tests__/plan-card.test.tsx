@@ -1,7 +1,7 @@
 import { launchPlan, pendingPlan, planBranch } from "@/mocks/plans-mock";
-import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
+import type { PlanView } from "@pi-canopy/shared/plans/plan-view";
 import { renderInProject, testThreadHref } from "@/test/project-router";
-import { withAttachedFiles } from "@pi-canopy/shared/contract/plans/brief-attachments";
+import { withAttachedFiles } from "@pi-canopy/shared/plans/brief-attachments";
 import { fireEvent, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";

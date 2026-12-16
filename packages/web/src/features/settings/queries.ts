@@ -3,12 +3,12 @@ import type {
   GlobalSettingsResponse,
   ProjectChecksResponse,
   ProjectSettingsResponse,
-} from "@pi-canopy/shared/contract/settings/settings-routes";
+} from "@pi-canopy/shared/settings/settings-routes";
 import type {
   GlobalSettingsView,
   ProjectChecksView,
   ProjectSettingsView,
-} from "@pi-canopy/shared/contract/settings/project-settings";
+} from "@pi-canopy/shared/settings/project-settings";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { projectSkillsQueryKey } from "@/features/skills/queries";
 import { withChange, type SwitchChange } from "./switches/switches";

@@ -1,11 +1,11 @@
 import { renderApp } from "@/app/render-app";
 import { finishedCall, textPart, toolCall } from "@/mocks/row-builder";
 import { assistantEntry, threadView, type ThreadView, userEntry } from "@/mocks/thread-fixtures";
-import type { BackgroundRun } from "@pi-canopy/shared/contract/background-runs/background-runs";
+import type { BackgroundRun } from "@pi-canopy/shared/background-runs/background-runs";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { memberFileKey, type MockMemberFiles } from "@/mocks/background-runs-mock";
-import { memberThreadId } from "@pi-canopy/shared/contract/background-runs/background-runs";
+import { memberThreadId } from "@pi-canopy/shared/background-runs/background-runs";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
 

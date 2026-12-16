@@ -1,4 +1,4 @@
-import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import type { LinkProps } from "@tanstack/react-router";
 
 /** A list the chat was opened from (Chats, or Improve for an Improve chat). */

@@ -5,7 +5,7 @@ import { errorMessage } from "@/lib/api/errors";
 import type {
   OutsideReadDecision,
   OutsideReadRequestDetails,
-} from "@pi-canopy/shared/contract/threads/outside-read";
+} from "@pi-canopy/shared/threads/outside-read";
 import { useMutation } from "@tanstack/react-query";
 import { FolderCheckIcon, FolderLockIcon, FolderXIcon } from "lucide-react";
 import { createContext, use, useId } from "react";

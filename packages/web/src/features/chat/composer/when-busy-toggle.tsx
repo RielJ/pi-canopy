@@ -1,5 +1,5 @@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { WhenBusySchema, type WhenBusy } from "@pi-canopy/shared/contract/threads/message-requests";
+import { WhenBusySchema, type WhenBusy } from "@pi-canopy/shared/threads/message-requests";
 import { CornerDownRightIcon, ListEndIcon, ZapIcon, type LucideIcon } from "lucide-react";
 
 const OPTIONS: readonly {

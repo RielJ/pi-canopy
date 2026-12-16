@@ -1,4 +1,4 @@
-import type { ProjectView } from "@pi-canopy/shared/contract/projects/project";
+import type { ProjectView } from "@pi-canopy/shared/projects/project";
 
 type RepoFields = Pick<ProjectView, "branch" | "shortSha" | "pathMissing">;
 

@@ -1,5 +1,5 @@
 import type { ChatListItem } from "../chat-list-item";
-import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import { describe, expect, it } from "vitest";
 import { forksMessage, type ForkMockState } from "../fork-mock";
 

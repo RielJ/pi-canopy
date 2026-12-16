@@ -1,6 +1,6 @@
-import type { AnswerAskRequest } from "@pi-canopy/shared/contract/threads/message-requests";
-import type { OpenAskView } from "@pi-canopy/shared/contract/canopy-tools/messaging";
-import type { TreePatchMessage } from "@pi-canopy/shared/contract/sync/sync";
+import type { AnswerAskRequest } from "@pi-canopy/shared/threads/message-requests";
+import type { OpenAskView } from "@pi-canopy/shared/canopy-tools/messaging";
+import type { TreePatchMessage } from "@pi-canopy/shared/sync/sync";
 import { mockContractRoute, mockError } from "./mock-route";
 
 export type AskAnswerCall = AnswerAskRequest & { threadId: string };

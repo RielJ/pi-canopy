@@ -7,7 +7,7 @@ import {
   WrenchIcon,
   type LucideIcon,
 } from "lucide-react";
-import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 
 /** How a tool call reads as a line: past-tense verb and icon. Unknown tools fall back to their name. */
 export type ToolVerb = { readonly verb: string; readonly icon: LucideIcon };

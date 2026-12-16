@@ -1,4 +1,4 @@
-import type { ServerMessage } from "@pi-canopy/shared/contract/sync/sync";
+import type { ServerMessage } from "@pi-canopy/shared/sync/sync";
 import { assistantRow } from "./row-builder";
 import type { ThreadView } from "./thread-fixtures";
 

@@ -4,7 +4,7 @@ import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
-import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import { useMutation, useQueryClient, type Query } from "@tanstack/react-query";
 import { Markdown } from "@/features/chat/content/markdown";
 import { FlagIcon } from "lucide-react";

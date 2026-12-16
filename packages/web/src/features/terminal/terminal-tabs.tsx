@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { TerminalTab } from "@pi-canopy/shared/contract/terminal/terminal-tab";
+import type { TerminalTab } from "@pi-canopy/shared/terminal/terminal-tab";
 import { Link } from "@tanstack/react-router";
 import { PlusIcon, XIcon } from "lucide-react";
 

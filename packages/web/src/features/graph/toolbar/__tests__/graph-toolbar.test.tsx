@@ -1,5 +1,5 @@
 import { createMockApi } from "@/mocks/handlers";
-import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeSummary } from "@pi-canopy/shared/tree/tree";
 import { treeSummaryOf } from "@/mocks/tree-summary";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";

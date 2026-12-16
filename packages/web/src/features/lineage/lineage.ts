@@ -1,4 +1,4 @@
-import type { TreeEdge, TreeNode } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeEdge, TreeNode } from "@pi-canopy/shared/tree/tree";
 
 /** The fork group siblings of a thread (W10.2), with how many of them are Done. */
 export type Siblings = {

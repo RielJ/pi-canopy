@@ -1,5 +1,5 @@
-import type { FeatureView } from "@pi-canopy/shared/contract/grow/grow";
-import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
+import type { FeatureView } from "@pi-canopy/shared/grow/grow";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
 import { useThreadFacts } from "@/features/chat/header/thread-facts";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import { useRoots } from "@/features/threads/queries";

@@ -2,10 +2,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import type { ForkBranchView, ForkGroupState } from "@pi-canopy/shared/contract/cards/fork-group";
-import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
-import { assertNever } from "@pi-canopy/shared/contract/threads/thread-status";
-import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
+import type { ForkBranchView, ForkGroupState } from "@pi-canopy/shared/cards/fork-group";
+import type { ForkGroupView } from "@pi-canopy/shared/cards/fork-group";
+import { assertNever } from "@pi-canopy/shared/threads/thread-status";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
 import { CanopyIcon } from "@/lib/icons/canopy-icons";
 import { Link } from "@tanstack/react-router";
 import {

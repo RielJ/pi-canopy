@@ -1,4 +1,4 @@
-import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import { RotateCwIcon } from "lucide-react";
 
 /** W13.6: a Build thread is Done once its branch merged into the base. */

@@ -8,7 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { TerminalTab } from "@pi-canopy/shared/contract/terminal/terminal-tab";
+import type { TerminalTab } from "@pi-canopy/shared/terminal/terminal-tab";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronDownIcon, HistoryIcon, PlusIcon, XIcon } from "lucide-react";
 import { TerminalTabStrip } from "./terminal-tabs";

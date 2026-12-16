@@ -2,7 +2,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { RotateCwIcon } from "lucide-react";
 import { AssistantParts, answerStart } from "./message-rows";
 import { Step } from "./step";
-import type { LiveRow as LiveRowView } from "@pi-canopy/shared/contract/transcript/transcript-rows";
+import type { LiveRow as LiveRowView } from "@pi-canopy/shared/transcript/transcript-rows";
 import { useStreamedParts } from "../thread-context";
 
 /**

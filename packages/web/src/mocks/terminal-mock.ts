@@ -1,17 +1,17 @@
-import type { CardAnswer } from "@pi-canopy/shared/contract/cards/cards";
-import type { ModelOption } from "@pi-canopy/shared/contract/settings/models";
-import type { ThreadCardsMessage } from "@pi-canopy/shared/contract/sync/sync";
+import type { CardAnswer } from "@pi-canopy/shared/cards/cards";
+import type { ModelOption } from "@pi-canopy/shared/settings/models";
+import type { ThreadCardsMessage } from "@pi-canopy/shared/sync/sync";
 import type {
   TerminalCommand,
   TerminalSendRequest,
-} from "@pi-canopy/shared/contract/terminal/terminal-requests";
+} from "@pi-canopy/shared/terminal/terminal-requests";
 import {
   terminalThreadId,
   type TerminalHistoryEntry,
   type TerminalTab,
-} from "@pi-canopy/shared/contract/terminal/terminal-tab";
-import { TERMINAL_BUILTIN_COMMANDS } from "@pi-canopy/shared/contract/terminal/terminal-requests";
-import type { ModelRef } from "@pi-canopy/shared/contract/threads/thread-requests";
+} from "@pi-canopy/shared/terminal/terminal-tab";
+import { TERMINAL_BUILTIN_COMMANDS } from "@pi-canopy/shared/terminal/terminal-requests";
+import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import { mockContractRoute, mockError } from "./mock-route";
 import { threadView, type ThreadView } from "./thread-fixtures";
 

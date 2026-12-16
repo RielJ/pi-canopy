@@ -1,6 +1,6 @@
 import { inProject, renderApp } from "@/app/render-app";
 import { sampleData } from "@/mocks/fixtures";
-import type { OpenAskView } from "@pi-canopy/shared/contract/canopy-tools/messaging";
+import type { OpenAskView } from "@pi-canopy/shared/canopy-tools/messaging";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";

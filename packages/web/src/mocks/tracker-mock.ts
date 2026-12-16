@@ -1,8 +1,8 @@
 import type { ChatListItem } from "./chat-list-item";
-import { NEXT_GROUPS, type NextRow } from "@pi-canopy/shared/contract/sync/next-rows";
-import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
-import type { NextRowsMessage } from "@pi-canopy/shared/contract/sync/sync";
-import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
+import { NEXT_GROUPS, type NextRow } from "@pi-canopy/shared/sync/next-rows";
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
+import type { NextRowsMessage } from "@pi-canopy/shared/sync/sync";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
 import { isArchivedInTree, withArchivedAncestor } from "./archive-tree";
 import { chatRowOf } from "./thread-fixtures";
 

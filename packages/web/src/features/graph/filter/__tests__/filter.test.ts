@@ -1,6 +1,6 @@
-import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
-import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/contract/threads/thread-status";
-import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
+import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/threads/thread-status";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
 import { describe, expect, it } from "vitest";
 import { graphNode } from "@/mocks/graph-mock";
 import {

@@ -1,6 +1,6 @@
-import { ComposerStateSchema } from "@pi-canopy/shared/contract/transcript/composer";
-import { ToolOutputTailSchema } from "@pi-canopy/shared/contract/transcript/transcript-parts";
-import { TranscriptRowSchema } from "@pi-canopy/shared/contract/transcript/transcript-rows";
+import { ComposerStateSchema } from "@pi-canopy/shared/transcript/composer";
+import { ToolOutputTailSchema } from "@pi-canopy/shared/transcript/transcript-parts";
+import { TranscriptRowSchema } from "@pi-canopy/shared/transcript/transcript-rows";
 import { describe, expect, it } from "vitest";
 import { sampleTranscripts } from "../sample-transcripts";
 

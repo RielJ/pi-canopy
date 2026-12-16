@@ -1,9 +1,9 @@
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import { type ThreadFacts, useThreadFacts } from "@/features/chat/header/thread-facts";
-import type { DriverProgress, FeatureStatus } from "@pi-canopy/shared/contract/grow/grow";
-import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
-import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
+import type { DriverProgress, FeatureStatus } from "@pi-canopy/shared/grow/grow";
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
 import { Link } from "@tanstack/react-router";
 import { MessageSquareIcon, NetworkIcon, PauseIcon } from "lucide-react";
 import { DriverTrees, driverProgressText, FEATURE_STATUS_LABEL } from "./driver-trees";

@@ -7,7 +7,7 @@ import { useNow } from "@/features/chat-list/use-now";
 import { CopyButton, copyText } from "@/features/files/copy-button";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
-import type { PairLinkView } from "@pi-canopy/shared/contract/devices/pairing";
+import type { PairLinkView } from "@pi-canopy/shared/devices/pairing";
 import { RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useId } from "react";

@@ -1,10 +1,10 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import type { AssistantPart } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { AssistantPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import type {
   AssistantRow as AssistantRowView,
   PulledRow as PulledRowView,
   UserRow as UserRowView,
-} from "@pi-canopy/shared/contract/transcript/transcript-rows";
+} from "@pi-canopy/shared/transcript/transcript-rows";
 import {
   ArchiveIcon,
   ArrowDownToLineIcon,
@@ -34,10 +34,10 @@ import { formatDuration, thinkingParts } from "./thinking";
 import { ToolBlock, type StreamedCall } from "../content/tool-block";
 import { PlanAtToolCall } from "@/features/plans/plans-context";
 import { RunAtToolCall } from "@/features/background-runs/runs-context";
-import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/contract/canopy-tools/threads-tools";
-import { FILE_TASK_TOOL_NAME } from "@pi-canopy/shared/contract/canopy-tools/file-task";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/canopy-tools/threads-tools";
+import { FILE_TASK_TOOL_NAME } from "@pi-canopy/shared/canopy-tools/file-task";
 import { FiledTaskCard, filedTaskResult } from "@/features/tasks/filed-task-card";
-import { isAskUserToolName } from "@pi-canopy/shared/contract/canopy-tools/ask-user";
+import { isAskUserToolName } from "@pi-canopy/shared/canopy-tools/ask-user";
 import { AskUserQuestion } from "../ask-user/ask-user";
 import { nodeMessageOf, userAskOf } from "../node-messages/node-message";
 import { NodeMessageRow } from "../node-messages/node-message-row";

@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/badge";
-import type { InstallRef, InstallTarget } from "@pi-canopy/shared/contract/installs/install";
+import type { InstallRef, InstallTarget } from "@pi-canopy/shared/installs/install";
 import type { ReactNode } from "react";
 import { UninstallButton } from "./uninstall-dialog";
 

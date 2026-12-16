@@ -1,4 +1,4 @@
-import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import { describe, expect, it } from "vitest";
 import {
   branchProgress,

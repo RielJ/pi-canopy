@@ -1,8 +1,8 @@
-import type { ModelRef } from "@pi-canopy/shared/contract/threads/thread-requests";
+import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import {
   ProjectSettingsViewSchema,
   type ProjectSettingsView,
-} from "@pi-canopy/shared/contract/settings/project-settings";
+} from "@pi-canopy/shared/settings/project-settings";
 
 /** The select value for "use the global default". Radix Select can't hold an empty string. */
 export const INHERIT = "inherit";

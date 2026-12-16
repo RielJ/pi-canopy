@@ -10,7 +10,7 @@ import { useTaskWrites } from "@/features/tasks/queries";
 import { NewThreadComposer } from "@/features/threads/new-thread/new-thread-composer";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
-import type { TaskPriority } from "@pi-canopy/shared/contract/tasks/task";
+import type { TaskPriority } from "@pi-canopy/shared/tasks/task";
 import { PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { PriorityPicker } from "../card/priority-picker";

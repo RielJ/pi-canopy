@@ -17,7 +17,7 @@ import {
   type CardId,
   type DecisionCard,
   isAnswerableCard,
-} from "@pi-canopy/shared/contract/cards/cards";
+} from "@pi-canopy/shared/cards/cards";
 import { PauseIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useAnswerCard } from "./queries";

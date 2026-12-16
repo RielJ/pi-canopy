@@ -1,5 +1,5 @@
 import type { ChatListItem } from "./chat-list-item";
-import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/contract/previews/preview";
+import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/previews/preview";
 import { mockContractRoute, mockError, type MockErrorResponse } from "./mock-route";
 
 /** How long a mock preview stays `starting` before it answers. */

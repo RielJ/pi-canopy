@@ -1,7 +1,4 @@
-import type {
-  TreeEdge as WireEdge,
-  TreeNode as WireNode,
-} from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeEdge as WireEdge, TreeNode as WireNode } from "@pi-canopy/shared/tree/tree";
 import type { ELK, ElkExtendedEdge, ElkNode, LayoutOptions } from "elkjs/lib/elk-api";
 import { type TreeEdge, treeEdges } from "./tree";
 

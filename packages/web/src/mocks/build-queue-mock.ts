@@ -1,4 +1,4 @@
-import type { SendMessageRequest } from "@pi-canopy/shared/contract/threads/message-requests";
+import type { SendMessageRequest } from "@pi-canopy/shared/threads/message-requests";
 import type { ChatListItem } from "./chat-list-item";
 
 /** What a run replays of a send. */

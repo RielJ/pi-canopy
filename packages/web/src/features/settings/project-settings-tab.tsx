@@ -2,7 +2,7 @@ import {
   DEFAULT_BUILD_CAP,
   ProjectSettingsViewSchema,
   type ProjectSettingsView,
-} from "@pi-canopy/shared/contract/settings/project-settings";
+} from "@pi-canopy/shared/settings/project-settings";
 import { useState, type ReactNode } from "react";
 import { AllowedCommandsSection } from "./allowed-commands-section";
 import { ConfigEditor } from "./config-editor";

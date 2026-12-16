@@ -1,6 +1,6 @@
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { AskUserQuestion as Question } from "@pi-canopy/shared/contract/canopy-tools/ask-user";
+import type { AskUserQuestion as Question } from "@pi-canopy/shared/canopy-tools/ask-user";
 import { PencilIcon } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { Answer } from "./ask-user-answers";

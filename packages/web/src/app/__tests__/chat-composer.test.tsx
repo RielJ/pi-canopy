@@ -9,7 +9,7 @@ import {
 import {
   MAX_IMAGE_BYTES,
   MAX_IMAGES_PER_MESSAGE,
-} from "@pi-canopy/shared/contract/threads/image-attachment";
+} from "@pi-canopy/shared/threads/image-attachment";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";

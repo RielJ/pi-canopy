@@ -1,7 +1,7 @@
 import { useActiveProjectId } from "@/features/projects/active-project";
 import { contractRequest } from "@/lib/api/client";
-import type { CreateRootRequest } from "@pi-canopy/shared/contract/tree/tree-requests";
-import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
+import type { CreateRootRequest } from "@pi-canopy/shared/tree/tree-requests";
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import { useGraphSubscription } from "@/features/sync/sync-provider";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";

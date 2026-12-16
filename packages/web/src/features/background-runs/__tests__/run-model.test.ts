@@ -1,7 +1,7 @@
 import type {
   BackgroundMember,
   BackgroundRun,
-} from "@pi-canopy/shared/contract/background-runs/background-runs";
+} from "@pi-canopy/shared/background-runs/background-runs";
 import { describe, expect, it } from "vitest";
 import { memberElapsed, runCost, runProgress, runSummary, shortModel } from "../run-model";
 

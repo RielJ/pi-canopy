@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 import { z } from "zod";
 import type { TranscriptRow } from "./transcript-model";
 

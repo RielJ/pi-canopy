@@ -1,6 +1,6 @@
 import { projectsKey } from "@/features/settings/queries";
 import { contractRequest } from "@/lib/api/client";
-import type { AddProjectRequest } from "@pi-canopy/shared/contract/projects/project-requests";
+import type { AddProjectRequest } from "@pi-canopy/shared/projects/project-requests";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 export function useAddProject() {

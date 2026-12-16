@@ -1,8 +1,8 @@
 import { FileViewerContext, type FileViewerApi } from "@/features/files/file-viewer-context";
 import { createThreadSync } from "@/features/sync/thread-store";
 import { finishedCall, toolCall } from "@/mocks/row-builder";
-import type { JsonObject } from "@pi-canopy/shared/contract/json";
-import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { JsonObject } from "@pi-canopy/shared/json";
+import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";

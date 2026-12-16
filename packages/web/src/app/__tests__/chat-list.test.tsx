@@ -4,8 +4,8 @@ import { MOCK_PROJECT_ID, MOCK_PROJECTS, MOCK_ROOT_PROJECTS } from "@/mocks/proj
 import { TINY_PNG } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@/mocks/chat-list-item";
 import type { RootSummary } from "@/mocks/root-summary";
-import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
-import { formatThreadStatus } from "@pi-canopy/shared/contract/threads/thread-status";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
+import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";

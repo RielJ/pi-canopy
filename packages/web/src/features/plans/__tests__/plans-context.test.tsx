@@ -1,5 +1,5 @@
 import { launchPlan, pendingPlan } from "@/mocks/plans-mock";
-import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
+import type { PlanView } from "@pi-canopy/shared/plans/plan-view";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PendingPlans, PlanAtToolCall, PlansProvider } from "../plans-context";

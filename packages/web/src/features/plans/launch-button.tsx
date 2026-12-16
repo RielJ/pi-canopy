@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import type { PlanView } from "@pi-canopy/shared/contract/plans/plan-view";
+import type { PlanView } from "@pi-canopy/shared/plans/plan-view";
 import { RocketIcon } from "lucide-react";
 import { useState } from "react";
 import { branchCount } from "./plan-card";

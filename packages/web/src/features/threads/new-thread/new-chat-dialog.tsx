@@ -8,7 +8,7 @@ import {
 import { useCreateRoot } from "@/features/chat-list/queries";
 import { useActiveProject } from "@/features/projects/active-project";
 import { errorMessage } from "@/lib/api/errors";
-import type { CreateTreeResponse } from "@pi-canopy/shared/contract/tree/tree-routes";
+import type { CreateTreeResponse } from "@pi-canopy/shared/tree/tree-routes";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";

@@ -7,7 +7,7 @@ import type {
   InstallRef,
   InstallTarget,
   UninstallRequest,
-} from "@pi-canopy/shared/contract/installs/install";
+} from "@pi-canopy/shared/installs/install";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { noteToolsNeedRestart } from "../restart/restart-store";
 import { refKey } from "./install-ref";

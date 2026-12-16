@@ -1,5 +1,5 @@
 import { threadHeader } from "@/mocks/thread-fixtures";
-import type { ComposerState } from "@pi-canopy/shared/contract/transcript/composer";
+import type { ComposerState } from "@pi-canopy/shared/transcript/composer";
 import type {
   AssistantRow,
   EarlierRow,
@@ -7,7 +7,7 @@ import type {
   LiveRow,
   TranscriptRow,
   UserRow,
-} from "@pi-canopy/shared/contract/transcript/transcript-rows";
+} from "@pi-canopy/shared/transcript/transcript-rows";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createThreadSync } from "../thread-store";
 

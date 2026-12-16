@@ -1,8 +1,8 @@
 import type { ChatListItem } from "./chat-list-item";
 import type { RootSummary } from "./root-summary";
-import type { JsonObject } from "@pi-canopy/shared/contract/json";
-import type { AssistantPart } from "@pi-canopy/shared/contract/transcript/transcript-parts";
-import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
+import type { JsonObject } from "@pi-canopy/shared/json";
+import type { AssistantPart } from "@pi-canopy/shared/transcript/transcript-parts";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import { assistantRow, finishedCall, MOCK_USAGE, textPart, toolCall, userRow } from "./row-builder";
 import { threadView, type ThreadView } from "./thread-fixtures";
 // Large samples live as plain text files so their code needs no escaping here.

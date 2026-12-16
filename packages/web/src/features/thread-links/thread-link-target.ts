@@ -1,5 +1,5 @@
-import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
-import { parseThreadLinkShortId } from "@pi-canopy/shared/contract/threads/short-id";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
+import { parseThreadLinkShortId } from "@pi-canopy/shared/threads/short-id";
 
 /** A Markdown link target that names a thread (W12.5). */
 export type ThreadLinkTarget =

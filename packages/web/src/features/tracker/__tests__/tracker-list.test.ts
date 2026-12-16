@@ -1,4 +1,4 @@
-import type { TaskRow } from "@pi-canopy/shared/contract/tasks/task";
+import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { describe, expect, it } from "vitest";
 import {
   clearTrackerFilters,

@@ -2,7 +2,7 @@ import {
   memberThreadId,
   type BackgroundMember,
   type BackgroundRun,
-} from "@pi-canopy/shared/contract/background-runs/background-runs";
+} from "@pi-canopy/shared/background-runs/background-runs";
 import { LayersIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";

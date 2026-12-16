@@ -1,4 +1,4 @@
-import { ApiErrorSchema } from "@pi-canopy/shared/contract/errors";
+import { ApiErrorSchema } from "@pi-canopy/shared/errors";
 import type { z } from "zod";
 import { ApiRequestError } from "./errors";
 

@@ -1,7 +1,7 @@
 import { inProject, renderApp } from "@/app/render-app";
 import { sampleData } from "@/mocks/fixtures";
 import { threadView } from "@/mocks/thread-fixtures";
-import type { ApprovalCard } from "@pi-canopy/shared/contract/cards/cards";
+import type { ApprovalCard } from "@pi-canopy/shared/cards/cards";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";

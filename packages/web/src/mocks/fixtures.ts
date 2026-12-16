@@ -1,5 +1,5 @@
-import type { Task } from "@pi-canopy/shared/contract/tasks/task";
-import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
+import type { Task } from "@pi-canopy/shared/tasks/task";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import type { ChatListItem } from "./chat-list-item";
 import type { MockForkGroup } from "./fork-mock";
 import { MOCK_PROJECT_ID } from "./projects-mock";

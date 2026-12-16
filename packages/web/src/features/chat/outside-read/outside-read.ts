@@ -8,8 +8,8 @@ import {
   OutsideReadRequestDetailsSchema,
   type OutsideReadDecision,
   type OutsideReadRequestDetails,
-} from "@pi-canopy/shared/contract/threads/outside-read";
-import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+} from "@pi-canopy/shared/threads/outside-read";
+import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 import { userText, type TranscriptRow } from "../transcript/transcript-model";
 
 /**

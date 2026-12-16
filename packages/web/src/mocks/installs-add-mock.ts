@@ -1,4 +1,4 @@
-import { ApiErrorSchema, type ApiError } from "@pi-canopy/shared/contract/errors";
+import { ApiErrorSchema, type ApiError } from "@pi-canopy/shared/errors";
 import type {
   InstallPreview,
   InstallRequest,
@@ -8,7 +8,7 @@ import type {
   PackageSearchResult,
   SkillPreviewItem,
   SkillSearchResult,
-} from "@pi-canopy/shared/contract/installs/install";
+} from "@pi-canopy/shared/installs/install";
 import { delay, HttpResponse, type AnyHandler } from "msw";
 import { mockContractRoute, mockError, type MockErrorResponse } from "./mock-route";
 

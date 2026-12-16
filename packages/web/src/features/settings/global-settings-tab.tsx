@@ -12,7 +12,7 @@ import { useModels } from "@/features/run-settings/queries";
 import {
   GlobalSettingsViewSchema,
   type GlobalSettingsView,
-} from "@pi-canopy/shared/contract/settings/project-settings";
+} from "@pi-canopy/shared/settings/project-settings";
 import { useId, useState } from "react";
 import { ConfigEditor } from "./config-editor";
 import { RestartBanner } from "./installs/restart/restart-banner";

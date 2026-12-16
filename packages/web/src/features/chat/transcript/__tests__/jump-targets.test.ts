@@ -1,6 +1,6 @@
 import { assistantEntry, userEntry } from "@/mocks/thread-fixtures";
 import { toolCall } from "@/mocks/row-builder";
-import type { JsonObject } from "@pi-canopy/shared/contract/json";
+import type { JsonObject } from "@pi-canopy/shared/json";
 import { describe, expect, it } from "vitest";
 import { openQuestionId } from "../../ask-user/ask-user";
 import { jumpTargets, waitingLine } from "../jump-targets";

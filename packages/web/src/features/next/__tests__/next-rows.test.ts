@@ -1,4 +1,4 @@
-import type { NextRow } from "@pi-canopy/shared/contract/sync/next-rows";
+import type { NextRow } from "@pi-canopy/shared/sync/next-rows";
 import { describe, expect, it } from "vitest";
 import { nextRowHash, nextRowHint, nextRowKey, nextRowLabel, nextSections } from "../next-rows";
 

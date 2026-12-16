@@ -1,6 +1,6 @@
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
-import type { ForkBranchView } from "@pi-canopy/shared/contract/cards/fork-group";
-import type { ForkGroupView } from "@pi-canopy/shared/contract/cards/fork-group";
+import type { ForkBranchView } from "@pi-canopy/shared/cards/fork-group";
+import type { ForkGroupView } from "@pi-canopy/shared/cards/fork-group";
 import { renderInProject, TEST_PROJECT_ID, testThreadHref } from "@/test/project-router";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

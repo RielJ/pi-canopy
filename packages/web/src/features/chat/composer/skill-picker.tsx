@@ -2,7 +2,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useProjectSkills } from "@/features/skills/queries";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
-import type { SkillView } from "@pi-canopy/shared/contract/installs/skills-extensions";
+import type { SkillView } from "@pi-canopy/shared/installs/skills-extensions";
 import { flushSync } from "react-dom";
 import {
   useEffect,

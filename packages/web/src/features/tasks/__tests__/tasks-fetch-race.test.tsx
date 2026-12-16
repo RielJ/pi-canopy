@@ -3,9 +3,9 @@
  * server read before a write can arrive after that write's patch.
  */
 import { sampleTasks } from "@/mocks/fixtures";
-import type { ListTasksResponse } from "@pi-canopy/shared/contract/tasks/task-requests";
-import type { TasksPatchMessage } from "@pi-canopy/shared/contract/sync/sync";
-import type { TaskRow } from "@pi-canopy/shared/contract/tasks/task";
+import type { ListTasksResponse } from "@pi-canopy/shared/tasks/task-requests";
+import type { TasksPatchMessage } from "@pi-canopy/shared/sync/sync";
+import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";

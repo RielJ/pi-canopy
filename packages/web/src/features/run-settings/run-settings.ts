@@ -3,14 +3,14 @@ import type {
   RunSettingsPatch,
   ModelRef,
   NeedsYouMode,
-} from "@pi-canopy/shared/contract/threads/thread-requests";
+} from "@pi-canopy/shared/threads/thread-requests";
 import type { ThreadFacts } from "@/features/chat/header/thread-facts";
-import type { ModelOption as ListedModel } from "@pi-canopy/shared/contract/settings/models";
+import type { ModelOption as ListedModel } from "@pi-canopy/shared/settings/models";
 import type {
   BuildExecution,
   ThreadMode,
   ThreadStatus,
-} from "@pi-canopy/shared/contract/threads/thread-fields";
+} from "@pi-canopy/shared/threads/thread-fields";
 
 /**
  * What the Run settings panel edits (W10.3): the thread's mode plus its run settings. Model and

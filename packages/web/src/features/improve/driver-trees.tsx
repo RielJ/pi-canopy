@@ -1,8 +1,4 @@
-import type {
-  DriverProgress,
-  DriverTree,
-  FeatureStatus,
-} from "@pi-canopy/shared/contract/grow/grow";
+import type { DriverProgress, DriverTree, FeatureStatus } from "@pi-canopy/shared/grow/grow";
 import { Link } from "@tanstack/react-router";
 import { MessageSquareIcon, NetworkIcon } from "lucide-react";
 

@@ -1,4 +1,4 @@
-import type { ApprovalCard, PromptCard } from "@pi-canopy/shared/contract/cards/cards";
+import type { ApprovalCard, PromptCard } from "@pi-canopy/shared/cards/cards";
 import { describe, expect, it } from "vitest";
 import { decisionItems, markerParts, pendingItems, receiptOf } from "../decision-items";
 

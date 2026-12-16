@@ -1,5 +1,5 @@
-import type { ContractRoute } from "@pi-canopy/shared/contract/route";
-import { contractRoutes, type ContractRouteName } from "@pi-canopy/shared/contract/routes";
+import type { ContractRoute } from "@pi-canopy/shared/route";
+import { contractRoutes, type ContractRouteName } from "@pi-canopy/shared/routes";
 import type { z } from "zod";
 import { ApiRequestError } from "./errors";
 import { requestJson } from "./request-json";

@@ -1,10 +1,10 @@
 import { formatTokens } from "@/features/chat/transcript/transcript-model";
-import type { TaskRow } from "@pi-canopy/shared/contract/tasks/task";
+import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import type {
   ContextGauge,
   ToolCallCount,
   UsageTotalsView,
-} from "@pi-canopy/shared/contract/side-panel/side-panel";
+} from "@pi-canopy/shared/side-panel/side-panel";
 
 /** What the Context readout shows (SP-5): token counts already formatted ("86.4k"). */
 export interface ContextBar {

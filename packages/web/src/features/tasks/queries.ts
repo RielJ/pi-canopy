@@ -1,13 +1,8 @@
 import { useSyncClient } from "@/features/sync/sync-provider";
 import { contractRequest } from "@/lib/api/client";
-import type { ListTasksResponse } from "@pi-canopy/shared/contract/tasks/task-requests";
-import type { TasksPatchMessage } from "@pi-canopy/shared/contract/sync/sync";
-import type {
-  TaskClosed,
-  TaskEdit,
-  TaskPriority,
-  TaskRow,
-} from "@pi-canopy/shared/contract/tasks/task";
+import type { ListTasksResponse } from "@pi-canopy/shared/tasks/task-requests";
+import type { TasksPatchMessage } from "@pi-canopy/shared/sync/sync";
+import type { TaskClosed, TaskEdit, TaskPriority, TaskRow } from "@pi-canopy/shared/tasks/task";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 

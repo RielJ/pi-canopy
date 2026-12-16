@@ -8,20 +8,17 @@ import type {
   ImagePart,
   ToolCallView,
   UserPart,
-} from "@pi-canopy/shared/contract/transcript/transcript-parts";
+} from "@pi-canopy/shared/transcript/transcript-parts";
 import type {
   AssistantRow,
   NoticeKind as ContractNoticeKind,
   NoticeRow,
   PulledRow,
   TranscriptRow as ContractTranscriptRow,
-} from "@pi-canopy/shared/contract/transcript/transcript-rows";
-import { FINISH_TOOL_NAME } from "@pi-canopy/shared/contract/canopy-tools/finish";
-import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/contract/canopy-tools/threads-tools";
-import {
-  AskUserArgsSchema,
-  isAskUserToolName,
-} from "@pi-canopy/shared/contract/canopy-tools/ask-user";
+} from "@pi-canopy/shared/transcript/transcript-rows";
+import { FINISH_TOOL_NAME } from "@pi-canopy/shared/canopy-tools/finish";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/canopy-tools/threads-tools";
+import { AskUserArgsSchema, isAskUserToolName } from "@pi-canopy/shared/canopy-tools/ask-user";
 import { Lexer, type Token } from "marked";
 import { BOLD_TITLE_LEVEL, boldTitleLabel } from "../content/bold-title";
 

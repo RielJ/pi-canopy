@@ -1,8 +1,5 @@
-import {
-  AskUserArgsSchema,
-  type AskUserArgs,
-} from "@pi-canopy/shared/contract/canopy-tools/ask-user";
-import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import { AskUserArgsSchema, type AskUserArgs } from "@pi-canopy/shared/canopy-tools/ask-user";
+import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 import type { TranscriptRow } from "./transcript-model";
 import { userAskOf } from "../node-messages/node-message";
 

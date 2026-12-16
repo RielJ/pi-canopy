@@ -6,7 +6,7 @@ import {
   type ProjectsNeedsYouMessage,
   type ServerMessage,
   type TasksPatchMessage,
-} from "@pi-canopy/shared/contract/sync/sync";
+} from "@pi-canopy/shared/sync/sync";
 import ReconnectingWebSocket, { type CloseEvent } from "partysocket/ws";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { createGraphSync, graphKey, type GraphSync } from "./graph-store";

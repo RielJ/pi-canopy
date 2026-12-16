@@ -3,7 +3,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
-import type { NodeAsk } from "@pi-canopy/shared/contract/tree/tree";
+import type { NodeAsk } from "@pi-canopy/shared/tree/tree";
 import { useMutation } from "@tanstack/react-query";
 import { MessageCircleQuestionIcon } from "lucide-react";
 import { useId, useState } from "react";

@@ -2,7 +2,7 @@
 # Runs "$@" with PI_CANOPY_SUPERVISED=1 and keeps it running. Used by `just canopy` (through
 # scripts/run-release.sh) and `just start`.
 #
-# - Exit 75 (RESTART_EXIT_CODE in packages/shared/src/features/contract/installs/install.ts: POST
+# - Exit 75 (RESTART_EXIT_CODE in packages/shared/src/features/installs/install.ts: POST
 #   /api/server/restart, SIGUSR2 from `just release`): start again at once.
 # - Exit 0, or 130/143 (killed by SIGINT/SIGTERM): a deliberate stop. End the loop with that code.
 # - Ctrl-C, SIGTERM or SIGHUP (terminal closed) reaching this loop: end it once the command exits,

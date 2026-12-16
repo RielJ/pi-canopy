@@ -1,7 +1,7 @@
 import { createThreadSync } from "@/features/sync/thread-store";
 import { idleComposer, liveRow, textPart } from "@/mocks/row-builder";
 import { assistantEntry, snapshotMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
+import type { TranscriptRow } from "@pi-canopy/shared/transcript/transcript-rows";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Lexer } from "marked";

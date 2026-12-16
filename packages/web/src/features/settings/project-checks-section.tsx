@@ -1,7 +1,7 @@
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import type { ProjectChecksView } from "@pi-canopy/shared/contract/settings/project-settings";
+import type { ProjectChecksView } from "@pi-canopy/shared/settings/project-settings";
 import { useId, useState } from "react";
 import { SaveRow, TabStatus } from "./settings-form-status";
 import { useProjectCheckConfig, usePutProjectCheckConfig } from "./queries";

@@ -1,4 +1,4 @@
-import type { ApprovalCard } from "@pi-canopy/shared/contract/cards/cards";
+import type { ApprovalCard } from "@pi-canopy/shared/cards/cards";
 import { describe, expect, it } from "vitest";
 import { withApprovals } from "../approval-mock";
 import { graphNode, graphPatch } from "../graph-mock";

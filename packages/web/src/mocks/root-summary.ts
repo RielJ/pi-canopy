@@ -1,5 +1,5 @@
-import type { ThreadStatus } from "@pi-canopy/shared/contract/threads/thread-fields";
-import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
+import type { TreeSummary } from "@pi-canopy/shared/tree/tree";
 
 /**
  * A mock root: the fixtures' one row, from which the mock server projects the contract's

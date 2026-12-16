@@ -1,4 +1,4 @@
-import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeSummary } from "@pi-canopy/shared/tree/tree";
 import { PlantIcon } from "@/lib/icons/canopy-icons";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";

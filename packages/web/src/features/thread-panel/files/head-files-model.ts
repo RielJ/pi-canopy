@@ -1,4 +1,4 @@
-import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 
 /** One descendant of a head and the descendants under it (SP-15). */
 export type NodeGroup = {

@@ -1,9 +1,6 @@
 import type { ThreadState } from "@/features/sync/thread-store";
-import type { Key } from "@pi-canopy/shared/contract/keys";
-import type {
-  AssistantPart,
-  ToolOutputTail,
-} from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { Key } from "@pi-canopy/shared/keys";
+import type { AssistantPart, ToolOutputTail } from "@pi-canopy/shared/transcript/transcript-parts";
 import { createContext, use } from "react";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";

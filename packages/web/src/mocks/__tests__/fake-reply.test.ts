@@ -1,4 +1,4 @@
-import { ServerMessageSchema, type ServerMessage } from "@pi-canopy/shared/contract/sync/sync";
+import { ServerMessageSchema, type ServerMessage } from "@pi-canopy/shared/sync/sync";
 import { describe, expect, it } from "vitest";
 import { createThreadSync } from "@/features/sync/thread-store";
 import { streamFakeReply } from "../fake-reply";

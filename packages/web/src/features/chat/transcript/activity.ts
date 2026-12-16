@@ -9,13 +9,13 @@
  * before. Pure; no React.
  */
 import { turnWork, type TurnWork } from "./turn-work";
-import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/contract/canopy-tools/threads-tools";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/canopy-tools/threads-tools";
 import { shellCommand, summarizeArguments } from "../content/tool-block";
 import { commandLabel, isReadOnlyCommand } from "../content/shell-read";
-import { isAskUserToolName } from "@pi-canopy/shared/contract/canopy-tools/ask-user";
+import { isAskUserToolName } from "@pi-canopy/shared/canopy-tools/ask-user";
 import { isNodeMessageTool } from "../node-messages/node-message";
 import { outsideReadRequest } from "../outside-read/outside-read";
-import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 import type { TranscriptRow } from "./transcript-model";
 import type { RailEnds } from "./step";
 import { startedRun } from "./run-anchors";

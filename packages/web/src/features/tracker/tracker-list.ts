@@ -6,8 +6,8 @@ import {
   type TaskPriority,
   type TaskRow,
   type TaskState,
-} from "@pi-canopy/shared/contract/tasks/task";
-import { matchesTaskQuery } from "@pi-canopy/shared/contract/tasks/task-graph";
+} from "@pi-canopy/shared/tasks/task";
+import { matchesTaskQuery } from "@pi-canopy/shared/tasks/task-graph";
 import { z } from "zod";
 
 /** Seeds page spec SP-1: Open holds the three open states, Closed holds done and dropped. */

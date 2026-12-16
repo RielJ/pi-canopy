@@ -1,4 +1,4 @@
-import type { DriverState } from "@pi-canopy/shared/contract/grow/grow";
+import type { DriverState } from "@pi-canopy/shared/grow/grow";
 import { Link } from "@tanstack/react-router";
 import { LINK } from "./link-style";
 

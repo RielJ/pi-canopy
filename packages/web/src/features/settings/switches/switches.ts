@@ -5,7 +5,7 @@ import {
   type Switches,
   DEFAULT_EXTENSION_ENABLED,
   DEFAULT_SKILL_MODE,
-} from "@pi-canopy/shared/contract/settings/project-settings";
+} from "@pi-canopy/shared/settings/project-settings";
 
 /** Which level decides a skill mode or extension switch (FR-S2, FR-E2): the project wins. */
 export type SwitchSource = "project" | "global" | "default";

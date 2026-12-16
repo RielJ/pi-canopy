@@ -1,5 +1,5 @@
 import type { ChatListItem } from "./chat-list-item";
-import { MAX_TAGS_PER_THREAD } from "@pi-canopy/shared/contract/keys";
+import { MAX_TAGS_PER_THREAD } from "@pi-canopy/shared/keys";
 import { mockContractRoute, mockError } from "./mock-route";
 import { chatRowOf } from "./thread-fixtures";
 

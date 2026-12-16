@@ -5,7 +5,7 @@ import type {
   InstallKind,
   InstallRequest,
   InstallTarget,
-} from "@pi-canopy/shared/contract/installs/install";
+} from "@pi-canopy/shared/installs/install";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 /** Catalog answers are cached on the server too (FR-3); a minute here saves re-typing round trips. */

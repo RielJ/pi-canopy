@@ -1,4 +1,4 @@
-import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
+import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 import { describe, expect, it } from "vitest";
 import { startedRun } from "../run-anchors";
 

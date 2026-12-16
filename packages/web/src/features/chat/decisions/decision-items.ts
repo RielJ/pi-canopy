@@ -6,12 +6,8 @@
  * tool, reason) and carries no command, so it is not read here. Pure functions; the stepper and
  * the markers draw what these return.
  */
-import type {
-  AnswerableCard,
-  ApprovalCard,
-  PromptCard,
-} from "@pi-canopy/shared/contract/cards/cards";
-import type { NodeAsk } from "@pi-canopy/shared/contract/tree/tree";
+import type { AnswerableCard, ApprovalCard, PromptCard } from "@pi-canopy/shared/cards/cards";
+import type { NodeAsk } from "@pi-canopy/shared/tree/tree";
 
 export type DecisionItem =
   | { kind: "ask"; key: string; ask: NodeAsk }

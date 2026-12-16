@@ -14,8 +14,8 @@ import {
   type BuildExecution,
   ThreadModeSchema,
   type ThreadMode,
-} from "@pi-canopy/shared/contract/threads/thread-fields";
-import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
+} from "@pi-canopy/shared/threads/thread-fields";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import { ChevronRightIcon, PlusIcon, SplitIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";

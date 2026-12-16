@@ -1,5 +1,5 @@
 import { AddInstallButton } from "@/features/settings/installs/add/add-install-button";
-import type { InstallKind, InstallTarget } from "@pi-canopy/shared/contract/installs/install";
+import type { InstallKind, InstallTarget } from "@pi-canopy/shared/installs/install";
 import type { ReactNode } from "react";
 
 /**

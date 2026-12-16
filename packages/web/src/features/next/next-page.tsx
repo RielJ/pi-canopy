@@ -1,5 +1,5 @@
 import { Sapling } from "@/lib/icons/sapling";
-import type { NextRow } from "@pi-canopy/shared/contract/sync/next-rows";
+import type { NextRow } from "@pi-canopy/shared/sync/next-rows";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon, PlayIcon } from "lucide-react";

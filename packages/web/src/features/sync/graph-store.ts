@@ -1,6 +1,6 @@
-import type { NextRow } from "@pi-canopy/shared/contract/sync/next-rows";
-import type { TreePatchMessage, TreesPatchMessage } from "@pi-canopy/shared/contract/sync/sync";
-import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import type { NextRow } from "@pi-canopy/shared/sync/next-rows";
+import type { TreePatchMessage, TreesPatchMessage } from "@pi-canopy/shared/sync/sync";
+import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 export type GraphState = {

@@ -1,4 +1,4 @@
-import type { ThreadAccess } from "@pi-canopy/shared/contract/side-panel/side-panel";
+import type { ThreadAccess } from "@pi-canopy/shared/side-panel/side-panel";
 import { Link } from "@tanstack/react-router";
 import { TerminalIcon } from "lucide-react";
 import type { ReactNode } from "react";

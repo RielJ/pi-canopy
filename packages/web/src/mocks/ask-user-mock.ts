@@ -1,4 +1,4 @@
-import type { JsonObject } from "@pi-canopy/shared/contract/json";
+import type { JsonObject } from "@pi-canopy/shared/json";
 import {
   assistantRow,
   finishedCall,

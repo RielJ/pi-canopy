@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
 import { MenuRow, MenuRowText } from "@/features/projects/project-switcher-row";
-import type { UpdateStatus } from "@pi-canopy/shared/contract/devices/server-update";
+import type { UpdateStatus } from "@pi-canopy/shared/devices/server-update";
 import { ArrowUpCircleIcon, ChevronDownIcon, RotateCwIcon, TriangleAlertIcon } from "lucide-react";
 import { behindText, elapsedText, shortSha } from "./update-labels";
 

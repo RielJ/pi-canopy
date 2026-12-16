@@ -1,6 +1,6 @@
 /** The pieces every state of the question card shares: the frame, the question text and header. */
 import { Badge } from "@/components/ui/badge";
-import type { AskUserQuestion as Question } from "@pi-canopy/shared/contract/canopy-tools/ask-user";
+import type { AskUserQuestion as Question } from "@pi-canopy/shared/canopy-tools/ask-user";
 import { MessageCircleQuestionIcon } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 

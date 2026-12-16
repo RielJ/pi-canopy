@@ -14,7 +14,7 @@ import {
   isAskUserToolName,
   type AskUserArgs,
   type AskUserQuestion as Question,
-} from "@pi-canopy/shared/contract/canopy-tools/ask-user";
+} from "@pi-canopy/shared/canopy-tools/ask-user";
 import { CheckIcon } from "lucide-react";
 import { createContext, use, useId, type ReactNode } from "react";
 import type { TranscriptRow } from "../transcript/transcript-model";

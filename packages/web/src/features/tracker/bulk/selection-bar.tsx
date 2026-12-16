@@ -15,13 +15,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useTaskWrites } from "@/features/tasks/queries";
-import { normalizeTag, TAG_PATTERN } from "@pi-canopy/shared/contract/keys";
+import { normalizeTag, TAG_PATTERN } from "@pi-canopy/shared/keys";
 import {
   TASK_PRIORITIES,
   type TaskEdit,
   type TaskPriority,
   type TaskRow,
-} from "@pi-canopy/shared/contract/tasks/task";
+} from "@pi-canopy/shared/tasks/task";
 import { ChevronDownIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";

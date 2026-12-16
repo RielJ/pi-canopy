@@ -22,11 +22,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage, treeBusyLiveThreads, type ApiLiveThreads } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
-import { MAX_CLOSE_REASON_LENGTH } from "@pi-canopy/shared/contract/tree/tree-requests";
-import {
-  CloseOutcomeSchema,
-  type CloseOutcome,
-} from "@pi-canopy/shared/contract/threads/thread-fields";
+import { MAX_CLOSE_REASON_LENGTH } from "@pi-canopy/shared/tree/tree-requests";
+import { CloseOutcomeSchema, type CloseOutcome } from "@pi-canopy/shared/threads/thread-fields";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { toast } from "sonner";

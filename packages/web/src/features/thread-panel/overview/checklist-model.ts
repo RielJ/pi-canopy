@@ -1,10 +1,7 @@
 import type { TranscriptRow } from "@/features/chat/transcript/transcript-model";
-import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
-import {
-  TODO_WRITE_TOOL_NAME,
-  TodoWriteArgsSchema,
-} from "@pi-canopy/shared/contract/canopy-tools/todo";
-import type { TodoItem } from "@pi-canopy/shared/contract/side-panel/side-panel";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
+import { TODO_WRITE_TOOL_NAME, TodoWriteArgsSchema } from "@pi-canopy/shared/canopy-tools/todo";
+import type { TodoItem } from "@pi-canopy/shared/side-panel/side-panel";
 
 /**
  * Pure: the list of the newest valid `todo_write` call in the live transcript window, or

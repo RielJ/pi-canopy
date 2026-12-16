@@ -2,7 +2,7 @@ import type { SlashCommand, SlashCommands } from "@/features/chat/composer/skill
 import type {
   TerminalCommand,
   TerminalControl,
-} from "@pi-canopy/shared/contract/terminal/terminal-requests";
+} from "@pi-canopy/shared/terminal/terminal-requests";
 import { useCallback, useState } from "react";
 import { useTerminalCommands } from "./queries";
 

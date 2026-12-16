@@ -1,7 +1,7 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import type { SyncStatus } from "@/features/sync/sync-client";
 import { cn } from "@/lib/utils";
-import type { StatusView } from "@pi-canopy/shared/contract/projects/project-requests";
+import type { StatusView } from "@pi-canopy/shared/projects/project-requests";
 import { ChevronDownIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import {

@@ -1,4 +1,4 @@
-import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import { z } from "zod";
 import { matchesFilter } from "@/features/graph/filter/filter";
 import { formatRelativeTime } from "./relative-time";

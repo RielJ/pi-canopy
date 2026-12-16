@@ -1,8 +1,8 @@
 import { renderApp } from "@/app/render-app";
 import { finishedCall, textPart, toolCall } from "@/mocks/row-builder";
 import { assistantEntry, threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { JsonObject } from "@pi-canopy/shared/contract/json";
-import type { TranscriptRow } from "@pi-canopy/shared/contract/transcript/transcript-rows";
+import type { JsonObject } from "@pi-canopy/shared/json";
+import type { TranscriptRow } from "@pi-canopy/shared/transcript/transcript-rows";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";

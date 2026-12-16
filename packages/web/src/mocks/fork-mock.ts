@@ -1,16 +1,13 @@
-import type { SplitView, ForkGroupState } from "@pi-canopy/shared/contract/cards/fork-group";
+import type { SplitView, ForkGroupState } from "@pi-canopy/shared/cards/fork-group";
 import type { ChatListItem } from "./chat-list-item";
-import {
-  ForkGroupViewSchema,
-  type ForkGroupView,
-} from "@pi-canopy/shared/contract/cards/fork-group";
-import type { ThreadForksMessage } from "@pi-canopy/shared/contract/sync/sync";
-import { defaultRunSettingsView } from "@pi-canopy/shared/contract/settings/run-settings";
+import { ForkGroupViewSchema, type ForkGroupView } from "@pi-canopy/shared/cards/fork-group";
+import type { ThreadForksMessage } from "@pi-canopy/shared/sync/sync";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import type {
   BuildExecution,
   ThreadMode,
   ThreadStatus,
-} from "@pi-canopy/shared/contract/threads/thread-fields";
+} from "@pi-canopy/shared/threads/thread-fields";
 import { type AnyHandler } from "msw";
 import { pullSummaryInto } from "./lineage-mock";
 import { mockContractRoute, mockError } from "./mock-route";

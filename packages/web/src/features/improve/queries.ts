@@ -2,10 +2,10 @@ import { useActiveProjectId } from "@/features/projects/active-project";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import { rootsQueryKey } from "@/features/threads/queries";
 import { contractRequest } from "@/lib/api/client";
-import type { StartProjectImproveRequest } from "@pi-canopy/shared/contract/grow/grow";
-import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
-import type { TreeNode } from "@pi-canopy/shared/contract/tree/tree";
-import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
+import type { StartProjectImproveRequest } from "@pi-canopy/shared/grow/grow";
+import type { TreeSummary } from "@pi-canopy/shared/tree/tree";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
