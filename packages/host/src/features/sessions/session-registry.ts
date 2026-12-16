@@ -6,7 +6,11 @@
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { ImageContent } from "@earendil-works/pi-ai";
-import type { InlineExtension, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type {
+  InlineExtension,
+  ModelRuntime,
+  SessionManager,
+} from "@earendil-works/pi-coding-agent";
 import { lock } from "proper-lockfile";
 import { INVALID_PARAMS, ProtocolError } from "@/features/protocol/connection";
 import {
@@ -25,6 +29,7 @@ import {
   type SessionStatus,
 } from "@/features/protocol/messages";
 import type { Sdk } from "@/features/sdk/load-sdk";
+import { ForkSourceError, writeSessionFork } from "./fork";
 import { EntryTail } from "./entry-tail";
 import { repairDanglingToolCalls } from "./repair";
 import {
@@ -233,12 +238,7 @@ export class SessionRegistry {
         });
       }
     }
-    const sessionManager =
-      params.forkFrom !== undefined
-        ? sdk.SessionManager.forkFrom(params.forkFrom, cwd, params.sessionDir)
-        : params.file !== undefined
-          ? sdk.SessionManager.open(params.file, params.sessionDir)
-          : sdk.SessionManager.create(cwd, params.sessionDir);
+    const { sessionManager, existing } = await sessionManagerFor(sdk, params);
     const loaded = sessionManager.getEntries().length;
     const file = sessionManager.getSessionFile();
     if (!file) throw new Error(`session manager for ${sessionKey} has no file`);
@@ -249,7 +249,8 @@ export class SessionRegistry {
     const release = await this.takeLock(sessionKey, file);
     // Under the lock no other host writes the file: close the calls a killed host left open. The
     // results come after `loaded`, so the tail streams them as events.
-    if (params.file !== undefined) repairDanglingToolCalls(sessionManager);
+    // A fork cut from a turn in flight can end with open calls too.
+    if (existing) repairDanglingToolCalls(sessionManager);
     const policy = { current: params.policy };
     const node = params.role === "node" ? this.nodeWiring(sessionKey, cwd, params, policy) : {};
     let opened: OpenedSession;
@@ -635,4 +636,44 @@ function isLockedError(error: unknown): boolean {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * The pi session manager `session.open` asks for. `existing` is true when it holds entries some
+ * other host may have left half-done: a reopened file, or a fork cut from a session mid-turn.
+ */
+async function sessionManagerFor(
+  sdk: Sdk,
+  params: Params<"session.open">,
+): Promise<{ sessionManager: SessionManager; existing: boolean }> {
+  const { cwd, forkFrom, sessionDir } = params;
+  if (params.forkLeaf !== undefined || params.reuseSessionId === true) {
+    if (forkFrom === undefined || sessionDir === undefined) {
+      throw new ProtocolError(
+        INVALID_PARAMS,
+        "forkLeaf and reuseSessionId need forkFrom and sessionDir",
+      );
+    }
+    const file = await writeSessionFork({
+      source: forkFrom,
+      cwd,
+      sessionDir,
+      reuseSessionId: params.reuseSessionId === true,
+      ...(params.forkLeaf === undefined ? {} : { leafId: params.forkLeaf }),
+    }).catch((error: unknown) => {
+      if (error instanceof ForkSourceError) throw new ProtocolError(INVALID_PARAMS, error.message);
+      throw error;
+    });
+    return { sessionManager: sdk.SessionManager.open(file, sessionDir), existing: true };
+  }
+  if (forkFrom !== undefined) {
+    return {
+      sessionManager: sdk.SessionManager.forkFrom(forkFrom, cwd, sessionDir),
+      existing: false,
+    };
+  }
+  if (params.file !== undefined) {
+    return { sessionManager: sdk.SessionManager.open(params.file, sessionDir), existing: true };
+  }
+  return { sessionManager: sdk.SessionManager.create(cwd, sessionDir), existing: false };
 }

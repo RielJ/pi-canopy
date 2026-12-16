@@ -443,6 +443,45 @@ describe("SessionRegistry: History", () => {
     expect(readFileSync(file, "utf8")).not.toContain("forked reply");
   });
 
+  it("forks at an entry with the source's pi session id into the node's own folder", async () => {
+    const first = await host();
+    const file = await savedSession(first, first.tempDir("history"));
+    const source = await readSessionFile(file);
+    const prompt = source.entries.find(({ entry }) => entry.type === "message")?.entry;
+    if (prompt === undefined || source.header === undefined) throw new Error("no prompt");
+
+    const second = await host();
+    const sessionDir = join(second.tempDir("sessions"), "pt_fork");
+    const fork = await second.registry.open({
+      ...openParams(second, "pt_fork", { forkFrom: file, sessionDir }),
+      forkLeaf: prompt.id,
+      reuseSessionId: true,
+    });
+    expect(fork.piSessionId).toBe(source.header.id);
+    expect(fork.file.startsWith(sessionDir)).toBe(true);
+    // The reply after the prompt is cut, and the fork goes on from the prompt.
+    expect(readFileSync(fork.file, "utf8")).not.toContain("the reply");
+    second.provider.push({ kind: "text", text: "forked reply" });
+    await second.registry.prompt({ sessionKey: "pt_fork", text: "go on" });
+    await second.waitForEvent(isAgentEnd("pt_fork"));
+    const forked = await readSessionFile(fork.file);
+    const ids = (entries: typeof forked.entries) => entries.map(({ entry }) => entry.id);
+    const upToPrompt = ids(source.entries).slice(0, ids(source.entries).indexOf(prompt.id) + 1);
+    expect(ids(forked.entries).slice(0, upToPrompt.length)).toEqual(upToPrompt);
+    expect(readFileSync(fork.file, "utf8")).toContain("forked reply");
+  });
+
+  it("refuses forkLeaf without forkFrom, and an entry the source lacks", async () => {
+    const h = await host();
+    const without = await rejection(h.registry.open({ ...openParams(h, "pt_x"), forkLeaf: "e1" }));
+    expect(without.code).toBe(INVALID_PARAMS);
+    const file = await savedSession(h, h.tempDir("history"));
+    const missing = await rejection(
+      h.registry.open({ ...openParams(h, "pt_y", { forkFrom: file }), forkLeaf: "nope" }),
+    );
+    expect(missing.code).toBe(INVALID_PARAMS);
+  });
+
   it("refuses file and forkFrom together", async () => {
     const h = await host();
     const error = await rejection(

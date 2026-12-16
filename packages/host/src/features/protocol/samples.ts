@@ -69,10 +69,6 @@ export const PROTOCOL_SAMPLES = {
     "session.hasRequest": { params: { sessionKey: key, requestId: "r2" }, result: { found: true } },
     "session.abort": { params: { sessionKey: key }, result: ok },
     "session.close": { params: { sessionKey: key, requestId: "r5" }, result: ok },
-    "session.fork": {
-      params: { sessionKey: key, requestId: "r6", newSessionKey: "pt_02", entryId: "e9" },
-      result: { file: "/tmp/sessions/fork.jsonl", piSessionId: "def" },
-    },
     "session.setTools": {
       params: { sessionKey: key, activeTools: ["read", "bash", "report"] },
       result: ok,

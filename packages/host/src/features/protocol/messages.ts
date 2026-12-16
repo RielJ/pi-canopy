@@ -234,6 +234,14 @@ export const ServerToHost = {
        */
       forkFrom: z.string().min(1).optional(),
       /**
+       * With `forkFrom`: the fork ends with this pi entry; omit for the source's newest entry.
+       * Setting it (or `reuseSessionId`) writes the fork in canopy's way (`sessions/fork.ts`):
+       * only the path to the leaf, into `sessionDir`, which is then required.
+       */
+      forkLeaf: z.string().min(1).optional(),
+      /** With `forkFrom`: keep the source's pi session id, so Codex's prompt cache carries over (SP2). */
+      reuseSessionId: z.boolean().optional(),
+      /**
        * Refuse `file` while a `pi` in a terminal writes it (found by process: pi takes no lock).
        * Set for files the caller did not create; the check can misjudge a file another canopy
        * session wrote after that `pi` started.
@@ -270,17 +278,6 @@ export const ServerToHost = {
   "session.hasRequest": request(SessionRequest, z.object({ found: z.boolean() })),
   "session.abort": request(z.object({ sessionKey: SessionKey }), Ok),
   "session.close": request(SessionRequest, Ok),
-  "session.fork": request(
-    SessionRequest.extend({
-      newSessionKey: SessionKey,
-      /** Fork before this entry; omit to fork at the leaf. */
-      entryId: z.string().min(1).optional(),
-      cwd: z.string().min(1).optional(),
-      /** Keep pi's session id (prompt-cache reuse, SP2). */
-      reuseSessionId: z.boolean().default(false),
-    }),
-    z.object({ file: z.string().min(1), piSessionId: z.string().min(1) }),
-  ),
   "session.setTools": request(
     z.object({
       sessionKey: SessionKey,
