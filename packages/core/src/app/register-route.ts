@@ -113,8 +113,8 @@ export function registerRoute(
  * (a built route and its deferred twin on one path would shadow each other), and call this before
  * the `/api` 404 fallback.
  */
-export function registerDeferred(
-  api: Hono<Env>,
+export function registerDeferred<E extends Env>(
+  api: Hono<E>,
   routes: Readonly<Record<string, ContractRoute>> = contractRoutes,
 ): void {
   for (const [key, route] of Object.entries(routes)) {

@@ -1,0 +1,46 @@
+/**
+ * How feature modules plug into the server without editing `app/`. `createServer` calls each hook
+ * in array order:
+ *
+ * 1. `routes(ctx)` on the session-checked `/api` router. Each is awaited before the next starts.
+ *    Register handlers with `registerRoute`, never with `api.get`/`api.post`.
+ * 2. `listening(ctx)` once the HTTP server listens (e.g. attach the WS upgrade handler).
+ * 3. `close()` on shutdown, after the HTTP server stops accepting (upgraded sockets are still
+ *    open; close them here), in reverse order.
+ */
+import type { Server } from "node:http";
+import type { Hono } from "hono";
+import type { Logger } from "pino";
+import type { CanopyAuth } from "@/features/auth/create-auth";
+import type { SessionVariables } from "@/features/auth/session";
+import type { NetworkConfig, ServerPaths } from "./config";
+
+/** Hono env of the `/api` router: `c.var.session` is the caller's better-auth session. */
+export type ApiEnv = { Variables: SessionVariables };
+
+/** What every hook can read. */
+export type FeatureBaseContext = {
+  readonly paths: ServerPaths;
+  readonly network: NetworkConfig;
+  /** A child logger named after the feature. */
+  readonly log: Logger;
+};
+
+export type FeatureRouteContext = FeatureBaseContext & {
+  /** Routes are relative to `/api`; every request here already has a valid session. */
+  readonly api: Hono<ApiEnv>;
+  readonly auth: CanopyAuth;
+};
+
+export type FeatureListeningContext = FeatureBaseContext & {
+  readonly server: Server;
+  readonly auth: CanopyAuth;
+};
+
+export type ServerFeature = {
+  /** Unique; names the feature's logger and boot errors. */
+  readonly name: string;
+  readonly routes?: (ctx: FeatureRouteContext) => void | Promise<void>;
+  readonly listening?: (ctx: FeatureListeningContext) => void | Promise<void>;
+  readonly close?: () => void | Promise<void>;
+};

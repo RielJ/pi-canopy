@@ -14,10 +14,16 @@
     "close-with-grace": "2.5.0",
     "hono": "^4.13.21",
     "pino": "^10.4.0",
+    "proper-lockfile": "^4.1.2",
+    "qrcode": "1.5.4",
+    "write-file-atomic": "8.0.0",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/proper-lockfile": "^4.1.4",
+    "@types/qrcode": "1.5.6",
+    "@types/write-file-atomic": "4.0.3",
     "@types/ws": "^8.18.2",
     "tsx": "^4.23.15"
   }
