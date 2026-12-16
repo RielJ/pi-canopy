@@ -329,6 +329,8 @@ export function composeFeatures({
       (await projects.service().settings(projectId))?.driverWaveCap,
     // A driver names and messages its pi trees' HEADs as it does its thread trees' (slice 39f).
     piHeads: () => piTrees.driverTrees(),
+    // The composer's messages and Stop for a pi node (S41c).
+    piNodes: () => piTrees.nodeSends(),
     // "Always allow" on a `run` approval card: the project's saved commands.
     savedRunCommands: async (rootId) => {
       const project = projects.service().forRoot(rootId);

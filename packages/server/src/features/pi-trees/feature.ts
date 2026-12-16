@@ -13,6 +13,8 @@ import type { CanopyTool } from "@/features/engine/tools/canopy-tool";
 import { ToolRouter } from "@/features/engine/tools/tool-router";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import type { PiRootStarter } from "@/features/threads/roots";
+import type { PiNodeSends } from "@/features/runs/messaging/pi-node-sends";
+import { createPiNodeSends } from "./nodes/node-sends";
 import type { ProjectedThread } from "@/features/threads/views/projection";
 import { late } from "@/lib/late";
 import { createDocsRepo, type DocsRepo } from "@/features/store/docs-repo";
@@ -104,6 +106,8 @@ export type PiTreesFeature = ServerFeature & {
   nodeUsage(id: string): { summary: UsageSummary } | undefined;
   /** The pi trees drivers launched, or undefined before the routes are built. */
   driverTrees(): PiDriverTrees | undefined;
+  /** The composer's messages and Stop for pi nodes, or undefined before the routes are built. */
+  nodeSends(): PiNodeSends | undefined;
 };
 
 const MAIL_PREFIX = `${PiDriverMailDocs.kind}/`;
@@ -145,6 +149,7 @@ export function createPiTreesFeature({
   const closer = late<PiTreeClose>("pi tree close");
   const graft = late<PiGraft>("pi graft");
   const driverTrees = late<PiDriverTrees>("pi driver trees");
+  const nodeSends = late<PiNodeSends>("pi node sends");
   let mailbox: DriverMailbox | undefined;
   let stopMail: (() => void) | undefined;
   let docs: DocsRepo | undefined;
@@ -193,6 +198,7 @@ export function createPiTreesFeature({
     closeReady: closer.peek,
     graftReady: graft.peek,
     driverTrees: driverTrees.peek,
+    nodeSends: nodeSends.peek,
     nodeUsage: (id) => {
       if (!isPiThreadId(id)) return undefined;
       if (rows.peek()?.node(id) === undefined) return undefined;
@@ -406,6 +412,9 @@ export function createPiTreesFeature({
         });
         box.start();
       }
+      nodeSends.set(
+        createPiNodeSends({ store, rows: trees, reader: treeStore, engine: nodeEngine, now }),
+      );
       closer.set(
         createPiTreeClose({
           rows: trees,

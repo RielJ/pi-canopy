@@ -1,6 +1,6 @@
 ---
 name: verify-pi-canopy
-description: Drive the real pi-canopy web app in a browser (agent-browser) against `just start-faux` on a throwaway HOME, and return screenshots plus a pass/fail list. Use after M1 to prove a user-facing change end to end with a named journey: core (pairing, a chat on a git repo, streaming, the outline, images), fork (Fork conversation, Split with AI, side quest), lineage (breadcrumbs, Lineage & dependencies, completion and pull), file-viewer (file links and the viewer), pair-dialog (⋯ → Pair a device and its QR code), terminal (a Terminal tab on a real pi host). Skip for logic a unit test covers.
+description: Drive the real pi-canopy web app in a browser (agent-browser) against `just start-faux` on a throwaway HOME, and return screenshots plus a pass/fail list. Use after M1 to prove a user-facing change end to end with a named journey: core (pairing, a chat on a git repo, streaming, the outline, images), fork (Fork conversation, Split with AI, side quest), lineage (breadcrumbs, Lineage & dependencies, completion and pull), file-viewer (file links and the viewer), pair-dialog (⋯ → Pair a device and its QR code), terminal (a Terminal tab on a real pi host), decisions (decision-mode stepper, markers and receipts on a pi chat). Skip for logic a unit test covers.
 ---
 
 # Verify pi-canopy
@@ -63,6 +63,7 @@ Run named journeys. Never improvise a browser session for something a journey co
 | `file-viewer` | W10.7         | `pair`, `add-project`, `setup`, `file-link` (reply only, not the user message), `open-viewer`, `line-selection`, `copy-path`, `escape-closes` (focus back on the link), `missing-file`, `phone-sheet`                 |
 | `pair-dialog` | Pair a device | `pair`, `add-project`, `open-dialog` (⋯ → Pair a device), `loopback-warning`, `qr-visible`, `fresh-link`, `link-pairs` (the dialog's link pairs a new session), `phone-fit` (375px); see `features/pairing.md`             |
 | `terminal`    | Terminal tab  | `pair`, `add-project`, `open-tab` (New tab on a pi host), `send`, `confirm-card` (an extension's confirm dialog in the card stepper, answered Yes), `switch-model` (s1 → s2), `reload` (tab, transcript and model kept); installs the host's scripted extension in the throwaway agent dir (`journeys/terminal.sh`) |
+| `decisions`   | Decision mode (S42c) | `pair`, `add-project`, `engine-pi` (Settings → Engine → pi), `stepper` (a new chat's confirm card replaces the composer), `marker` (one-line marker after the last row), `write-instead` (composer and "1 waiting on you", Review reopens), `answer` (Yes: receipt, tool resumes), `phone` (stepper fits 390 px); uses the scripted extension like `terminal` (`journeys/decisions.sh`) |
 
 - No name runs `core`. Several names run in one instance and one browser session; `core` goes
   first because it proves pairing from the one-time link. The others reuse the paired cookie.

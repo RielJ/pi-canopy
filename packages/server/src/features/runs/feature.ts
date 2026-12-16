@@ -83,6 +83,8 @@ import { createReadTools } from "./tools/read-tools";
 import type { ThreadProjection, ThreadRuntimeSource } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import type { PiDriverTrees } from "@/features/feature-roots/driver-trees";
+import { runsOnPi } from "@pi-canopy/shared/engine/tree-engine";
+import type { PiNodeSends } from "./messaging/pi-node-sends";
 import { createPiHeadMail, type PiHeadMail, type PiHeadMailResult } from "./messaging/pi-head-mail";
 import { createAutoStart } from "@/features/threads/lifecycle/auto-start";
 import { missingPathRefusal, type ProjectPaths } from "@/features/threads/lifecycle/project-path";
@@ -236,6 +238,11 @@ export type RunsFeatureOptions = {
    * Read per message; undefined until the pi feature is built.
    */
   readonly piHeads?: () => PiDriverTrees | undefined;
+  /**
+   * Where the composer's messages and Stop for a `pt_` id go. Read per request; unwired or not yet
+   * built: such an id is `not_found`.
+   */
+  readonly piNodes?: () => PiNodeSends | undefined;
   /** The skills and feature participants (see {@link RunParticipants}). */
   readonly participants: RunParticipants;
   /**
@@ -1109,6 +1116,30 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         async (c) => {
           const { id } = c.req.valid("param");
           const body = c.req.valid("json");
+          if (runsOnPi(id)) {
+            if ((body.images ?? []).length > 0) {
+              return failure({
+                kind: "conflict",
+                message: "Images cannot be sent to this tree's engine yet.",
+              });
+            }
+            const pi = options.piNodes?.();
+            if (pi === undefined) return failure({ kind: "not_found" });
+            const whenBusy = body.whenBusy ?? "steer";
+            // Interrupt: stop the turn, then the message starts the next one (or follows the
+            // turn if the abort has not landed by delivery).
+            if (whenBusy === "interrupt") {
+              const stopped = await pi.abort(id);
+              if (stopped.kind !== "accepted") return failure(stopped);
+            }
+            const result = await pi.send(id, {
+              requestId: body.requestId,
+              text: body.text,
+              whenBusy: whenBusy === "interrupt" ? "followUp" : whenBusy,
+            });
+            if (result.kind !== "accepted") return failure(result);
+            return c.json({ ok: true } satisfies AckResponse, 202);
+          }
           const input = {
             requestId: body.requestId,
             text: body.text,
@@ -1200,7 +1231,13 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           result.success ? undefined : badRequest(result.error),
         ),
         async (c) => {
-          const result = await stop(c.req.valid("param").id);
+          const { id } = c.req.valid("param");
+          const pi = runsOnPi(id) ? options.piNodes?.() : undefined;
+          const result = runsOnPi(id)
+            ? pi === undefined
+              ? ({ kind: "not_found" } as const)
+              : await pi.abort(id)
+            : await stop(id);
           if (result.kind !== "accepted") return failure(result);
           return c.json({ ok: true } satisfies AckResponse);
         },
