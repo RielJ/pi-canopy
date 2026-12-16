@@ -170,11 +170,14 @@ export function improveHandlers({
   state,
   wait,
   tasks,
+  pushThread,
 }: {
   improve: ImproveMockState | undefined;
   state: MockData & { threads: ChatListItem[] };
   wait: () => Promise<unknown>;
   tasks?: ImproveTasks;
+  /** The server pushes a thread's header after a write, e.g. the waiting completion going. */
+  pushThread?: (threadId: string) => void;
 }): AnyHandler[] {
   const current = improve ?? improveMockState();
   const ensureRoot = (projectId: string, now: number): string => {
@@ -252,6 +255,7 @@ export function improveHandlers({
       current.confirms.push(thread.id);
       const { pendingCompletion: _confirmed, ...rest } = thread;
       state.threads[index] = { ...rest, status: { kind: "done" }, lastActivityAt: Date.now() };
+      pushThread?.(thread.id);
       return { ok: true };
     }),
   ];

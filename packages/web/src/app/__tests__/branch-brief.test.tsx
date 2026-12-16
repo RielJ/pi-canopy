@@ -1,7 +1,7 @@
 import { threadView } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderApp } from "../render-app";
@@ -59,15 +59,18 @@ describe("a draft branch's brief (W5.1)", () => {
   it("shows a pending state while the parent agent writes a side quest's brief", async () => {
     const app = openBranch(thread(QUEST));
     const brief = await screen.findByRole("region", { name: "Brief" });
-    expect(within(brief).getByRole("status")).toHaveTextContent("Web shell is writing the brief…");
+    await waitFor(() =>
+      expect(within(brief).getByRole("status")).toHaveTextContent(
+        "Web shell is writing the brief…",
+      ),
+    );
 
-    // The brief lands on the server; no socket message says so, so the page polls for it.
+    // The brief lands on the server, which pushes the thread's header.
     app.mock.state.threads = app.mock.state.threads.map((item) =>
       item.id === QUEST ? { ...item, brief: "Goal: list unused deps." } : item,
     );
-    expect(
-      await within(brief).findByText("Goal: list unused deps.", {}, { timeout: 4_000 }),
-    ).toBeVisible();
+    app.mock.pushThread(QUEST);
+    expect(await within(brief).findByText("Goal: list unused deps.")).toBeVisible();
     expect(within(brief).queryByRole("status")).toBeNull();
   });
 

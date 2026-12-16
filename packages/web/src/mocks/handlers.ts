@@ -344,6 +344,8 @@ export interface MockApi {
     };
   /** Push `next.rows` to every graph topic, as the server does when a row changes. */
   pushNextRows(): void;
+  /** Push a thread's `thread.header`, `thread.composer` and queued row after its list row changed. */
+  pushThread(threadId: string): void;
   /** Push a thread's `thread.plans` to its subscribers, as the server does when a plan changes. */
   pushPlans(threadId: string): void;
   /** Push `projects.needsYou` to the `projects` topic, as the server does when a count changes. */
@@ -478,7 +480,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
   function pushThread(threadId: string) {
     const view = state.threadViews[threadId];
     if (view === undefined) return;
-    const item = state.threads.find((t) => t.id === threadId);
+    const row = state.threads.find((t) => t.id === threadId);
+    const item = row === undefined ? undefined : withArchivedAncestor(state.threads, row);
     const header = threadHeader(threadId, item);
     const composer = composerOf(view.composer, item);
     const queued = buildQueuedRows(item);
@@ -690,7 +693,13 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           socket.subscribed.delete(subscription.id);
           return;
         }
-        const view = state.threadViews[subscription.id];
+        // A thread with a list row but no scripted transcript opens empty, like a new chat.
+        const knownRow = state.threads.some((thread) => thread.id === subscription.id);
+        const view =
+          state.threadViews[subscription.id] ??
+          (knownRow
+            ? (state.threadViews[subscription.id] = threadView({ entries: [] }))
+            : undefined);
         if (view === undefined) {
           socket.send({
             type: "error",
@@ -700,7 +709,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           });
         } else {
           socket.subscribed.add(subscription.id);
-          const item = state.threads.find((thread) => thread.id === subscription.id);
+          const row = state.threads.find((thread) => thread.id === subscription.id);
+          const item = row === undefined ? undefined : withArchivedAncestor(state.threads, row);
           const snapshot = snapshotMessage(subscription.id, view, item);
           threadSent.set(
             subscription.id,
@@ -1113,10 +1123,13 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       wait,
       broadcast: (threadId, frame) =>
         state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
-      onPulled: (threadId) =>
+      onPulled: (threadId) => {
         state.sockets
           .filter((s) => s.subscribed.has(threadId))
-          .forEach((s) => s.send(forksMessage(state, threadId))),
+          .forEach((s) => s.send(forksMessage(state, threadId)));
+        // `pulledFrom` is on the thread's header.
+        pushThread(threadId);
+      },
     }),
 
     // Plan Launch, Save, Discard and Restore (W12).
@@ -1197,7 +1210,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         state.status = { ...state.status, release: { sha, builtAt: new Date().toISOString() } };
       },
     }),
-    ...improveHandlers({ improve: options.improve, state, wait, tasks }),
+    ...improveHandlers({ improve: options.improve, state, wait, tasks, pushThread }),
     ...featureRootsHandlers({ state, wait, onChanged: pushRootGraph }),
     ...installsAddHandlers(createInstallsAddMockState()),
     ...installsManageHandlers(createInstallsManageMockState(state.settings)),
@@ -1222,6 +1235,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     pushNextRows,
     pushPlans,
     pushProjectsNeedsYou,
+    pushThread,
     takeTask: tasks.take,
   };
 }

@@ -65,7 +65,8 @@ describe("a branch's chat header (design review finding 6)", () => {
     const line = (await screen.findByText("Forked from")).closest("p");
     expect(line).not.toBeNull();
     if (line === null) return;
-    expect(within(line).getByRole("link", { name: "Web shell" })).toBeInTheDocument();
+    // The parent's title comes from the chat list, which can land after the thread's header.
+    expect(await within(line).findByRole("link", { name: "Web shell" })).toBeInTheDocument();
     // Only the icon is decorative; the old notice drew a rule on each side as well.
     expect(line.querySelectorAll("[aria-hidden]")).toHaveLength(1);
   });

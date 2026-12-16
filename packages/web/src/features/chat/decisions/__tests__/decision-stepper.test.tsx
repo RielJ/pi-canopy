@@ -48,7 +48,7 @@ describe("a pi node's dialog cards", () => {
     await user.click(within(stepper).getByRole("button", { name: "Yes" }));
     await waitFor(() =>
       expect(app.mock.state.cardAnswers).toEqual([
-        { cardId: 5, answer: { kind: "confirm", value: true } },
+        { cardId: "5", answer: { kind: "confirm", value: true } },
       ]),
     );
     // The answered card leaves and the composer comes back.

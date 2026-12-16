@@ -96,7 +96,10 @@ describe("composer Build (W7.1)", () => {
       path: `/r/${ROOT}/t/${ROOT}`,
       api: {
         signedIn: true,
-        threads: [thread(ROOT)],
+        // Off the queue, so the send runs at once and the composer keeps its Build button.
+        threads: [
+          thread(ROOT, { settings: { ...defaultRunSettingsView(), buildExecution: "off_queue" } }),
+        ],
         threadViews: { [ROOT]: VIEW },
         latencyMs: 200,
       },
