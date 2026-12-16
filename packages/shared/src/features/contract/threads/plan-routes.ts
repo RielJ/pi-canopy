@@ -1,4 +1,3 @@
-// CP3b-2: move schema into the contract
 import {
   DiscardPlanRequestSchema,
   LaunchPlanRequestSchema,
@@ -6,7 +5,7 @@ import {
   PlanResponseSchema,
   RestorePlanRequestSchema,
   UpdatePlanRequestSchema,
-} from "../../api/endpoints";
+} from "../plans/plan-view";
 import type { ContractRoute } from "../route";
 
 /** Plans a thread proposed: edit, launch, discard, restore. */

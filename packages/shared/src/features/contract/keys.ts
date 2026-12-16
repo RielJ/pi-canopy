@@ -53,6 +53,12 @@ export function normalizeTag(input: string): string {
 /** One tag from user or agent input: normalised, then validated. */
 export const TagInputSchema = z.string().transform(normalizeTag).pipe(TagSchema);
 
+/** A stored tag list: valid tags, unique, at most `MAX_TAGS_PER_THREAD`. */
+export const TagListSchema = z
+  .array(TagSchema)
+  .max(MAX_TAGS_PER_THREAD)
+  .refine((tags) => new Set(tags).size === tags.length, { message: "tags must be unique" });
+
 /** A tag list from input: normalised, deduped in first-seen order, at most `MAX_TAGS_PER_THREAD`. */
 export const TagListInputSchema = z
   .array(TagInputSchema)
