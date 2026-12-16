@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Which harness runs a tree. `claude` is added with its adapter. */
-export const HarnessIdSchema = z.enum(["pi", "durable"]);
+export const HarnessIdSchema = z.enum(["pi"]);
 export type HarnessId = z.infer<typeof HarnessIdSchema>;
 
 /** Every action a harness may or may not support (HP-3, CT-5). */
@@ -39,16 +39,15 @@ export const ARCHIVED_REASON = "This tree is archived and read-only.";
 
 /**
  * The harness of a tree, whether it is archived, and what it can do. Rides on `TreeSummary` and
- * `ThreadHeader`, not on every graph node. `durable` is valid only for an archived tree (Q5).
+ * `ThreadHeader`, not on every graph node. An archived tree has no harness and is read-only, so it
+ * carries neither a harness nor capabilities (Q5).
  */
-export const TreeHarnessSchema = z
-  .object({
+export const TreeHarnessSchema = z.discriminatedUnion("archived", [
+  z.object({ archived: z.literal(true) }),
+  z.object({
+    archived: z.literal(false),
     harness: HarnessIdSchema,
-    archived: z.boolean(),
     capabilities: CapabilitiesSchema,
-  })
-  .refine((t) => t.harness !== "durable" || t.archived, {
-    message: "The durable harness is valid only for an archived tree",
-    path: ["archived"],
-  });
+  }),
+]);
 export type TreeHarness = z.infer<typeof TreeHarnessSchema>;

@@ -19,16 +19,17 @@ describe("TreeHarnessSchema", () => {
     expect(parsed.success).toBe(true);
   });
 
-  it("accepts a durable harness only when archived", () => {
-    const archived = TreeHarnessSchema.safeParse({
-      harness: "durable",
-      archived: true,
-      capabilities: caps(false),
-    });
-    expect(archived.success).toBe(true);
+  it("accepts an archived tree with no harness", () => {
+    const archived = TreeHarnessSchema.parse({ archived: true });
+    expect(archived).toEqual({ archived: true });
   });
 
-  it("rejects a durable harness that is not archived", () => {
+  it("rejects a live tree without a harness or capabilities", () => {
+    expect(TreeHarnessSchema.safeParse({ archived: false }).success).toBe(false);
+    expect(TreeHarnessSchema.safeParse({ archived: false, harness: "pi" }).success).toBe(false);
+  });
+
+  it("rejects the retired durable harness", () => {
     const live = TreeHarnessSchema.safeParse({
       harness: "durable",
       archived: false,

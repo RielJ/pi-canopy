@@ -18,7 +18,6 @@ describe("ServerMessageSchema", () => {
       id: "t1",
       key: "l:1",
       part: 0,
-      field: "text",
       append: "hel",
     });
     const out = ServerMessageSchema.parse({
@@ -26,9 +25,35 @@ describe("ServerMessageSchema", () => {
       id: "t1",
       callId: "c1",
       append: "line\n",
+      replace: false,
       droppedLines: 0,
     });
     expect([stream.type, out.type]).toEqual(["thread.stream", "thread.toolOutput"]);
+  });
+
+  it("thread.stream carries no field: only text streams", () => {
+    const stream = ServerMessageSchema.parse({
+      type: "thread.stream",
+      id: "t1",
+      key: "l:1",
+      part: 1,
+      field: "argsSummary",
+      append: "x",
+    });
+    expect(stream).not.toHaveProperty("field");
+  });
+
+  it("thread.toolOutput requires replace and keeps its value", () => {
+    const base = {
+      type: "thread.toolOutput",
+      id: "t1",
+      callId: "c1",
+      append: "all",
+      droppedLines: 2,
+    };
+    expect(ServerMessageSchema.safeParse(base).success).toBe(false);
+    const out = ServerMessageSchema.parse({ ...base, replace: true });
+    expect(out).toMatchObject({ replace: true });
   });
 
   it("parses an error message", () => {
@@ -50,8 +75,7 @@ describe("ServerMessageSchema", () => {
         type: "thread.stream",
         id: "t1",
         key: "l:1",
-        part: 0,
-        field: "args",
+        part: -1,
         append: "x",
       }).success,
     ).toBe(false);

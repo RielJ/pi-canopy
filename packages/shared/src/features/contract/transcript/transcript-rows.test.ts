@@ -23,6 +23,8 @@ const samples: Record<TranscriptRow["kind"], unknown> = {
         type: "toolCall",
         id: "c1",
         name: "bash",
+        kind: "shell",
+        paths: [],
         argsSummary: "pnpm test",
         args: { command: "pnpm test", flags: [1, null, true] },
         status: "done",
@@ -82,6 +84,45 @@ describe("TranscriptRowSchema", () => {
     const { seq: _seq, ...noSeq } = samples.user as Record<string, unknown>;
     expect(TranscriptRowSchema.safeParse(noKey).success).toBe(false);
     expect(TranscriptRowSchema.safeParse(noSeq).success).toBe(false);
+  });
+
+  function assistantWithCall(call: Record<string, unknown>): unknown {
+    const row = structuredClone(samples.assistant) as { parts: unknown[] };
+    row.parts[1] = { ...(row.parts[1] as object), ...call };
+    return row;
+  }
+
+  it.each(["read", "search", "shell", "edit", "write", "ask", "other"])(
+    "accepts tool kind %s",
+    (kind) => {
+      expect(TranscriptRowSchema.safeParse(assistantWithCall({ kind })).success).toBe(true);
+    },
+  );
+
+  it("rejects a tool call without a kind or paths, or with an unknown kind", () => {
+    const row = structuredClone(samples.assistant) as { parts: Record<string, unknown>[] };
+    const { kind: _kind, ...noKind } = row.parts[1] ?? {};
+    const { paths: _paths, ...noPaths } = row.parts[1] ?? {};
+    expect(TranscriptRowSchema.safeParse({ ...row, parts: [noKind] }).success).toBe(false);
+    expect(TranscriptRowSchema.safeParse({ ...row, parts: [noPaths] }).success).toBe(false);
+    expect(TranscriptRowSchema.safeParse(assistantWithCall({ kind: "bash" })).success).toBe(false);
+  });
+
+  it("keeps paths, patch and backgroundRunId on a tool call", () => {
+    const parsed = TranscriptRowSchema.parse(
+      assistantWithCall({
+        kind: "edit",
+        paths: ["src/app.ts"],
+        patch: "--- a/src/app.ts\n+++ b/src/app.ts\n",
+        backgroundRunId: "run-1",
+      }),
+    );
+    const call = parsed.kind === "assistant" ? parsed.parts[1] : undefined;
+    expect(call).toMatchObject({
+      paths: ["src/app.ts"],
+      patch: "--- a/src/app.ts\n+++ b/src/app.ts\n",
+      backgroundRunId: "run-1",
+    });
   });
 
   it("rejects non-JSON tool args", () => {

@@ -35,12 +35,25 @@ export const ToolStatusSchema = z.enum([
 ]);
 export type ToolStatus = z.infer<typeof ToolStatusSchema>;
 
+/**
+ * What a tool call does, set by the adapter. Renderers and activity grouping ("explored 3 files,
+ * 2 searches") key off this, never off `name`, for harness tools.
+ */
+export const ToolKindSchema = z.enum(["read", "search", "shell", "edit", "write", "ask", "other"]);
+export type ToolKind = z.infer<typeof ToolKindSchema>;
+
 /** A tool call with its result joined in. The server computes the status; the web only draws it. */
 export const ToolCallViewSchema = z.object({
   type: z.literal("toolCall"),
   id: z.string().min(1),
-  /** Renderers key off this name (diff, ask card, plan, report). */
+  /**
+   * The harness's tool name. Only canopy's own tools (names canopy defines: plan, report, ask, …)
+   * may be keyed off it; harness tools use `kind`.
+   */
   name: z.string().min(1),
+  kind: ToolKindSchema,
+  /** Repo-relative files the call read or wrote; `[]` for shell and other. */
+  paths: z.array(z.string()),
   /** The one-line target the adapter writes: `src/app.ts`, `pnpm test`. */
   argsSummary: z.string(),
   /** The tool input. Canopy tools parse it with shared schemas (Q2). */
@@ -52,6 +65,10 @@ export const ToolCallViewSchema = z.object({
   diffStat: z
     .object({ added: z.number().int().min(0), removed: z.number().int().min(0) })
     .optional(),
+  /** Unified diff, for edit and write. */
+  patch: z.string().optional(),
+  /** The run a shell call started in the background. */
+  backgroundRunId: z.string().min(1).optional(),
   result: z.object({ text: z.string(), images: z.array(ImagePartSchema) }).optional(),
   /** The result text, when the tool failed. */
   error: z.string().optional(),

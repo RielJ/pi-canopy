@@ -89,14 +89,26 @@ export const ThreadRowsMessageSchema = z.object({
 });
 export type ThreadRowsMessage = z.infer<typeof ThreadRowsMessageSchema>;
 
-/** Live text appended to one part of one row, off the row upsert so only that part re-renders. */
+/**
+ * Live text appended to one part of one row, off the row upsert so only that part re-renders.
+ * Only text streams: a text part streams into its `markdown`, a thinking part into its `text`. A
+ * tool call's `argsSummary` changes only by row upsert.
+ *
+ * Stream protocol:
+ * (a) A part is upserted into the row before any stream message for it; the store drops a delta
+ *     for a missing part.
+ * (b) Every upsert and snapshot carries all text so far, so it clears the streamed overlay.
+ * (c) The server coalesces deltas per row and part for about 50 ms and flushes them before any
+ *     upsert of that row.
+ * (d) The live row stays until its saved row exists; then one `thread.rows` removes the live key
+ *     and upserts the assistant row.
+ */
 export const ThreadStreamMessageSchema = z.object({
   type: z.literal("thread.stream"),
   id: ThreadIdSchema,
   key: KeySchema,
   /** Index into the row's `parts`. */
   part: z.number().int().min(0),
-  field: z.enum(["text", "thinking", "argsSummary"]),
   append: z.string(),
 });
 export type ThreadStreamMessage = z.infer<typeof ThreadStreamMessageSchema>;
@@ -107,6 +119,8 @@ export const ThreadToolOutputMessageSchema = z.object({
   id: ThreadIdSchema,
   callId: z.string().min(1),
   append: z.string(),
+  /** True: `append` is the whole output so far, not a continuation. */
+  replace: z.boolean(),
   droppedLines: z.number().int().min(0),
 });
 export type ThreadToolOutputMessage = z.infer<typeof ThreadToolOutputMessageSchema>;

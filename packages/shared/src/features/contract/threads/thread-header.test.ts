@@ -30,7 +30,13 @@ const header = {
 
 describe("ThreadSummary family", () => {
   it("ThreadHeader extends the shared summary with the tree's harness", () => {
-    expect(ThreadHeaderSchema.parse(header).tree.harness).toBe("pi");
+    const tree = ThreadHeaderSchema.parse(header).tree;
+    expect(tree.archived ? undefined : tree.harness).toBe("pi");
+  });
+
+  it("ThreadHeader accepts an archived tree with no harness", () => {
+    const archived = { ...header, archived: true, tree: { archived: true } };
+    expect(ThreadHeaderSchema.safeParse(archived).success).toBe(true);
   });
 
   it("ThreadHeader rejects a durable harness on a live tree", () => {
