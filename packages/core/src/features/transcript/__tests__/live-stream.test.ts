@@ -324,6 +324,128 @@ describe("LiveStream: tool output", () => {
   });
 });
 
+describe("LiveStream: a turn of several replies, in pi's event order", () => {
+  const usage = { model: "m", input: 10, output: 5, cacheRead: null, cacheWrite: null };
+  const runningCall = {
+    type: "toolCall",
+    id: "c1",
+    name: "read",
+    kind: "read",
+    paths: ["src/a.ts"],
+    argsSummary: "src/a.ts",
+    args: { path: "src/a.ts" },
+    status: "running",
+  } as const satisfies AssistantPart;
+  const doneCall = {
+    ...runningCall,
+    status: "done",
+    result: { text: "line 1", images: [] },
+  } as const satisfies AssistantPart;
+  const reply2 = ReplyIdSchema.parse("reply2");
+  const userEntry = {
+    kind: "user",
+    key: EntryKeySchema.parse("u1"),
+    parts: [{ type: "text", markdown: "go" }],
+  } as const;
+  const firstKey = EntryKeySchema.parse("a1");
+  const secondKey = EntryKeySchema.parse("a2");
+  const firstSaved = (call: AssistantPart) =>
+    ({
+      kind: "assistant",
+      key: firstKey,
+      parts: [{ type: "text", markdown: "Reading." }, call],
+    }) as const;
+  const secondSaved = {
+    kind: "assistant",
+    key: secondKey,
+    parts: [{ type: "text", markdown: "Done." }],
+  } as const;
+
+  /** Reply 1 with a call, saved while the call still runs; then the tool runs, then reply 2. */
+  function firstReplyThenTool(h: ReturnType<typeof harness>): void {
+    const { stream } = h;
+    stream.handle({ type: "turnStarted", ...base, requestId: RequestIdSchema.parse("r1") });
+    stream.handle({
+      type: "userMessage",
+      ...base,
+      requestId: RequestIdSchema.parse("r1"),
+      parts: userEntry.parts,
+      entry: userEntry,
+    });
+    stream.handle({ type: "replyStarted", ...base, replyId });
+    stream.handle({ type: "textDelta", ...base, replyId, part: 0, delta: "Reading." });
+    stream.handle({ type: "toolCallStarted", ...base, replyId, part: 1, call: runningCall });
+    stream.handle({ type: "replyEnded", ...base, replyId, entry: firstSaved(runningCall) });
+  }
+
+  function finishTurn(h: ReturnType<typeof harness>): void {
+    const { stream } = h;
+    stream.handle({ type: "replyStarted", ...base, replyId: reply2 });
+    stream.handle({ type: "textDelta", ...base, replyId: reply2, part: 0, delta: "Done." });
+    stream.handle({ type: "replyEnded", ...base, replyId: reply2, entry: secondSaved });
+    stream.handle({ type: "usage", ...base, usage });
+    stream.handle({ type: "turnEnded", ...base, outcome: { kind: "completed" } });
+    stream.flush();
+  }
+
+  const finalEntries = [
+    userEntry,
+    firstSaved(doneCall),
+    secondSaved,
+    { kind: "usage", key: EntryKeySchema.parse("us1"), usage },
+  ] as const;
+
+  it("ends the turn on the last reply only, with the first reply's call finished", () => {
+    const h = harness();
+    firstReplyThenTool(h);
+    h.stream.handle({ type: "toolCallUpdated", ...base, callId: "c1", outputDelta: "line 1" });
+    h.stream.handle({ type: "toolCallEnded", ...base, call: doneCall });
+    finishTurn(h);
+    expect(h.replica.dropped).toEqual([]);
+    expect(h.replica.sorted()).toEqual(
+      rowsFromEntries({ entries: finalEntries, capabilities: capabilitiesWith([]) }),
+    );
+  });
+
+  it("never sends a reply as the turn's end before the turn's last reply is saved", () => {
+    const h = harness();
+    firstReplyThenTool(h);
+    h.stream.handle({ type: "toolCallEnded", ...base, call: doneCall });
+    h.stream.handle({ type: "replyStarted", ...base, replyId: reply2 });
+    h.stream.handle({ type: "replyEnded", ...base, replyId: reply2, entry: secondSaved });
+    const first = h.messages
+      .flatMap((message) => (message.type === "thread.rows" ? message.upsert : []))
+      .filter((row) => row.kind === "assistant" && row.key === firstKey);
+    expect(first.length).toBeGreaterThan(0);
+    for (const row of first) expect(row).toMatchObject({ turnEnd: false });
+  });
+
+  it("keeps a swapped reply's call output flowing, and the call in its row after the swap", () => {
+    const h = harness();
+    firstReplyThenTool(h);
+    h.stream.handle({ type: "toolCallUpdated", ...base, callId: "c1", outputDelta: "line" });
+    h.stream.handle({ type: "toolCallUpdated", ...base, callId: "c1", outputDelta: " 1" });
+    h.stream.flush();
+    expect(h.replica.toolOutput.get("c1")).toEqual({ text: "line 1", droppedLines: 0 });
+    h.stream.handle({ type: "toolCallEnded", ...base, call: doneCall });
+    expect(h.replica.rows.get(firstKey)).toMatchObject({
+      kind: "assistant",
+      turnEnd: false,
+      parts: [{ type: "text", markdown: "Reading." }, doneCall],
+    });
+  });
+
+  it("a call that ends after the turn's last reply and usage still lands in its row", () => {
+    const h = harness();
+    firstReplyThenTool(h);
+    finishTurn(h);
+    h.stream.handle({ type: "toolCallEnded", ...base, call: doneCall });
+    expect(h.replica.sorted()).toEqual(
+      rowsFromEntries({ entries: finalEntries, capabilities: capabilitiesWith([]) }),
+    );
+  });
+});
+
 describe("LiveStream: replay of a fake harness turn", () => {
   const usage = { model: "fake", input: 10, output: 5, cacheRead: null, cacheWrite: null };
   const read = {

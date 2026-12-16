@@ -588,11 +588,23 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
             seen.map((_part, index) => index),
           );
         }
-        const parts = session.log
-          .ofType("textDelta")
-          .map((event) => event.part)
-          .toSorted();
-        expect(new Set(parts).size, "each text block is its own part").toBe(parts.length);
+        // A text block may arrive as several deltas; joined, a part's deltas are the saved text.
+        const saved = await transcriptOf(session.harness, session.sessionId);
+        for (const ended of session.log.ofType("replyEnded")) {
+          const entry = saved.find((candidate) => candidate.key === ended.entry.key);
+          if (entry?.kind !== "assistant") throw new Error("saved reply not found");
+          const joined = new Map<number, string>();
+          for (const event of session.log.ofType("textDelta")) {
+            if (event.replyId !== ended.replyId) continue;
+            joined.set(event.part, (joined.get(event.part) ?? "") + event.delta);
+          }
+          for (const [part, text] of joined) {
+            expect(entry.parts[part], `part ${part} of ${ended.replyId}`).toMatchObject({
+              type: "text",
+              markdown: text,
+            });
+          }
+        }
       });
 
       it("streaming: replyEnded carries the saved entry, equal to the one in transcript()", async () => {

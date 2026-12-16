@@ -53,6 +53,18 @@ interface LiveReply {
   retry?: LiveRow["retry"];
 }
 
+/**
+ * A reply the harness saved, kept for the turn: a call of it can end after the swap (pi runs tools
+ * after `message_end`), and its row is upserted again then. `turnEnd` and `usage` are what the
+ * subscribers hold.
+ */
+interface SavedReply {
+  entry: AssistantEntry;
+  readonly seq: number;
+  turnEnd: boolean;
+  usage: UsageView | null;
+}
+
 /** A running tool's output tail: `sent` is what the subscribers hold. */
 interface ToolTail {
   text: string;
@@ -77,8 +89,11 @@ function liveKey(replyId: ReplyId): string {
  * Call `flush` before reading or dropping the stream; `dispose` cancels the timer.
  *
  * A reply's `turnEnd` is not known when it ends. It goes out `turnEnd: false` and is upserted again
- * as the turn's last reply when the turn ends, a steer comes in, or usage arrives, so the rows match
- * `rowsFromEntries` of the saved transcript.
+ * as the turn's last reply when the turn ends, a steer comes in, or usage arrives (a later reply
+ * ending changes nothing), so the rows match `rowsFromEntries` of the saved transcript.
+ *
+ * A saved reply stays addressable for the turn: a call of it that ends later puts the call's new
+ * status and result into the reply's row, and its tool output keeps streaming.
  */
 export class LiveStream {
   private readonly threadId: string;
@@ -96,7 +111,9 @@ export class LiveStream {
   private readonly callParts = new Map<string, number>();
   private cancelTimer: (() => void) | null = null;
   /** The reply that ended last, until the next event says whether it ended its turn. */
-  private lastReply: { readonly entry: AssistantEntry; readonly seq: number } | null = null;
+  private lastReply: SavedReply | null = null;
+  /** Call id → the saved reply of this turn that holds the call. */
+  private readonly savedCalls = new Map<string, SavedReply>();
   private failureKey: string | null = null;
 
   constructor(options: LiveStreamOptions) {
@@ -111,6 +128,7 @@ export class LiveStream {
     switch (event.type) {
       case "turnStarted":
         this.removeFailure();
+        this.savedCalls.clear();
         return;
       case "userMessage":
         this.finishLastReply(null);
@@ -264,6 +282,11 @@ export class LiveStream {
 
   private endCall(call: Extract<AssistantPart, { type: "toolCall" }>): void {
     const { live } = this;
+    const saved = this.savedCalls.get(call.id);
+    if (saved && !(live && this.callParts.has(call.id))) {
+      this.endSavedCall({ saved, call });
+      return;
+    }
     if (!live) return;
     this.flush();
     const index = this.callParts.get(call.id) ?? live.parts.length;
@@ -271,6 +294,22 @@ export class LiveStream {
     this.callParts.set(call.id, index);
     this.tails.delete(call.id);
     this.upsertLive(live);
+  }
+
+  /** A call of a swapped reply ended: the reply's row goes out again with the call's result. */
+  private endSavedCall(args: {
+    saved: SavedReply;
+    call: Extract<AssistantPart, { type: "toolCall" }>;
+  }): void {
+    const { saved, call } = args;
+    this.flush();
+    this.tails.delete(call.id);
+    const index = saved.entry.parts.findIndex(
+      (part) => part.type === "toolCall" && part.id === call.id,
+    );
+    if (index < 0) return;
+    saved.entry = { ...saved.entry, parts: saved.entry.parts.with(index, call) };
+    this.rows({ upsert: [this.savedRow(saved)] });
   }
 
   private retry(args: { turnKey: string; attempt: number; error: string }): void {
@@ -290,22 +329,13 @@ export class LiveStream {
     const { live } = this;
     this.live = null;
     this.callParts.clear();
-    this.tails.clear();
-    this.finishLastReply(null);
-    const seq = this.nextSeq++;
-    this.lastReply = { entry, seq };
-    this.rows({
-      upsert: [
-        assistantRowFrom({
-          entry,
-          seq,
-          capabilities: this.capabilities,
-          turnEnd: false,
-          usage: null,
-        }),
-      ],
-      remove: live ? [live.key] : [],
-    });
+    // The tails stay: pi runs this reply's tools after it is saved.
+    const saved: SavedReply = { entry, seq: this.nextSeq++, turnEnd: false, usage: null };
+    this.lastReply = saved;
+    for (const part of entry.parts) {
+      if (part.type === "toolCall") this.savedCalls.set(part.id, saved);
+    }
+    this.rows({ upsert: [this.savedRow(saved)], remove: live ? [live.key] : [] });
   }
 
   /** The last ended reply is its turn's last: upsert it with `turnEnd` and its usage. */
@@ -316,16 +346,19 @@ export class LiveStream {
     this.rows({ upsert: [this.finalRow(last, usage)] });
   }
 
-  private finalRow(
-    last: { readonly entry: AssistantEntry; readonly seq: number },
-    usage: UsageView | null,
-  ): AssistantRow {
+  private finalRow(last: SavedReply, usage: UsageView | null): AssistantRow {
+    last.turnEnd = true;
+    last.usage = usage;
+    return this.savedRow(last);
+  }
+
+  private savedRow(saved: SavedReply): AssistantRow {
     return assistantRowFrom({
-      entry: last.entry,
-      seq: last.seq,
+      entry: saved.entry,
+      seq: saved.seq,
       capabilities: this.capabilities,
-      turnEnd: true,
-      usage,
+      turnEnd: saved.turnEnd,
+      usage: saved.usage,
     });
   }
 
