@@ -96,6 +96,7 @@ export type PiRootLauncher = {
       readonly repoPath: string;
       readonly branch: string;
       readonly mergeInto: string;
+      readonly baseSha?: string;
     };
   }): string;
 };
@@ -216,7 +217,12 @@ export function createFeatureLauncher({
         title: brief.title,
         brief: brief.text,
         cwd: check.repo.path,
-        git: { repoPath: check.repo.path, branch: featureBranch, mergeInto: baseBranch },
+        git: {
+          repoPath: check.repo.path,
+          branch: featureBranch,
+          mergeInto: baseBranch,
+          baseSha: check.repo.baseSha,
+        },
       });
       // A crash before this commit leaves the tree without its record; a retry launches another.
       await harness.commit(async (tx) => {

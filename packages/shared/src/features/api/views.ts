@@ -188,8 +188,11 @@ export const RootSummarySchema = z.object({
   id: z.string(),
   title: z.string(),
   repo: RepoSchema,
-  /** `repo.baseSha` abbreviated for the root's header subline, `about <sha>` (W10.6). */
-  baseShortSha: z.string().min(1),
+  /**
+   * `repo.baseSha` abbreviated for the root's header subline, `about <sha>` (W10.6). Absent: the
+   * base commit is unknown (a pi tree launched without git).
+   */
+  baseShortSha: z.string().min(1).optional(),
   createdAt: z.number(),
   /** Newest entry time across the root's threads (epoch ms). */
   lastActivityAt: z.number(),

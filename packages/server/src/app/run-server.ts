@@ -245,6 +245,8 @@ export function composeFeatures({
     defaultModels: { model: (projectId) => projects.settings.defaultModel(projectId) },
     // FR-R9: a root started on a task takes it. `tasks` is created below; read per request.
     tasks: () => tasks.service(),
+    // Pi trees join `GET /roots`; `piTrees` is created below, read per request.
+    piRoots: () => piTrees.rootSummaries,
     // New roots without a title and new Improve drivers get a model-written title.
     ...(modelTitles ? { titleGenerator: createModelTitleGenerator } : {}),
   });

@@ -27,7 +27,9 @@ import {
   type PiTreeClose,
 } from "./close/pi-tree-close";
 import { EngineSwitch } from "./engine-switch";
-import { createPiGraft, type PiGraft } from "./graft/pi-graft";
+import { createPiGraft, featureKey, PiFeatureDocs, type PiGraft } from "./graft/pi-graft";
+import { piRootSummaries } from "./views/pi-roots";
+import { gitKey, PiGitDocs } from "./worktrees/node-git";
 import { landAndNotify } from "./worktrees/node-landing";
 import { createLandingLocks } from "@/features/feature-roots/merge/landing";
 import { isPiThreadId } from "./ids";
@@ -43,6 +45,7 @@ import { buildPiGraph, type PiGraph, piProjectOf } from "./views/pi-projection";
 import { prepareNodeFolder } from "./worktrees/node-worktree";
 import { backfillNodeUsage, nodeOwner } from "./nodes/node-usage";
 import type { UsageSummary } from "@/features/engine/usage/usage-ledger";
+import type { RootSummary } from "@pi-canopy/shared/api/views";
 import { PiNodeViews } from "./views/pi-thread-view";
 
 export type PiTreesFeature = ServerFeature & {
@@ -68,6 +71,8 @@ export type PiTreesFeature = ServerFeature & {
   closeReady(): PiTreeClose | undefined;
   /** Merge into base and Clean up for pi trees, or undefined before the routes are built. */
   graftReady(): PiGraft | undefined;
+  /** `GET /roots` rows for pi trees, of `projectId` when set; none before the routes are built. */
+  rootSummaries(query: { readonly projectId?: string | undefined }): RootSummary[];
   /** A pi node's spend, or undefined for any other id. */
   nodeUsage(id: string): { summary: UsageSummary } | undefined;
 };
@@ -107,6 +112,18 @@ export function createPiTreesFeature({
   const graft = late<PiGraft>("pi graft");
   let docs: DocsRepo | undefined;
   const docsRepo = (): DocsRepo => (docs ??= createDocsRepo({ db: engine.store().db, now }));
+  function graph(): PiGraph {
+    const repo = docsRepo();
+    return buildPiGraph(
+      rows.get(),
+      (treeId) => repo.list(PiChildDocs, treeId),
+      nodeCards.peek(),
+      (rootId) => {
+        const closed = repo.read(PiClosedDocs, closedKey(rootId));
+        return closed === null ? undefined : closedView(rootId, closed.value);
+      },
+    );
+  }
   return {
     name: "pi-trees",
     requires: [engine.name, threads.name],
@@ -122,18 +139,21 @@ export function createPiTreesFeature({
       if (rows.peek()?.node(id) === undefined) return undefined;
       return { summary: engine.usage().summary(nodeOwner(id)) };
     },
-    graph: () => {
+    rootSummaries: (query) => {
+      const trees = rows.peek();
+      if (trees === undefined) return [];
       const repo = docsRepo();
-      return buildPiGraph(
-        rows.get(),
-        (treeId) => repo.list(PiChildDocs, treeId),
-        nodeCards.peek(),
-        (rootId) => {
-          const closed = repo.read(PiClosedDocs, closedKey(rootId));
-          return closed === null ? undefined : closedView(rootId, closed.value);
+      return piRootSummaries(
+        trees,
+        graph(),
+        {
+          git: (rootId) => repo.read(PiGitDocs, gitKey(rootId, rootId))?.value,
+          feature: (rootId) => repo.read(PiFeatureDocs, featureKey(rootId))?.value,
         },
+        query,
       );
     },
+    graph,
     projectOf: (rootId) => piProjectOf(rows.get(), rootId),
     subscribe: (listener) =>
       engine.store().subscribe((changes) => {

@@ -33,6 +33,7 @@ export interface PiTreeLaunch {
     readonly repoPath: string;
     readonly branch: string;
     readonly mergeInto?: string;
+    readonly baseSha?: string;
   };
 }
 
@@ -56,11 +57,12 @@ export function launchPiTree({
     },
     (tx, created) => {
       if (launch.git !== undefined) {
-        const { repoPath, branch, mergeInto } = launch.git;
+        const { repoPath, branch, mergeInto, baseSha } = launch.git;
         const value: PiNodeGit = {
           repoPath,
           branch,
           ...(mergeInto === undefined || mergeInto === branch ? {} : { mergeInto }),
+          ...(baseSha === undefined || baseSha === "" ? {} : { baseSha }),
         };
         docs.write(tx, PiGitDocs, gitKey(created.root.id, created.root.id), {
           value,

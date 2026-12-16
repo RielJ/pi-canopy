@@ -57,7 +57,7 @@ import type { GenerateTitle } from "./title/model-title";
 import { createThreadNamer, type NameThread } from "./title/thread-namer";
 import { createThreadUpdates } from "./update/thread-update";
 import { registerUpdateRoutes } from "./update/update-routes";
-import { registerViewRoutes } from "./views/view-routes";
+import { type PiRootList, registerViewRoutes } from "./views/view-routes";
 import { chatListItem } from "./views/views";
 import { ThreadDocs } from "./thread-docs";
 import { ownsWithGranted } from "@pi-canopy/shared/threads/plan-structure";
@@ -142,6 +142,8 @@ export type ThreadsFeatureOptions = {
    * `createModelTitleGenerator`; tests stub it. Unwired: placeholders stay, and no model is called.
    */
   readonly titleGenerator?: (models: Pick<Models, "getModel" | "completeSimple">) => GenerateTitle;
+  /** Pi trees' `GET /roots` rows, read per request. Unwired: thread trees only. */
+  readonly piRoots?: () => PiRootList | undefined;
 };
 
 export function createThreadsFeature(options: ThreadsFeatureOptions = {}): ThreadsFeature {
@@ -366,6 +368,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         roots,
         projects: () => options.projects?.(),
         defaults,
+        piRoots: () => options.piRoots?.(),
       });
       registerForkRoutes({
         api,

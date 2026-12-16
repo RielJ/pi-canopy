@@ -173,7 +173,12 @@ describe("feature launch (FR-I6, FR-I7)", () => {
         title: BRIEF.title,
         brief: BRIEF.text,
         cwd: repo.path,
-        git: { repoPath: repo.path, branch: "canopy/feat-faster-search", mergeInto: "main" },
+        git: {
+          repoPath: repo.path,
+          branch: "canopy/feat-faster-search",
+          mergeInto: "main",
+          baseSha: expect.stringMatching(/^[0-9a-f]{7,40}$/),
+        },
       },
     ]);
     // The HEAD proposes the plan's nodes itself; Launch spawned none and no Durable root.

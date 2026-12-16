@@ -19,7 +19,8 @@ import { checkRootProject, type RootProjects, type RootService } from "../roots"
 import type { RunSettingsDefaults } from "../run-settings";
 import type { ThreadProjection } from "./projection";
 import { listTracker } from "./tracker";
-import { listRoots, listThreads, rootSummary } from "./views";
+import type { RootSummary } from "@pi-canopy/shared/api/views";
+import { byLastActivity, listRoots, listThreads, rootSummary } from "./views";
 
 type ViewRoutesInput = {
   readonly api: Hono<ApiEnv>;
@@ -29,7 +30,12 @@ type ViewRoutesInput = {
   readonly projects: () => RootProjects | undefined;
   /** The run settings under each root's own, for the `GET /threads` rows. */
   readonly defaults: RunSettingsDefaults;
+  /** Pi trees' rows, merged into `GET /roots`; read per request. */
+  readonly piRoots?: () => PiRootList | undefined;
 };
+
+/** Pi trees' `GET /roots` rows, of `projectId` when set. */
+export type PiRootList = (query: { readonly projectId?: string | undefined }) => RootSummary[];
 
 /** FR-1: a bad `repoPath` is `repo_invalid`, not a generic `bad_request`. */
 function createRootInvalid(error: z.core.$ZodError): Response {
@@ -63,7 +69,7 @@ async function withRootProject(
 }
 
 export function registerViewRoutes(input: ViewRoutesInput): void {
-  const { api, projection, roots, projects, defaults } = input;
+  const { api, projection, roots, projects, defaults, piRoots } = input;
 
   api.get(
     apiRoutes.listRoots.path,
@@ -72,8 +78,11 @@ export function registerViewRoutes(input: ViewRoutesInput): void {
     ),
     async (c) => {
       await projection.ready();
+      const query = c.req.valid("query");
+      const pi = piRoots?.()?.(query) ?? [];
+      const listed = listRoots(projection, query);
       return c.json({
-        roots: listRoots(projection, c.req.valid("query")),
+        roots: pi.length === 0 ? listed : [...listed, ...pi].toSorted(byLastActivity),
       } satisfies ListRootsResponse);
     },
   );
