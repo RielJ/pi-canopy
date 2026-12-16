@@ -1,11 +1,4 @@
-// CP3b-2: move schema into the contract
-import {
-  ListExtensionsResponseSchema,
-  ListSkillsResponseSchema,
-  ProjectParamsSchema,
-  SkillFileParamsSchema,
-  SkillFileResponseSchema,
-} from "../../api/endpoints";
+import { type ContractRoute, ProjectParamsSchema } from "../route";
 import {
   ApplyUpdateRequestSchema,
   CheckUpdatesRequestSchema,
@@ -22,8 +15,13 @@ import {
   UninstallRequestSchema,
   UninstallResponseSchema,
   UpdatePreviewSchema,
-} from "../../installs/install";
-import type { ContractRoute } from "../route";
+} from "./install";
+import {
+  ListExtensionsResponseSchema,
+  ListSkillsResponseSchema,
+  SkillFileParamsSchema,
+  SkillFileResponseSchema,
+} from "./skills-extensions";
 
 /** Skills, extensions, the catalogs and installs (`.pi/plans/skills-packages-install-spec.md`). */
 export const installRoutes = {
