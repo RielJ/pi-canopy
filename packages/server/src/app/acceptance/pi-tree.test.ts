@@ -6,9 +6,7 @@
  * the HEAD reports to the user and messages the neighbour tree; the tree grafts into main and
  * closes. A second test kills the host under a running node and sees it recover.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
 import { RequestIdSchema } from "@pi-canopy/shared/api/request-id";
 import {
   BUILD_BRIEF,
@@ -19,32 +17,18 @@ import {
   RECOVERED,
   TREE_BRIEF,
 } from "@pi-canopy/host/testing/scripted-tree";
-import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { networkConfigFor, serverPathsFor } from "@/app/config";
-import { createServer, type CanopyServer } from "@/app/create-server";
-import { EMPTY_AUTH_CONTEXT, pair, writeJson } from "@/app/testing";
-import { createTestProject } from "@/features/projects/testing/create-test-project";
 import { callApi } from "@/features/runs/testing/runs-server";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import type { TestRepo } from "@/features/threads/testing";
-import { createScriptedProvider } from "@/lib/durable/testing/scripted-provider";
-import { composeFeatures } from "@/app/run-server";
+import { bootPiTreeServer, type PiTreeServer } from "./pi-tree-server";
 
-const SCRIPTED_EXTENSION = fileURLToPath(
-  import.meta.resolve("@pi-canopy/host/testing/scripted-extension"),
-);
 const FEATURE_BRANCH = "canopy/acceptance";
 /** Pi hosts start, children run one after another, and a dead host's file lock goes stale (10 s). */
 const SLOW = { timeout: 40_000, interval: 100 };
 
-type Booted = {
-  readonly server: CanopyServer;
-  readonly token: string;
-} & Omit<ReturnType<typeof composeFeatures>, "features">;
-
 let dir: string;
-let booted: Booted;
+let booted: PiTreeServer;
 let repo: TestRepo;
 let projectId: string;
 let requests = 0;
@@ -53,59 +37,9 @@ const nextRequestId = () => RequestIdSchema.parse(`pi-tree-req-${(requests += 1)
 beforeEach(async () => {
   // Short root: host socket paths must stay under 104 bytes.
   dir = await tempDir("pt-");
-  const agentDir = join(dir, "agent");
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  await writeFile(
-    join(agentDir, "extensions", "scripted.ts"),
-    `export { default } from ${JSON.stringify(SCRIPTED_EXTENSION)};\n`,
-  );
-  await writeJson(join(agentDir, "settings.json"), {
-    defaultProvider: "scripted",
-    defaultModel: "s1",
-  });
-  const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
-  const { features, ...composed } = composeFeatures({
-    homeDir: join(dir, "home"),
-    modelTitles: false,
-    engineOptions: {
-      agentDir,
-      env: {
-        PATH: process.env.PATH,
-        HOME: process.env.HOME,
-        PI_CODING_AGENT_DIR: agentDir,
-        PI_OFFLINE: "1",
-      },
-      resolveRelease: () => ({
-        source: "bundled",
-        version: "1.10.0",
-        reason: "no-install",
-        note: "",
-      }),
-      cardHoldMs: { node: 300, terminal: 300 },
-    },
-  });
-  const server = await createServer({
-    paths,
-    modelsPaths: {
-      authJson: join(agentDir, "auth.json"),
-      modelsJson: join(agentDir, "models.json"),
-      settingsJson: join(agentDir, "settings.json"),
-      canopyConfigJson: paths.configJson,
-    },
-    network: networkConfigFor({ port: 7420 }),
-    features,
-    log: pino({ level: "silent" }),
-    authContext: EMPTY_AUTH_CONTEXT,
-    providers: () => [createScriptedProvider().provider],
-  });
-  const { token } = await pair(server);
-  booted = { server, token, ...composed };
-  const made = await createTestProject({
-    projects: booted.projects.service(),
-    path: join(dir, "repo"),
-  });
-  repo = made.repo;
-  projectId = made.project.id;
+  booted = await bootPiTreeServer(dir);
+  repo = booted.repo;
+  projectId = booted.projectId;
   repo.git("branch", FEATURE_BRANCH);
 });
 
