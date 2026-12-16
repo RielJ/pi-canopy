@@ -4,8 +4,10 @@
  * gets a `canopy.tree_milestone` entry: a model message the driver reads on its next turn, and data
  * the web shows as a row. It is a `write`: it never starts a run.
  *
- * One watcher compares each feature root with what it saw last and writes the new events. It
- * records what it finds at boot without writing, so trees from before a restart repeat nothing.
+ * One watcher per feed compares each feature root with what it saw last and writes the new events.
+ * It records what it finds at boot without writing, so trees from before a restart repeat nothing.
+ * Thread trees feed it from the threads projection; pi trees from their docs
+ * (`pi-trees/milestones/pi-milestones.ts`).
  * The release watcher writes `blocked` and `release_failed`, which are not fields of the root.
  * Each entry's request id is `milestone:<rootId>:<event>`, so a repeat adds nothing.
  */
@@ -86,31 +88,70 @@ export function milestoneDraft(
 
 export type AppendMilestone = (input: MilestoneInput) => Promise<void>;
 
-/** Writes one milestone into the driver conversation of the tree `input.rootId`. */
+/** The tree a milestone is about: its title and the driver whose chat gets it. */
+export type MilestoneTree = { readonly title: string; readonly driverId: string };
+
+/** A thread tree's title and driver, from its HEAD's doc. */
+function threadTree(
+  projection: Pick<ThreadProjection, "thread">,
+  rootId: string,
+): MilestoneTree | undefined {
+  const doc = projection.thread(rootId)?.doc;
+  if (doc?.featureOf === undefined) return undefined;
+  return { title: doc.title, driverId: doc.featureOf };
+}
+
+/**
+ * Writes one milestone into the driver conversation of the tree `input.rootId`. `tree` names the
+ * tree's title and driver; by default the thread tree's HEAD doc does.
+ */
 export function milestoneWriter({
   harness,
   projection,
   context,
   now = Date.now,
+  tree = (rootId) => threadTree(projection, rootId),
 }: {
   harness: Pick<Harness, "commit" | "conversation">;
   projection: Pick<ThreadProjection, "thread">;
   context: Context;
   now?: () => number;
+  tree?: (rootId: string) => MilestoneTree | undefined;
 }): AppendMilestone {
   return async (input) => {
-    const root = projection.thread(input.rootId);
-    const driverId = root?.doc.featureOf;
-    if (root === undefined || driverId === undefined) return;
-    const driver = projection.thread(driverId);
+    const found = tree(input.rootId);
+    if (found === undefined) return;
+    const driver = projection.thread(found.driverId);
     if (driver === undefined || driver.doc.deletedAt !== undefined) return;
     const conversation = await harness.conversation(driver.conversationId, context);
     if (conversation === undefined) return;
-    const draft = milestoneDraft(root.doc.title, input, now());
+    const draft = milestoneDraft(found.title, input, now());
     await harness.commit(async (tx) => {
       await conversation.submit(tx, draft);
     }, context);
   };
+}
+
+/** Every event `doc` shows now, in the order they happen. */
+function shownEvents(doc: ThreadDoc): TreeMilestoneEvent[] {
+  const events: TreeMilestoneEvent[] = [];
+  events.push((doc.waitsOn?.length ?? 0) > 0 ? "waiting" : "launched");
+  if (doc.released !== undefined) events.push("released");
+  if (doc.featureDone !== undefined) events.push("done");
+  if (doc.mergeState === "merged") events.push("merged");
+  if (doc.closed !== undefined) events.push("closed");
+  return events;
+}
+
+const LAUNCH_EVENTS: ReadonlySet<TreeMilestoneEvent> = new Set(["launched", "waiting"]);
+
+/** The events of `shown` not written yet. A tree launches once, waiting or not. */
+export function unseenEvents(
+  shown: readonly TreeMilestoneEvent[],
+  seen: ReadonlySet<TreeMilestoneEvent>,
+): TreeMilestoneEvent[] {
+  const launched = seen.has("launched") || seen.has("waiting");
+  return shown.filter((event) => !seen.has(event) && !(launched && LAUNCH_EVENTS.has(event)));
 }
 
 /** The events of `doc` the watcher writes, given which it saw before. */
@@ -118,21 +159,24 @@ export function newEvents(
   doc: ThreadDoc,
   seen: ReadonlySet<TreeMilestoneEvent>,
 ): TreeMilestoneEvent[] {
-  const events: TreeMilestoneEvent[] = [];
-  const waits = (doc.waitsOn?.length ?? 0) > 0;
-  const launch: TreeMilestoneEvent = waits ? "waiting" : "launched";
-  if (!seen.has("launched") && !seen.has("waiting")) events.push(launch);
-  if (doc.released !== undefined && !seen.has("released")) events.push("released");
-  if (doc.featureDone !== undefined && !seen.has("done")) events.push("done");
-  if (doc.mergeState === "merged" && !seen.has("merged")) events.push("merged");
-  if (doc.closed !== undefined && !seen.has("closed")) events.push("closed");
-  return events;
+  return unseenEvents(shownEvents(doc), seen);
 }
 
-/** Every event `doc` already shows, recorded at boot so nothing old is written again. */
-function shownEvents(doc: ThreadDoc): Set<TreeMilestoneEvent> {
-  return new Set(newEvents(doc, new Set()));
-}
+/** One tree as the watcher sees it: the events it shows now. */
+export type MilestoneRoot = {
+  readonly id: string;
+  readonly events: readonly TreeMilestoneEvent[];
+  /** `waiting`: the trees it waits for. */
+  readonly blockers?: () => Blocker[];
+};
+
+/** Where the watcher reads trees from: thread trees, or pi trees. */
+export type MilestoneFeed = {
+  ready(): Promise<void>;
+  /** The feature trees that have a driver, and not deleted. */
+  roots(): readonly MilestoneRoot[];
+  subscribe(listener: () => void): () => void;
+};
 
 /** The projection reads the watcher needs, so a test can pass plain rows. */
 export type MilestoneProjection = {
@@ -141,6 +185,28 @@ export type MilestoneProjection = {
   threads(): readonly { readonly id: string; readonly doc: ThreadDoc }[];
   subscribe(listener: () => void): () => void;
 };
+
+/** Thread trees: feature roots of a driver, read from the threads projection. */
+function projectionFeed(projection: MilestoneProjection): MilestoneFeed {
+  function blockersOf(doc: ThreadDoc): Blocker[] {
+    return (doc.waitsOn ?? []).map((rootId) => ({
+      rootId,
+      title: projection.thread(rootId)?.doc.title ?? rootId,
+    }));
+  }
+  return {
+    ready: () => projection.ready(),
+    subscribe: (listener) => projection.subscribe(listener),
+    roots: () =>
+      projection
+        .threads()
+        .filter(
+          ({ doc }) =>
+            isFeatureRoot(doc) && doc.featureOf !== undefined && doc.deletedAt === undefined,
+        )
+        .map(({ id, doc }) => ({ id, events: shownEvents(doc), blockers: () => blockersOf(doc) })),
+  };
+}
 
 export function watchMilestones({
   projection,
@@ -151,39 +217,44 @@ export function watchMilestones({
   append: AppendMilestone;
   log: Pick<Logger, "error">;
 }): { stop(): void; settled(): Promise<void> } {
+  return watchMilestoneFeed({ feed: projectionFeed(projection), append, log });
+}
+
+/**
+ * Writes each tree's new events. It records what it finds at boot without writing, so trees from
+ * before a restart repeat nothing.
+ */
+export function watchMilestoneFeed({
+  feed,
+  append,
+  log,
+}: {
+  feed: MilestoneFeed;
+  append: AppendMilestone;
+  log: Pick<Logger, "error">;
+}): { stop(): void; settled(): Promise<void> } {
   let stopped = false;
   let booted = false;
   let passQueued = false;
   let pass: Promise<void> = Promise.resolve();
   const seen = new Map<string, Set<TreeMilestoneEvent>>();
 
-  function blockersOf(doc: ThreadDoc): Blocker[] {
-    return (doc.waitsOn ?? []).map((rootId) => ({
-      rootId,
-      title: projection.thread(rootId)?.doc.title ?? rootId,
-    }));
-  }
-
   async function runPass(): Promise<void> {
-    for (const root of projection.threads()) {
+    for (const root of feed.roots()) {
       if (stopped) return;
-      const { doc } = root;
-      if (!isFeatureRoot(doc) || doc.featureOf === undefined || doc.deletedAt !== undefined) {
-        continue;
-      }
       if (!booted) {
-        seen.set(root.id, shownEvents(doc));
+        seen.set(root.id, new Set(root.events));
         continue;
       }
       const events = seen.get(root.id) ?? new Set<TreeMilestoneEvent>();
       seen.set(root.id, events);
-      for (const event of newEvents(doc, events)) {
+      for (const event of unseenEvents(root.events, events)) {
         events.add(event);
         try {
           await append({
             rootId: root.id,
             event,
-            ...(event === "waiting" ? { blockers: blockersOf(doc) } : {}),
+            ...(event === "waiting" ? { blockers: root.blockers?.() ?? [] } : {}),
           });
         } catch (err: unknown) {
           log.error({ err, rootId: root.id, event }, "tree milestone not written");
@@ -202,8 +273,8 @@ export function watchMilestones({
     });
   }
 
-  const unsubscribe = projection.subscribe(() => schedule());
-  pass = projection.ready().then(() => runPass());
+  const unsubscribe = feed.subscribe(() => schedule());
+  pass = feed.ready().then(() => runPass());
 
   return {
     stop() {

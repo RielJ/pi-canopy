@@ -98,6 +98,8 @@ export type PiRootLauncher = {
       readonly mergeInto: string;
       readonly baseSha?: string;
     };
+    /** The driver whose chat gets the tree's milestones. */
+    readonly featureOf: string;
   }): string;
 };
 
@@ -223,6 +225,7 @@ export function createFeatureLauncher({
           mergeInto: baseBranch,
           baseSha: check.repo.baseSha,
         },
+        featureOf: driver.id,
       });
       // A crash before this commit leaves the tree without its record; a retry launches another.
       await harness.commit(async (tx) => {

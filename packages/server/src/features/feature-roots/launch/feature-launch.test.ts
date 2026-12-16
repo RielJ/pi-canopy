@@ -179,6 +179,7 @@ describe("feature launch (FR-I6, FR-I7)", () => {
           mergeInto: "main",
           baseSha: expect.stringMatching(/^[0-9a-f]{7,40}$/),
         },
+        featureOf: s.driverId,
       },
     ]);
     // The HEAD proposes the plan's nodes itself; Launch spawned none and no Durable root.

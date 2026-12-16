@@ -13,6 +13,7 @@ import { createDocsRepo } from "@/features/store/docs-repo";
 import { IN_MEMORY, openStore, type Store } from "@/features/store/open-store";
 import { TreeRows } from "../tree-rows";
 import { gitKey, PiGitDocs } from "../worktrees/node-git";
+import { driverKey, PiDriverDocs } from "../milestones/pi-milestones";
 import { launchPiTree, launchRequestId } from "./launch";
 import { NodeRuntime } from "./node-runtime";
 
@@ -105,13 +106,22 @@ describe("launchPiTree", () => {
         brief: "say hello",
         cwd,
         role: "feature_head",
-        git: { repoPath: cwd, branch: "canopy/feat-faster-search" },
+        git: {
+          repoPath: cwd,
+          branch: "canopy/feat-faster-search",
+          mergeInto: "main",
+          baseSha: "abc1234",
+        },
+        featureOf: "driver-1",
       },
     });
     expect(docs.read(PiGitDocs, gitKey(head.id, head.id))?.value).toEqual({
       repoPath: cwd,
       branch: "canopy/feat-faster-search",
+      mergeInto: "main",
+      baseSha: "abc1234",
     });
+    expect(docs.read(PiDriverDocs, driverKey(head.id))?.value).toEqual({ driverId: "driver-1" });
     expect(tree).toMatchObject({ id: 42, engine: "pi", title: "Faster search" });
     expect(head).toMatchObject({ nodeNo: 1, role: "feature_head", cwd, status: "idle" });
     const queued = OutboxRow.parse(

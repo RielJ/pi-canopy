@@ -27,7 +27,21 @@ import {
   type PiTreeClose,
 } from "./close/pi-tree-close";
 import { EngineSwitch } from "./engine-switch";
-import { createPiGraft, featureKey, PiFeatureDocs, type PiGraft } from "./graft/pi-graft";
+import {
+  createPiGraft,
+  featureKey,
+  PiFeatureDocs,
+  piFeatureProgress,
+  type PiGraft,
+} from "./graft/pi-graft";
+import {
+  driverKey,
+  PiDriverDocs,
+  piMilestoneFeed,
+  piMilestoneTree,
+} from "./milestones/pi-milestones";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { milestoneWriter, watchMilestoneFeed } from "@/features/improve/driver/milestones";
 import { piRootSummaries } from "./views/pi-roots";
 import { gitKey, PiGitDocs } from "./worktrees/node-git";
 import { landAndNotify } from "./worktrees/node-landing";
@@ -112,6 +126,24 @@ export function createPiTreesFeature({
   const graft = late<PiGraft>("pi graft");
   let docs: DocsRepo | undefined;
   const docsRepo = (): DocsRepo => (docs ??= createDocsRepo({ db: engine.store().db, now }));
+  let milestones: { stop(): void } | undefined;
+  const driverOf = (rootId: string) => docsRepo().read(PiDriverDocs, driverKey(rootId))?.value;
+  /** Docs whose change shows in the graph or the roots list. */
+  const SHOWN_DOCS = [PiChildDocs, PiClosedDocs, PiFeatureDocs, PiDriverDocs].map(
+    (kind) => `${kind.kind}/`,
+  );
+  function subscribe(listener: () => void): () => void {
+    return engine.store().subscribe((changes) => {
+      const shown = (change: (typeof changes)[number]) =>
+        change.table === "trees" ||
+        change.table === "nodes" ||
+        change.table === "cards" ||
+        (change.table === "docs" && SHOWN_DOCS.some((prefix) => change.key.startsWith(prefix)));
+      if (changes.some(shown)) {
+        listener();
+      }
+    });
+  }
   function graph(): PiGraph {
     const repo = docsRepo();
     return buildPiGraph(
@@ -149,25 +181,14 @@ export function createPiTreesFeature({
         {
           git: (rootId) => repo.read(PiGitDocs, gitKey(rootId, rootId))?.value,
           feature: (rootId) => repo.read(PiFeatureDocs, featureKey(rootId))?.value,
+          driver: (rootId) => driverOf(rootId)?.driverId,
         },
         query,
       );
     },
     graph,
     projectOf: (rootId) => piProjectOf(rows.get(), rootId),
-    subscribe: (listener) =>
-      engine.store().subscribe((changes) => {
-        const shown = (change: (typeof changes)[number]) =>
-          change.table === "trees" ||
-          change.table === "nodes" ||
-          change.table === "cards" ||
-          (change.table === "docs" &&
-            (change.key.startsWith(`${PiChildDocs.kind}/`) ||
-              change.key.startsWith(`${PiClosedDocs.kind}/`)));
-        if (changes.some(shown)) {
-          listener();
-        }
-      }),
+    subscribe,
     launch: (launch) => launchPiTree({ rows: rows.get(), docs: docsRepo(), launch, now }),
     rootLauncher: () => ({
       runsOnPi: (projectId) => engines.get().forNewTrees(projectId) === "pi",
@@ -181,7 +202,7 @@ export function createPiTreesFeature({
           now,
         }).head.id,
     }),
-    routes({ paths, log }) {
+    routes({ harness, paths, log }) {
       const store = engine.store();
       const trees = new TreeRows(store, {
         legacyMaxTreeId: () => legacyMaxTreeId(threads.projection().threads()),
@@ -285,6 +306,30 @@ export function createPiTreesFeature({
           dataDir: paths.dataDir,
         }),
       );
+      // FR-M1 for pi trees: the driver chat gets a row when one of its trees launches or ends.
+      const needsYou = (nodeId: string) => nodeCards.peek()?.needsYou(nodeId) !== undefined;
+      milestones = watchMilestoneFeed({
+        feed: piMilestoneFeed({
+          rows: () => trees,
+          readers: {
+            driver: driverOf,
+            progress: (rootId) => piFeatureProgress(docsRepo().list(PiChildDocs, rootId), needsYou),
+            merged: (rootId) =>
+              docsRepo().read(PiFeatureDocs, featureKey(rootId))?.value.mergeState === "merged",
+            closed: (rootId) => docsRepo().read(PiClosedDocs, closedKey(rootId)) !== null,
+          },
+          ready: () => threads.projection().ready(),
+          subscribe,
+        }),
+        append: milestoneWriter({
+          harness,
+          projection: threads.projection(),
+          context: BACKGROUND_CONTEXT,
+          now,
+          tree: (rootId) => piMilestoneTree(trees, driverOf, rootId),
+        }),
+        log,
+      });
       closer.set(
         createPiTreeClose({
           rows: trees,
@@ -340,6 +385,7 @@ export function createPiTreesFeature({
       );
     },
     close() {
+      milestones?.stop();
       outbox.peek()?.stop();
       nodes.peek()?.dispose();
     },

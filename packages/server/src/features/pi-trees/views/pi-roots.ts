@@ -18,6 +18,8 @@ export interface PiRootReaders {
   readonly git: (rootId: string) => PiNodeGit | undefined;
   /** The tree's merge state, by root id; undefined before the first merge. */
   readonly feature: (rootId: string) => PiFeature | undefined;
+  /** The driver thread that launched the tree, by root id; undefined when none did. */
+  readonly driver?: (rootId: string) => string | undefined;
 }
 
 const SHORT_SHA = 7;
@@ -26,9 +28,11 @@ function featureView(
   git: PiNodeGit,
   doc: PiFeature | undefined,
   progress: FeatureRootView["progress"],
+  of: string | undefined,
 ): FeatureRootView | undefined {
   if (git.mergeInto === undefined) return undefined;
   return {
+    ...(of === undefined ? {} : { of }),
     branch: git.branch,
     base: git.mergeInto,
     mergeState: doc?.mergeState ?? "none",
@@ -84,7 +88,12 @@ export function piRootSummaries(
     const feature =
       git === undefined
         ? undefined
-        : featureView(git, readers.feature(head.id), progressOf(members));
+        : featureView(
+            git,
+            readers.feature(head.id),
+            progressOf(members),
+            readers.driver?.(head.id),
+          );
     const closed = graph.nodes.get(head.id)?.closed;
     const baseSha = git?.baseSha ?? "";
     summaries.push({

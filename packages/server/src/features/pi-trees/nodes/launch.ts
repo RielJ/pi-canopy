@@ -10,6 +10,7 @@ import { enqueueDeliveries } from "@/features/engine/outbox/outbox";
 import type { DocsRepo } from "@/features/store/docs-repo";
 import type { NodeRow, TreeRow, TreeRows } from "../tree-rows";
 import { gitKey, PiGitDocs, type PiNodeGit } from "../worktrees/node-git";
+import { driverKey, PiDriverDocs } from "../milestones/pi-milestones";
 
 /** The outbox request id of a tree's launch prompt; one per tree. */
 export function launchRequestId(treeId: number): string {
@@ -35,6 +36,8 @@ export interface PiTreeLaunch {
     readonly mergeInto?: string;
     readonly baseSha?: string;
   };
+  /** The driver thread that launched the tree; its chat gets the tree's milestones. */
+  readonly featureOf?: string;
 }
 
 export function launchPiTree({
@@ -66,6 +69,12 @@ export function launchPiTree({
         };
         docs.write(tx, PiGitDocs, gitKey(created.root.id, created.root.id), {
           value,
+          expectedVersion: null,
+        });
+      }
+      if (launch.featureOf !== undefined) {
+        docs.write(tx, PiDriverDocs, driverKey(created.root.id), {
+          value: { driverId: launch.featureOf },
           expectedVersion: null,
         });
       }
