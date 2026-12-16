@@ -1,5 +1,6 @@
 import { createMockApi } from "@/mocks/handlers";
-import type { RootSummary } from "@pi-canopy/shared/api/views";
+import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import { treeSummaryOf } from "@/mocks/tree-summary";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
 import {
@@ -29,8 +30,8 @@ afterEach(() => {
   server = undefined;
 });
 
-function root(id: string, title: string, threadCount: number): RootSummary {
-  return {
+function root(id: string, title: string, threadCount: number): TreeSummary {
+  return treeSummaryOf({
     id,
     title,
     repo: { path: "/code/app", baseBranch: "main", baseSha: "abc1234" },
@@ -39,7 +40,7 @@ function root(id: string, title: string, threadCount: number): RootSummary {
     lastActivityAt: 0,
     threadCount,
     statusCounts: {},
-  };
+  });
 }
 
 const ROOTS = [root("r1", "Canopy app", 6), root("r2", "Docs site", 1)];

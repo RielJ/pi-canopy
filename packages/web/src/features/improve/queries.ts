@@ -3,7 +3,8 @@ import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provid
 import { rootsQueryKey } from "@/features/threads/queries";
 import { apiRequest, contractRequest } from "@/lib/api/client";
 import type { StartProjectImproveRequest } from "@pi-canopy/shared/contract/grow/grow";
-import type { ChatListItem, GraphNode, RootSummary } from "@pi-canopy/shared/api/views";
+import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
@@ -11,10 +12,10 @@ import { useEffect } from "react";
  * The project's Improve root (FR-I1): the `system: "improve"` row of `GET /roots?projectId=`.
  * Null before the project's first Start. A root that names another project is skipped.
  */
-export function findImproveRoot(
-  roots: readonly RootSummary[],
+export function findImproveRoot<Tree extends Pick<TreeSummary, "system" | "projectId">>(
+  roots: readonly Tree[],
   projectId: string | undefined,
-): RootSummary | null {
+): Tree | null {
   return (
     roots.find(
       (root) =>
@@ -33,8 +34,11 @@ export function useImproveRoot() {
   return useQuery({
     queryKey: rootsQueryKey(projectId),
     queryFn: ({ signal }) =>
-      apiRequest("listRoots", { query: projectId === undefined ? {} : { projectId }, signal }),
-    select: (data) => findImproveRoot(data.roots, projectId)?.id ?? null,
+      contractRequest("listTrees", {
+        query: projectId === undefined ? {} : { projectId },
+        signal,
+      }),
+    select: (data) => findImproveRoot(data.trees, projectId)?.id ?? null,
   });
 }
 

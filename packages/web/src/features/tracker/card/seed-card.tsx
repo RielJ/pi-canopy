@@ -3,7 +3,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { cn } from "@/lib/utils";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import type { TaskPriority, TaskRow } from "@pi-canopy/shared/tasks/task";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { NetworkIcon } from "lucide-react";
@@ -54,7 +54,7 @@ export interface SeedCardProps {
   row: TaskRow;
   /** Rows by id, for "Waiting on <seed>". */
   rowsById: ReadonlyMap<string, TaskRow>;
-  threadsById: ReadonlyMap<string, ChatListItem> | undefined;
+  threadsById: ReadonlyMap<string, ChatRow> | undefined;
   allTags: readonly string[];
   now: number;
   selected: boolean;

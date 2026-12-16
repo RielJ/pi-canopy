@@ -1,4 +1,4 @@
-import { useThreads } from "@/features/chat-list/queries";
+import { useThreadDetails } from "@/features/chat-list/queries";
 import { Spinner } from "@/components/ui/spinner";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { Link } from "@tanstack/react-router";
@@ -37,7 +37,7 @@ export function canStartBranch(thread: ChatListItem | undefined): boolean {
  * the thread list is polled, because no socket message announces the brief.
  */
 export function useOriginNotice(threadId: string): ReactNode {
-  const { data: threads } = useThreads(false, {
+  const { data: threads } = useThreadDetails(false, {
     pollWhile: (list) => {
       const thread = list.find((item) => item.id === threadId);
       return thread !== undefined && briefState(thread).kind === "pending";

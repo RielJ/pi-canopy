@@ -19,7 +19,8 @@ import {
 import { StartTaskForm } from "@/features/tracker/compose/start-task-dialog";
 import { TaskPicker } from "@/features/tracker/compose/task-picker";
 import { errorMessage } from "@/lib/api/errors";
-import type { CreateRootResponse, RootTaskRequest } from "@pi-canopy/shared/api/endpoints";
+import type { RootTaskRequest } from "@pi-canopy/shared/api/endpoints";
+import type { CreateTreeResponse } from "@pi-canopy/shared/contract/tree/tree-routes";
 import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { ArrowLeftIcon, SparklesIcon } from "lucide-react";
 import { useId, useState } from "react";
@@ -52,7 +53,7 @@ export function NewRootDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated: (root: CreateRootResponse) => void;
+  onCreated: (root: CreateTreeResponse) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -75,7 +76,7 @@ function NewRootTabs({
   onCreated,
 }: {
   onDone: () => void;
-  onCreated: (root: CreateRootResponse) => void;
+  onCreated: (root: CreateTreeResponse) => void;
 }) {
   const { projectId } = useActiveProject();
   const [tab, setTab] = useState<Tab>("new");
@@ -125,7 +126,7 @@ function NewRootForm({
   onCreated,
 }: {
   onDone: () => void;
-  onCreated: (root: CreateRootResponse) => void;
+  onCreated: (root: CreateTreeResponse) => void;
 }) {
   const { projectId, project } = useActiveProject();
   const createRoot = useCreateRoot();
@@ -147,7 +148,7 @@ function NewRootForm({
         ...(baseBranch === null ? {} : { baseBranch }),
       });
       onDone();
-      toast.success(`Started “${created.root.title}”`);
+      toast.success(`Started “${created.tree.title}”`);
       onCreated(created);
     } catch {
       // The composer shows `createRoot.error`.

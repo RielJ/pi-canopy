@@ -15,7 +15,7 @@ import {
   type NewThreadSubmission,
 } from "@/features/threads/new-thread/new-thread-composer";
 import { errorMessage } from "@/lib/api/errors";
-import type { CreateRootResponse } from "@pi-canopy/shared/api/endpoints";
+import type { CreateTreeResponse } from "@pi-canopy/shared/contract/tree/tree-routes";
 import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { useNavigate } from "@tanstack/react-router";
 import { PlayIcon, XIcon } from "lucide-react";
@@ -82,7 +82,7 @@ export function StartTaskForm({
   task: TaskRow;
   onDone(): void;
   /** Runs after a root is created, instead of opening its HEAD chat. */
-  onCreated?: (root: CreateRootResponse) => void;
+  onCreated?: (root: CreateTreeResponse) => void;
 }) {
   const navigate = useNavigate();
   const { projectId, project } = useActiveProject();
@@ -103,7 +103,7 @@ export function StartTaskForm({
         ...(baseBranch === null ? {} : { baseBranch }),
         ...(withTask ? { task: { from: "existing" as const, taskId: task.id } } : {}),
       });
-      const { root } = created;
+      const { tree: root } = created;
       onDone();
       toast.success(`Started “${root.title}”`);
       if (onCreated !== undefined) {

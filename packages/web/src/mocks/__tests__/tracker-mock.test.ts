@@ -1,29 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { sampleData } from "../fixtures";
-import { mockNextRows, mockNextRowsMessage, mockTrackerRows } from "../tracker-mock";
+import { mockChatRows, mockNextRows, mockNextRowsMessage } from "../tracker-mock";
 
 const { threads, roots } = sampleData(Date.UTC(2026, 0, 1));
 
 describe("tracker mock", () => {
-  it("lists every unarchived thread with a short id and its root title", () => {
-    const rows = mockTrackerRows({ threads, roots });
+  it("lists every unarchived thread with a short id, newest activity first", () => {
+    const rows = mockChatRows({ threads });
     expect(rows.length).toBe(threads.filter((t) => !t.archived).length);
-    for (const row of rows) {
-      expect(row.shortId.length).toBeGreaterThanOrEqual(4);
-      expect(row.rootTitle).toBe(roots.find((r) => r.id === row.rootId)?.title);
-    }
+    for (const row of rows) expect(row.shortId.length).toBeGreaterThanOrEqual(4);
+    const times = rows.map((row) => row.lastActivityAt);
+    expect(times).toEqual(times.toSorted((a, b) => b - a));
   });
 
   it("shows every short id in one form, never a cut slug", () => {
     // Real thread ids are conversation numbers, so a short id is never a slug like "improve-ru".
     // The mock's ids are slugs; it shows them as 4-hex hashes like the fixtures' "c18f".
-    const rows = mockTrackerRows({ threads, roots });
+    const rows = mockChatRows({ threads });
     const bad = rows.filter((row) => !/^[0-9a-f]{4}$/.test(row.shortId)).map((row) => row.shortId);
     expect(bad).toEqual([]);
     expect(new Set(rows.map((row) => row.shortId)).size).toBe(rows.length);
-    const waits = rows.flatMap((row) => row.waitsOn);
-    expect(waits.length).toBeGreaterThan(0);
-    for (const shortId of waits) expect(rows.some((row) => row.shortId === shortId)).toBe(true);
   });
 
   it("hides a whole subtree under an archived root, as the server does", () => {
@@ -34,10 +30,10 @@ describe("tracker mock", () => {
     const put = threads.map((t) => (t.id === root.id ? { ...t, archived: true } : t));
     const inTree = <Row extends { rootId: string }>(rows: readonly Row[]) =>
       rows.filter((r) => r.rootId === root.id);
-    expect(inTree(mockTrackerRows({ threads: put, roots }))).toEqual([]);
+    expect(inTree(mockChatRows({ threads: put }))).toEqual([]);
     expect(inTree(mockNextRows({ threads: put }))).toEqual([]);
 
-    const archived = inTree(mockTrackerRows({ threads: put, roots, archived: true }));
+    const archived = inTree(mockChatRows({ threads: put, archived: true }));
     const branches = archived.filter((r) => r.id !== root.id);
     expect(branches.length).toBeGreaterThan(0);
     for (const row of branches) {

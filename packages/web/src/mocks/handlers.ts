@@ -1,5 +1,5 @@
+import type { CreateRootRequest } from "@pi-canopy/shared/contract/tree/tree-requests";
 import {
-  type CreateRootRequest,
   type ListBranchesResponse,
   type ListModelsResponse,
   type SendMessageRequest,
@@ -69,7 +69,8 @@ import {
 import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } from "./fork-mock";
 import { mockGraphPatch } from "./graph-mock";
 import { isArchivedInTree, withArchivedAncestor } from "./archive-tree";
-import { mockNextRowsMessage, mockTrackerRows } from "./tracker-mock";
+import { mockChatRows, mockNextRowsMessage } from "./tracker-mock";
+import { treeSummaryOf } from "./tree-summary";
 import { improveHandlers, type ImproveMockOptions } from "./improve-mock";
 import { featureRootsHandlers } from "./feature-roots-mock";
 import { createInstallsAddMockState, installsAddHandlers } from "./installs-add-mock";
@@ -736,9 +737,9 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return undefined;
     }),
 
-    mockRoute("listRoots", async ({ query }) => {
+    mockContractRoute("listTrees", async ({ query }) => {
       await wait();
-      const roots = state.roots
+      const trees = state.roots
         .filter((root) => inProject(query.projectId, root.id))
         .map((root) => {
           // The root's HEAD carries the archive flag, as on the server.
@@ -751,8 +752,9 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
             ...(head?.closed === undefined ? {} : { closed: head.closed }),
           };
         })
-        .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
-      return { roots };
+        .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt)
+        .map(treeSummaryOf);
+      return { trees };
     }),
 
     mockRoute("rerunGate", async () => ({ result: "pass" })),
@@ -777,19 +779,18 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return { threads };
     }),
 
-    mockRoute("tracker", async ({ query }) => {
+    mockContractRoute("listChats", async ({ query }) => {
       await wait();
-      const rows = mockTrackerRows({
+      const chats = mockChatRows({
         threads: state.threads,
-        roots: state.roots,
         rootId: query.rootId,
         archived: query.archived,
       }).filter((row) => inProject(query.projectId, row.rootId));
-      return { rows };
+      return { chats };
     }),
 
-    mockRoute(
-      "createRoot",
+    mockContractRoute(
+      "createTree",
       async ({ body }) => {
         await wait();
         state.createRootRequestIds.push(body.requestId);
@@ -847,6 +848,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           statusCounts: { [body.message ? "discussing" : "idle"]: 1 },
         };
         state.roots.push(root);
+        const level = ThinkingLevelSchema.safeParse(body.settings?.thinkingLevel).data;
         state.threads.push({
           id,
           rootId: id,
@@ -861,7 +863,12 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           dependsOn: [],
           pulledFrom: [],
           // The picked model and thinking level are the HEAD's own settings, as on the server.
-          settings: { ...defaultRunSettingsView(), ...body.settings },
+          settings: {
+            ...defaultRunSettingsView(),
+            ...(body.settings?.model === undefined ? {} : { model: body.settings.model }),
+            // The contract's level is a harness-named string; the mock's view holds the old enum.
+            ...(level === undefined ? {} : { thinkingLevel: level }),
+          },
           lastActivityAt: now,
           ...(taken === undefined ? {} : { taskId: taken.task.id }),
         });
@@ -869,7 +876,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         state.threadViews[id] = threadView({
           entries: body.message ? [userEntry(1, body.message, body.images ?? [])] : [],
         });
-        return { root };
+        return { tree: treeSummaryOf(root) };
       },
       { status: 201 },
     ),

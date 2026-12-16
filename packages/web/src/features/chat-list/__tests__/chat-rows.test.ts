@@ -1,4 +1,4 @@
-import type { TrackerRow } from "@pi-canopy/shared/api/views";
+import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import { describe, expect, it } from "vitest";
 import {
   branchProgress,
@@ -9,24 +9,21 @@ import {
   validateChatsSearch,
 } from "../chat-rows";
 
-const row = (id: string, overrides: Partial<TrackerRow> = {}): TrackerRow => ({
+const row = (id: string, overrides: Partial<ChatRow> = {}): ChatRow => ({
   id,
   shortId: id.slice(0, 4),
   rootId: "r1",
-  rootTitle: "Root one",
+  harness: "pi",
   title: `Thread ${id}`,
   parentId: "r1",
   kind: "fork",
   mode: "discuss",
   lifecycle: "active",
   archived: false,
-  autoStart: false,
   messageCount: 0,
   status: { kind: "idle" },
   tags: [],
-  waitsOn: [],
   lastActivityAt: 0,
-  createdAt: 0,
   ...overrides,
 });
 

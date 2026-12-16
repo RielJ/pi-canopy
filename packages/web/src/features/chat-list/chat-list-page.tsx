@@ -1,5 +1,6 @@
 import { Sapling } from "@/lib/icons/sapling";
-import type { ClosedTreeView, TrackerRow } from "@pi-canopy/shared/api/views";
+import type { ClosedTreeView } from "@pi-canopy/shared/api/views";
+import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -56,7 +57,7 @@ function compactChatsSearch(search: ChatsSearch): ChatsSearch {
 }
 
 /** The row's accessible name: the full title, then the status and the meta line. */
-function rowLabel(row: TrackerRow, meta: readonly string[], archived: boolean): string {
+function rowLabel(row: ChatRow, meta: readonly string[], archived: boolean): string {
   const closed = closedRoot(row);
   return [
     row.title,
@@ -68,7 +69,7 @@ function rowLabel(row: TrackerRow, meta: readonly string[], archived: boolean): 
 }
 
 /** The row's `closed` when it is the closed tree's root HEAD, the row Closed & archived lists. */
-function closedRoot(row: TrackerRow): ClosedTreeView | undefined {
+function closedRoot(row: ChatRow): ClosedTreeView | undefined {
   return row.closed?.rootId === row.id ? row.closed : undefined;
 }
 
@@ -107,7 +108,7 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
 
   const archive = useArchiveThread();
   const archivedRoots = useArchivedRootIds();
-  const showInGraph = (row: TrackerRow) =>
+  const showInGraph = (row: ChatRow) =>
     void navigate({
       from: "/p/$projectId",
       to: "/p/$projectId/r/$rootId",

@@ -1,4 +1,5 @@
-import type { FeatureRootView, RootSummary } from "@pi-canopy/shared/api/views";
+import type { FeatureRootView } from "@pi-canopy/shared/api/views";
+import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
 import { CircleCheckIcon, GitMergeIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ResponsivePanel, usePanelState } from "@/components/ui/responsive-panel";
@@ -24,7 +25,7 @@ function StateIcon({ feature }: { feature: FeatureRootView }) {
  * The graph toolbar's feature root control (FR-M3, FR-M4): the merge state on a button that opens
  * the feature root bar. Renders nothing for a root that is not a feature root.
  */
-export function FeatureRootButton({ root }: { root: RootSummary | undefined }) {
+export function FeatureRootButton({ root }: { root: TreeSummary | undefined }) {
   if (root?.feature === undefined) return null;
   return <FeatureRootButtonFor rootId={root.id} feature={root.feature} />;
 }

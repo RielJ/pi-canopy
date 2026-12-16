@@ -1,8 +1,9 @@
 import { useActiveProjectId } from "@/features/projects/active-project";
-import { apiRequest } from "@/lib/api/client";
-import type { CreateRootRequest } from "@pi-canopy/shared/api/endpoints";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import { contractRequest } from "@/lib/api/client";
+import type { CreateRootRequest } from "@pi-canopy/shared/contract/tree/tree-requests";
 import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
+import { apiRequest } from "@/lib/api/client";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { useGraphSubscription } from "@/features/sync/sync-provider";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -15,18 +16,29 @@ import throttle from "throttleit";
 export const threadsQueryKey = (projectId: string | undefined, archived: boolean) =>
   ["threads", { archived, projectId: projectId ?? null }] as const;
 
+/** The detail list (`useThreadDetails`), kept apart from the chat rows under `["threads"]`. */
+const threadDetailsQueryKey = (projectId: string | undefined, archived: boolean) =>
+  ["threads", "detail", { archived, projectId: projectId ?? null }] as const;
+
 /**
  * Writes the server's updated row into every cached thread list, so chips change at once. A
- * `ChatRow` carries fewer fields than a cached list item (no settings, no suggested tags): its
+ * `ChatRow` carries fewer fields than a cached detail item (no settings, no suggested tags): its
  * fields replace the item's and the rest stay until the list refetches. A tag the row now holds
  * leaves `suggestedTags`.
  */
 export function storeThreadRow(queryClient: QueryClient, row: ChatRow) {
-  // Only the list keys, in every project (`threadsQueryKey`): `["threads", id, "files", …]` holds
-  // file bodies. The cache holds the raw `listThreads` body; `useThreads` sorts it in `select`.
+  // Only the list keys, in every project: `["threads", id, "files", …]` holds file bodies. The
+  // caches hold the raw bodies; `useThreads` sorts in `select`.
   for (const archived of [false, true]) {
-    queryClient.setQueriesData<{ threads: ChatListItem[] }>(
+    queryClient.setQueriesData<{ chats: ChatRow[] }>(
       { queryKey: ["threads", { archived }] },
+      (data) =>
+        data === undefined
+          ? undefined
+          : { ...data, chats: data.chats.map((item) => (item.id === row.id ? row : item)) },
+    );
+    queryClient.setQueriesData<{ threads: ChatListItem[] }>(
+      { queryKey: ["threads", "detail", { archived }] },
       (data) =>
         data === undefined
           ? undefined
@@ -47,7 +59,7 @@ export function storeThreadRow(queryClient: QueryClient, row: ChatRow) {
 }
 
 /** FR-33: newest activity first. The server sorts too; this keeps the order if it ever doesn't. */
-function byLastActivity(threads: ChatListItem[]): ChatListItem[] {
+function byLastActivity(threads: ChatRow[]): ChatRow[] {
   return threads.toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
 }
 
@@ -60,11 +72,47 @@ export function useThreads(
   {
     pollWhile,
     enabled = true,
-  }: { pollWhile?: (threads: readonly ChatListItem[]) => boolean; enabled?: boolean } = {},
+  }: { pollWhile?: (threads: readonly ChatRow[]) => boolean; enabled?: boolean } = {},
 ) {
   const projectId = useActiveProjectId();
   return useQuery({
     queryKey: threadsQueryKey(projectId, archived),
+    enabled,
+    queryFn: ({ signal }) =>
+      contractRequest("listChats", {
+        query: {
+          ...(archived ? { archived: "true" } : {}),
+          ...(projectId === undefined ? {} : { projectId }),
+        },
+        signal,
+      }),
+    select: (data) => byLastActivity(data.chats),
+    refetchInterval: (query) => {
+      const threads = query.state.data?.chats;
+      return pollWhile !== undefined && threads !== undefined && pollWhile(threads)
+        ? POLL_MS
+        : false;
+    },
+  });
+}
+
+const POLL_MS = 2_000;
+
+/**
+ * The thread list with the fields a `ChatRow` leaves out (settings, brief, driver, suggested tags),
+ * for the chat header and the improve and run-settings views. It stays on `listThreads` until the
+ * header (`threadHeader`) and the composer's run settings move to the contract.
+ */
+export function useThreadDetails(
+  archived: boolean,
+  {
+    pollWhile,
+    enabled = true,
+  }: { pollWhile?: (threads: readonly ChatListItem[]) => boolean; enabled?: boolean } = {},
+) {
+  const projectId = useActiveProjectId();
+  return useQuery({
+    queryKey: threadDetailsQueryKey(projectId, archived),
     enabled,
     queryFn: ({ signal }) =>
       apiRequest("listThreads", {
@@ -74,7 +122,7 @@ export function useThreads(
         },
         signal,
       }),
-    select: (data) => byLastActivity(data.threads),
+    select: (data) => data.threads.toSorted((a, b) => b.lastActivityAt - a.lastActivityAt),
     refetchInterval: (query) => {
       const threads = query.state.data?.threads;
       return pollWhile !== undefined && threads !== undefined && pollWhile(threads)
@@ -83,8 +131,6 @@ export function useThreads(
     },
   });
 }
-
-const POLL_MS = 2_000;
 
 /** The client adds the `requestId`; a caller that retries passes the one it reuses. */
 export type CreateRootInput = Omit<CreateRootRequest, "requestId"> & {
@@ -95,7 +141,7 @@ export function useCreateRoot() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ requestId, ...body }: CreateRootInput) =>
-      apiRequest("createRoot", { body, requestId }),
+      contractRequest("createTree", { body, requestId }),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ["threads"] }),
@@ -119,8 +165,8 @@ const chatRowsQueryKey = ({
 }) => ["tracker", { projectId: projectId ?? null, rootId: rootId ?? null, archived }] as const;
 
 /**
- * The Chats list: `GET /tracker` for one root or every root of the active project (W11.1, FR-P4). The rows are server-computed (`waitsOn`,
- * short ids), so the query refetches when the graph topic for the same scope applies a
+ * The Chats list: `GET /chats` for one root or every root of the active project (W11.1, FR-P4). The rows are server-computed (short ids,
+ * archived ancestors), so the query refetches when the graph topic for the same scope applies a
  * `graph.patch` (a status, title, tag or dependency change), at most once per
  * {@link CHAT_ROWS_REFETCH_MS}.
  */
@@ -143,7 +189,7 @@ export function useChatRows({ rootId, archived }: { rootId?: string; archived: b
   return useQuery({
     queryKey: chatRowsQueryKey({ projectId, rootId, archived }),
     queryFn: ({ signal }) =>
-      apiRequest("tracker", {
+      contractRequest("listChats", {
         query: {
           ...(projectId === undefined ? {} : { projectId }),
           ...(rootId === undefined ? {} : { rootId }),
@@ -151,6 +197,6 @@ export function useChatRows({ rootId, archived }: { rootId?: string; archived: b
         },
         signal,
       }),
-    select: (data) => data.rows,
+    select: (data) => data.chats,
   });
 }

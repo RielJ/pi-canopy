@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { hiddenRootIds, pickerRoots } from "../put-away-roots";
 
+const open = { archived: false as const };
 const roots = [
-  { id: "live" },
-  { id: "improve", system: "improve" as const },
-  { id: "old", archived: true as const },
-  { id: "shipped", feature: { mergeState: "merged" as const } },
-  { id: "in-flight", feature: { mergeState: "none" as const } },
+  { id: "live", tree: open },
+  { id: "improve", tree: open, system: "improve" as const },
+  { id: "old", tree: { archived: true as const } },
+  { id: "shipped", tree: open, feature: { mergeState: "merged" as const } },
+  { id: "in-flight", tree: open, feature: { mergeState: "none" as const } },
 ];
 
 describe("put-away roots", () => {

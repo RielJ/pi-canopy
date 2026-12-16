@@ -1,6 +1,6 @@
 import type { GraphNode } from "@pi-canopy/shared/api/views";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
-import type { BackgroundRunBadge } from "@pi-canopy/shared/background-runs/background-run";
+import type { BackgroundRunBadge } from "@pi-canopy/shared/contract/background-runs/background-runs";
 import { LayersIcon } from "lucide-react";
 import { useState, type KeyboardEvent, type Ref } from "react";
 import { runToolName } from "@/features/background-runs/run-model";

@@ -2,7 +2,8 @@ import { sampleData } from "@/mocks/fixtures";
 import { MOCK_FEATURE_ROOT_IDS, seedFeatureRoots } from "@/mocks/feature-roots-mock";
 import { createMockApi } from "@/mocks/handlers";
 import { renderInProject } from "@/test/project-router";
-import type { RootSummary } from "@pi-canopy/shared/api/views";
+import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import { treeSummaryOf } from "@/mocks/tree-summary";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setupServer, type SetupServer } from "msw/node";
@@ -22,7 +23,7 @@ function rootsFor() {
   const mock = createMockApi({ signedIn: true, ...data });
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
-  return (id: string): RootSummary => data.roots.find((root) => root.id === id)!;
+  return (id: string): TreeSummary => treeSummaryOf(data.roots.find((root) => root.id === id)!);
 }
 
 describe("FeatureRootButton", () => {

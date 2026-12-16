@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PendingApprovalSchema } from "../threads/approval";
-import { BackgroundRunBadgeSchema } from "../background-runs/background-run";
+import { BackgroundRunBadgeSchema } from "../contract/background-runs/background-runs";
 import { OpenAskViewSchema } from "../journal/messaging";
 import { GateViewSchema } from "../gate/gate";
 import { ForkGroupStateSchema } from "../threads/fork-group";

@@ -1,13 +1,9 @@
-import {
-  sortNextRows,
-  type ChatListItem,
-  type NextRow,
-  type RootSummary,
-  type TrackerRow,
-} from "@pi-canopy/shared/api/views";
+import { sortNextRows, type ChatListItem, type NextRow } from "@pi-canopy/shared/api/views";
+import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import type { NextRowsMessage } from "@pi-canopy/shared/sync/messages";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { isArchivedInTree, withArchivedAncestor } from "./archive-tree";
+import { chatRowOf } from "./chat-row";
 
 /** FNV-1a over `text`, as 8 hex digits. */
 function fnv1a(text: string): string {
@@ -51,55 +47,25 @@ function shortIdOf(ids: Map<string, string>, thread: ChatListItem): string {
   return ids.get(thread.id) ?? thread.shortId ?? fnv1a(thread.id).slice(0, 4);
 }
 
-/** `GET /tracker` rows: every thread (archived only when asked), with `waitsOn` and the root title. */
-export function mockTrackerRows({
+/** `GET /chats` rows: every thread (archived only when asked), newest activity first. */
+export function mockChatRows({
   threads,
-  roots,
   rootId,
   archived = false,
 }: {
   threads: readonly ChatListItem[];
-  roots: readonly RootSummary[];
   rootId?: string;
   archived?: boolean;
-}): TrackerRow[] {
+}): ChatRow[] {
   const ids = shortIdsOf(threads);
-  const byId = new Map(threads.map((t) => [t.id, t]));
-  const titles = new Map(roots.map((r) => [r.id, r.title]));
   return threads
     .filter(
       (t) =>
         (rootId === undefined || t.rootId === rootId) &&
         (archived || !isArchivedInTree(threads, t)),
     )
-    .map(
-      (t) =>
-        withArchivedAncestor(threads, {
-          id: t.id,
-          shortId: shortIdOf(ids, t),
-          rootId: t.rootId,
-          rootTitle: titles.get(t.rootId) ?? "",
-          parentId: t.parentId,
-          kind: t.kind,
-          title: t.title,
-          mode: t.mode,
-          lifecycle: t.lifecycle,
-          archived: t.archived,
-          ...(t.closed === undefined ? {} : { closed: t.closed }),
-          status: t.status,
-          tags: t.tags ?? [],
-          waitsOn: t.dependsOn.flatMap((dep) => {
-            const other = byId.get(dep);
-            return other === undefined || other.status.kind === "done"
-              ? []
-              : [shortIdOf(ids, other)];
-          }),
-          autoStart: t.autoStart ?? false,
-          messageCount: t.messageCount,
-          createdAt: t.lastActivityAt,
-          lastActivityAt: t.lastActivityAt,
-        }) satisfies TrackerRow,
-    );
+    .map((t) => withArchivedAncestor(threads, { ...chatRowOf(t), shortId: shortIdOf(ids, t) }))
+    .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
 }
 
 const NEEDS_YOU_META = {

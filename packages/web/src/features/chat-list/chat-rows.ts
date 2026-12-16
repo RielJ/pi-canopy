@@ -1,4 +1,4 @@
-import type { TrackerRow } from "@pi-canopy/shared/api/views";
+import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import { isSettledLifecycle } from "@pi-canopy/shared/threads/fork-group";
 import { z } from "zod";
 import { matchesFilter } from "@/features/graph/filter/filter";
@@ -36,20 +36,20 @@ export function validateChatsSearch(search: Record<string, unknown>): ChatsSearc
  * row's `foldedCounts`.
  */
 export function chatListRows(
-  rows: readonly TrackerRow[],
+  rows: readonly ChatRow[],
   {
     q,
     archived,
     improveRootId,
   }: { q: string | undefined; archived: boolean; improveRootId: string | null | undefined },
-): TrackerRow[] {
+): ChatRow[] {
   return rows
     .filter((row) => isChatsRow(row, { archived, improveRootId }) && matchesFilter(row, { q }))
     .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
 }
 
 /** The fields {@link isChatsRow} reads, on a Chats row or a thread list item. */
-type ChatsRowFields = Pick<TrackerRow, "rootId" | "archived" | "archivedAncestor">;
+type ChatsRowFields = Pick<ChatRow, "rootId" | "archived" | "archivedAncestor">;
 
 /**
  * Whether Chats lists `row` before the title search (FR-C1, C4): not under the Improve root, and
@@ -71,7 +71,7 @@ export function isChatsRow(
  * with no search.
  */
 export function chatsNeedsYouCount(
-  rows: readonly (ChatsRowFields & Pick<TrackerRow, "status">)[],
+  rows: readonly (ChatsRowFields & Pick<ChatRow, "status">)[],
   improveRootId: string | null | undefined,
 ): number {
   return rows.filter(
@@ -84,9 +84,9 @@ export function chatsNeedsYouCount(
  * its put-away tree. A row's `archivedAncestor` is the nearest one, so the walk follows it up to
  * the top.
  */
-export function foldedCounts(rows: readonly TrackerRow[]): ReadonlyMap<string, number> {
+export function foldedCounts(rows: readonly ChatRow[]): ReadonlyMap<string, number> {
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const topOf = (row: TrackerRow): string => {
+  const topOf = (row: ChatRow): string => {
     const seen = new Set<string>();
     let current = row;
     while (current.archivedAncestor !== undefined && !seen.has(current.id)) {
@@ -116,7 +116,7 @@ export interface BranchProgress {
  * (completed or dropped) out of all of them. Counted from the rows the server sent, archived
  * branches included when the list holds them.
  */
-export function branchProgress(rows: readonly TrackerRow[]): ReadonlyMap<string, BranchProgress> {
+export function branchProgress(rows: readonly ChatRow[]): ReadonlyMap<string, BranchProgress> {
   const heads = new Set(rows.filter((row) => row.kind === "head").map((row) => row.id));
   const progress = new Map<string, BranchProgress>();
   for (const row of rows) {
@@ -132,7 +132,7 @@ export function branchProgress(rows: readonly TrackerRow[]): ReadonlyMap<string,
 
 /** The meta line's parts, dot-separated on screen (FR-C3). */
 export function chatMeta(
-  row: Pick<TrackerRow, "messageCount" | "lastActivityAt">,
+  row: Pick<ChatRow, "messageCount" | "lastActivityAt">,
   {
     branches,
     now,

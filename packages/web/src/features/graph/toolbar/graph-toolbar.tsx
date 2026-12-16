@@ -1,4 +1,4 @@
-import type { RootSummary } from "@pi-canopy/shared/api/views";
+import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
 import { PlantIcon } from "@/lib/icons/canopy-icons";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import { ToolbarTooltip } from "./toolbar-tooltip";
 /** The select's value for the all-roots graph (Radix reserves the empty string). */
 const ALL_ROOTS_ITEM = "\u0000all";
 
-function allRootsLabel(roots: readonly RootSummary[] | undefined): string {
+function allRootsLabel(roots: readonly TreeSummary[] | undefined): string {
   return roots === undefined ? "All roots" : `All roots (${roots.length})`;
 }
 
@@ -45,7 +45,7 @@ export function GraphToolbar({
 }: {
   rootId: string | undefined;
   /** `GET /roots`; undefined while loading. */
-  roots: readonly RootSummary[] | undefined;
+  roots: readonly TreeSummary[] | undefined;
   /** The open root's title when `roots` does not list it (still loading, or a root not in the list). */
   currentRootTitle: string | undefined;
   /** The roots and the graph have both loaded, and neither has `rootId`: a stale or mistyped link. */
@@ -147,7 +147,7 @@ export function GraphToolbar({
         <NewRootDialog
           open={creating}
           onOpenChange={setCreating}
-          onCreated={({ root }) => onRootCreated(root.id)}
+          onCreated={({ tree }) => onRootCreated(tree.id)}
         />
       )}
     </div>

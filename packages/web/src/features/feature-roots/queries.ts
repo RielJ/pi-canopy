@@ -4,7 +4,7 @@ import type { GraphNode } from "@pi-canopy/shared/api/views";
 import type { GraphSync } from "@/features/sync/graph-store";
 import { toast } from "sonner";
 import { rootsQueryKey } from "@/features/threads/queries";
-import { apiRequest, contractRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { useRequestId } from "@/lib/use-request-id";
 
 /** Roots and threads carry the merge state and the node status: refetch both after an action. */
@@ -129,7 +129,7 @@ export function useAllRoots({ enabled }: { enabled: boolean }) {
   return useQuery({
     enabled,
     queryKey: rootsQueryKey(undefined),
-    queryFn: ({ signal }) => apiRequest("listRoots", { query: {}, signal }),
-    select: (data) => data.roots,
+    queryFn: ({ signal }) => contractRequest("listTrees", { query: {}, signal }),
+    select: (data) => data.trees,
   });
 }

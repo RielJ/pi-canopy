@@ -1,11 +1,13 @@
 import { TREE_CLOSE_IDS, treeCloseData } from "@/mocks/tree-close-fixtures";
 import { MOCK_IMPROVE_ROOT_ID } from "@/mocks/improve-mock";
+import { treeSummaryOf } from "@/mocks/tree-summary";
 import type { ClosedTreeView } from "@pi-canopy/shared/api/views";
 import { describe, expect, it } from "vitest";
 import { closedTreeKind, closeTreeSummary, closeTreeTarget, reopenTreeTarget } from "../close-tree";
 
 const IDS = TREE_CLOSE_IDS;
-const { roots, threads } = treeCloseData(0);
+const { roots: rootFixtures, threads } = treeCloseData(0);
+const roots = rootFixtures.map(treeSummaryOf);
 const byId = (id: string) => {
   const found = threads.find((t) => t.id === id);
   if (found === undefined) throw new Error(`no fixture ${id}`);

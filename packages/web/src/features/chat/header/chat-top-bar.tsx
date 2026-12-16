@@ -1,5 +1,5 @@
 import { usePanelState } from "@/components/ui/responsive-panel";
-import { useThreads } from "@/features/chat-list/queries";
+import { useThreadDetails } from "@/features/chat-list/queries";
 import { HeaderTagRow, TagPanel } from "@/features/tags/header-tags";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import { useRoots } from "@/features/threads/queries";
@@ -29,9 +29,11 @@ const TOP_BAR = { [TOP_BAR_ATTRIBUTE]: "" };
  * fetched only then, has its row with `archivedAncestor`.
  */
 export function useThreadItem(threadId: string): ChatListItem | undefined {
-  const open = useThreads(false);
+  const open = useThreadDetails(false);
   const fromOpen = open.data?.find((item) => item.id === threadId);
-  const putAway = useThreads(true, { enabled: open.data !== undefined && fromOpen === undefined });
+  const putAway = useThreadDetails(true, {
+    enabled: open.data !== undefined && fromOpen === undefined,
+  });
   return fromOpen ?? putAway.data?.find((item) => item.id === threadId);
 }
 

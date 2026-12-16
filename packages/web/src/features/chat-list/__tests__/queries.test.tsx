@@ -21,7 +21,7 @@ let trackerRequests = 0;
 beforeAll(() => {
   server.listen({ onUnhandledFrame: "error" });
   server.events.on("request:start", ({ request }) => {
-    if (new URL(request.url).pathname.endsWith("/tracker")) trackerRequests += 1;
+    if (new URL(request.url).pathname.endsWith("/chats")) trackerRequests += 1;
   });
 });
 afterAll(() => server.close());

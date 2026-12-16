@@ -2,19 +2,21 @@ import type {
   BackgroundMemberStatus,
   BackgroundMember,
   BackgroundRun,
+  BackgroundRunKind,
 } from "@pi-canopy/shared/contract/background-runs/background-runs";
 import { money } from "@pi-canopy/shared/tree-metrics/tree-budget";
 import { formatTokens } from "@/features/chat/transcript/transcript-model";
 
 /** The tool that starts a run of this kind, as the agent called it. */
-const TOOL_OF_KIND: Record<string, string> = {
+const TOOL_OF_KIND = {
   plan: "plan_multi",
   review: "review_multi",
   subagent: "subagent",
-};
+  other: "other",
+} as const satisfies Record<BackgroundRunKind, string>;
 
-export function runToolName(run: { kind: string }): string {
-  return TOOL_OF_KIND[run.kind] ?? run.kind;
+export function runToolName(run: { kind: BackgroundRunKind }): string {
+  return TOOL_OF_KIND[run.kind];
 }
 
 export const STATUS_WORD: Record<BackgroundMemberStatus, string> = {

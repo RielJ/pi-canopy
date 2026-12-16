@@ -1,7 +1,7 @@
 /**
  * Tracker FR-G1, FR-G2, FR-I2: the mock's root and Improve starts take tasks like the server.
  */
-import { apiRequest } from "@/lib/api/client";
+import { apiRequest, contractRequest } from "@/lib/api/client";
 import { apiErrorCode } from "@/lib/api/errors";
 import { setupServer, type SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
@@ -47,7 +47,7 @@ describe("createRoot with a new task (FR-G1)", () => {
     "kind %s files a %s task from the first message and the HEAD takes it",
     async (kind, filed) => {
       const mock = start();
-      const { root } = await apiRequest("createRoot", {
+      const { tree: root } = await contractRequest("createTree", {
         body: {
           repoPath: "/Users/dev/code/pi-canopy",
           message: "Login button flickers on hover\nSeen in Safari.",
@@ -72,13 +72,13 @@ describe("createRoot with a new task (FR-G1)", () => {
 
   it("takes an existing task, and refuses a closed one with conflict before creating a root", async () => {
     const mock = start();
-    const { root } = await apiRequest("createRoot", {
+    const { tree: root } = await contractRequest("createTree", {
       body: { repoPath: "/r", task: { from: "existing", taskId: "task-1" } },
     });
     expect(mock.state.threads.find((t) => t.id === root.id)?.taskId).toBe("task-1");
     const roots = mock.state.roots.length;
     const error = await failure(
-      apiRequest("createRoot", {
+      contractRequest("createTree", {
         body: { repoPath: "/r", task: { from: "existing", taskId: "task-5" } },
       }),
     );

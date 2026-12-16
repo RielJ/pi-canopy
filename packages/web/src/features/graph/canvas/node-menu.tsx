@@ -18,7 +18,8 @@ import type { TreeTarget } from "@/features/tree-close/close-tree";
 import { CloseTreeDialog } from "@/features/tree-close/close-tree-dialog";
 import { useReopenTreeAction } from "@/features/tree-close/queries";
 import { copyUrl } from "@/lib/copy-link";
-import type { GraphNode, RootSummary } from "@pi-canopy/shared/api/views";
+import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -37,7 +38,7 @@ import { createContext, use, useState, type ReactNode } from "react";
  * without them (or while they load) a root HEAD offers neither. Only the open menu reads this, so a
  * roots refetch re-renders no card.
  */
-export const TreeRootsContext = createContext<readonly RootSummary[] | undefined>(undefined);
+export const TreeRootsContext = createContext<readonly TreeSummary[] | undefined>(undefined);
 
 /** The card fields the menu reads. */
 export type NodeMenuTarget = Pick<

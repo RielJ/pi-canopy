@@ -9,7 +9,9 @@ import { createMockApi } from "@/mocks/handlers";
 import { createGraphSync } from "@/features/sync/graph-store";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
 import { TREE_CLOSE_IDS, treeCloseData } from "@/mocks/tree-close-fixtures";
-import type { GraphNode, RootSummary } from "@pi-canopy/shared/api/views";
+import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
+import { treeSummaryOf } from "@/mocks/tree-summary";
 import type { ThreadFilter } from "../filter/filter";
 import { TreeRootsContext } from "../canvas/node-menu";
 import { GraphCanvas } from "../graph-view";
@@ -65,7 +67,7 @@ afterEach(() => {
 function setup(
   filter: ThreadFilter = {},
   focus?: string,
-  { api = false, roots }: { api?: boolean; roots?: readonly RootSummary[] } = {},
+  { api = false, roots }: { api?: boolean; roots?: readonly TreeSummary[] } = {},
 ) {
   const graph = createGraphSync("r1");
   //       head
@@ -259,9 +261,9 @@ describe("GraphCanvas", () => {
   });
 
   describe("Close and Reopen on a root HEAD", () => {
-    const fixtures = treeCloseData(0).roots;
+    const fixtures = treeCloseData(0).roots.map(treeSummaryOf);
     /** The HEAD's root as the graph page's roots list it: a plain chat tree unless overridden. */
-    function headRoot(overrides: Partial<RootSummary> = {}): RootSummary {
+    function headRoot(overrides: Partial<TreeSummary> = {}): TreeSummary {
       const plain = fixtures.find((root) => root.id === TREE_CLOSE_IDS.plain);
       if (plain === undefined) throw new Error("no plain root fixture");
       return { ...plain, id: "head", title: "Root", ...overrides };
@@ -269,7 +271,7 @@ describe("GraphCanvas", () => {
     const feature = fixtures.find((root) => root.id === TREE_CLOSE_IDS.feature)?.feature;
 
     /** The setup graph's HEAD made a root HEAD (its id is its root's), with `fields` on top. */
-    function setupRoot(roots: readonly RootSummary[], fields: Partial<GraphNode> = {}) {
+    function setupRoot(roots: readonly TreeSummary[], fields: Partial<GraphNode> = {}) {
       const { graph } = setup({}, undefined, { api: true, roots });
       act(() =>
         graph.applyPatch(
@@ -327,7 +329,7 @@ describe("GraphCanvas", () => {
 
     it("offers Reopen, not Archive or Close, on a closed root's HEAD", async () => {
       const closed = { rootId: "head", outcome: "done", reason: null, at: 0 } as const;
-      setupRoot([headRoot({ archived: true, closed })], {
+      setupRoot([headRoot({ tree: { archived: true }, closed })], {
         archived: true,
         archivedInTree: true,
         closed,

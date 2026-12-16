@@ -17,7 +17,7 @@ import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { PriorityDot, priorityLabel } from "../card/priority-icon";
 import { errorMessage } from "@/lib/api/errors";
 import { PHONE_QUERY, useMediaQuery } from "@/lib/use-media-query";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatRow } from "@pi-canopy/shared/contract/threads/chat-list";
 import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -290,7 +290,7 @@ function ThreadLink({
 }: {
   projectId: string;
   id: string;
-  threads: readonly ChatListItem[] | undefined;
+  threads: readonly ChatRow[] | undefined;
 }) {
   const thread = threads?.find((t) => t.id === id);
   if (thread === undefined) return <code className="font-mono text-muted-foreground">{id}</code>;

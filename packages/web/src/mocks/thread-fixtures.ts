@@ -57,7 +57,7 @@ export function threadView({
 }
 
 /** Every capability on, as the Pi harness reports on an open tree. */
-function allCapabilities(): Capabilities {
+export function allCapabilities(): Capabilities {
   const on = { on: true } as const;
   return {
     fork: on,

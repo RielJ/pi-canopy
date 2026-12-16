@@ -1,4 +1,4 @@
-import { useThreads } from "@/features/chat-list/queries";
+import { useThreadDetails } from "@/features/chat-list/queries";
 import { sampleData } from "@/mocks/fixtures";
 import { createMockApi } from "@/mocks/handlers";
 import { renderInProject, TEST_PROJECT_ID } from "@/test/project-router";
@@ -20,7 +20,7 @@ const EXISTING = ["web", "routing", "auth", "server", "web-perf", "design"];
 
 /** The editor on the thread list's row, as the header mounts it. */
 function Harness() {
-  const { data } = useThreads(false);
+  const { data } = useThreadDetails(false);
   const thread = data?.find((t) => t.id === THREAD);
   if (thread === undefined) return null;
   return (
@@ -38,7 +38,7 @@ async function renderEditor(patch: Partial<ChatListItem> = {}) {
   const mock = createMockApi({
     signedIn: true,
     roots,
-    // `useThreads` lists the active project's threads (FR-P4).
+    // `useThreadDetails` lists the active project's threads (FR-P4).
     rootProjects: Object.fromEntries(roots.map((root) => [root.id, TEST_PROJECT_ID])),
     threads: threads.map((t) => (t.id === THREAD ? { ...t, ...patch } : t)),
   });

@@ -8,7 +8,7 @@ import {
 import { useCreateRoot } from "@/features/chat-list/queries";
 import { useActiveProject } from "@/features/projects/active-project";
 import { errorMessage } from "@/lib/api/errors";
-import type { CreateRootResponse } from "@pi-canopy/shared/api/endpoints";
+import type { CreateTreeResponse } from "@pi-canopy/shared/contract/tree/tree-routes";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -29,7 +29,7 @@ export function NewChatDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Runs after a root is created, instead of opening its HEAD chat. */
-  onCreated?: (root: CreateRootResponse) => void;
+  onCreated?: (root: CreateTreeResponse) => void;
 }) {
   const close = (next: boolean) => onOpenChange(next);
   return (
@@ -53,7 +53,7 @@ function NewChatForm({
   onCreated,
 }: {
   onDone: () => void;
-  onCreated?: (root: CreateRootResponse) => void;
+  onCreated?: (root: CreateTreeResponse) => void;
 }) {
   const navigate = useNavigate();
   const { projectId, project } = useActiveProject();
@@ -72,7 +72,7 @@ function NewChatForm({
         ...(settings === undefined ? {} : { settings }),
         ...(baseBranch === null ? {} : { baseBranch }),
       });
-      const { root } = created;
+      const { tree: root } = created;
       onDone();
       toast.success(`Started “${root.title}”`);
       if (onCreated !== undefined) {

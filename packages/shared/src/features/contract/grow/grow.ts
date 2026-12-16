@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TsSchema } from "../keys";
 import { RequestIdSchema } from "../route";
 import { ImageAttachmentSchema, MAX_IMAGES_PER_MESSAGE } from "../threads/image-attachment";
 import { NewThreadSettingsSchema } from "../threads/thread-requests";
@@ -30,8 +31,35 @@ export type FeatureMergeState = z.infer<typeof FeatureMergeStateSchema>;
 export const FeatureCleanupStateSchema = z.enum(["offered", "done", "kept"]);
 export type FeatureCleanupState = z.infer<typeof FeatureCleanupStateSchema>;
 
+/** A merge the server could not do on its own, with the files that conflict. */
+const TreeConflictSchema = z.object({
+  files: z.array(z.string().min(1)),
+  at: TsSchema,
+});
+
+/**
+ * Tree upkeep: the base branch conflicts with the tree branch (`baseConflict`), or another live
+ * tree's branch does (`crossTree`, a warning). Cleared when a later check finds the merge clean.
+ */
+export const TreeHealthViewSchema = z.object({
+  baseConflict: TreeConflictSchema.extend({ base: z.string().min(1) }).optional(),
+  crossTree: z.array(TreeConflictSchema.extend({ otherRootId: z.string().min(1) })).optional(),
+});
+export type TreeHealthView = z.infer<typeof TreeHealthViewSchema>;
+
+/** The tree's launch estimate and spend so far (K10). Tracked only: nothing pauses. */
+export const TreeBudgetViewSchema = z.object({
+  estimateUsd: z.number().nonnegative().optional(),
+  spentUsd: z.number().nonnegative(),
+});
+export type TreeBudgetView = z.infer<typeof TreeBudgetViewSchema>;
+
 /** A feature root's feature. */
 export const FeatureViewSchema = z.object({
+  /** Absent: no merge conflict is known. */
+  health: TreeHealthViewSchema.optional(),
+  /** Absent: the tree has no estimate or spend yet. */
+  budget: TreeBudgetViewSchema.optional(),
   /** The driver thread whose first launch created the root. Absent on a promoted root. */
   of: z.string().min(1).optional(),
   /** The feature branch. */

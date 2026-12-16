@@ -1,8 +1,10 @@
-import type { FeatureRootView, RootSummary } from "@pi-canopy/shared/api/views";
+import type { FeatureView } from "@pi-canopy/shared/contract/grow/grow";
+import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
 
-/** What the put-away rule reads from a root. */
-type PutAwayFields = Pick<RootSummary, "system" | "archived"> & {
-  readonly feature?: Pick<FeatureRootView, "mergeState">;
+/** What the put-away rule reads from a tree. */
+type PutAwayFields = Pick<TreeSummary, "system"> & {
+  readonly tree: Pick<TreeSummary["tree"], "archived">;
+  readonly feature?: Pick<FeatureView, "mergeState">;
 };
 
 /** The graph filter's "Show merged features" switch. */
@@ -15,7 +17,7 @@ const DEFAULTS: PutAwayOptions = {};
  * the root picker or a tree on All roots. "Show merged features" brings merged features back.
  */
 function isPutAway(root: PutAwayFields, { showMerged = false }: PutAwayOptions): boolean {
-  if (root.system === "improve" || root.archived === true) return true;
+  if (root.system === "improve" || root.tree.archived) return true;
   return !showMerged && root.feature?.mergeState === "merged";
 }
 
@@ -32,7 +34,7 @@ export function pickerRoots<T extends PutAwayFields>(
  * archived tree's or a merged feature's own link still shows it.
  */
 export function hiddenRootIds(
-  roots: readonly (PutAwayFields & Pick<RootSummary, "id">)[] | undefined,
+  roots: readonly (PutAwayFields & Pick<TreeSummary, "id">)[] | undefined,
   openRootId: string | undefined,
   options: PutAwayOptions = DEFAULTS,
 ): Set<string> {

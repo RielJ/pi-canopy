@@ -1,5 +1,5 @@
 import { useActiveProjectId } from "@/features/projects/active-project";
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import { useQuery } from "@tanstack/react-query";
 
 /**
@@ -20,10 +20,10 @@ export function useRoots({ enabled = true }: { enabled?: boolean } = {}) {
     enabled,
     queryKey: rootsQueryKey(projectId),
     queryFn: ({ signal }) =>
-      apiRequest("listRoots", {
+      contractRequest("listTrees", {
         query: projectId === undefined ? {} : { projectId },
         signal,
       }),
-    select: (data) => data.roots,
+    select: (data) => data.trees,
   });
 }

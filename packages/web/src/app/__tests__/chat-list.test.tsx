@@ -259,7 +259,7 @@ describe("Chats", () => {
     server = app.server;
     const { http, HttpResponse } = await import("msw");
     app.server.use(
-      http.get("/api/tracker", () =>
+      http.get("/api/chats", () =>
         HttpResponse.json({ error: { code: "internal", message: "Disk full." } }, { status: 500 }),
       ),
     );

@@ -1,5 +1,6 @@
 import type { CloseTreeResponse } from "@pi-canopy/shared/api/endpoints";
-import type { ChatListItem, ClosedTreeView, RootSummary } from "@pi-canopy/shared/api/views";
+import type { ChatListItem, ClosedTreeView } from "@pi-canopy/shared/api/views";
+import type { TreeSummary } from "@pi-canopy/shared/contract/tree/tree";
 import type { CloseOutcome } from "@pi-canopy/shared/threads/thread-doc";
 
 /**
@@ -44,7 +45,7 @@ export function closedTreeLabel(kind: TreeKind): string {
  */
 export function closeTreeTarget(
   thread: TreeActionThread,
-  roots: readonly RootSummary[] | undefined,
+  roots: readonly TreeSummary[] | undefined,
 ): TreeTarget | null {
   if (thread.closed !== undefined || roots === undefined) return null;
   const featureRootId = thread.driver?.featureRootId;
@@ -77,7 +78,7 @@ function hasSeveralTrees(thread: Pick<ChatListItem, "driver">): boolean {
 export function closedTreeKind(
   closed: ClosedTreeView,
   thread: Pick<ChatListItem, "driver"> | undefined,
-  roots: readonly RootSummary[] | undefined,
+  roots: readonly TreeSummary[] | undefined,
 ): TreeKind {
   if (thread?.driver?.featureRootId === closed.rootId) return "feature";
   if (thread?.driver?.trees?.some((tree) => tree.rootId === closed.rootId) === true) {
@@ -94,7 +95,7 @@ export function closedTreeKind(
  */
 export function reopenTreeTarget(
   thread: TreeActionThread,
-  roots: readonly RootSummary[] | undefined,
+  roots: readonly TreeSummary[] | undefined,
 ): TreeTarget | null {
   const closed = thread.closed;
   if (closed === undefined) return null;
