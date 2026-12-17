@@ -50,7 +50,7 @@ describe("openStore", () => {
   };
 
   it("opens fresh: a private file with only the migrations table", async () => {
-    const store = await openTracked();
+    const store = await openTracked([]);
     expect(tableNames(store)).toEqual(["schema_migrations"]);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
   });

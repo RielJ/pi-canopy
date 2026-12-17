@@ -1,0 +1,450 @@
+/**
+ * Tree and thread records in `canopy.sqlite` (§5): the one store interface every read and write of
+ * a tree or thread goes through. Each write emits a {@link RecordChange}, so the sync topics can
+ * push `thread.header` and `tree.patch` after any field write (F23).
+ */
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import { type HarnessId, HarnessIdSchema } from "@pi-canopy/shared/harness";
+import {
+  type ProjectId,
+  type Tag,
+  TagListSchema,
+  type ThreadId,
+  type TreeId,
+  type Ts,
+} from "@pi-canopy/shared/keys";
+import {
+  CloseOutcomeSchema,
+  type Repo,
+  ThreadKindSchema,
+  ThreadLifecycleSchema,
+  ThreadModeSchema,
+  type ThreadKind,
+  type ThreadLifecycle,
+  type ThreadMode,
+  type CloseOutcome,
+} from "@pi-canopy/shared/threads/thread-fields";
+import { z } from "zod";
+import { type SessionId, SessionIdSchema } from "@/features/harness/port/ids";
+import type { Store } from "@/features/store/store";
+import { type RunSettings, RunSettingsSchema } from "./run-settings";
+
+export type ClosedTree = {
+  readonly outcome: CloseOutcome;
+  readonly reason: string | null;
+  readonly at: Ts;
+};
+
+export type TreeRecord = {
+  readonly id: TreeId;
+  /** Set on create, never changes (a trigger refuses the update). */
+  readonly harness: HarnessId;
+  readonly projectId: ProjectId | null;
+  readonly repo: Repo;
+  readonly title: string;
+  readonly createdAt: Ts;
+  readonly closed: ClosedTree | null;
+};
+
+export type ThreadRecord = {
+  readonly id: ThreadId;
+  readonly treeId: TreeId;
+  readonly parentId: ThreadId | null;
+  readonly kind: ThreadKind;
+  readonly title: string;
+  readonly mode: ThreadMode;
+  readonly lifecycle: ThreadLifecycle;
+  readonly archived: boolean;
+  readonly tags: readonly Tag[];
+  readonly runSettings: RunSettings;
+  readonly brief: string | null;
+  readonly worktreePath: string | null;
+  /** The harness's session for this node; `null` until `harness.start` returned one. */
+  readonly sessionId: SessionId | null;
+  readonly messageCount: number;
+  /** In order. Threads of the same tree. */
+  readonly dependsOn: readonly ThreadId[];
+  readonly createdAt: Ts;
+  readonly lastActivityAt: Ts;
+};
+
+/** A new thread. The tree's head thread has the tree's id and no parent. */
+export type NewThread = Pick<
+  ThreadRecord,
+  "id" | "treeId" | "parentId" | "kind" | "title" | "mode"
+> &
+  Partial<
+    Pick<
+      ThreadRecord,
+      | "lifecycle"
+      | "tags"
+      | "runSettings"
+      | "brief"
+      | "worktreePath"
+      | "sessionId"
+      | "dependsOn"
+      | "createdAt"
+    >
+  >;
+
+export type NewTree = Pick<TreeRecord, "harness" | "projectId" | "repo" | "title"> &
+  Partial<Pick<TreeRecord, "createdAt">>;
+
+/** Fields a tree write may change. `harness` is not one of them. */
+export type TreePatch = Partial<Pick<TreeRecord, "title" | "projectId" | "closed">>;
+
+/** Fields a thread write may change. */
+export type ThreadPatch = Partial<
+  Pick<
+    ThreadRecord,
+    | "title"
+    | "mode"
+    | "lifecycle"
+    | "archived"
+    | "tags"
+    | "runSettings"
+    | "brief"
+    | "worktreePath"
+    | "sessionId"
+    | "messageCount"
+    | "dependsOn"
+    | "lastActivityAt"
+  >
+>;
+
+/** What a write changed. One event per record written. */
+export type RecordChange =
+  | { readonly kind: "tree"; readonly id: TreeId }
+  | { readonly kind: "thread"; readonly id: ThreadId };
+
+export type RecordChangeListener = (change: RecordChange) => void;
+
+export type ThreadQuery = {
+  readonly treeId?: TreeId;
+  readonly projectId?: ProjectId;
+  /** Default false: archived threads are left out. */
+  readonly archived?: boolean;
+};
+
+export interface ThreadRecords {
+  /** A tree with its head thread, in one transaction. The tree's id is the head's id. */
+  createTree(args: {
+    readonly tree: NewTree;
+    readonly head: Omit<NewThread, "treeId" | "parentId" | "kind">;
+  }): { readonly tree: TreeRecord; readonly head: ThreadRecord };
+  createThread(thread: NewThread): ThreadRecord;
+  getTree(id: TreeId): TreeRecord | undefined;
+  listTrees(args?: { readonly projectId?: ProjectId }): TreeRecord[];
+  getThread(id: ThreadId): ThreadRecord | undefined;
+  listThreads(query?: ThreadQuery): ThreadRecord[];
+  /** `undefined` when the tree does not exist. */
+  updateTree(args: { readonly id: TreeId; readonly patch: TreePatch }): TreeRecord | undefined;
+  /** `undefined` when the thread does not exist. */
+  updateThread(args: {
+    readonly id: ThreadId;
+    readonly patch: ThreadPatch;
+  }): ThreadRecord | undefined;
+  /** Every write after this call reaches `listener`, after its transaction commits. */
+  onChange(listener: RecordChangeListener): () => void;
+}
+
+const nullable = <T extends z.ZodType>(schema: T) => schema.nullable();
+
+/** JSON text read back from a column, then validated. */
+const jsonColumn = <T extends z.ZodType>(schema: T) =>
+  z
+    .string()
+    .transform((text, ctx) => {
+      try {
+        const parsed: unknown = JSON.parse(text);
+        return parsed;
+      } catch {
+        ctx.addIssue({ code: "custom", message: "column is not JSON" });
+        return z.NEVER;
+      }
+    })
+    .pipe(schema);
+
+const TreeRowSchema = z
+  .object({
+    id: z.string().min(1),
+    harness: HarnessIdSchema,
+    project_id: nullable(z.string().min(1)),
+    repo_path: z.string(),
+    base_branch: z.string(),
+    base_sha: z.string(),
+    title: z.string(),
+    created_at: z.number(),
+    closed_outcome: nullable(CloseOutcomeSchema),
+    closed_reason: nullable(z.string()),
+    closed_at: nullable(z.number()),
+  })
+  .transform((row): TreeRecord => ({
+    id: row.id,
+    harness: row.harness,
+    projectId: row.project_id,
+    repo: { path: row.repo_path, baseBranch: row.base_branch, baseSha: row.base_sha },
+    title: row.title,
+    createdAt: row.created_at,
+    closed:
+      row.closed_outcome === null || row.closed_at === null
+        ? null
+        : { outcome: row.closed_outcome, reason: row.closed_reason, at: row.closed_at },
+  }));
+
+const ThreadRowSchema = z.object({
+  id: z.string().min(1),
+  tree_id: z.string().min(1),
+  parent_id: nullable(z.string().min(1)),
+  kind: ThreadKindSchema,
+  title: z.string(),
+  mode: ThreadModeSchema,
+  lifecycle: ThreadLifecycleSchema,
+  archived: z.union([z.literal(0), z.literal(1)]),
+  tags: jsonColumn(TagListSchema),
+  run_settings: jsonColumn(RunSettingsSchema),
+  brief: nullable(z.string()),
+  worktree_path: nullable(z.string()),
+  session_id: nullable(SessionIdSchema),
+  message_count: z.number().int().min(0),
+  created_at: z.number(),
+  last_activity_at: z.number(),
+});
+
+const DepRowSchema = z.object({ depends_on: z.string().min(1) });
+
+function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
+  const row = ThreadRowSchema.parse(raw);
+  const deps = db
+    .prepare("SELECT depends_on FROM thread_deps WHERE thread_id = ? ORDER BY position")
+    .all(row.id)
+    .map((dep) => DepRowSchema.parse(dep).depends_on);
+  return {
+    id: row.id,
+    treeId: row.tree_id,
+    parentId: row.parent_id,
+    kind: row.kind,
+    title: row.title,
+    mode: row.mode,
+    lifecycle: row.lifecycle,
+    archived: row.archived === 1,
+    tags: row.tags,
+    runSettings: row.run_settings,
+    brief: row.brief,
+    worktreePath: row.worktree_path,
+    sessionId: row.session_id,
+    messageCount: row.message_count,
+    dependsOn: deps,
+    createdAt: row.created_at,
+    lastActivityAt: row.last_activity_at,
+  };
+}
+
+function writeDeps(db: DatabaseSync, id: ThreadId, deps: readonly ThreadId[]): void {
+  db.prepare("DELETE FROM thread_deps WHERE thread_id = ?").run(id);
+  const insert = db.prepare(
+    "INSERT INTO thread_deps (thread_id, depends_on, position) VALUES (?, ?, ?)",
+  );
+  [...new Set(deps)].forEach((dep, position) => insert.run(id, dep, position));
+}
+
+/** Each patch field and its column. `dependsOn` lives in `thread_deps`. */
+const THREAD_COLUMNS = [
+  ["title", "title"],
+  ["mode", "mode"],
+  ["lifecycle", "lifecycle"],
+  ["archived", "archived"],
+  ["tags", "tags"],
+  ["runSettings", "run_settings"],
+  ["brief", "brief"],
+  ["worktreePath", "worktree_path"],
+  ["sessionId", "session_id"],
+  ["messageCount", "message_count"],
+  ["lastActivityAt", "last_activity_at"],
+] as const satisfies readonly (readonly [Exclude<keyof ThreadPatch, "dependsOn">, string])[];
+
+/** Booleans as 0/1, lists and objects as JSON text. */
+function columnValue(value: string | number | boolean | object | null): SQLInputValue {
+  if (value === null || typeof value === "string" || typeof value === "number") return value;
+  if (typeof value === "boolean") return value ? 1 : 0;
+  return JSON.stringify(value);
+}
+
+export function createThreadRecords({
+  store,
+  now = Date.now,
+}: {
+  store: Store;
+  now?: () => Ts;
+}): ThreadRecords {
+  const { db } = store;
+  const listeners = new Set<RecordChangeListener>();
+  const emit = (changes: readonly RecordChange[]): void => {
+    for (const change of changes) for (const listener of listeners) listener(change);
+  };
+
+  const getTree = (id: TreeId): TreeRecord | undefined => {
+    const row = db.prepare("SELECT * FROM trees WHERE id = ?").get(id);
+    return row === undefined ? undefined : TreeRowSchema.parse(row);
+  };
+  const getThread = (id: ThreadId): ThreadRecord | undefined => {
+    const row = db.prepare("SELECT * FROM threads WHERE id = ?").get(id);
+    return row === undefined ? undefined : threadFromRow(db, row);
+  };
+  const mustThread = (id: ThreadId): ThreadRecord => {
+    const thread = getThread(id);
+    if (thread === undefined) throw new Error(`thread ${id} was not written`);
+    return thread;
+  };
+
+  const insertThread = (thread: NewThread): void => {
+    const createdAt = thread.createdAt ?? now();
+    db.prepare(
+      `INSERT INTO threads (id, tree_id, parent_id, kind, title, mode, lifecycle, tags,
+         run_settings, brief, worktree_path, session_id, created_at, last_activity_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      thread.id,
+      thread.treeId,
+      thread.parentId,
+      thread.kind,
+      thread.title,
+      thread.mode,
+      thread.lifecycle ?? "active",
+      JSON.stringify(thread.tags ?? []),
+      JSON.stringify(thread.runSettings ?? {}),
+      thread.brief ?? null,
+      thread.worktreePath ?? null,
+      thread.sessionId ?? null,
+      createdAt,
+      createdAt,
+    );
+    if (thread.dependsOn !== undefined) writeDeps(db, thread.id, thread.dependsOn);
+  };
+
+  return {
+    createTree({ tree, head }) {
+      const createdAt = tree.createdAt ?? now();
+      const result = store.transaction(() => {
+        db.prepare(
+          `INSERT INTO trees (id, harness, project_id, repo_path, base_branch, base_sha, title,
+             created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          head.id,
+          tree.harness,
+          tree.projectId,
+          tree.repo.path,
+          tree.repo.baseBranch,
+          tree.repo.baseSha,
+          tree.title,
+          createdAt,
+        );
+        insertThread({
+          createdAt,
+          ...head,
+          treeId: head.id,
+          parentId: null,
+          kind: "head",
+        });
+        const written = getTree(head.id);
+        if (written === undefined) throw new Error(`tree ${head.id} was not written`);
+        return { tree: written, head: mustThread(head.id) };
+      });
+      emit([
+        { kind: "tree", id: result.tree.id },
+        { kind: "thread", id: result.head.id },
+      ]);
+      return result;
+    },
+
+    createThread(thread) {
+      const written = store.transaction(() => {
+        insertThread(thread);
+        return mustThread(thread.id);
+      });
+      emit([{ kind: "thread", id: written.id }]);
+      return written;
+    },
+
+    getTree,
+    getThread,
+
+    listTrees({ projectId } = {}) {
+      const rows =
+        projectId === undefined
+          ? db.prepare("SELECT * FROM trees ORDER BY created_at, id").all()
+          : db
+              .prepare("SELECT * FROM trees WHERE project_id = ? ORDER BY created_at, id")
+              .all(projectId);
+      return rows.map((row) => TreeRowSchema.parse(row));
+    },
+
+    listThreads({ treeId, projectId, archived = false } = {}) {
+      const where: string[] = [];
+      const params: SQLInputValue[] = [];
+      if (treeId !== undefined) {
+        where.push("threads.tree_id = ?");
+        params.push(treeId);
+      }
+      if (projectId !== undefined) {
+        where.push("trees.project_id = ?");
+        params.push(projectId);
+      }
+      if (!archived) where.push("threads.archived = 0");
+      const sql = `SELECT threads.* FROM threads JOIN trees ON trees.id = threads.tree_id
+        ${where.length === 0 ? "" : `WHERE ${where.join(" AND ")}`}
+        ORDER BY threads.created_at, threads.id`;
+      return db
+        .prepare(sql)
+        .all(...params)
+        .map((row) => threadFromRow(db, row));
+    },
+
+    updateTree({ id, patch }) {
+      const updated = store.transaction(() => {
+        if (getTree(id) === undefined) return undefined;
+        if (patch.title !== undefined) {
+          db.prepare("UPDATE trees SET title = ? WHERE id = ?").run(patch.title, id);
+        }
+        if (patch.projectId !== undefined) {
+          db.prepare("UPDATE trees SET project_id = ? WHERE id = ?").run(patch.projectId, id);
+        }
+        if (patch.closed !== undefined) {
+          db.prepare(
+            "UPDATE trees SET closed_outcome = ?, closed_reason = ?, closed_at = ? WHERE id = ?",
+          ).run(
+            patch.closed?.outcome ?? null,
+            patch.closed?.reason ?? null,
+            patch.closed?.at ?? null,
+            id,
+          );
+        }
+        return getTree(id);
+      });
+      if (updated !== undefined) emit([{ kind: "tree", id }]);
+      return updated;
+    },
+
+    updateThread({ id, patch }) {
+      const updated = store.transaction(() => {
+        if (getThread(id) === undefined) return undefined;
+        for (const [key, column] of THREAD_COLUMNS) {
+          const value = patch[key];
+          if (value === undefined) continue;
+          db.prepare(`UPDATE threads SET ${column} = ? WHERE id = ?`).run(columnValue(value), id);
+        }
+        if (patch.dependsOn !== undefined) writeDeps(db, id, patch.dependsOn);
+        return mustThread(id);
+      });
+      if (updated !== undefined) emit([{ kind: "thread", id }]);
+      return updated;
+    },
+
+    onChange(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}

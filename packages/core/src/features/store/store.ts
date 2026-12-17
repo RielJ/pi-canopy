@@ -19,7 +19,67 @@ export type Migration = {
 };
 
 /** The migrations of the shipped schema, in order. Empty until a feature owns a table. */
-export const MIGRATIONS: readonly Migration[] = [];
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    // Trees, threads and their dependencies (CP6a, `features/trees/records/thread-records.ts`),
+    // plus the per-route request replay table of the tree routes. A tree's `harness` is set on
+    // create and never changes; the trigger refuses an update that tries.
+    id: 1,
+    name: "trees-and-threads",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE trees (
+          id TEXT PRIMARY KEY,
+          harness TEXT NOT NULL,
+          project_id TEXT,
+          repo_path TEXT NOT NULL,
+          base_branch TEXT NOT NULL,
+          base_sha TEXT NOT NULL,
+          title TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          closed_outcome TEXT,
+          closed_reason TEXT,
+          closed_at INTEGER
+        ) STRICT;
+        CREATE TRIGGER trees_harness_immutable BEFORE UPDATE OF harness ON trees
+          WHEN NEW.harness IS NOT OLD.harness
+          BEGIN SELECT RAISE(ABORT, 'a tree''s harness is immutable'); END;
+        CREATE TABLE threads (
+          id TEXT PRIMARY KEY,
+          tree_id TEXT NOT NULL REFERENCES trees(id) ON DELETE CASCADE,
+          parent_id TEXT REFERENCES threads(id),
+          kind TEXT NOT NULL,
+          title TEXT NOT NULL,
+          mode TEXT NOT NULL,
+          lifecycle TEXT NOT NULL,
+          archived INTEGER NOT NULL DEFAULT 0,
+          tags TEXT NOT NULL DEFAULT '[]',
+          run_settings TEXT NOT NULL DEFAULT '{}',
+          brief TEXT,
+          worktree_path TEXT,
+          session_id TEXT,
+          message_count INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          last_activity_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX threads_tree ON threads(tree_id);
+        CREATE TABLE thread_deps (
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          depends_on TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          position INTEGER NOT NULL,
+          PRIMARY KEY (thread_id, depends_on)
+        ) STRICT;
+        CREATE TABLE request_replays (
+          route TEXT NOT NULL,
+          request_id TEXT NOT NULL,
+          response TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (route, request_id)
+        ) STRICT;
+      `);
+    },
+  },
+];
 
 export class MigrationError extends Error {
   constructor(message: string, options?: ErrorOptions) {
