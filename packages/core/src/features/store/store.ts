@@ -79,6 +79,33 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Worktrees core created (CP6c, `features/trees/worktrees/worktree-records.ts`). The row is the
+    // marker that core made the folder (CL-3). No foreign key to `threads`: the startup sweep also
+    // handles a record whose thread no longer exists (CL-5).
+    id: 2,
+    name: "worktrees",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE worktrees (
+          thread_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          tree_id TEXT NOT NULL,
+          path TEXT NOT NULL,
+          repo_path TEXT NOT NULL,
+          branch TEXT,
+          base_sha TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          touched_at INTEGER NOT NULL,
+          landed_at INTEGER,
+          removed_at INTEGER,
+          kept_reason TEXT,
+          PRIMARY KEY (thread_id, kind)
+        ) STRICT;
+        CREATE INDEX worktrees_tree ON worktrees(tree_id);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

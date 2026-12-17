@@ -1,9 +1,11 @@
 /**
  * `POST /roots`: a tree with its head thread, the head's harness session, and the optional first
- * message. The worktree is cp6c's: the session runs in the repo path until then.
+ * message. A head that edits (`headMode: "build"`) runs in its own worktree on its own branch; a
+ * Discuss head runs in the repo path.
  */
 import { randomUUID } from "node:crypto";
 import type { HarnessId } from "@pi-canopy/shared/harness";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { CreateRootRequest } from "@pi-canopy/shared/tree/tree-requests";
 import {
   type CreateTreeResponse,
@@ -15,6 +17,7 @@ import { RequestIdSchema } from "@/features/harness/port/ids";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ReadModel } from "../read-model/read-model";
 import type { ThreadRecords } from "../records/thread-records";
+import type { Worktrees } from "../worktrees/worktrees";
 import type { RequestReplays } from "./request-replays";
 import type { ResolveRepo } from "./resolve-repo";
 
@@ -54,6 +57,8 @@ export function createTreeHandler({
   replays,
   resolveRepo,
   harness: harnessId,
+  worktrees,
+  headMode = "discuss",
   now = Date.now,
 }: {
   records: ThreadRecords;
@@ -63,6 +68,10 @@ export function createTreeHandler({
   resolveRepo: ResolveRepo;
   /** The harness a new tree runs on when the request names none. */
   harness: HarnessId;
+  /** Needed when `headMode` is `build`. */
+  worktrees?: Pick<Worktrees, "ensure">;
+  /** The head's mode. A `build` head's session cwd is its worktree. Default `discuss`. */
+  headMode?: ThreadMode;
   now?: () => number;
 }): CreateTree {
   return async (body) => {
@@ -87,8 +96,22 @@ export function createTreeHandler({
       });
     }
     const model = body.settings?.model;
+    const headId = randomUUID();
+    let cwd = resolved.repo.path;
+    if (headMode === "build") {
+      if (worktrees === undefined) throw new Error("a build head needs worktrees");
+      const folder = await worktrees.ensure({
+        threadId: headId,
+        kind: "build",
+        context: { treeId: headId, title: titleFrom(body), repo: resolved.repo },
+      });
+      if (folder.kind === "failed") {
+        throw new ApiRouteError({ status: 500, code: "internal", message: folder.message });
+      }
+      cwd = folder.path;
+    }
     const started = await harness.value.start({
-      cwd: resolved.repo.path,
+      cwd,
       systemPrompt: HEAD_SYSTEM_PROMPT,
       tools: [],
       ...(model === undefined ? {} : { model }),
@@ -112,10 +135,11 @@ export function createTreeHandler({
         createdAt,
       },
       head: {
-        id: randomUUID(),
+        id: headId,
         title: titleFrom(body),
-        mode: "discuss",
+        mode: headMode,
         lifecycle: "active",
+        ...(headMode === "build" ? { worktreePath: cwd } : {}),
         sessionId,
         createdAt,
         runSettings: {

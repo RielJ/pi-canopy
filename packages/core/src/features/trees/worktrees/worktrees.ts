@@ -1,0 +1,199 @@
+/**
+ * Creates the folder a node works in (CP6c). Every folder gets a record in `canopy.sqlite` first
+ * thing, so cleanup knows core made it (CL-3):
+ *
+ * - `scratch`: a detached worktree at the tree's base commit, `<dataDir>/scratch/<root>/<thread>`.
+ * - `edit` and `build`: a worktree on its own branch, `<dataDir>/worktrees/<root>/<slug>-<id6>` on
+ *   `pi-canopy/<slug>-<id6>`, cut from `base` (default: the tree's base branch).
+ *
+ * `ensure` is idempotent: a second call returns the same folder, and a node whose worktree was
+ * removed gets it back on the branch it kept (CL-6).
+ */
+import { createHash } from "node:crypto";
+import { join, resolve } from "node:path";
+import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
+import type { Logger } from "pino";
+import type { ThreadRecords } from "../records/thread-records";
+import { addWorktree, canonicalPath, commitOf } from "./worktree-git";
+import type { WorktreeKind, WorktreeRecord, WorktreeRecords } from "./worktree-records";
+
+/** Every branch core creates starts with this; core never deletes or pushes any other. */
+export const BRANCH_PREFIX = "pi-canopy/";
+
+const MAX_SLUG_LENGTH = 40;
+const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** Lowercase ASCII letters, digits and single dashes; `thread` when nothing is left. */
+export function threadSlug(title: string): string {
+  const slug = title
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, MAX_SLUG_LENGTH)
+    .replace(/^-+|-+$/g, "");
+  return slug === "" ? "thread" : slug;
+}
+
+/** Six hex characters of the thread id's hash. */
+export function shortThreadId(threadId: string): string {
+  return createHash("sha256").update(threadId).digest("hex").slice(0, 6);
+}
+
+export type EnsureWorktreeResult =
+  | {
+      readonly kind: "ready";
+      readonly path: string;
+      readonly branch: string | null;
+      /** This call added the folder; `false` when it was already there. */
+      readonly created: boolean;
+      readonly record: WorktreeRecord;
+    }
+  | { readonly kind: "failed"; readonly message: string };
+
+/** What `ensure` reads from the records, for a thread whose records are not written yet. */
+export type NewThreadContext = {
+  readonly treeId: TreeId;
+  readonly title: string;
+  readonly repo: Repo;
+};
+
+export interface Worktrees {
+  ensure(input: {
+    readonly threadId: ThreadId;
+    readonly kind: WorktreeKind;
+    /** The branch `edit` and `build` start from. Default: the tree's base branch. */
+    readonly base?: string | undefined;
+    /** A new head gets its folder before its session starts, so before its records exist. */
+    readonly context?: NewThreadContext | undefined;
+  }): Promise<EnsureWorktreeResult>;
+  /** Notes that canopy changed the folder, so a later check does not take it for a person (CL-4). */
+  touch(threadId: ThreadId): void;
+  /** An edit worktree's edits landed (CL-2). */
+  markLanded(threadId: ThreadId): void;
+}
+
+export function createWorktrees({
+  records,
+  worktrees,
+  dataDir,
+  now = Date.now,
+  log,
+}: {
+  records: ThreadRecords;
+  worktrees: WorktreeRecords;
+  /** Worktrees go under `<dataDir>/worktrees` and `<dataDir>/scratch`. */
+  dataDir: string;
+  now?: () => number;
+  log: Logger;
+}): Worktrees {
+  /** One create at a time per thread, so two callers get one folder. */
+  const pending = new Map<string, Promise<EnsureWorktreeResult>>();
+
+  function locate(args: {
+    readonly treeId: TreeId;
+    readonly threadId: ThreadId;
+    readonly title: string;
+    readonly kind: WorktreeKind;
+  }): { path: string; branch: string | null } | { failed: string } {
+    if (!SAFE_SEGMENT.test(args.treeId)) {
+      return { failed: `Invalid tree id for a worktree path: "${args.treeId}".` };
+    }
+    const root = resolve(dataDir);
+    if (args.kind === "scratch") {
+      if (!SAFE_SEGMENT.test(args.threadId)) {
+        return { failed: `Invalid thread id for a worktree path: "${args.threadId}".` };
+      }
+      return { path: join(root, "scratch", args.treeId, args.threadId), branch: null };
+    }
+    const name = `${threadSlug(args.title)}-${shortThreadId(args.threadId)}`;
+    return { path: join(root, "worktrees", args.treeId, name), branch: `${BRANCH_PREFIX}${name}` };
+  }
+
+  async function create(input: {
+    readonly threadId: ThreadId;
+    readonly kind: WorktreeKind;
+    readonly base?: string | undefined;
+    readonly context?: NewThreadContext | undefined;
+  }): Promise<EnsureWorktreeResult> {
+    let subject: NewThreadContext;
+    if (input.context !== undefined) {
+      subject = input.context;
+    } else {
+      const thread = records.getThread(input.threadId);
+      if (thread === undefined) return { kind: "failed", message: `No thread ${input.threadId}.` };
+      const tree = records.getTree(thread.treeId);
+      if (tree === undefined) return { kind: "failed", message: `No tree ${thread.treeId}.` };
+      subject = { treeId: tree.id, title: thread.title, repo: tree.repo };
+    }
+    const threadId = input.threadId;
+
+    const existing = worktrees.get({ threadId, kind: input.kind });
+    let place: { path: string; branch: string | null; baseSha: string };
+    if (existing !== undefined) {
+      place = existing;
+    } else {
+      const located = locate({
+        treeId: subject.treeId,
+        threadId,
+        title: subject.title,
+        kind: input.kind,
+      });
+      if ("failed" in located) return { kind: "failed", message: located.failed };
+      const baseBranch = input.base ?? subject.repo.baseBranch;
+      const baseSha = await commitOf(subject.repo.path, `refs/heads/${baseBranch}`);
+      if (baseSha === undefined) {
+        return {
+          kind: "failed",
+          message: `Branch "${baseBranch}" does not exist in ${subject.repo.path}.`,
+        };
+      }
+      place = { ...located, path: await canonicalPath(located.path), baseSha };
+    }
+
+    const added = await addWorktree({
+      repoPath: subject.repo.path,
+      path: place.path,
+      branch: place.branch,
+      startPoint: place.baseSha,
+    });
+    if (added.kind === "failed") {
+      return { kind: "failed", message: `worktree for ${threadId}: ${added.message}` };
+    }
+    const record = worktrees.activate({
+      threadId,
+      kind: input.kind,
+      treeId: subject.treeId,
+      path: place.path,
+      repoPath: subject.repo.path,
+      branch: place.branch,
+      baseSha: place.baseSha,
+      at: now(),
+    });
+    records.updateThread({ id: threadId, patch: { worktreePath: record.path } });
+    if (added.created) {
+      log.info({ threadId, kind: input.kind, path: record.path }, "worktree added");
+    }
+    return {
+      kind: "ready",
+      path: record.path,
+      branch: record.branch,
+      created: added.created,
+      record,
+    };
+  }
+
+  return {
+    ensure(input) {
+      const key = `${input.threadId}:${input.kind}`;
+      const running = pending.get(key);
+      if (running !== undefined) return running;
+      const started = create(input).finally(() => pending.delete(key));
+      pending.set(key, started);
+      return started;
+    },
+    touch: (threadId) => worktrees.touch({ threadId, at: now() }),
+    markLanded: (threadId) => worktrees.markLanded({ threadId, at: now() }),
+  };
+}

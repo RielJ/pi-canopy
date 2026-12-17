@@ -1,0 +1,68 @@
+/** A store, a temp git repo, a tree with a head and worktrees over them, for the worktree tests. */
+import { join } from "node:path";
+import { pino } from "pino";
+import { openStore, type Store } from "@/features/store/store";
+import { createTempRepo, removeDir, tempDir, type TempRepo } from "@/lib/git/testing/temp-repo";
+import { createThreadRecords, type ThreadRecords } from "../../records/thread-records";
+import { createWorktreeRecords, type WorktreeRecords } from "../worktree-records";
+import { createWorktrees, type Worktrees } from "../worktrees";
+
+export type WorktreeFixture = {
+  readonly dir: string;
+  readonly dataDir: string;
+  readonly store: Store;
+  readonly repo: TempRepo;
+  readonly records: ThreadRecords;
+  readonly worktreeRecords: WorktreeRecords;
+  readonly worktrees: Worktrees;
+  /** The test's clock; move it to change what `touch` and `ensure` record. */
+  readonly clock: { now: number };
+  readonly headId: string;
+  readonly baseSha: string;
+  close(): Promise<void>;
+};
+
+export async function createWorktreeFixture(): Promise<WorktreeFixture> {
+  const dir = await tempDir("pi-canopy-worktrees-");
+  const dataDir = join(dir, "data");
+  const store = await openStore({ path: join(dir, "canopy.sqlite") });
+  const repo = await createTempRepo(join(dir, "repo"));
+  await repo.write("README.md", "one\n");
+  const baseSha = repo.commit("first");
+  const clock = { now: Date.now() + 60_000 };
+  const records = createThreadRecords({ store, now: () => clock.now });
+  const worktreeRecords = createWorktreeRecords({ store });
+  const worktrees = createWorktrees({
+    records,
+    worktrees: worktreeRecords,
+    dataDir,
+    now: () => clock.now,
+    log: pino({ level: "silent" }),
+  });
+  const headId = "t-head";
+  records.createTree({
+    tree: {
+      harness: "pi",
+      projectId: null,
+      repo: { path: repo.path, baseBranch: "main", baseSha },
+      title: "Port the trees",
+    },
+    head: { id: headId, title: "Port the trees", mode: "build" },
+  });
+  return {
+    dir,
+    dataDir,
+    store,
+    repo,
+    records,
+    worktreeRecords,
+    worktrees,
+    clock,
+    headId,
+    baseSha,
+    close: async () => {
+      store.close();
+      await removeDir(dir);
+    },
+  };
+}
