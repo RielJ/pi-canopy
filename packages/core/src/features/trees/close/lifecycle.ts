@@ -4,20 +4,18 @@
  *
  * `createTreeLifecycle` is the wiring; the trees feature calls it from its `routes` hook so
  * `POST /roots` can put a head that edits into its worktree (`lifecycle.worktrees`).
- * `createTreeLifecycleFeature` is the same wiring as a feature of its own, for a server that
- * starts the lifecycle apart from the trees feature.
  */
 import { contractRoutes } from "@pi-canopy/shared/routes";
 import type { Hono } from "hono";
 import type { Logger } from "pino";
 import { ApiRouteError } from "@/app/errors";
-import type { ApiEnv, ServerFeature } from "@/app/feature";
+import type { ApiEnv } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { Store } from "@/features/store/store";
 import { createGraft, type Graft } from "../graft/graft";
 import { createGraftRecords } from "../graft/graft-records";
-import { createThreadRecords, type ThreadRecords } from "../records/thread-records";
+import type { ThreadRecords } from "../records/thread-records";
 import { createWorktreeCleanup, type WorktreeCleanup } from "../worktrees/cleanup";
 import { createWorktreeRecords } from "../worktrees/worktree-records";
 import { createWorktrees, type Worktrees } from "../worktrees/worktrees";
@@ -187,37 +185,4 @@ export function registerLifecycleRoutes({
       }
     },
   );
-}
-
-/** The lifecycle as a feature of its own. */
-export function createTreeLifecycleFeature({
-  registry,
-  records,
-  now,
-  retryMs,
-}: {
-  registry: HarnessRegistry;
-  /** The server's shared `ThreadRecords`; absent: the feature makes its own. */
-  records?: ThreadRecords;
-  now?: () => number;
-  retryMs?: number;
-}): ServerFeature {
-  let lifecycle: TreeLifecycle | undefined;
-  return {
-    name: "tree-lifecycle",
-    async routes({ api, store, paths, log }) {
-      lifecycle = createTreeLifecycle({
-        store,
-        records: records ?? createThreadRecords({ store }),
-        registry,
-        dataDir: paths.dataDir,
-        log,
-        ...(now === undefined ? {} : { now }),
-        ...(retryMs === undefined ? {} : { retryMs }),
-      });
-      registerLifecycleRoutes({ api, lifecycle });
-      await lifecycle.start();
-    },
-    close: () => lifecycle?.stop(),
-  };
 }

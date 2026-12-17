@@ -47,12 +47,14 @@ describe("a booted core server", () => {
     expect(ApiErrorSchema.parse(await res.json()).error.code).toBe("not_built");
   });
 
-  it("opens canopy.sqlite with only the migrations table", () => {
+  it("opens canopy.sqlite with every migration applied", () => {
     const tables = server.store.db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all()
       .map((row) => row["name"]);
-    expect(tables).toEqual(["schema_migrations"]);
+    expect(tables).toEqual(
+      expect.arrayContaining(["schema_migrations", "trees", "threads", "worktrees", "grafts"]),
+    );
   });
 
   it("listens on a free loopback port and serves /healthz over HTTP", async () => {

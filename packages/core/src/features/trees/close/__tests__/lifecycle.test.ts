@@ -12,7 +12,6 @@ import {
   ReopenTreeResponseSchema,
 } from "@pi-canopy/shared/tree/tree-requests";
 import { CreateTreeResponseSchema } from "@pi-canopy/shared/tree/tree-routes";
-import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
@@ -21,8 +20,8 @@ import { RequestIdSchema, type SessionId } from "@/features/harness/port/ids";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createTreesFeature } from "@/features/trees/feature";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "@/lib/git/testing/temp-repo";
-import { createThreadRecords, type ThreadRecords } from "../../records/thread-records";
-import { createTreeLifecycle, registerLifecycleRoutes, type TreeLifecycle } from "../lifecycle";
+import type { ThreadRecords } from "../../records/thread-records";
+import type { TreeLifecycle } from "../lifecycle";
 
 let dir: string;
 let repo: TempRepo;
@@ -53,28 +52,12 @@ beforeEach(async () => {
   fake = new FakeHarness();
   const registry = createHarnessRegistry([{ harness: fake }]);
   await registry.checkHealth("pi");
+  const trees = createTreesFeature({ registry, harness: "pi", retryMs: 20 });
   server = await bootTestServer({
     dir,
-    features: [
-      createTreesFeature({ registry, harness: "pi" }),
-      {
-        name: "lifecycle-test",
-        routes({ api, store, paths }) {
-          records = createThreadRecords({ store });
-          lifecycle = createTreeLifecycle({
-            store,
-            records,
-            registry,
-            dataDir: paths.dataDir,
-            log: pino({ level: "silent" }),
-            retryMs: 20,
-          });
-          registerLifecycleRoutes({ api, lifecycle });
-        },
-        close: () => lifecycle.stop(),
-      },
-    ],
+    features: [trees],
   });
+  ({ records, lifecycle } = trees.parts());
   ({ token } = await pair(server));
 });
 

@@ -37,7 +37,6 @@ export const growRoutes = {
     params: ThreadParamsSchema,
     body: RequestOnlySchema,
     response: MergeFeatureResultSchema,
-    deferred: true,
   },
   cleanupFeature: {
     method: "POST",
