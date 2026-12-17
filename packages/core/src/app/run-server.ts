@@ -5,15 +5,24 @@
  */
 import { join } from "node:path";
 import closeWithGrace from "close-with-grace";
-import { pino } from "pino";
+import { type Logger, pino } from "pino";
 import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
 import { writePairQr } from "@/features/auth/pair-link/pair-link";
 import { createCatalogsFeature } from "@/features/harness/pi/installs/catalogs/feature";
 import { createInstallsPendingFeature } from "@/features/harness/pi/installs/pending-feature";
+import { PiHarness } from "@/features/harness/pi/pi-harness";
+import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createSyncFeature } from "@/features/sync/feature";
+import { createTreesFeature } from "@/features/trees/feature";
 import { createUpdateFeature } from "@/features/update/feature";
 import { updateAvailability } from "@/features/update/update-service";
-import { defaultServerPaths, ensureServerDirs, loadNetworkConfig, readReleaseSha } from "./config";
+import {
+  defaultServerPaths,
+  ensureServerDirs,
+  loadNetworkConfig,
+  readReleaseSha,
+  type ServerPaths,
+} from "./config";
 import { createServer } from "./create-server";
 import { acquireDataDirLock, DataDirLockedError } from "./data-dir-lock";
 import type { ServerFeature } from "./feature";
@@ -32,13 +41,24 @@ const REDACT = [
 /** The live server's features, in hook order. */
 export function composeFeatures({
   release,
+  paths,
+  log,
 }: {
   /** The sha in `<release>/RELEASE`, or null in a working tree. */
   release: string | null;
+  paths: ServerPaths;
+  log: Logger;
 }): readonly ServerFeature[] {
+  const pi = new PiHarness({
+    dataDir: join(paths.dataDir, "pi"),
+    logsDir: paths.logsDir,
+    log: log.child({ harness: "pi" }),
+  });
+  const registry = createHarnessRegistry([{ harness: pi, shutdown: () => pi.shutdown() }]);
   return [
     createPairLinkFeature(),
     createSyncFeature(),
+    createTreesFeature({ registry, harness: "pi" }),
     createCatalogsFeature(),
     // Needs the settings store (CP6) for its switches and project folders.
     createInstallsPendingFeature(),
@@ -100,7 +120,7 @@ export async function runServer(): Promise<void> {
   const server = await createServer({
     paths,
     network,
-    features: composeFeatures({ release }),
+    features: composeFeatures({ release, paths, log }),
     log,
   });
 

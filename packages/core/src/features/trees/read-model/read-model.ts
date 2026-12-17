@@ -1,0 +1,131 @@
+/**
+ * The read model (§5): tree and thread records plus each session's activity, built into the
+ * contract's views. Reads go to the records; the harness answers only for activity and rows.
+ */
+import type { TreeHarness } from "@pi-canopy/shared/harness";
+import type { ProjectId, ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import type { TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
+import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
+import type { ThreadSummary } from "@pi-canopy/shared/threads/thread-summary";
+import { shortIds } from "@pi-canopy/shared/threads/short-id";
+import type { SessionActivity } from "@/features/harness/port/harness";
+import type { HarnessRegistry } from "@/features/harness/registry/registry";
+import { treeHarnessView } from "@/features/harness/registry/tree-harness";
+import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
+import { chatRow, threadHeader, threadStatus, threadSummary, treeNode, treeSummary } from "./views";
+
+const IDLE: SessionActivity = { kind: "idle" };
+
+export interface ReadModel {
+  listTrees(args: { readonly projectId?: ProjectId }): Promise<TreeSummary[]>;
+  treeSummary(id: TreeId): Promise<TreeSummary | undefined>;
+  listChats(args: {
+    readonly rootId?: TreeId;
+    readonly projectId?: ProjectId;
+    readonly archived?: boolean;
+  }): Promise<ChatRow[]>;
+  header(id: ThreadId): Promise<ThreadHeader | undefined>;
+  treeNodes(id: TreeId): Promise<TreeNode[] | undefined>;
+  treeHarness(tree: TreeRecord): TreeHarness;
+}
+
+export function createReadModel({
+  records,
+  registry,
+}: {
+  records: ThreadRecords;
+  registry: HarnessRegistry;
+}): ReadModel {
+  const treeHarness = (tree: TreeRecord): TreeHarness =>
+    treeHarnessView({ registry, harness: tree.harness, archived: false });
+
+  /** Idle when there is no session, the harness is offline or unknown, or the session is gone. */
+  const activityOf = async (thread: ThreadRecord, tree: TreeRecord): Promise<SessionActivity> => {
+    if (thread.sessionId === null) return IDLE;
+    const health = registry.lastHealth(tree.harness);
+    if (!health.ok || health.value.kind === "unavailable") return IDLE;
+    const harness = registry.get(tree.harness);
+    if (!harness.ok) return IDLE;
+    const activity = await harness.value.activity({ sessionId: thread.sessionId });
+    return activity.ok ? activity.value : IDLE;
+  };
+
+  /** Short ids are unique over every thread, so they are computed over all of them. */
+  const shortIdOf = (): ((id: ThreadId) => string) => {
+    const ids = shortIds(records.listThreads({ archived: true }).map((thread) => thread.id));
+    return (id) => ids.get(id) ?? id;
+  };
+
+  const summaries = async (
+    threads: readonly ThreadRecord[],
+  ): Promise<Array<{ thread: ThreadRecord; tree: TreeRecord; summary: ThreadSummary }>> => {
+    const shortId = shortIdOf();
+    const trees = new Map<TreeId, TreeRecord | undefined>();
+    const treeOf = (id: TreeId): TreeRecord | undefined => {
+      if (!trees.has(id)) trees.set(id, records.getTree(id));
+      return trees.get(id);
+    };
+    const built = await Promise.all(
+      threads.map(async (thread) => {
+        const tree = treeOf(thread.treeId);
+        if (tree === undefined) return undefined;
+        const activity = await activityOf(thread, tree);
+        const status = threadStatus({ thread, activity });
+        return {
+          thread,
+          tree,
+          summary: threadSummary({ thread, shortId: shortId(thread.id), status }),
+        };
+      }),
+    );
+    return built.filter((entry) => entry !== undefined);
+  };
+
+  const summaryOfTree = (tree: TreeRecord): TreeSummary =>
+    treeSummary({
+      tree,
+      harness: treeHarness(tree),
+      threads: records.listThreads({ treeId: tree.id, archived: true }),
+    });
+
+  return {
+    treeHarness,
+
+    async listTrees({ projectId }) {
+      const trees = records.listTrees(projectId === undefined ? {} : { projectId });
+      return trees.map(summaryOfTree);
+    },
+
+    async treeSummary(id) {
+      const tree = records.getTree(id);
+      return tree === undefined ? undefined : summaryOfTree(tree);
+    },
+
+    async listChats({ rootId, projectId, archived }) {
+      const threads = records.listThreads({
+        ...(rootId === undefined ? {} : { treeId: rootId }),
+        ...(projectId === undefined ? {} : { projectId }),
+        ...(archived === undefined ? {} : { archived }),
+      });
+      const built = await summaries(threads);
+      return built.map(chatRow);
+    },
+
+    async header(id) {
+      const thread = records.getThread(id);
+      if (thread === undefined) return undefined;
+      const [built] = await summaries([thread]);
+      if (built === undefined) return undefined;
+      return threadHeader({ ...built, harness: treeHarness(built.tree) });
+    },
+
+    async treeNodes(id) {
+      const tree = records.getTree(id);
+      if (tree === undefined) return undefined;
+      const threads = records.listThreads({ treeId: id, archived: true });
+      const built = await summaries(threads);
+      return built.map((entry) => treeNode({ ...entry, threads }));
+    },
+  };
+}
