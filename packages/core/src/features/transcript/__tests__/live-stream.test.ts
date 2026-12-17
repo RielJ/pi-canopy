@@ -105,7 +105,7 @@ function manualTimer() {
   };
 }
 
-function harness(options?: { retry?: boolean }) {
+function harness(options?: { retry?: boolean; clock?: () => number }) {
   const timer = manualTimer();
   const messages: LiveStreamMessage[] = [];
   const replica = new Replica();
@@ -115,6 +115,7 @@ function harness(options?: { retry?: boolean }) {
     capabilities,
     nextSeq: 0,
     schedule: timer.schedule,
+    ...(options?.clock === undefined ? {} : { clock: options.clock }),
     emit: (message) => {
       messages.push(message);
       replica.apply(message);
@@ -235,13 +236,41 @@ describe("LiveStream: coalescing and the protocol", () => {
     expect(replica.rows.get("live:reply1")).toMatchObject({ retry: { attempt: 2 } });
   });
 
+  it("gives the turn's last reply the turn's wall time when it has a clock (F50)", () => {
+    let now = 1_000;
+    const { stream, replica } = harness({ clock: () => now });
+    const requestId = RequestIdSchema.parse("r1");
+    stream.handle({ type: "turnStarted", ...base, requestId });
+    stream.handle({ type: "replyStarted", ...base, replyId });
+    stream.handle({ type: "textDelta", ...base, replyId, part: 0, delta: "Hi" });
+    now = 3_500;
+    stream.handle({
+      type: "replyEnded",
+      ...base,
+      replyId,
+      entry: {
+        kind: "assistant",
+        key: EntryKeySchema.parse("a1"),
+        parts: [{ type: "text", markdown: "Hi" }],
+      },
+    });
+    expect(replica.rows.get("a1")).not.toHaveProperty("durationMs");
+    stream.handle({ type: "turnEnded", ...base, outcome: { kind: "completed" } });
+    expect(replica.rows.get("a1")).toMatchObject({ turnEnd: true, durationMs: 2_500 });
+  });
+
   it("upserts a failure row for a failed turn, retryable from the capability, and clears it on the next turn", () => {
     for (const retry of [true, false]) {
       const { stream, replica } = harness({ retry });
       stream.handle({ type: "replyStarted", ...base, replyId });
       stream.handle({ type: "turnEnded", ...base, outcome: { kind: "failed", message: "boom" } });
       expect(replica.sorted()).toMatchObject([
-        { kind: "failure", key: "failure:turn1", text: "boom", retryable: retry },
+        {
+          kind: "failure",
+          key: "failure:turn1",
+          text: "The turn failed: boom",
+          retryable: retry,
+        },
       ]);
       stream.handle({
         type: "turnStarted",

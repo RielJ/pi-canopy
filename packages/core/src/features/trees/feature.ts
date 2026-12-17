@@ -8,12 +8,14 @@ import { ApiRouteError } from "@/app/errors";
 import type { ApiEnv, ServerFeature } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
+import type { TopicRegistry } from "@/features/sync/topics";
 import { createTreeHandler } from "./create/create-tree";
 import { createRequestReplays } from "./create/request-replays";
 import { type ResolveRepo, resolveRepo as gitResolveRepo } from "./create/resolve-repo";
 import { createReadModel } from "./read-model/read-model";
 import { listRows } from "./read-model/rows";
 import { createThreadRecords } from "./records/thread-records";
+import { registerThreadTopic } from "./sync/thread-topic";
 
 const threadNotFound = (id: string): ApiRouteError =>
   new ApiRouteError({ status: 404, code: "not_found", message: `No thread ${id}` });
@@ -22,11 +24,17 @@ export function createTreesFeature({
   registry,
   harness,
   resolveRepo = gitResolveRepo,
+  topics,
+  now = Date.now,
 }: {
   registry: HarnessRegistry;
   /** The harness `POST /roots` starts a tree on. */
   harness: HarnessId;
   resolveRepo?: ResolveRepo;
+  /** The sync socket's topics; the feature registers `thread` and `graph`. Absent: no live sync. */
+  topics?: TopicRegistry;
+  /** Wall clock for turn durations (F50). */
+  now?: () => number;
 }): ServerFeature {
   return {
     name: "trees",
@@ -40,6 +48,9 @@ export function createTreesFeature({
       }
       const records = createThreadRecords({ store });
       const readModel = createReadModel({ records, registry });
+      if (topics !== undefined) {
+        registerThreadTopic({ topics, records, registry, readModel, log, clock: now });
+      }
       const createTree = createTreeHandler({
         records,
         registry,

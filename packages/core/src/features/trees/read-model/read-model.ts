@@ -4,7 +4,8 @@
  */
 import type { TreeHarness } from "@pi-canopy/shared/harness";
 import type { ProjectId, ThreadId, TreeId } from "@pi-canopy/shared/keys";
-import type { TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
+import type { ComposerState } from "@pi-canopy/shared/transcript/composer";
+import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
 import type { ThreadSummary } from "@pi-canopy/shared/threads/thread-summary";
@@ -13,7 +14,16 @@ import type { SessionActivity } from "@/features/harness/port/harness";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { treeHarnessView } from "@/features/harness/registry/tree-harness";
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
-import { chatRow, threadHeader, threadStatus, threadSummary, treeNode, treeSummary } from "./views";
+import {
+  chatRow,
+  composerState,
+  threadHeader,
+  threadStatus,
+  threadSummary,
+  treeEdges,
+  treeNode,
+  treeSummary,
+} from "./views";
 
 const IDLE: SessionActivity = { kind: "idle" };
 
@@ -26,7 +36,10 @@ export interface ReadModel {
     readonly archived?: boolean;
   }): Promise<ChatRow[]>;
   header(id: ThreadId): Promise<ThreadHeader | undefined>;
+  composer(id: ThreadId): Promise<ComposerState | undefined>;
   treeNodes(id: TreeId): Promise<TreeNode[] | undefined>;
+  /** Includes archived threads, like `treeNodes`. */
+  treeEdges(id: TreeId): TreeEdge[] | undefined;
   treeHarness(tree: TreeRecord): TreeHarness;
 }
 
@@ -118,6 +131,20 @@ export function createReadModel({
       const [built] = await summaries([thread]);
       if (built === undefined) return undefined;
       return threadHeader({ ...built, harness: treeHarness(built.tree) });
+    },
+
+    async composer(id) {
+      const thread = records.getThread(id);
+      if (thread === undefined) return undefined;
+      const tree = records.getTree(thread.treeId);
+      if (tree === undefined) return undefined;
+      const activity = await activityOf(thread, tree);
+      return composerState({ thread, harness: treeHarness(tree), activity });
+    },
+
+    treeEdges(id) {
+      if (records.getTree(id) === undefined) return undefined;
+      return treeEdges(records.listThreads({ treeId: id, archived: true }));
     },
 
     async treeNodes(id) {

@@ -1,11 +1,18 @@
 /**
- * `GET /threads/:id/rows`: the session's transcript through `rowsFromEntries`, paged by `before`
- * and `limit`. The whole transcript is converted per request; an `earlier` row and `gap` rows are
- * not built (the page's `more` flag is the only paging signal).
+ * A thread's rows: the session's transcript through `rowsFromEntries`, paged by `before` and
+ * `limit`. One builder for `GET /threads/:id/rows` and the thread topic's snapshot (F66). The whole
+ * transcript is converted per read.
+ *
+ * Paging signals: the route answers `more`; the snapshot also puts an `earlier` row first, as its
+ * contract says. No `gap` rows: core only ever sends one contiguous run of rows (the newest page,
+ * then live rows after it), so a hole exists only in a client that dropped rows, and that client
+ * resubscribes for a fresh snapshot.
  */
+import type { Capabilities } from "@pi-canopy/shared/harness";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { ListRowsQuery } from "@pi-canopy/shared/threads/thread-routes";
-import type { TranscriptRow } from "@pi-canopy/shared/transcript/transcript-rows";
+import type { EarlierRow, TranscriptRow } from "@pi-canopy/shared/transcript/transcript-rows";
+import type { TranscriptEntry } from "@/features/harness/port/transcript";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { rowsFromEntries } from "@/features/transcript/rows-from-entries";
 import type { ThreadRecords } from "../records/thread-records";
@@ -30,6 +37,38 @@ export function pageRows(args: {
   return { kind: "page", rows: rows.slice(start, end), more: start > 0 };
 }
 
+/** The rows of a saved transcript, paged. Both readers call this. */
+export function rowsPage(args: {
+  readonly entries: readonly TranscriptEntry[];
+  readonly capabilities: Capabilities;
+  readonly query: ListRowsQuery;
+}): RowsPage {
+  const rows = rowsFromEntries({ entries: args.entries, capabilities: args.capabilities });
+  return pageRows({ rows, query: args.query });
+}
+
+/** The key of the snapshot's `earlier` row. Not an entry key: entry keys come from the harness. */
+export const EARLIER_KEY = "earlier";
+
+/**
+ * A page with an `earlier` row first when older rows exist. Its `seq` sits half a step below the
+ * first row's: seqs are whole entry positions, so it never ties with a row loaded later.
+ */
+export function withEarlier(args: {
+  readonly rows: readonly TranscriptRow[];
+  readonly more: boolean;
+}): TranscriptRow[] {
+  const [first] = args.rows;
+  if (!args.more || first === undefined) return [...args.rows];
+  const earlier: EarlierRow = {
+    kind: "earlier",
+    key: EARLIER_KEY,
+    seq: first.seq - 0.5,
+    before: first.key,
+  };
+  return [earlier, ...args.rows];
+}
+
 export async function listRows(args: {
   readonly records: ThreadRecords;
   readonly registry: HarnessRegistry;
@@ -47,6 +86,5 @@ export async function listRows(args: {
   if (!harness.ok || !capabilities.ok) return EMPTY;
   const entries = await harness.value.transcript({ sessionId: thread.sessionId });
   if (!entries.ok) return EMPTY;
-  const rows = rowsFromEntries({ entries: entries.value, capabilities: capabilities.value });
-  return pageRows({ rows, query });
+  return rowsPage({ entries: entries.value, capabilities: capabilities.value, query });
 }

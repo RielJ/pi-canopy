@@ -1,0 +1,308 @@
+/**
+ * The `thread` topic over real records in a temp `canopy.sqlite` and the fake harness. A replica
+ * applies what a subscriber receives, and the test compares it with the rows route's view of the
+ * same transcript.
+ */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type ServerMessage, ServerMessageSchema } from "@pi-canopy/shared/sync/sync";
+import type { TranscriptRow } from "@pi-canopy/shared/transcript/transcript-rows";
+import { pino } from "pino";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeHarness } from "@/features/harness/fake/fake-harness";
+import { RequestIdSchema, type SessionId } from "@/features/harness/port/ids";
+import { createHarnessRegistry } from "@/features/harness/registry/registry";
+import { openStore, type Store } from "@/features/store/store";
+import { createTopicRegistry, type TopicRegistry } from "@/features/sync/topics";
+import type { Schedule } from "@/features/transcript/live-stream";
+import { rowsFromEntries } from "@/features/transcript/rows-from-entries";
+import { createReadModel } from "../../read-model/read-model";
+import { createThreadRecords, type ThreadRecords } from "../../records/thread-records";
+import { registerThreadTopic } from "../thread-topic";
+
+const REPO = { path: "/repo", baseBranch: "main", baseSha: "abc1234def" };
+const THREAD = "t-root";
+
+/** Coalesced deltas go out on the next microtask, so tests never wait on real time. */
+const microtaskSchedule: Schedule = (callback) => {
+  let cancelled = false;
+  queueMicrotask(() => {
+    if (!cancelled) callback();
+  });
+  return () => {
+    cancelled = true;
+  };
+};
+
+let dir: string;
+let store: Store;
+let records: ThreadRecords;
+let fake: FakeHarness;
+let topics: TopicRegistry;
+let now: number;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "canopy-thread-topic-"));
+  store = await openStore({ path: join(dir, "canopy.sqlite") });
+  records = createThreadRecords({ store });
+  fake = new FakeHarness();
+  const registry = createHarnessRegistry([{ harness: fake }]);
+  await registry.checkHealth("pi");
+  topics = createTopicRegistry();
+  now = 10_000;
+  registerThreadTopic({
+    topics,
+    records,
+    registry,
+    readModel: createReadModel({ records, registry }),
+    log: pino({ level: "silent" }),
+    clock: () => now,
+    schedule: microtaskSchedule,
+  });
+});
+
+afterEach(async () => {
+  store.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+async function startSession(): Promise<SessionId> {
+  const started = await fake.start({ cwd: dir, systemPrompt: "", tools: [] });
+  if (!started.ok) throw new Error("fake start failed");
+  return started.value;
+}
+
+function createThread(sessionId: SessionId | null) {
+  records.createTree({
+    tree: { harness: "pi", projectId: null, repo: REPO, title: "Root" },
+    head: { id: THREAD, title: "Plan the port", mode: "discuss", sessionId },
+  });
+}
+
+let request = 0;
+async function deliver(sessionId: SessionId, text: string) {
+  request += 1;
+  const delivered = await fake.deliver({
+    sessionId,
+    requestId: RequestIdSchema.parse(`r${request}`),
+    parts: [{ type: "text", markdown: text }],
+    whenBusy: "followUp",
+  });
+  expect(delivered.ok).toBe(true);
+}
+
+/** Lets the fake's microtask-driven turn and the topic's serial updates run. */
+async function settle() {
+  for (let round = 0; round < 20; round += 1) await new Promise((r) => setTimeout(r, 0));
+}
+
+/** A subscriber: every message it got, parsed with the shared schema, and its rows by key. */
+class Client {
+  readonly messages: ServerMessage[] = [];
+  readonly rows = new Map<string, TranscriptRow>();
+
+  receive = (message: ServerMessage): void => {
+    this.messages.push(ServerMessageSchema.parse(message));
+    if (message.type === "thread.snapshot") {
+      this.rows.clear();
+      for (const row of message.rows) this.rows.set(row.key, row);
+    }
+    if (message.type === "thread.rows") {
+      for (const key of message.remove) this.rows.delete(key);
+      for (const row of message.upsert) this.rows.set(row.key, row);
+    }
+  };
+
+  of<T extends ServerMessage["type"]>(type: T): Extract<ServerMessage, { type: T }>[] {
+    return this.messages.filter(
+      (message): message is Extract<ServerMessage, { type: T }> => message.type === type,
+    );
+  }
+
+  /** Rows as the screen orders them, reduced to what identifies them. */
+  shape() {
+    return [...this.rows.values()]
+      .sort((a, b) => a.seq - b.seq)
+      .map((row) => ({ key: row.key, seq: row.seq, kind: row.kind }));
+  }
+}
+
+async function subscribe(): Promise<{ client: Client; stop: () => void }> {
+  const client = new Client();
+  const started = topics.start({ topic: "thread", id: THREAD }, client.receive);
+  if (started === undefined) throw new Error("thread topic not registered");
+  const stop = await started;
+  return { client, stop };
+}
+
+/** What the rows route shows for the session now. */
+async function savedShape(sessionId: SessionId) {
+  const entries = await fake.transcript({ sessionId });
+  if (!entries.ok) throw new Error("no transcript");
+  return rowsFromEntries({ entries: entries.value, capabilities: capabilitiesOf() }).map((row) => ({
+    key: row.key,
+    seq: row.seq,
+    kind: row.kind,
+  }));
+}
+
+function capabilitiesOf() {
+  const registry = createHarnessRegistry([{ harness: fake }]);
+  const capabilities = registry.capabilities("pi");
+  if (!capabilities.ok) throw new Error("no capabilities");
+  return capabilities.value;
+}
+
+describe("thread topic", () => {
+  it("sends a snapshot of the header, default composer and the transcript's rows", async () => {
+    const sessionId = await startSession();
+    createThread(sessionId);
+    fake.script([{ steps: [{ kind: "text", text: "Hello" }], usage: null }]);
+    await deliver(sessionId, "hi");
+    await settle();
+
+    const { client, stop } = await subscribe();
+    const [snapshot] = client.messages;
+    expect(snapshot).toMatchObject({
+      type: "thread.snapshot",
+      id: THREAD,
+      header: { id: THREAD, title: "Plan the port" },
+      composer: { running: false, banner: null, settings: { model: null, needsYouMode: "text" } },
+      more: false,
+      cards: [],
+      forks: [],
+      plans: [],
+    });
+    expect(client.shape()).toEqual(await savedShape(sessionId));
+    expect(client.shape().map((row) => row.kind)).toEqual(["user", "assistant"]);
+    stop();
+  });
+
+  it("streams a turn as rows whose seqs match the saved transcript, with the turn's duration", async () => {
+    const sessionId = await startSession();
+    createThread(sessionId);
+    const { client, stop } = await subscribe();
+    expect(client.rows.size).toBe(0);
+
+    fake.script([
+      {
+        steps: [
+          { kind: "text", text: "Hello" },
+          { kind: "hold" },
+          { kind: "text", text: " again" },
+        ],
+        usage: { model: "fake", input: 10, output: 5, cacheRead: 0, cacheWrite: 0 },
+      },
+    ]);
+    await deliver(sessionId, "hi");
+    await settle();
+    expect(client.of("thread.composer").at(-1)?.composer.running).toBe(true);
+    expect([...client.rows.values()].some((row) => row.kind === "live")).toBe(true);
+
+    now += 1_500;
+    fake.release({ sessionId });
+    await settle();
+
+    expect(client.shape()).toEqual(await savedShape(sessionId));
+    const reply = [...client.rows.values()].find((row) => row.kind === "assistant");
+    expect(reply).toMatchObject({ turnEnd: true, durationMs: 1_500 });
+    expect(client.of("thread.composer").at(-1)?.composer.running).toBe(false);
+    expect(client.of("thread.stream").length + client.of("thread.rows").length).toBeGreaterThan(0);
+    stop();
+  });
+
+  it.each([
+    ["before the transcript read", true],
+    ["after the transcript read", false],
+  ])("holds an event that lands %s until the snapshot is out", async (_when, beforeRead) => {
+    const sessionId = await startSession();
+    createThread(sessionId);
+    fake.script([
+      {
+        steps: [{ kind: "text", text: "One" }, { kind: "hold" }, { kind: "text", text: "Two" }],
+        usage: null,
+      },
+    ]);
+    await deliver(sessionId, "hi");
+    await settle();
+
+    // The held turn finishes while the topic is reading the transcript.
+    const read = fake.transcript.bind(fake);
+    vi.spyOn(fake, "transcript").mockImplementation(async (args) => {
+      if (beforeRead) {
+        fake.release({ sessionId });
+        await settle();
+        return read(args);
+      }
+      const entries = await read(args);
+      fake.release({ sessionId });
+      await settle();
+      return entries;
+    });
+
+    const { client, stop } = await subscribe();
+    expect(client.messages[0]?.type).toBe("thread.snapshot");
+    await settle();
+    vi.restoreAllMocks();
+
+    expect(client.shape()).toEqual(await savedShape(sessionId));
+    expect([...client.rows.values()].some((row) => row.kind === "live")).toBe(false);
+    stop();
+  });
+
+  it("pushes thread.header when the title is written", async () => {
+    createThread(await startSession());
+    const { client, stop } = await subscribe();
+    records.updateThread({ id: THREAD, patch: { title: "Renamed" } });
+    await settle();
+    expect(client.of("thread.header").map((message) => message.header.title)).toEqual(["Renamed"]);
+
+    // A write that leaves the header as it was sends nothing.
+    records.updateThread({ id: THREAD, patch: { messageCount: 0 } });
+    await settle();
+    expect(client.of("thread.header")).toHaveLength(1);
+    stop();
+  });
+
+  it("gives a second subscriber the same snapshot", async () => {
+    const sessionId = await startSession();
+    createThread(sessionId);
+    fake.script([{ steps: [{ kind: "text", text: "Hello" }], usage: null }]);
+    await deliver(sessionId, "hi");
+    await settle();
+
+    const first = await subscribe();
+    const second = await subscribe();
+    expect(second.client.messages).toEqual(first.client.messages);
+    first.stop();
+    second.stop();
+  });
+
+  it("joins a session that starts after the subscribe", async () => {
+    createThread(null);
+    const { client, stop } = await subscribe();
+    expect(client.of("thread.snapshot")[0]?.rows).toEqual([]);
+
+    const sessionId = await startSession();
+    fake.script([{ steps: [{ kind: "text", text: "Hello" }], usage: null }]);
+    records.updateThread({ id: THREAD, patch: { sessionId } });
+    await settle();
+    await deliver(sessionId, "hi");
+    await settle();
+    expect(client.shape()).toEqual(await savedShape(sessionId));
+    stop();
+  });
+
+  it("stops sending after unsubscribe", async () => {
+    const sessionId = await startSession();
+    createThread(sessionId);
+    const { client, stop } = await subscribe();
+    stop();
+    const count = client.messages.length;
+    await deliver(sessionId, "hi");
+    records.updateThread({ id: THREAD, patch: { title: "Renamed" } });
+    await settle();
+    expect(client.messages).toHaveLength(count);
+  });
+});

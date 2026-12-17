@@ -1,0 +1,198 @@
+/**
+ * The `thread` sync topic (§5): a `thread.snapshot`, then the thread's live rows, stream and tool
+ * output from `LiveStream`, and `thread.header` / `thread.composer` whenever they change.
+ *
+ * F51: the topic listens to the session before it reads the transcript and holds every event until
+ * the snapshot is out, so no event falls between the read and the stream. The stream starts at
+ * `nextSeq = entries.length` from that same read, and an entry the read already has keeps its
+ * position (`LiveStream`'s `saved`).
+ *
+ * Not built here: cards, forks and plans (empty), queued rows, and resuming from `fromKey` (every
+ * subscribe gets a fresh snapshot).
+ */
+import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { ServerMessage } from "@pi-canopy/shared/sync/sync";
+import { ListRowsQuerySchema } from "@pi-canopy/shared/threads/thread-routes";
+import type { TranscriptRow } from "@pi-canopy/shared/transcript/transcript-rows";
+import type { Logger } from "pino";
+import type { HarnessEvent } from "@/features/harness/port/events";
+import type { TranscriptEntry } from "@/features/harness/port/transcript";
+import type { HarnessRegistry } from "@/features/harness/registry/registry";
+import type { TopicRegistry, Unsubscribe } from "@/features/sync/topics";
+import { LiveStream, type Schedule } from "@/features/transcript/live-stream";
+import { rowsFromEntries } from "@/features/transcript/rows-from-entries";
+import type { ReadModel } from "../read-model/read-model";
+import { rowsPage, withEarlier } from "../read-model/rows";
+import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import { createSerial, gate } from "./serial";
+import { isActivityEvent, watchSession, type WatchedSession } from "./session-watch";
+
+export type ThreadTopicDeps = {
+  readonly records: ThreadRecords;
+  readonly registry: HarnessRegistry;
+  readonly readModel: ReadModel;
+  readonly log: Logger;
+  /** Wall clock for `durationMs` (F50). */
+  readonly clock: () => number;
+  /** The stream's coalescing timer; tests pass a manual one. */
+  readonly schedule?: Schedule;
+};
+
+/** The snapshot holds the newest page, the size the rows route answers by default. */
+const SNAPSHOT_QUERY = ListRowsQuerySchema.parse({});
+
+export function registerThreadTopic(args: ThreadTopicDeps & { readonly topics: TopicRegistry }) {
+  const { topics, ...deps } = args;
+  topics.register("thread", {
+    subscribe: (params, send) => subscribeThread({ deps, id: params.id, send }),
+  });
+}
+
+type Connected = {
+  readonly session: WatchedSession;
+  readonly entries: readonly TranscriptEntry[];
+};
+
+async function subscribeThread(args: {
+  readonly deps: ThreadTopicDeps;
+  readonly id: ThreadId;
+  readonly send: (message: ServerMessage) => void;
+}): Promise<Unsubscribe> {
+  const { deps, id, send } = args;
+  const { records, registry, readModel, log } = deps;
+  const first = records.getThread(id);
+  if (first === undefined) throw new Error(`No thread ${id}`);
+
+  let closed = false;
+  let session: WatchedSession | null = null;
+  let stream: LiveStream | null = null;
+  let buffered: HarnessEvent[] = [];
+  const sent = { header: "", composer: "" };
+  const snapshotSent = gate();
+  const serial = createSerial({
+    ready: snapshotSent.ready,
+    isClosed: () => closed,
+    onError: (error) => log.error({ err: error, threadId: id }, "thread topic update failed"),
+  });
+
+  /** Sends the header and composer when they differ from what this subscriber has. */
+  const pushState = async (): Promise<void> => {
+    const [header, composer] = await Promise.all([readModel.header(id), readModel.composer(id)]);
+    if (closed) return;
+    if (header !== undefined) {
+      const json = JSON.stringify(header);
+      if (json !== sent.header) {
+        sent.header = json;
+        send({ type: "thread.header", id, header });
+      }
+    }
+    if (composer !== undefined) {
+      const json = JSON.stringify(composer);
+      if (json !== sent.composer) {
+        sent.composer = json;
+        send({ type: "thread.composer", id, composer });
+      }
+    }
+  };
+
+  const onEvent = (event: HarnessEvent): void => {
+    if (closed) return;
+    if (stream === null) {
+      buffered.push(event);
+      return;
+    }
+    stream.handle(event);
+    if (isActivityEvent(event)) serial(pushState);
+  };
+
+  /** Listens to the thread's session, then reads its transcript (F51). */
+  const connect = async (thread: ThreadRecord): Promise<Connected | null> => {
+    if (session !== null) return null;
+    const watched = watchSession({ records, registry, thread, listener: onEvent });
+    if (watched === null) return null;
+    session = watched;
+    const entries = await watched.harness.transcript({ sessionId: watched.sessionId });
+    return { session: watched, entries: entries.ok ? entries.value : [] };
+  };
+
+  /** Starts the stream after the read and plays the events held since the subscribe. */
+  const startStream = ({ session: watched, entries }: Connected): void => {
+    stream = new LiveStream({
+      threadId: id,
+      capabilities: watched.capabilities,
+      nextSeq: entries.length,
+      saved: entries,
+      emit: send,
+      clock: deps.clock,
+      ...(deps.schedule === undefined ? {} : { schedule: deps.schedule }),
+    });
+    const held = buffered;
+    buffered = [];
+    for (const event of held) stream.handle(event);
+    if (held.some(isActivityEvent)) serial(pushState);
+  };
+
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    stopChanges();
+    session?.unsubscribe();
+    stream?.dispose();
+  };
+
+  const stopChanges = records.onChange((change) => {
+    if (change.kind === "thread" && change.id !== id) return;
+    if (change.kind === "tree" && change.id !== first.treeId) return;
+    serial(async () => {
+      const thread = records.getThread(id);
+      if (thread === undefined) return;
+      // A session that started after the subscribe: its rows so far, then its stream.
+      const connected = await connect(thread);
+      if (connected !== null && !closed) {
+        const rows = rowsFromEntries({
+          entries: connected.entries,
+          capabilities: connected.session.capabilities,
+        });
+        if (rows.length > 0) send({ type: "thread.rows", id, upsert: rows, remove: [] });
+        startStream(connected);
+      }
+      await pushState();
+    });
+  });
+
+  try {
+    const connected = await connect(first);
+    const page = connected === null ? null : snapshotPage(connected);
+    const [header, composer] = await Promise.all([readModel.header(id), readModel.composer(id)]);
+    if (header === undefined || composer === undefined) throw new Error(`No thread ${id}`);
+    sent.header = JSON.stringify(header);
+    sent.composer = JSON.stringify(composer);
+    send({
+      type: "thread.snapshot",
+      id,
+      header,
+      composer,
+      rows: page === null ? [] : withEarlier(page),
+      more: page?.more ?? false,
+      cards: [],
+      forks: [],
+      plans: [],
+    });
+    if (connected !== null) startStream(connected);
+    snapshotSent.open();
+    return close;
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+
+function snapshotPage(connected: Connected): { rows: TranscriptRow[]; more: boolean } {
+  const page = rowsPage({
+    entries: connected.entries,
+    capabilities: connected.session.capabilities,
+    query: SNAPSHOT_QUERY,
+  });
+  // Without `before` there is no unknown key, so the page always exists.
+  return page.kind === "page" ? page : { rows: [], more: false };
+}

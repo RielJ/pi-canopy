@@ -3,7 +3,9 @@
  * (§5 read model). They read capability flags through `TreeHarness`, never the harness id (AR-2).
  */
 import type { TreeHarness } from "@pi-canopy/shared/harness";
-import type { TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
+import type { ComposerState, WhenBusy } from "@pi-canopy/shared/transcript/composer";
+import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
 import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
@@ -139,6 +141,55 @@ export function threadHeader(args: {
     dependsOn: [...thread.dependsOn],
     ...withClosed(tree),
   };
+}
+
+/**
+ * The composer with its defaults: no banner (fork groups are not built), and the thread's own run
+ * settings over the global defaults (root inheritance is not built). Busy options follow the
+ * capability flags: `interrupt` needs `abort`.
+ */
+export function composerState(args: {
+  readonly thread: ThreadRecord;
+  readonly harness: TreeHarness;
+  readonly activity: SessionActivity;
+}): ComposerState {
+  const { thread, harness, activity } = args;
+  const busyOptions: WhenBusy[] = [];
+  if (!harness.archived) {
+    const { capabilities } = harness;
+    if (capabilities.steer.on) busyOptions.push("steer");
+    if (capabilities.followUp.on) busyOptions.push("followUp");
+    if (capabilities.abort.on) busyOptions.push("interrupt");
+  }
+  return {
+    running: activity.kind === "running",
+    busyOptions,
+    banner: null,
+    settings: { ...defaultRunSettingsView(), ...thread.runSettings },
+  };
+}
+
+/** A graph edge's id: its kind and both ends, so the same link always has the same id. */
+export function treeEdge(args: {
+  readonly kind: TreeEdge["kind"];
+  readonly source: ThreadRecord["id"];
+  readonly target: ThreadRecord["id"];
+}): TreeEdge {
+  const { kind, source, target } = args;
+  return { id: `${kind}:${source}:${target}`, kind, source, target };
+}
+
+/** A tree's edges: parent to child, and dependency to the thread that depends on it. */
+export function treeEdges(threads: readonly ThreadRecord[]): TreeEdge[] {
+  const ids = new Set(threads.map((thread) => thread.id));
+  return threads.flatMap((thread) => [
+    ...(thread.parentId !== null && ids.has(thread.parentId)
+      ? [treeEdge({ kind: "parent", source: thread.parentId, target: thread.id })]
+      : []),
+    ...thread.dependsOn
+      .filter((id) => ids.has(id))
+      .map((id) => treeEdge({ kind: "dependency", source: id, target: thread.id })),
+  ]);
 }
 
 function nodeLabel(thread: ThreadRecord): TreeNode["label"] {

@@ -40,6 +40,24 @@ export interface LiveStreamOptions {
   readonly nextSeq: number;
   readonly emit: (message: LiveStreamMessage) => void;
   readonly schedule?: Schedule;
+  /**
+   * Wall clock in ms. Given: the turn's last reply carries `durationMs`, from the `turnStarted` the
+   * stream saw to the moment the reply became the turn's end (F50). Absent: no `durationMs`, like
+   * rows rebuilt from a saved transcript, which has no turn timing.
+   */
+  readonly clock?: () => number;
+  /**
+   * The transcript read the stream starts after; its last entry sits at `nextSeq - 1`. A subscriber
+   * listens before it reads (F51), so events from before the read reach the stream too: an entry
+   * this read already has keeps its position instead of taking a new one.
+   */
+  readonly saved?: readonly TranscriptEntry[];
+}
+
+/** The failure row's text: a short sentence, then the harness's message. */
+export function failureText(message: string): string {
+  const detail = message.trim();
+  return detail === "" ? "The turn failed." : `The turn failed: ${detail}`;
 }
 
 type AssistantEntry = Extract<TranscriptEntry, { readonly kind: "assistant" }>;
@@ -63,6 +81,7 @@ interface SavedReply {
   readonly seq: number;
   turnEnd: boolean;
   usage: UsageView | null;
+  durationMs?: number;
 }
 
 /** A running tool's output tail: `sent` is what the subscribers hold. */
@@ -100,7 +119,15 @@ export class LiveStream {
   private readonly capabilities: Capabilities;
   private readonly emitMessage: (message: LiveStreamMessage) => void;
   private readonly schedule: Schedule;
+  private readonly clock: (() => number) | undefined;
+  private readonly saved: readonly TranscriptEntry[];
+  /** The position of `saved[0]`. */
+  private readonly firstSavedSeq: number;
+  /** Positions of the entries in `saved`, by key. */
+  private readonly savedSeqs: Map<string, number>;
   private nextSeq: number;
+  /** When the running turn started, by `clock`; null when unknown (no clock, or joined mid-turn). */
+  private turnStartedAt: number | null = null;
 
   private live: LiveReply | null = null;
   /** Text streamed since the last flush, by part of the live row. */
@@ -121,7 +148,25 @@ export class LiveStream {
     this.capabilities = options.capabilities;
     this.emitMessage = options.emit;
     this.schedule = options.schedule ?? realSchedule;
+    this.clock = options.clock;
     this.nextSeq = options.nextSeq;
+    this.saved = options.saved ?? [];
+    this.firstSavedSeq = options.nextSeq - this.saved.length;
+    this.savedSeqs = new Map(
+      this.saved.map((entry, index) => [entry.key, this.firstSavedSeq + index]),
+    );
+  }
+
+  /** The position of a new entry: its saved one, or the next free one. */
+  private seqOf(key: string): number {
+    return this.savedSeqs.get(key) ?? this.nextSeq++;
+  }
+
+  /** The usage entry after the last reply is in `saved`, so its position is already counted. */
+  private usageSaved(): boolean {
+    const last = this.lastReply;
+    if (!last || this.savedSeqs.get(last.entry.key) !== last.seq) return false;
+    return this.saved[last.seq + 1 - this.firstSavedSeq]?.kind === "usage";
   }
 
   handle(event: HarnessEvent): void {
@@ -129,6 +174,7 @@ export class LiveStream {
       case "turnStarted":
         this.removeFailure();
         this.savedCalls.clear();
+        this.turnStartedAt = this.clock?.() ?? null;
         return;
       case "userMessage":
         this.finishLastReply(null);
@@ -136,7 +182,7 @@ export class LiveStream {
           upsert: [
             userRowFrom({
               entry: event.entry,
-              seq: this.nextSeq++,
+              seq: this.seqOf(event.entry.key),
               capabilities: this.capabilities,
             }),
           ],
@@ -170,11 +216,13 @@ export class LiveStream {
           error: event.error,
         });
         return;
-      case "usage":
+      case "usage": {
+        const counted = this.usageSaved();
         this.finishLastReply(event.usage);
         // The usage entry takes a position nobody shows (`rowsFromEntries`).
-        this.nextSeq += 1;
+        if (!counted) this.nextSeq += 1;
         return;
+      }
       case "turnEnded":
         this.endTurn(event);
         return;
@@ -330,7 +378,7 @@ export class LiveStream {
     this.live = null;
     this.callParts.clear();
     // The tails stay: pi runs this reply's tools after it is saved.
-    const saved: SavedReply = { entry, seq: this.nextSeq++, turnEnd: false, usage: null };
+    const saved: SavedReply = { entry, seq: this.seqOf(entry.key), turnEnd: false, usage: null };
     this.lastReply = saved;
     for (const part of entry.parts) {
       if (part.type === "toolCall") this.savedCalls.set(part.id, saved);
@@ -349,6 +397,9 @@ export class LiveStream {
   private finalRow(last: SavedReply, usage: UsageView | null): AssistantRow {
     last.turnEnd = true;
     last.usage = usage;
+    if (this.clock && this.turnStartedAt !== null) {
+      last.durationMs = Math.max(0, this.clock() - this.turnStartedAt);
+    }
     return this.savedRow(last);
   }
 
@@ -359,6 +410,7 @@ export class LiveStream {
       capabilities: this.capabilities,
       turnEnd: saved.turnEnd,
       usage: saved.usage,
+      ...(saved.durationMs === undefined ? {} : { durationMs: saved.durationMs }),
     });
   }
 
@@ -371,6 +423,7 @@ export class LiveStream {
     const last = this.lastReply;
     this.lastReply = null;
     const upsert: TranscriptRow[] = last ? [this.finalRow(last, null)] : [];
+    this.turnStartedAt = null;
     if (event.outcome.kind === "failed") {
       const key = `failure:${event.turnId}`;
       this.failureKey = key;
@@ -378,7 +431,7 @@ export class LiveStream {
         kind: "failure",
         key,
         seq: this.nextSeq,
-        text: event.outcome.message,
+        text: failureText(event.outcome.message),
         retryable: this.capabilities.retry.on,
       });
     }

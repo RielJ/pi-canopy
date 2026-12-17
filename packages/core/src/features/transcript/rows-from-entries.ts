@@ -44,8 +44,10 @@ export function assistantRowFrom(args: {
   readonly capabilities: Capabilities;
   readonly turnEnd: boolean;
   readonly usage: UsageView | null;
+  /** The turn's wall time, which only the live stream knows (F50). Absent: not shown. */
+  readonly durationMs?: number;
 }): AssistantRow {
-  const { entry, seq, capabilities, turnEnd, usage } = args;
+  const { entry, seq, capabilities, turnEnd, usage, durationMs } = args;
   return {
     kind: "assistant",
     key: entry.key,
@@ -56,6 +58,7 @@ export function assistantRowFrom(args: {
     ...(entry.error === undefined ? {} : { error: entry.error }),
     turnEnd,
     ...(turnEnd ? { usage } : {}),
+    ...(turnEnd && durationMs !== undefined ? { durationMs } : {}),
     forkable: capabilities.fork.on,
   };
 }
