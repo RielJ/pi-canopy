@@ -1,0 +1,208 @@
+/**
+ * The `graph` topic over real records in a temp `canopy.sqlite` and the fake harness. Every message
+ * parses with the shared schema.
+ */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ProjectId } from "@pi-canopy/shared/keys";
+import {
+  type GraphTopic,
+  type ServerMessage,
+  ServerMessageSchema,
+} from "@pi-canopy/shared/sync/sync";
+import { pino } from "pino";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FakeHarness } from "@/features/harness/fake/fake-harness";
+import { RequestIdSchema, type SessionId } from "@/features/harness/port/ids";
+import { createHarnessRegistry } from "@/features/harness/registry/registry";
+import { openStore, type Store } from "@/features/store/store";
+import { createTopicRegistry, type TopicRegistry } from "@/features/sync/topics";
+import { createReadModel } from "../../read-model/read-model";
+import { createThreadRecords, type ThreadRecords } from "../../records/thread-records";
+import { registerGraphTopic } from "../graph-topic";
+
+const REPO = { path: "/repo", baseBranch: "main", baseSha: "abc1234def" };
+
+let dir: string;
+let store: Store;
+let records: ThreadRecords;
+let fake: FakeHarness;
+let topics: TopicRegistry;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "canopy-graph-topic-"));
+  store = await openStore({ path: join(dir, "canopy.sqlite") });
+  records = createThreadRecords({ store });
+  fake = new FakeHarness();
+  const registry = createHarnessRegistry([{ harness: fake }]);
+  await registry.checkHealth("pi");
+  topics = createTopicRegistry();
+  registerGraphTopic({
+    topics,
+    records,
+    registry,
+    readModel: createReadModel({ records, registry }),
+    log: pino({ level: "silent" }),
+  });
+});
+
+afterEach(async () => {
+  store.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+async function startSession(): Promise<SessionId> {
+  const started = await fake.start({ cwd: dir, systemPrompt: "", tools: [] });
+  if (!started.ok) throw new Error("fake start failed");
+  return started.value;
+}
+
+function createRoot(args: { id: string; projectId?: string; sessionId?: SessionId }) {
+  const projectId: ProjectId | null = args.projectId ?? null;
+  return records.createTree({
+    tree: { harness: "pi", projectId, repo: REPO, title: `Root ${args.id}` },
+    head: {
+      id: args.id,
+      title: "Head",
+      mode: "discuss",
+      ...(args.sessionId === undefined ? {} : { sessionId: args.sessionId }),
+    },
+  });
+}
+
+/** Lets the fake's turn and the topic's serial updates run. */
+async function settle() {
+  for (let round = 0; round < 20; round += 1) await new Promise((r) => setTimeout(r, 0));
+}
+
+async function subscribe(params: Omit<GraphTopic, "topic">) {
+  const messages: ServerMessage[] = [];
+  const started = topics.start({ topic: "graph", ...params }, (message) => {
+    messages.push(ServerMessageSchema.parse(message));
+  });
+  if (started === undefined) throw new Error("graph topic not registered");
+  const stop = await started;
+  const of = <T extends ServerMessage["type"]>(type: T) =>
+    messages.filter(
+      (message): message is Extract<ServerMessage, { type: T }> => message.type === type,
+    );
+  return { messages, of, stop };
+}
+
+describe("graph topic", () => {
+  it("starts with a reset tree.patch and a reset trees.patch for the roots in scope", async () => {
+    createRoot({ id: "a", projectId: "p1" });
+    records.createThread({
+      id: "a-child",
+      treeId: "a",
+      parentId: "a",
+      kind: "fork",
+      title: "Child",
+      mode: "build",
+      dependsOn: [],
+    });
+    createRoot({ id: "b", projectId: "p2" });
+
+    const graph = await subscribe({ projectId: "p1" });
+    expect(graph.messages.map((message) => message.type)).toEqual(["tree.patch", "trees.patch"]);
+    const [patch] = graph.of("tree.patch");
+    expect(patch).toMatchObject({ reset: true, removeNodeIds: [], removeEdgeIds: [] });
+    expect(patch?.upsertNodes.map((node) => node.id).sort()).toEqual(["a", "a-child"]);
+    expect(patch?.upsertEdges).toEqual([
+      { id: "parent:a:a-child", kind: "parent", source: "a", target: "a-child" },
+    ]);
+    expect(graph.of("trees.patch")[0]).toMatchObject({ reset: true, upsert: [{ id: "a" }] });
+    graph.stop();
+  });
+
+  it("sends a new thread as a node and edge upsert, and its root's new count", async () => {
+    createRoot({ id: "a" });
+    const graph = await subscribe({ rootId: "a" });
+    expect(graph.of("tree.patch")[0]?.rootId).toBe("a");
+
+    records.createThread({
+      id: "a-side",
+      treeId: "a",
+      parentId: "a",
+      kind: "side_quest",
+      title: "Side",
+      mode: "discuss",
+    });
+    records.updateThread({ id: "a-side", patch: { dependsOn: ["a"] } });
+    await settle();
+
+    const upserts = graph.of("tree.patch").slice(1);
+    expect(upserts.every((patch) => !patch.reset && patch.rootId === "a")).toBe(true);
+    expect(upserts.flatMap((patch) => patch.upsertNodes.map((node) => node.id))).toContain(
+      "a-side",
+    );
+    expect(upserts.flatMap((patch) => patch.upsertEdges.map((edge) => edge.id))).toEqual([
+      "parent:a:a-side",
+      "dependency:a:a-side",
+    ]);
+    expect(graph.of("trees.patch").at(-1)).toMatchObject({
+      reset: false,
+      upsert: [{ id: "a", threadCount: 2 }],
+    });
+    graph.stop();
+  });
+
+  it("upserts a node when its session's activity changes its status", async () => {
+    const sessionId = await startSession();
+    createRoot({ id: "a", sessionId });
+    const graph = await subscribe({ rootId: "a" });
+    expect(graph.of("tree.patch")[0]?.upsertNodes[0]?.status).toEqual({ kind: "idle" });
+
+    fake.script([{ steps: [{ kind: "hold" }], usage: null }]);
+    await fake.deliver({
+      sessionId,
+      requestId: RequestIdSchema.parse("r1"),
+      parts: [{ type: "text", markdown: "hi" }],
+      whenBusy: "followUp",
+    });
+    await settle();
+    const statuses = () =>
+      graph
+        .of("tree.patch")
+        .slice(1)
+        .flatMap((patch) => patch.upsertNodes.map((node) => node.status.kind));
+    expect(statuses()).toEqual(["discussing"]);
+
+    fake.release({ sessionId });
+    await settle();
+    expect(statuses()).toEqual(["discussing", "idle"]);
+    graph.stop();
+  });
+
+  it("sends a root title change as a trees.patch upsert and nothing for an unseen root", async () => {
+    createRoot({ id: "a", projectId: "p1" });
+    createRoot({ id: "b", projectId: "p2" });
+    const graph = await subscribe({ projectId: "p1" });
+    const count = graph.messages.length;
+
+    records.updateTree({ id: "b", patch: { title: "Elsewhere" } });
+    records.updateTree({ id: "a", patch: { title: "Renamed" } });
+    await settle();
+
+    expect(graph.messages.slice(count)).toEqual([
+      expect.objectContaining({
+        type: "trees.patch",
+        reset: false,
+        upsert: [expect.objectContaining({ id: "a", title: "Renamed" })],
+        remove: [],
+      }),
+    ]);
+    graph.stop();
+  });
+
+  it("stops sending after unsubscribe", async () => {
+    createRoot({ id: "a" });
+    const graph = await subscribe({});
+    graph.stop();
+    const count = graph.messages.length;
+    records.updateTree({ id: "a", patch: { title: "Renamed" } });
+    await settle();
+    expect(graph.messages).toHaveLength(count);
+  });
+});

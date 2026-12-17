@@ -15,6 +15,7 @@ import { type ResolveRepo, resolveRepo as gitResolveRepo } from "./create/resolv
 import { createReadModel } from "./read-model/read-model";
 import { listRows } from "./read-model/rows";
 import { createThreadRecords } from "./records/thread-records";
+import { registerGraphTopic } from "./sync/graph-topic";
 import { registerThreadTopic } from "./sync/thread-topic";
 
 const threadNotFound = (id: string): ApiRouteError =>
@@ -50,6 +51,7 @@ export function createTreesFeature({
       const readModel = createReadModel({ records, registry });
       if (topics !== undefined) {
         registerThreadTopic({ topics, records, registry, readModel, log, clock: now });
+        registerGraphTopic({ topics, records, registry, readModel, log });
       }
       const createTree = createTreeHandler({
         records,
