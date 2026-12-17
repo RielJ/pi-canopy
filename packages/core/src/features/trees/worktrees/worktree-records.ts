@@ -169,8 +169,11 @@ export function createWorktreeRecords({ store }: { store: Store }): WorktreeReco
 
     markLanded({ threadId, at }) {
       db.prepare(
-        "UPDATE worktrees SET landed_at = ? WHERE thread_id = ? AND kind = 'edit' AND removed_at IS NULL",
-      ).run(at, threadId);
+        // Landing is canopy's own act: what is in the folder now is the landed state, so only a
+        // change after it is a person's (CL-4).
+        `UPDATE worktrees SET landed_at = ?, touched_at = MAX(touched_at, ?)
+         WHERE thread_id = ? AND kind = 'edit' AND removed_at IS NULL`,
+      ).run(at, at, threadId);
     },
 
     markRemoved({ threadId, kind, at }) {

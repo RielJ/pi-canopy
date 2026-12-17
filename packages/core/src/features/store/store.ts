@@ -106,6 +106,36 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Close, reopen and graft (CP6c, `features/trees/close`, `features/trees/graft`). `tree_closes`
+    // holds what the last Close did (its request id, WIP commits, worktrees it could not remove)
+    // while the tree is closed; `tree_reopens` the request id of the last Reopen, so a repeat is
+    // answered; `grafts` where a tree's feature branch stands against its base branch.
+    id: 3,
+    name: "close-and-graft",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE tree_closes (
+          tree_id TEXT PRIMARY KEY,
+          request_id TEXT NOT NULL,
+          wip_commits TEXT NOT NULL,
+          worktree_failures TEXT NOT NULL
+        ) STRICT;
+        CREATE TABLE tree_reopens (
+          tree_id TEXT PRIMARY KEY,
+          request_id TEXT NOT NULL
+        ) STRICT;
+        CREATE TABLE grafts (
+          tree_id TEXT PRIMARY KEY,
+          state TEXT NOT NULL,
+          conflict_files TEXT NOT NULL,
+          squash_commit TEXT,
+          squash_branches TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

@@ -7,6 +7,7 @@ import type { z } from "zod";
 
 export type ApiErrorCode = ApiError["error"]["code"];
 export type ApiErrorDetails = NonNullable<ApiError["error"]["details"]>;
+export type LiveThreadRef = NonNullable<ApiError["error"]["liveThreads"]>[number];
 
 export function apiErrorResponse({
   status,
@@ -14,6 +15,7 @@ export function apiErrorResponse({
   message,
   details,
   outputTail,
+  liveThreads,
 }: {
   status: ContentfulStatusCode;
   code: ApiErrorCode;
@@ -21,11 +23,14 @@ export function apiErrorResponse({
   details?: ApiErrorDetails;
   /** `install_failed` only: the last lines of install output. */
   outputTail?: readonly string[];
+  /** `project_busy` and `tree_busy` only: the threads that block the request. */
+  liveThreads?: readonly LiveThreadRef[];
 }): Response {
   const error = {
     code,
     message,
     ...(details === undefined ? {} : { details }),
+    ...(liveThreads === undefined ? {} : { liveThreads: [...liveThreads] }),
     ...(outputTail === undefined ? {} : { outputTail: [...outputTail] }),
   };
   return Response.json({ error } satisfies ApiError, { status });
@@ -40,6 +45,7 @@ export class ApiRouteError extends Error {
   readonly code: ApiErrorCode;
   readonly details: ApiErrorDetails | undefined;
   readonly outputTail: readonly string[] | undefined;
+  readonly liveThreads: readonly LiveThreadRef[] | undefined;
 
   constructor({
     status,
@@ -47,12 +53,14 @@ export class ApiRouteError extends Error {
     message,
     details,
     outputTail,
+    liveThreads,
   }: {
     status: ContentfulStatusCode;
     code: ApiErrorCode;
     message: string;
     details?: ApiErrorDetails;
     outputTail?: readonly string[];
+    liveThreads?: readonly LiveThreadRef[];
   }) {
     super(message);
     this.name = "ApiRouteError";
@@ -60,6 +68,7 @@ export class ApiRouteError extends Error {
     this.code = code;
     this.details = details;
     this.outputTail = outputTail;
+    this.liveThreads = liveThreads;
   }
 }
 
@@ -120,6 +129,7 @@ export function handleApiError({ log }: { log: Logger }) {
         message: error.message,
         ...(error.details === undefined ? {} : { details: error.details }),
         ...(error.outputTail === undefined ? {} : { outputTail: error.outputTail }),
+        ...(error.liveThreads === undefined ? {} : { liveThreads: error.liveThreads }),
       });
     }
     if (error instanceof HTTPException && error.status < 500) {

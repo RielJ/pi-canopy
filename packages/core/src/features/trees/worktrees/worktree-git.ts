@@ -37,9 +37,10 @@ async function isDirectory(path: string): Promise<boolean> {
   }
 }
 
-type Registered = { readonly path: string; readonly branchRef: string | undefined };
+export type Registered = { readonly path: string; readonly branchRef: string | undefined };
 
-async function registeredWorktrees(repoPath: string): Promise<Registered[] | string> {
+/** Every worktree git lists for `repoPath`, or a failure message. */
+export async function registeredWorktrees(repoPath: string): Promise<Registered[] | string> {
   const args = ["worktree", "list", "--porcelain", "-z"];
   const listed = await runGit({ cwd: repoPath, args });
   if (listed.kind !== "ok") return describeFailure(args, listed);
@@ -189,4 +190,62 @@ export async function editedSince(input: {
     }
   }
   return { kind: "ok", files };
+}
+
+const WIP_SUBJECT = "wip: tree closed";
+const WIP_TRAILER = "Canopy-WIP: close";
+const COMMIT_IDENTITY = {
+  GIT_AUTHOR_NAME: "pi-canopy",
+  GIT_AUTHOR_EMAIL: "pi-canopy@localhost",
+  GIT_COMMITTER_NAME: "pi-canopy",
+  GIT_COMMITTER_EMAIL: "pi-canopy@localhost",
+} as const;
+
+export type ShelveResult = GitStep<{
+  /** The WIP commit, when the worktree had uncommitted work. */
+  readonly wip: string | undefined;
+}>;
+
+/**
+ * Close's git step for one worktree: keep its uncommitted work as a WIP commit on its branch, then
+ * remove the folder. The branch stays. A clean worktree gets no commit and a folder that is
+ * already gone is skipped, so it is safe to run again.
+ *
+ * `commitWip: false` is for a detached scratch worktree, which has no branch to commit on: a
+ * dirty one is kept and the step fails with its files named.
+ */
+export async function shelveWorktree(input: {
+  readonly repoPath: string;
+  readonly path: string;
+  readonly commitWip: boolean;
+}): Promise<ShelveResult> {
+  const { repoPath, path } = input;
+  let wip: string | undefined;
+  if (await isDirectory(path)) {
+    const dirty = await uncommittedFiles(path);
+    if (dirty.kind === "failed") return dirty;
+    if (dirty.files.length > 0) {
+      if (!input.commitWip) {
+        return {
+          kind: "failed",
+          message: `${path} has uncommitted changes (${dirty.files.join(", ")}); kept.`,
+        };
+      }
+      for (const args of [
+        ["add", "--all"],
+        ["commit", "--no-verify", "--quiet", "-m", WIP_SUBJECT, "-m", WIP_TRAILER],
+      ]) {
+        const ran = await runGit({ cwd: path, args, env: COMMIT_IDENTITY });
+        if (ran.kind !== "ok") return { kind: "failed", message: describeFailure(args, ran) };
+      }
+      const head = await runGit({ cwd: path, args: ["rev-parse", "HEAD"] });
+      if (head.kind !== "ok") {
+        return { kind: "failed", message: describeFailure(["rev-parse", "HEAD"], head) };
+      }
+      wip = head.stdout.trim();
+    }
+  }
+  const removed = await removeWorktree({ repoPath, path });
+  if (removed.kind === "failed") return removed;
+  return { kind: "ok", wip };
 }
