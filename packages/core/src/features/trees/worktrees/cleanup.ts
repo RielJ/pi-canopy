@@ -1,0 +1,226 @@
+/**
+ * Removes the worktrees core made once they are safe to remove (CP6c, pi-kit K1, CL-1 to CL-7).
+ *
+ * A worktree is a candidate when its thread is settled (done, dropped or archived) or gone, and
+ * the record in `canopy.sqlite` says core made the folder (CL-3). For a candidate:
+ *
+ * - a `build` node's folder is not cleaned here: Close and graft own it;
+ * - an `edit` folder stays until its edits landed or it holds nothing to land (CL-2);
+ * - a folder whose node still has a turn running or background work waits, and is checked again
+ *   later (CL-7);
+ * - a folder with a file a person changed is kept, and the record says why (CL-4);
+ * - anything else is removed with `git worktree remove` (CL-1). The branch stays.
+ *
+ * It runs when a thread record changes, after a landing (`settle`), and from `sweep` at startup
+ * (CL-5). A node that waits is checked again every `retryMs`, because the end of a background run
+ * changes no record.
+ */
+import { stat } from "node:fs/promises";
+import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { Logger } from "pino";
+import type { HarnessRegistry } from "@/features/harness/registry/registry";
+import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import { commitsSince, editedSince, removeWorktree, uncommittedFiles } from "./worktree-git";
+import type { WorktreeKind, WorktreeRecord, WorktreeRecords } from "./worktree-records";
+
+export type CleanupOutcome = {
+  readonly threadId: ThreadId;
+  readonly kind: WorktreeKind;
+  readonly outcome: "removed" | "kept" | "waiting" | "skipped" | "failed";
+  /** Why a folder was kept, is waiting, or failed. */
+  readonly reason?: string;
+};
+
+export interface WorktreeCleanup {
+  /** Applies the rules to every active worktree of one thread. */
+  settle(threadId: ThreadId): Promise<CleanupOutcome[]>;
+  /** The startup sweep: every active worktree whose thread is settled or gone (CL-5). */
+  sweep(): Promise<CleanupOutcome[]>;
+  /** Applies the rules whenever a thread record changes. Does nothing the second time. */
+  start(): void;
+  /** Stops listening and retrying. */
+  stop(): void;
+}
+
+const MAX_FILES_LISTED = 3;
+
+function isSettled(thread: ThreadRecord | undefined): boolean {
+  return (
+    thread === undefined ||
+    thread.archived ||
+    thread.lifecycle === "completed" ||
+    thread.lifecycle === "dropped"
+  );
+}
+
+async function folderExists(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+export function createWorktreeCleanup({
+  records,
+  worktrees,
+  registry,
+  log,
+  now = Date.now,
+  retryMs = 15_000,
+}: {
+  records: ThreadRecords;
+  worktrees: WorktreeRecords;
+  registry: HarnessRegistry;
+  log: Logger;
+  now?: () => number;
+  /** How often a waiting worktree is checked again. */
+  retryMs?: number;
+}): WorktreeCleanup {
+  /** One check at a time per thread. */
+  const chains = new Map<ThreadId, Promise<unknown>>();
+  const waiting = new Set<ThreadId>();
+  let timer: NodeJS.Timeout | undefined;
+  let stopped = false;
+
+  /** Whether the node's turn runs or its harness reports background work (CL-7). */
+  async function isBusy(thread: ThreadRecord | undefined, harnessId: string): Promise<boolean> {
+    if (thread?.sessionId === null || thread === undefined) return false;
+    const harness = registry.get(harnessId);
+    if (!harness.ok) return false;
+    const activity = await harness.value.activity({ sessionId: thread.sessionId });
+    return activity.ok && activity.value.kind !== "idle";
+  }
+
+  async function evaluate(record: WorktreeRecord): Promise<CleanupOutcome> {
+    const { threadId, kind } = record;
+    const skipped = (reason?: string): CleanupOutcome =>
+      reason === undefined
+        ? { threadId, kind, outcome: "skipped" }
+        : { threadId, kind, outcome: "skipped", reason };
+    const thread = records.getThread(threadId);
+    if (!isSettled(thread)) return skipped();
+    if (kind === "build" && thread !== undefined)
+      return skipped("a build node's folder is Close's");
+
+    const tree = records.getTree(record.treeId);
+    if (await isBusy(thread, tree?.harness ?? "")) {
+      return { threadId, kind, outcome: "waiting", reason: "the node is still running" };
+    }
+
+    if (!(await folderExists(record.path))) {
+      await removeWorktree({ repoPath: record.repoPath, path: record.path });
+      return finish(record, thread);
+    }
+
+    const dirty = await uncommittedFiles(record.path);
+    if (dirty.kind === "failed") {
+      return { threadId, kind, outcome: "failed", reason: dirty.message };
+    }
+    const edited = await editedSince({ path: record.path, since: record.touchedAt });
+    if (edited.kind === "failed") {
+      return { threadId, kind, outcome: "failed", reason: edited.message };
+    }
+    if (kind === "edit" && thread !== undefined && record.landedAt === null) {
+      const ahead = await commitsSince(record.path, record.baseSha);
+      if (ahead.kind === "failed") {
+        return { threadId, kind, outcome: "failed", reason: ahead.message };
+      }
+      if (ahead.count > 0) {
+        // Landing calls `settle` again; nothing to poll for.
+        return skipped("its commits have not landed");
+      }
+    }
+    const changed = [...new Set([...dirty.files, ...edited.files])];
+    if (changed.length > 0) {
+      const listed = changed.slice(0, MAX_FILES_LISTED).join(", ");
+      const more = changed.length - MAX_FILES_LISTED;
+      const reason = `Edits in ${record.path}: ${listed}${more > 0 ? ` and ${more} more` : ""}.`;
+      worktrees.markKept({ threadId, kind, reason });
+      log.info({ threadId, kind, path: record.path }, "worktree kept: a person's edits");
+      return { threadId, kind, outcome: "kept", reason };
+    }
+
+    const removed = await removeWorktree({ repoPath: record.repoPath, path: record.path });
+    if (removed.kind === "failed") {
+      return { threadId, kind, outcome: "failed", reason: removed.message };
+    }
+    return finish(record, thread);
+  }
+
+  function finish(record: WorktreeRecord, thread: ThreadRecord | undefined): CleanupOutcome {
+    worktrees.markRemoved({ threadId: record.threadId, kind: record.kind, at: now() });
+    if (thread?.worktreePath === record.path) {
+      records.updateThread({ id: record.threadId, patch: { worktreePath: null } });
+    }
+    log.info(
+      { threadId: record.threadId, kind: record.kind, path: record.path },
+      "worktree removed",
+    );
+    return { threadId: record.threadId, kind: record.kind, outcome: "removed" };
+  }
+
+  function scheduleRetry(): void {
+    if (stopped || timer !== undefined || waiting.size === 0) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      for (const threadId of waiting) void settle(threadId);
+    }, retryMs);
+    timer.unref();
+  }
+
+  function settle(threadId: ThreadId): Promise<CleanupOutcome[]> {
+    const run = async (): Promise<CleanupOutcome[]> => {
+      const outcomes: CleanupOutcome[] = [];
+      for (const record of worktrees.list({ threadId })) {
+        try {
+          outcomes.push(await evaluate(record));
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          log.warn({ err, threadId, kind: record.kind }, "worktree cleanup failed");
+          outcomes.push({ threadId, kind: record.kind, outcome: "failed", reason });
+        }
+      }
+      if (outcomes.some((outcome) => outcome.outcome === "waiting")) {
+        waiting.add(threadId);
+        scheduleRetry();
+      } else {
+        waiting.delete(threadId);
+      }
+      return outcomes;
+    };
+    const previous = chains.get(threadId) ?? Promise.resolve();
+    const next = previous.then(run, run);
+    chains.set(threadId, next);
+    void next.finally(() => {
+      if (chains.get(threadId) === next) chains.delete(threadId);
+    });
+    return next;
+  }
+
+  let unsubscribe: (() => void) | undefined;
+
+  return {
+    settle,
+    start() {
+      if (unsubscribe !== undefined || stopped) return;
+      unsubscribe = records.onChange((change) => {
+        if (change.kind !== "thread") return;
+        if (worktrees.list({ threadId: change.id }).length > 0) void settle(change.id);
+      });
+    },
+    async sweep() {
+      const threadIds = [...new Set(worktrees.list().map((record) => record.threadId))];
+      const outcomes: CleanupOutcome[] = [];
+      for (const threadId of threadIds) outcomes.push(...(await settle(threadId)));
+      return outcomes;
+    },
+    stop() {
+      stopped = true;
+      unsubscribe?.();
+      unsubscribe = undefined;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    },
+  };
+}

@@ -146,7 +146,12 @@ export function createWorktreeRecords({ store }: { store: Store }): WorktreeReco
           );
         } else {
           db.prepare(
-            `UPDATE worktrees SET removed_at = NULL, kept_reason = NULL, touched_at = ?
+            // A folder that is still there keeps its touch time, so a person's edit since is
+            // not taken for canopy's (CL-4); a removed one is new.
+            `UPDATE worktrees SET
+               touched_at = CASE WHEN removed_at IS NULL THEN touched_at ELSE ? END,
+               landed_at = CASE WHEN removed_at IS NULL THEN landed_at ELSE NULL END,
+               removed_at = NULL, kept_reason = NULL
              WHERE thread_id = ? AND kind = ?`,
           ).run(worktree.at, worktree.threadId, worktree.kind);
         }

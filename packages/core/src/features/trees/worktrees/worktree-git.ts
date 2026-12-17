@@ -145,12 +145,18 @@ export async function removeWorktree(input: {
   return { kind: "ok", removed: present };
 }
 
-/** Whether a worktree has anything uncommitted, untracked files included. */
-export async function isDirty(path: string): Promise<GitStep<{ readonly dirty: boolean }>> {
+/** The files a worktree has uncommitted, untracked ones included (ignored ones are not). */
+export async function uncommittedFiles(
+  path: string,
+): Promise<GitStep<{ readonly files: readonly string[] }>> {
   const args = ["status", "--porcelain", "--untracked-files=all"];
   const status = await runGit({ cwd: path, args });
   if (status.kind !== "ok") return { kind: "failed", message: describeFailure(args, status) };
-  return { kind: "ok", dirty: status.stdout.trim() !== "" };
+  const files = status.stdout
+    .split("\n")
+    .filter((line) => line.length > 3)
+    .map((line) => line.slice(3));
+  return { kind: "ok", files };
 }
 
 /** Commits on `HEAD` that `sha` lacks. */
