@@ -145,4 +145,19 @@ describe("rowsFromEntries", () => {
     });
     expect(rows[1]).toMatchObject({ end: "error", error: "overloaded", at: 5, seq: 1 });
   });
+
+  it("keeps an extension message as a custom notice and a !command as a command notice (F56)", () => {
+    const key = (id: string) => EntryKeySchema.parse(id);
+    const rows = rowsFromEntries({
+      entries: [
+        { kind: "notice", key: key("m"), notice: "custom", text: "Plan saved" },
+        { kind: "notice", key: key("b"), notice: "command", text: "$ ls (exit 0)\na" },
+      ],
+      capabilities: capabilitiesWith(),
+    });
+    expect(rows).toEqual([
+      { kind: "notice", key: "m", seq: 0, notice: "custom", text: "Plan saved" },
+      { kind: "notice", key: "b", seq: 1, notice: "command", text: "$ ls (exit 0)\na" },
+    ]);
+  });
 });

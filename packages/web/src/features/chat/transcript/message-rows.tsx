@@ -21,6 +21,7 @@ import {
   RotateCcwIcon,
   ScissorsIcon,
   SignatureIcon,
+  TerminalIcon,
   WalletIcon,
   UnplugIcon,
   type LucideIcon,
@@ -427,6 +428,8 @@ const NOTICE_ICON: Record<NoticeKind, LucideIcon> = {
   budget_reached: WalletIcon,
   edit_landing: GitMergeIcon,
   output_limit: ScissorsIcon,
+  custom: PuzzleIcon,
+  command: TerminalIcon,
 };
 
 /**
@@ -434,7 +437,14 @@ const NOTICE_ICON: Record<NoticeKind, LucideIcon> = {
  * reopen lists every verdict (thread-structure §7).
  */
 function NoticeRow({ notice }: { notice: Notice }) {
-  const line = <NoticeLine icon={NOTICE_ICON[notice.notice]}>{notice.text}</NoticeLine>;
+  // A `!command` notice keeps its output's line breaks.
+  const text =
+    notice.notice === "command" ? (
+      <span className="font-mono whitespace-pre-wrap">{notice.text}</span>
+    ) : (
+      notice.text
+    );
+  const line = <NoticeLine icon={NOTICE_ICON[notice.notice]}>{text}</NoticeLine>;
   if (notice.notice === "reopen_stopped") {
     return (
       <div className="flex flex-col gap-1.5">

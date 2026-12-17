@@ -286,6 +286,31 @@ describe("Transcript", () => {
     expect(ext.closest("[data-row-key]")).toHaveAttribute("data-row-key", "n3");
   });
 
+  it("renders custom and command notices as muted lines with their text (F56)", async () => {
+    const sync = createThreadSync("t1");
+    await renderTranscript(sync);
+    act(() =>
+      reload(
+        sync,
+        threadView({
+          entries: [
+            userEntry(1, "go"),
+            noticeRow({ seq: 2, notice: "custom", text: "Plan saved" }),
+            noticeRow({ seq: 3, notice: "command", text: "$ ls (exit 0)\na\nb" }),
+          ],
+        }),
+      ),
+    );
+    const custom = await screen.findByText("Plan saved");
+    expect(custom.closest("[data-row-key]")).toHaveAttribute("data-row-key", "n2");
+    expect(custom.closest("[data-role='notice']")).toHaveClass("text-muted-foreground");
+    const command = screen.getByText(/\$ ls \(exit 0\)/);
+    expect(command.textContent).toBe("$ ls (exit 0)\na\nb");
+    expect(command).toHaveClass("whitespace-pre-wrap");
+    expect(command.closest("[data-row-key]")).toHaveAttribute("data-row-key", "n3");
+    expect(command.closest("[data-role='notice']")).toHaveClass("text-muted-foreground");
+  });
+
   it("renders a snapshot plus row upserts as user and assistant messages", async () => {
     const sync = createThreadSync("t1");
     await renderTranscript(sync);

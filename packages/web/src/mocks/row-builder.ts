@@ -203,6 +203,8 @@ const NOTICE_TEXT: Record<NoticeRow["notice"], string> = {
   output_limit: "The model hit its output limit.",
   merge_conflict: "A merge conflicted.",
   reopen_stopped: "Reopening stopped.",
+  custom: "An extension message.",
+  command: "$ ls (exit 0)",
 };
 
 export function gapRow({ seq, before, after }: Pick<GapRow, "seq" | "before" | "after">): GapRow {

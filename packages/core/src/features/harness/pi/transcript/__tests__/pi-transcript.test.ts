@@ -183,6 +183,11 @@ describe("transcriptFromEntries", () => {
       "Plan saved",
       "$ ls (exit 0)\na\nb",
     ]);
+    expect(out.flatMap((e) => (e.kind === "notice" ? [e.notice] : []))).toEqual([
+      "compaction",
+      "custom",
+      "command",
+    ]);
 
     // An abandoned branch is left out: u3's parent is u1, so u2 is not on the path.
     reset();

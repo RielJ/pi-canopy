@@ -17,6 +17,10 @@ export const NOTICE_KINDS = [
   "output_limit",
   "merge_conflict",
   "reopen_stopped",
+  /** A message an extension shows in the transcript. */
+  "custom",
+  /** A `!command` the user ran, with its output. */
+  "command",
 ] as const;
 export const NoticeKindSchema = z.enum(NOTICE_KINDS);
 export type NoticeKind = z.infer<typeof NoticeKindSchema>;

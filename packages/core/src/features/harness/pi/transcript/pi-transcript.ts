@@ -9,8 +9,8 @@
  * - A usage entry follows the last assistant entry of each run of assistant entries (the turn's
  *   last reply, CT-2) and carries the sum of the run's replies. No reply in the run reported usage:
  *   no entry (US-2).
- * - What the shape cannot express becomes a `notice` with plain text. pi has no matching
- *   `NoticeKind` for a `!command` or an extension message, so they carry no `notice` (compaction).
+ * - What the shape cannot express becomes a `notice` with plain text: a `!command` is a `command`
+ *   notice, a shown extension message a `custom` one, a compaction or branch summary `compaction`.
  */
 import type { OrdinalEntry } from "@pi-canopy/host/protocol/session-entries";
 import { JsonObjectSchema } from "@pi-canopy/shared/json";
@@ -296,6 +296,7 @@ function bashNotice(entry: Entry, message: z.infer<typeof BashExecutionMessage>)
   return {
     kind: "notice",
     key: key(entry.id),
+    notice: "command",
     text: `$ ${message.command}${status === "" ? "" : ` (${status})`}${tail}`,
   };
 }
@@ -367,6 +368,7 @@ export function transcriptFromEntries(args: {
       out.push({
         kind: "notice",
         key: key(entry.id),
+        notice: "compaction",
         text:
           before === undefined
             ? "The conversation so far was compacted into a summary."
@@ -376,6 +378,7 @@ export function transcriptFromEntries(args: {
       out.push({
         kind: "notice",
         key: key(entry.id),
+        notice: "compaction",
         text: "The conversation came back from a branch; its summary is in context.",
       });
     } else if (entry.type === "custom_message") {
@@ -383,7 +386,9 @@ export function transcriptFromEntries(args: {
       if (!custom.success || custom.data.display !== true) continue;
       const text =
         typeof custom.data.content === "string" ? custom.data.content : textOf(custom.data.content);
-      if (text.trim() !== "") out.push({ kind: "notice", key: key(entry.id), text: clip(text) });
+      if (text.trim() !== "") {
+        out.push({ kind: "notice", key: key(entry.id), notice: "custom", text: clip(text) });
+      }
     }
   }
   if (run.length > 0) closeRun();
