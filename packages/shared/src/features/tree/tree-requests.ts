@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HarnessIdSchema } from "../harness";
 import { ProjectIdSchema, ThreadIdSchema, TreeIdSchema } from "../keys";
 import { RequestIdSchema } from "../route";
 import { TaskIdSchema, TaskKindSchema } from "../tasks/task";
@@ -94,6 +95,8 @@ export const CreateRootRequestSchema = z
     projectId: ProjectIdSchema.optional(),
     /** The task the root works on. Absent: none. */
     task: RootTaskRequestSchema.optional(),
+    /** The harness the tree runs on, fixed for the tree's life. Absent: the server's default. */
+    harness: HarnessIdSchema.optional(),
   })
   .refine((b) => b.title !== undefined || b.message !== undefined || b.task?.from === "existing", {
     message: "Give a title or a first message",

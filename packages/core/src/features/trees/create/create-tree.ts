@@ -61,7 +61,7 @@ export function createTreeHandler({
   readModel: ReadModel;
   replays: RequestReplays;
   resolveRepo: ResolveRepo;
-  /** The harness a new tree runs on. The request has no harness field yet. */
+  /** The harness a new tree runs on when the request names none. */
   harness: HarnessId;
   now?: () => number;
 }): CreateTree {
@@ -77,12 +77,13 @@ export function createTreeHandler({
     if (resolved.kind === "invalid") {
       throw new ApiRouteError({ status: 400, code: "repo_invalid", message: resolved.message });
     }
-    const harness = registry.get(harnessId);
+    const treeHarness = body.harness ?? harnessId;
+    const harness = registry.get(treeHarness);
     if (!harness.ok) {
       throw new ApiRouteError({
-        status: 500,
-        code: "internal",
-        message: `harness ${harnessId} is not registered`,
+        status: 503,
+        code: "harness_unavailable",
+        message: `The ${treeHarness} harness is not registered on this server.`,
       });
     }
     const model = body.settings?.model;
@@ -95,7 +96,7 @@ export function createTreeHandler({
     if (!started.ok) {
       throw new ApiRouteError({
         status: 503,
-        code: "internal",
+        code: "harness_unavailable",
         message: `${started.error.reason} ${started.error.fixHint}`,
       });
     }
@@ -104,7 +105,7 @@ export function createTreeHandler({
     const createdAt = now();
     const { tree } = records.createTree({
       tree: {
-        harness: harnessId,
+        harness: treeHarness,
         projectId: body.projectId ?? null,
         repo: resolved.repo,
         title: titleFrom(body),

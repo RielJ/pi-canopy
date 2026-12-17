@@ -42,6 +42,8 @@ export const ApiErrorCodeSchema = z.enum([
   "update_unavailable",
   /** 409: the thread belongs to an archived tree, which takes no more changes. */
   "read_only",
+  /** 503: the tree's harness is not installed or not running; the message carries its fix hint. */
+  "harness_unavailable",
   /** 501: a deferred route, designed and schematized but not built yet. */
   "not_built",
   /** 409: the tree's harness lacks the capability; see `details.capability`. */
