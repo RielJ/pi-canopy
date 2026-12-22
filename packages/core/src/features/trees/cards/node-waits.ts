@@ -4,6 +4,7 @@
  */
 import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import type { AskStore, StoredAsk } from "../asks/ask-store";
 import type { ThreadRecords } from "../records/thread-records";
 import type { CardStore } from "./card-store";
@@ -20,12 +21,29 @@ export type NodeWait =
   /** `handedOverFrom`: the title of the node the question was meant for. */
   | { readonly kind: "parent"; readonly handedOverFrom?: string };
 
+/** The part of a graph node that shows its own waits. */
+export type WaitBadges = Pick<TreeNode, "approvals" | "ask">;
+
 export interface NodeWaits {
   isParked(threadId: ThreadId): boolean;
   waitOf(threadId: ThreadId): NodeWait | undefined;
   /** The open cards the node's page shows, oldest first. */
   cardsOf(threadId: ThreadId): DecisionCard[];
+  /** Its open approvals, and the ask it has open with another node. */
+  badgesOf(threadId: ThreadId): WaitBadges;
 }
+
+export const askCard = (
+  { id, question, kind, to }: StoredAsk,
+  titleOf: (id: ThreadId) => string,
+): DecisionCard => ({
+  kind: "ask",
+  key: `ask:${id}`,
+  askId: id,
+  question,
+  askKind: kind,
+  toTitle: to === null ? "you" : titleOf(to),
+});
 
 export function createNodeWaits({
   records,
@@ -41,15 +59,6 @@ export function createNodeWaits({
   const openAsks = (threadId: ThreadId) =>
     asks.list({ threadId }).filter(({ state }) => state.kind === "open");
   const titleOf = (id: ThreadId): string => records.getThread(id)?.title || id;
-
-  const askCard = ({ id, question, kind, to }: StoredAsk): DecisionCard => ({
-    kind: "ask",
-    key: `ask:${id}`,
-    askId: id,
-    question,
-    askKind: kind,
-    toTitle: to === null ? "you" : titleOf(to),
-  });
 
   /** A wait on another node; `waiting_on_node` comes before `waiting_on_parent` in a status. */
   const nodeWait = (threadId: ThreadId, asked: readonly StoredAsk[]): NodeWait | undefined => {
@@ -83,9 +92,24 @@ export function createNodeWaits({
     cardsOf: (threadId) =>
       [
         ...openCards(threadId).map(({ card, createdAt }) => ({ card, createdAt })),
-        ...openAsks(threadId).map((ask) => ({ card: askCard(ask), createdAt: ask.createdAt })),
+        ...openAsks(threadId).map((ask) => ({
+          card: askCard(ask, titleOf),
+          createdAt: ask.createdAt,
+        })),
       ]
         .toSorted((a, b) => a.createdAt - b.createdAt)
         .map(({ card }): DecisionCard => card),
+    badgesOf(threadId) {
+      const approvals = openCards(threadId).flatMap(({ card }) =>
+        card.kind === "approval" ? [{ id: card.id, tool: card.tool, reason: card.reason }] : [],
+      );
+      const [ask] = openAsks(threadId).flatMap(({ id, question, to }) =>
+        to === null ? [] : [{ askId: id, question, toTitle: titleOf(to) }],
+      );
+      return {
+        ...(approvals.length === 0 ? {} : { approvals }),
+        ...(ask === undefined ? {} : { ask }),
+      };
+    },
   };
 }

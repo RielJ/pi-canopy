@@ -16,6 +16,7 @@ import { createTreeHandler } from "./create/create-tree";
 import { createRequestReplays } from "./create/request-replays";
 import { type ResolveRepo, resolveRepo as gitResolveRepo } from "./create/resolve-repo";
 import { createForkThread } from "./forks/fork-thread";
+import { registerNeedsYouRoutes } from "./needs-you/needs-you-routes";
 import { createReadModel } from "./read-model/read-model";
 import { listRows } from "./read-model/rows";
 import {
@@ -98,7 +99,8 @@ export function createTreesFeature({
         log,
         now,
       });
-      const readModel = createReadModel({ records, registry, waits: nodes.waits });
+      const { waits, needsYou } = nodes;
+      const readModel = createReadModel({ records, registry, waits, needsYou });
       if (topics !== undefined) {
         registerThreadTopic({ topics, records, registry, readModel, log, clock: now });
         registerGraphTopic({ topics, records, registry, readModel, log });
@@ -124,6 +126,7 @@ export function createTreesFeature({
       });
       registerLifecycleRoutes({ api, lifecycle });
       registerCardRoutes({ api, answers: nodes.answers, asks: nodes.asks });
+      registerNeedsYouRoutes({ api, needsYou });
 
       registerRoute<typeof contractRoutes.listTrees, ApiEnv>(
         api,

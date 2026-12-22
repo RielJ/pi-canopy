@@ -11,7 +11,7 @@ import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
 import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
 import type { ClosedTreeView, ThreadSummary } from "@pi-canopy/shared/threads/thread-summary";
 import type { SessionActivity } from "@/features/harness/port/harness";
-import type { NodeWait } from "../cards/node-waits";
+import type { NodeWait, WaitBadges } from "../cards/node-waits";
 import type { ThreadRecord, TreeRecord } from "../records/thread-records";
 
 const SHORT_SHA_LENGTH = 7;
@@ -221,15 +221,18 @@ function forkGroupId(thread: ThreadRecord): string | null {
   return thread.parentId === null || thread.brief !== null ? null : `fg-${thread.parentId}`;
 }
 
-/** Not built yet: goal, chain, gate, asks, approvals and background badges. */
+/** Not built yet: goal, chain, gate and background badges. */
 export function treeNode(args: {
   readonly summary: ThreadSummary;
   readonly thread: ThreadRecord;
   readonly tree: TreeRecord;
   /** The tree's threads, to count the ones this node unblocks. */
   readonly threads: readonly ThreadRecord[];
+  readonly badges?: WaitBadges | undefined;
+  /** The open asks for the user from this node and the ones below it. */
+  readonly needsYou?: number | undefined;
 }): TreeNode {
-  const { summary, thread, tree, threads } = args;
+  const { summary, thread, tree, threads, badges, needsYou = 0 } = args;
   return {
     ...summary,
     label: nodeLabel(thread),
@@ -238,5 +241,8 @@ export function treeNode(args: {
     ...withClosed(tree),
     modelShortName: thread.runSettings.model?.id ?? null,
     unblocks: threads.filter((other) => other.dependsOn.includes(thread.id)).length,
+    ...badges,
+    // The contract counts for a head or a sub-head; another node shows its own status.
+    ...(needsYou > 0 && thread.role === "lead" ? { needsYou } : {}),
   };
 }

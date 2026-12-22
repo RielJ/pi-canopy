@@ -23,6 +23,7 @@ import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
 import { createEditing } from "../editing/start-editing";
 import { createChildLanding } from "../landing/land-child";
+import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
 import { createOwnsCheck } from "../owns/owns-check";
 import type { ThreadRecords } from "../records/thread-records";
 import { createToolCalls } from "../tools/tool-calls";
@@ -42,6 +43,7 @@ export interface NodeRuntime {
   readonly answers: CardAnswers;
   readonly asks: Asks;
   readonly waits: NodeWaits;
+  readonly needsYou: NeedsYou;
   /** Picks up what a stopped server left behind. Does not wait for it. */
   start(): void;
   stop(): Promise<void>;
@@ -184,6 +186,7 @@ export function createNodeRuntime({
     answers,
     asks,
     waits,
+    needsYou: createNeedsYou({ records, cards, asks: askStore }),
     start: () => scheduler.start(),
     async stop() {
       await Promise.all([scheduler.stop(), outbox.stop()]);

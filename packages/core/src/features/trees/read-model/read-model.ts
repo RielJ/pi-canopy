@@ -5,6 +5,7 @@
 import type { TreeHarness } from "@pi-canopy/shared/harness";
 import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
 import type { ProjectId, ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import type { NeedsYouView } from "@pi-canopy/shared/needs-you/needs-you";
 import type { ComposerState } from "@pi-canopy/shared/transcript/composer";
 import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
@@ -15,6 +16,7 @@ import type { SessionActivity } from "@/features/harness/port/harness";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { treeHarnessView } from "@/features/harness/registry/tree-harness";
 import type { NodeWaits } from "../cards/node-waits";
+import type { NeedsYou } from "../needs-you/needs-you";
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
 import {
   chatRow,
@@ -41,6 +43,8 @@ export interface ReadModel {
   composer(id: ThreadId): Promise<ComposerState | undefined>;
   /** The open cards of the thread, oldest first. */
   cards(id: ThreadId): DecisionCard[];
+  /** What the thread and the ones below it ask the user; undefined for an unknown thread. */
+  needsYou(id: ThreadId): NeedsYouView | undefined;
   treeNodes(id: TreeId): Promise<TreeNode[] | undefined>;
   /** Includes archived threads, like `treeNodes`. */
   treeEdges(id: TreeId): TreeEdge[] | undefined;
@@ -51,11 +55,14 @@ export function createReadModel({
   records,
   registry,
   waits,
+  needsYou,
 }: {
   records: ThreadRecords;
   registry: HarnessRegistry;
   /** What the nodes wait on. Absent: the views show no cards. */
   waits?: NodeWaits;
+  /** Absent: every Needs-you view is empty. */
+  needsYou?: NeedsYou;
 }): ReadModel {
   const treeHarness = (tree: TreeRecord): TreeHarness =>
     treeHarnessView({ registry, harness: tree.harness, archived: false });
@@ -151,6 +158,8 @@ export function createReadModel({
 
     cards: (id) => waits?.cardsOf(id) ?? [],
 
+    needsYou: (id) => (needsYou === undefined ? { open: [], answered: [] } : needsYou.view(id)),
+
     treeEdges(id) {
       if (records.getTree(id) === undefined) return undefined;
       return treeEdges(records.listThreads({ treeId: id, archived: true }));
@@ -161,7 +170,15 @@ export function createReadModel({
       if (tree === undefined) return undefined;
       const threads = records.listThreads({ treeId: id, archived: true });
       const built = await summaries(threads);
-      return built.map((entry) => treeNode({ ...entry, threads }));
+      const counts = needsYou?.openCounts(id);
+      return built.map((entry) =>
+        treeNode({
+          ...entry,
+          threads,
+          badges: waits?.badgesOf(entry.thread.id),
+          needsYou: counts?.get(entry.thread.id),
+        }),
+      );
     },
   };
 }

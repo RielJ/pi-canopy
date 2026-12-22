@@ -20,6 +20,7 @@ import { rowsFromEntries } from "@/features/transcript/rows-from-entries";
 import { createAskStore } from "../../asks/ask-store";
 import { type CardStore, createCardStore } from "../../cards/card-store";
 import { createNodeWaits } from "../../cards/node-waits";
+import { createNeedsYou } from "../../needs-you/needs-you";
 import { createReadModel } from "../../read-model/read-model";
 import { createThreadRecords, type ThreadRecords } from "../../records/thread-records";
 import { registerThreadTopic } from "../thread-topic";
@@ -56,6 +57,7 @@ beforeEach(async () => {
   topics = createTopicRegistry();
   now = 10_000;
   cards = createCardStore({ store, records, now: () => now });
+  const asks = createAskStore({ store, records });
   registerThreadTopic({
     topics,
     records,
@@ -63,7 +65,8 @@ beforeEach(async () => {
     readModel: createReadModel({
       records,
       registry,
-      waits: createNodeWaits({ records, cards, asks: createAskStore({ store, records }) }),
+      waits: createNodeWaits({ records, cards, asks }),
+      needsYou: createNeedsYou({ records, cards, asks }),
     }),
     log: pino({ level: "silent" }),
     clock: () => now,
@@ -216,6 +219,41 @@ describe("thread topic", () => {
       { upsert: [{ id: second }], remove: [] },
       { upsert: [], remove: [`card:${first}`] },
     ]);
+    stop();
+  });
+
+  it("sends the Needs-you view after the snapshot and when a card below opens or closes", async () => {
+    createThread(null);
+    records.createThread({
+      id: "t-child",
+      treeId: THREAD,
+      parentId: THREAD,
+      kind: "side_quest",
+      title: "Child",
+      mode: "discuss",
+    });
+    const { client, stop } = await subscribe();
+    expect(client.messages.map(({ type }) => type)).toEqual(["thread.snapshot", "thread.needsYou"]);
+    const id = cards.open({
+      threadId: "t-child",
+      sourceKey: "one",
+      content: { kind: "prompt", origin: "canopy", prompt: { kind: "input", title: "one?" } },
+      purpose: { kind: "askUser", callKey: "one", question: "one?" },
+    });
+    if (id === undefined) throw new Error("card not opened");
+    await settle();
+    const answer = { kind: "text", text: "yes" } as const;
+    cards.answer({ id, answer, delivery: "queued", from: "t-child" });
+    await settle();
+    // A write that leaves the view as it was sends nothing.
+    records.touch("t-child");
+    await settle();
+    expect(client.of("thread.needsYou").map(({ view }) => view)).toMatchObject([
+      { open: [], answered: [] },
+      { open: [{ node: { threadId: "t-child" }, card: { id } }], answered: [] },
+      { open: [], answered: [{ card: { id }, answer: { text: "yes" } }] },
+    ]);
+    expect(client.of("thread.cards")).toEqual([]);
     stop();
   });
 

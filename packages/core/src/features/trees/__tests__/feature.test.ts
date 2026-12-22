@@ -5,6 +5,7 @@
 import { join } from "node:path";
 import { ApiErrorSchema } from "@pi-canopy/shared/errors";
 import type { JsonObject } from "@pi-canopy/shared/json";
+import { NeedsYouViewSchema } from "@pi-canopy/shared/needs-you/needs-you";
 import {
   ListChatsResponseSchema,
   ListRowsResponseSchema,
@@ -184,6 +185,11 @@ describe("POST /roots", () => {
     expect(elsewhere.status).toBe(404);
     expect((await post("approvals", { cardId, approve: true })).json).toEqual({ ok: true });
     expect(waits.cardsOf(tree.id)).toEqual([]);
+
+    const view = NeedsYouViewSchema.parse((await call(`/threads/${tree.id}/needs-you`)).json);
+    expect(view.open).toEqual([]);
+    expect(view.answered.map(({ answer }) => answer.text)).toEqual(["8080", "Approved"]);
+    expect((await call("/threads/none/needs-you")).status).toBe(404);
   });
 
   it("forks the head over the route", async () => {

@@ -1,7 +1,7 @@
 /**
  * The `thread` sync topic (§5): a `thread.snapshot`, then the thread's live rows, stream and tool
  * output from `LiveStream`, and `thread.header`, `thread.composer` and `thread.cards` whenever they
- * change.
+ * change. `thread.needsYou` follows the snapshot and every change to it in the thread's subtree.
  *
  * F51: the topic listens to the session before it reads the transcript and holds every event until
  * the snapshot is out, so no event falls between the read and the stream. The stream starts at
@@ -69,7 +69,7 @@ async function subscribeThread(args: {
   let session: WatchedSession | null = null;
   let stream: LiveStream | null = null;
   let buffered: HarnessEvent[] = [];
-  const sent = { header: "", composer: "" };
+  const sent = { header: "", composer: "", needsYou: "" };
   /** The open cards this subscriber has: key and JSON. */
   let sentCards = new Map<string, string>();
   const snapshotSent = gate();
@@ -89,6 +89,15 @@ async function subscribeThread(args: {
     const remove = [...sentCards.keys()].filter((key) => !now.has(key));
     sentCards = now;
     if (upsert.length + remove.length > 0) send({ type: "thread.cards", id, upsert, remove });
+  };
+
+  const pushNeedsYou = (): void => {
+    const view = readModel.needsYou(id);
+    if (view === undefined) return;
+    const json = JSON.stringify(view);
+    if (json === sent.needsYou) return;
+    sent.needsYou = json;
+    send({ type: "thread.needsYou", id, view });
   };
 
   /** Sends the header, composer and cards when they differ from what this subscriber has. */
@@ -158,8 +167,14 @@ async function subscribeThread(args: {
   };
 
   const stopChanges = records.onChange((change) => {
-    if (change.kind === "thread" && change.id !== id) return;
     if (change.kind === "tree" && change.id !== first.treeId) return;
+    if (change.kind === "thread" && change.id !== id) {
+      // It can be below this one, or have moved there.
+      if (records.getThread(change.id)?.treeId === first.treeId) {
+        serial(async () => pushNeedsYou());
+      }
+      return;
+    }
     serial(async () => {
       const thread = records.getThread(id);
       if (thread === undefined) return;
@@ -174,6 +189,7 @@ async function subscribeThread(args: {
         startStream(connected);
       }
       await pushState();
+      if (!closed) pushNeedsYou();
     });
   });
 
@@ -197,6 +213,7 @@ async function subscribeThread(args: {
       forks: [],
       plans: [],
     });
+    pushNeedsYou();
     if (connected !== null) startStream(connected);
     snapshotSent.open();
     return close;
