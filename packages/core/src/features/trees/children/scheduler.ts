@@ -3,6 +3,7 @@
  * done the children that reported and went quiet, and reminds the ones that did not report.
  */
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import type { Editing } from "../editing/start-editing";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
 import { remindWhenQuiet } from "./remind";
@@ -32,9 +33,10 @@ export function createChildScheduler(
   deps: SettleDeps & {
     readonly outbox: NodeOutbox;
     readonly sessions: Pick<NodeSessions, "ensureSession" | "isQuiet">;
+    readonly editing: Pick<Editing, "moveIfPending">;
   },
 ): ChildScheduler {
-  const { records, outbox, sessions, log } = deps;
+  const { records, outbox, sessions, editing, log } = deps;
   let unsubscribe: (() => void) | undefined;
   let stopped = false;
   const running = new Set<Promise<void>>();
@@ -53,6 +55,10 @@ export function createChildScheduler(
   async function settleOnce(threadId: ThreadId): Promise<void> {
     const thread = records.getThread(threadId);
     if (thread === undefined) return;
+    // First: a node that waits to move into its worktree is not done, whatever it reported.
+    const moved = await editing.moveIfPending(threadId);
+    if (moved === "told") await outbox.flush(thread.treeId);
+    if (moved !== "none") return;
     const settled =
       thread.reportedAt === null
         ? await remindWhenQuiet(deps, threadId)

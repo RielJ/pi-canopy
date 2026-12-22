@@ -115,6 +115,7 @@ export type ThreadPatch = Partial<
     | "parentId"
     | "title"
     | "mode"
+    | "role"
     | "lifecycle"
     | "archived"
     | "tags"
@@ -284,6 +285,7 @@ const THREAD_COLUMNS = [
   ["parentId", "parent_id"],
   ["title", "title"],
   ["mode", "mode"],
+  ["role", "role"],
   ["lifecycle", "lifecycle"],
   ["archived", "archived"],
   ["tags", "tags"],

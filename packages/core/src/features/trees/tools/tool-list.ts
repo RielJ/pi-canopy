@@ -12,6 +12,7 @@ export type NodeToolName =
   | "remove_node"
   | "move_node"
   | "update_node"
+  | "start_editing"
   | "report";
 
 export type NodeToolSet = Readonly<Record<NodeToolName, NodeTool>>;
@@ -19,7 +20,7 @@ export type NodeToolSet = Readonly<Record<NodeToolName, NodeTool>>;
 const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {
   lead: ["propose_children", "list_nodes", "remove_node", "move_node", "update_node", "report"],
   build: ["list_nodes", "report"],
-  discuss: ["list_nodes", "report"],
+  discuss: ["list_nodes", "start_editing", "report"],
 };
 
 /** The tree's head has no parent, so it gets no `report`. */

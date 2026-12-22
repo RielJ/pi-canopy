@@ -23,7 +23,7 @@ const ROLE_TEXT: Record<ThreadRole, string> = {
     "it, and commit it. Stay inside your brief; report work outside it instead of doing it.",
   discuss:
     "You discuss. Read, investigate and decide; do not change files. Your folder can be the one " +
-    "your parent works in.",
+    "your parent works in. When your work needs a change to files, call `start_editing` first.",
 };
 
 export function systemPromptFor({

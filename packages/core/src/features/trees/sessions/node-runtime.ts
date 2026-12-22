@@ -11,6 +11,7 @@ import { createListNodesTool } from "../children/list-nodes";
 import { createProposeChildrenTool } from "../children/propose-children";
 import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
+import { createEditing } from "../editing/start-editing";
 import { createChildLanding } from "../landing/land-child";
 import type { ThreadRecords } from "../records/thread-records";
 import { createToolCalls } from "../tools/tool-calls";
@@ -71,7 +72,20 @@ export function createNodeRuntime({
   });
   const outbox = createNodeOutbox({ store, records, sessions, log, now });
   const notes = createChildNotes({ store, outbox, now });
+  const editing = createEditing({
+    store,
+    records,
+    registry,
+    worktrees,
+    folders,
+    sessions,
+    outbox,
+    notes,
+    log,
+    now,
+  });
   const scheduler = createChildScheduler({
+    editing,
     records,
     outbox,
     sessions,
@@ -84,6 +98,7 @@ export function createNodeRuntime({
     list_nodes: createListNodesTool({ records }),
     propose_children: createProposeChildrenTool({ records, scheduler }),
     ...createEditTools({ records, outbox, scheduler, notes, sessions }),
+    start_editing: editing.tool,
     report: createReportTool({ records, outbox, scheduler, now }),
   };
   return {

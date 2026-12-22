@@ -205,6 +205,20 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Discuss nodes that asked for a worktree and are not in it yet (CP6h,
+    // `features/trees/editing/start-editing.ts`).
+    id: 8,
+    name: "editing-moves",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE editing_moves (
+          thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+          requested_at INTEGER NOT NULL
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

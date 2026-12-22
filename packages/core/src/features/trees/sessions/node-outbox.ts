@@ -31,6 +31,8 @@ export interface NodeOutbox {
    * for the next flush, and its parent is told. Never rejects.
    */
   flush(treeId: TreeId): Promise<void>;
+  /** Runs `work` while no message of the tree is on its way. */
+  between<T>(treeId: TreeId, work: () => Promise<T>): Promise<T>;
   /** Sends nothing more. Resolves when the message on its way has settled. */
   stop(): Promise<void>;
 }
@@ -144,21 +146,27 @@ export function createNodeOutbox({
     }
   }
 
+  /** One at a time per tree, in the order they were asked for. */
+  function between<T>(treeId: TreeId, work: () => Promise<T>): Promise<T> {
+    const result = (chains.get(treeId) ?? Promise.resolve()).then(work);
+    const settled = (): void => {
+      if (chains.get(treeId) === next) chains.delete(treeId);
+    };
+    const next: Promise<void> = result.then(settled, settled);
+    chains.set(treeId, next);
+    return result;
+  }
+
   return {
     post,
     isPending: (threadId) =>
       db.prepare("SELECT 1 FROM node_outbox WHERE thread_id = ? LIMIT 1").get(threadId) !==
       undefined,
-    flush(treeId) {
-      const next = (chains.get(treeId) ?? Promise.resolve())
-        .then(() => drain(treeId))
-        .catch((err: unknown) => log.error({ err, treeId }, "sending node messages failed"))
-        .finally(() => {
-          if (chains.get(treeId) === next) chains.delete(treeId);
-        });
-      chains.set(treeId, next);
-      return next;
-    },
+    between,
+    flush: (treeId) =>
+      between(treeId, () => drain(treeId)).catch((err: unknown) =>
+        log.error({ err, treeId }, "sending node messages failed"),
+      ),
     async stop() {
       stopped = true;
       await Promise.all(chains.values());
