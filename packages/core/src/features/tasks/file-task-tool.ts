@@ -8,19 +8,18 @@ import {
   MAX_TASK_BLOCKERS,
   TaskBodySchema,
   TaskKindSchema,
-  TaskPrioritySchema,
   TaskSlugSchema,
   TaskTitleSchema,
 } from "@pi-canopy/shared/tasks/task";
 import { z } from "zod";
-import type { ThreadRecords } from "@/features/trees/records/thread-records";
 import {
   defineNodeTool,
   type NodeTool,
   toolError,
   toolText,
 } from "@/features/trees/tools/define-tool";
-import { taskRef, type TaskService } from "./task-service";
+import { PriorityArgSchema, taskCaller, type TaskToolDeps } from "./task-caller";
+import { taskRef } from "./task-service";
 
 const ArgsSchema = z
   .strictObject({
@@ -34,10 +33,7 @@ const ArgsSchema = z
       "bug: something is broken. question: a design decision. feature: new behaviour.",
     ),
     tags: TagListInputSchema.optional(),
-    priority: TaskPrioritySchema.optional().describe(
-      "urgent: blocks the feature or breaks the main flow. high: a real defect users will hit. " +
-        "medium: a normal fix or feature. low: polish. Leave it out when unsure; the user triages.",
-    ),
+    priority: PriorityArgSchema,
     blockedBy: z
       .array(TaskSlugSchema)
       .max(MAX_TASK_BLOCKERS)
@@ -59,17 +55,10 @@ const ArgsSchema = z
   });
 
 const DUPLICATE_HINT =
-  "Nothing was filed: these open tasks look the same. If yours really is different, call " +
-  "file_task again with distinct: true and a reason.";
+  "Nothing was filed: these open tasks look the same. Take or link one of them, or, if yours " +
+  "really is different, call file_task again with distinct: true and a reason.";
 
-export function createFileTaskTool({
-  records,
-  tasks,
-}: {
-  records: Pick<ThreadRecords, "getThread" | "getTree">;
-  /** Called only when the tool runs. Absent: the server has no tasks. */
-  tasks?: (() => Pick<TaskService, "fileTask">) | undefined;
-}): NodeTool {
+export function createFileTaskTool(deps: TaskToolDeps): NodeTool {
   return defineNodeTool({
     name: FILE_TASK_TOOL_NAME,
     description:
@@ -78,15 +67,12 @@ export function createFileTaskTool({
       "thread.",
     args: ArgsSchema,
     execute({ tags, blockedBy, distinct, reason, take, ...fields }, { threadId, key }) {
-      if (tasks === undefined) return toolError("This server has no tasks.");
-      const thread = records.getThread(threadId);
-      const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
-      if (tree === undefined) return toolError("This node is gone.");
-      if (tree.projectId === null) return toolError("This tree belongs to no project.");
-      const outcome = tasks().fileTask({
+      const caller = taskCaller(deps, threadId);
+      if (!caller.ok) return caller.refused;
+      const outcome = caller.service.fileTask({
         ...fields,
         requestId: `tool:${key}`,
-        projectId: tree.projectId,
+        projectId: caller.projectId,
         threadId,
         ...(tags === undefined ? {} : { tags }),
         ...(blockedBy === undefined ? {} : { blockedBy }),

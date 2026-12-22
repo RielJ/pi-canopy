@@ -1,0 +1,131 @@
+/**
+ * `search_tasks`, `link_blocker`, `update_task` and `take_task` (tracker spec FR-A1, FR-A3, FR-A4,
+ * FR-G1): a node works with the tasks of its tree's project, by slug. A failure's text is
+ * `<code>: <message>`, so the agent can recover. `file_task` is in `file-task-tool.ts`.
+ */
+import { TagListInputSchema } from "@pi-canopy/shared/keys";
+import {
+  TaskBodySchema,
+  TaskKindSchema,
+  type TaskRef,
+  TaskSlugSchema,
+} from "@pi-canopy/shared/tasks/task";
+import { z } from "zod";
+import {
+  defineNodeTool,
+  type NodeTool,
+  toolError,
+  type ToolOutcome,
+  toolText,
+} from "@/features/trees/tools/define-tool";
+import { PriorityArgSchema, taskCaller, type TaskToolDeps } from "./task-caller";
+import { type TaskFailure, taskRef } from "./task-service";
+
+const SearchArgsSchema = z.strictObject({
+  query: z
+    .string()
+    .optional()
+    .describe("Words to find in a task's title, slug, tags or body. Omit to list open tasks."),
+  kind: TaskKindSchema.optional(),
+  state: z.enum(["ready", "taken", "waiting"]).optional(),
+});
+
+const LinkArgsSchema = z.strictObject({
+  task: TaskSlugSchema.describe("The task that waits."),
+  blockedBy: TaskSlugSchema.describe("The task that must be Done first."),
+});
+
+const UpdateArgsSchema = z
+  .strictObject({
+    body: TaskBodySchema.optional(),
+    kind: TaskKindSchema.optional(),
+    tags: TagListInputSchema.optional(),
+    priority: PriorityArgSchema,
+  })
+  .refine((args) => Object.values(args).some((value) => value !== undefined), {
+    message: "change at least one of body, kind, tags, priority",
+  });
+
+const TakeArgsSchema = z.strictObject({ task: TaskSlugSchema });
+
+const failed = ({ code, message }: TaskFailure): ToolOutcome => toolError(`${code}: ${message}`);
+
+function refLine(ref: TaskRef): string {
+  const unblocks = ref.unblocks > 0 ? `, unblocks ${ref.unblocks}` : "";
+  return `- ${ref.slug} [${ref.kind}, ${ref.state}${unblocks}]: ${ref.title}`;
+}
+
+export type TaskToolName = "search_tasks" | "link_blocker" | "update_task" | "take_task";
+
+export function createTaskTools(deps: TaskToolDeps): Readonly<Record<TaskToolName, NodeTool>> {
+  return {
+    search_tasks: defineNodeTool({
+      name: "search_tasks",
+      description:
+        "Search this project's open tasks (ready, taken, waiting) before filing one. " +
+        "Most-unblocking first.",
+      args: SearchArgsSchema,
+      execute(args, { threadId }) {
+        const caller = taskCaller(deps, threadId);
+        if (!caller.ok) return caller.refused;
+        const found = caller.service.search({ ...args, projectId: caller.projectId });
+        if (found.length === 0) return toolText("No open tasks match.");
+        return toolText(found.map((row) => refLine(taskRef(row))).join("\n"));
+      },
+    }),
+
+    link_blocker: defineNodeTool({
+      name: "link_blocker",
+      description: "Record that one task waits on another (by slug). Refused if it closes a cycle.",
+      args: LinkArgsSchema,
+      execute({ task, blockedBy }, { threadId, key }) {
+        const caller = taskCaller(deps, threadId);
+        if (!caller.ok) return caller.refused;
+        const linked = caller.service.linkBySlug({
+          requestId: `tool:${key}`,
+          projectId: caller.projectId,
+          slug: task,
+          blockedBySlug: blockedBy,
+        });
+        if (linked.kind === "error") return failed(linked);
+        return toolText(
+          `${linked.task.slug} now waits on ${linked.blocker.slug} (${linked.task.state}).`,
+        );
+      },
+    }),
+
+    update_task: defineNodeTool({
+      name: "update_task",
+      description:
+        "Update the body, kind, tags or priority of the task this thread has taken. " +
+        "Set priority only when the evidence is clear; the user triages the rest.",
+      args: UpdateArgsSchema,
+      execute(edit, { threadId, key }) {
+        const caller = taskCaller(deps, threadId);
+        if (!caller.ok) return caller.refused;
+        const updated = caller.service.updateTaken({ requestId: `tool:${key}`, threadId, edit });
+        if (updated.kind === "error") return failed(updated);
+        return toolText(`Updated ${updated.task.slug}.`);
+      },
+    }),
+
+    take_task: defineNodeTool({
+      name: "take_task",
+      description:
+        "Take an open task (by slug) for this thread: this thread then works on it. One task per " +
+        "thread; a task another thread holds cannot be taken.",
+      args: TakeArgsSchema,
+      execute({ task: slug }, { threadId }) {
+        const caller = taskCaller(deps, threadId);
+        if (!caller.ok) return caller.refused;
+        const { service, projectId } = caller;
+        const task = service.store.list(projectId).find((one) => one.slug === slug);
+        if (task === undefined) return toolError(`unknown_task: No task with slug ${slug}`);
+        // Needs no request id: taking the task the thread already holds changes nothing.
+        const taken = service.takeTask({ taskId: task.id, threadId });
+        if (taken.kind === "error") return failed(taken);
+        return toolText(`This thread has taken ${taken.task.slug}.`);
+      },
+    }),
+  };
+}

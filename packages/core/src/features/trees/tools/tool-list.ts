@@ -19,17 +19,25 @@ export type NodeToolName =
   | "reply"
   | "report"
   | "suggest_tags"
-  | "file_task";
+  | "file_task"
+  | "search_tasks"
+  | "link_blocker"
+  | "update_task"
+  | "take_task";
 
 export type NodeToolSet = Readonly<Record<NodeToolName, NodeTool>>;
 
-/** Every role can ask, suggest tags and file tasks. */
+/** Every role can ask, suggest tags and work with tasks. */
 const SHARED: readonly NodeToolName[] = [
   ...ASK_USER_TOOL_NAMES,
   "ask",
   "reply",
   "suggest_tags",
+  "search_tasks",
   "file_task",
+  "link_blocker",
+  "update_task",
+  "take_task",
 ];
 
 const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {

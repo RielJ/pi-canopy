@@ -8,6 +8,7 @@ import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { Store } from "@/features/store/store";
 import { createFileTaskTool } from "@/features/tasks/file-task-tool";
 import type { TaskService } from "@/features/tasks/task-service";
+import { createTaskTools } from "@/features/tasks/task-tools";
 import { createAskStore } from "../asks/ask-store";
 import { createAskTools } from "../asks/ask-tools";
 import { type Asks, createAsks } from "../asks/asks";
@@ -76,8 +77,8 @@ export function createNodeRuntime({
   worktrees: Worktrees;
   log: Logger;
   now?: () => number;
-  /** Called only when `file_task` runs. Absent: the tool answers with an error. */
-  tasks?: (() => Pick<TaskService, "fileTask">) | undefined;
+  /** Called only when a task tool runs. Absent: the tools answer with an error. */
+  tasks?: (() => TaskService) | undefined;
 }): NodeRuntime {
   const calls = createToolCalls({ store, records, log, now });
   const cards = createCardStore({ store, records, now });
@@ -211,6 +212,7 @@ export function createNodeRuntime({
     ...createAskTools({ records, asks, kick }),
     suggest_tags: createSuggestTagsTool({ records }),
     file_task: createFileTaskTool({ records, tasks }),
+    ...createTaskTools({ records, tasks }),
   };
   return {
     sessions,
