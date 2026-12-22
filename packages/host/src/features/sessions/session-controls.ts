@@ -13,6 +13,10 @@ import {
   type ServerToHost,
   type ThinkingLevel,
 } from "@/features/protocol/messages";
+import { defaultSettings } from "./default-settings";
+
+/** Reads pi's defaults for a session's folder; `defaultSettings` with the host's options. */
+type DefaultsFactory = Parameters<typeof defaultSettings>[0];
 
 type Result<M extends keyof typeof ServerToHost> = ResultIn<typeof ServerToHost, M>;
 type Command = Result<"session.commands">["commands"][number];
@@ -76,12 +80,21 @@ function describeModel(model: Model<Api>): Result<"models.list">["models"][numbe
 
 /**
  * Switches the model for this session only (pi records a `model_change` entry; settings stay
- * untouched). pi clamps the thinking level to the new model.
+ * untouched). pi clamps the thinking level to the new model. `null` is pi's default model.
  */
 export async function setModel(
   session: AgentSession,
-  ref: ModelRef,
+  ref: ModelRef | null,
+  factory: DefaultsFactory,
 ): Promise<Result<"session.setModel">> {
+  if (ref === null) {
+    const defaults = await defaultSettings(factory, { cwd: session.sessionManager.getCwd() });
+    if (!defaults.model) {
+      throw new ProtocolError(HOST_ERROR.unknownModel, "unknownModel: pi has no default model");
+    }
+    await session.setModel(defaults.model);
+    return { thinking: session.thinkingLevel };
+  }
   const model = session.modelRuntime.getModel(ref.provider, ref.modelId);
   if (!model) {
     throw new ProtocolError(
@@ -93,11 +106,24 @@ export async function setModel(
   return { thinking: session.thinkingLevel };
 }
 
-/** Sets the level, clamped to the model; returns the level in effect. */
-export function setThinking(
+/**
+ * Sets the level, clamped to the model; returns the level in effect. `null` is pi's default for the
+ * session's model.
+ */
+export async function setThinking(
   session: AgentSession,
-  level: ThinkingLevel,
-): Result<"session.setThinking"> {
-  session.setThinkingLevel(level);
+  level: ThinkingLevel | null,
+  factory: DefaultsFactory,
+): Promise<Result<"session.setThinking">> {
+  const { model } = session;
+  const wanted =
+    level ??
+    (
+      await defaultSettings(factory, {
+        cwd: session.sessionManager.getCwd(),
+        ...(model ? { model } : {}),
+      })
+    ).thinkingLevel;
+  session.setThinkingLevel(wanted);
   return { level: session.thinkingLevel };
 }

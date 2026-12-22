@@ -8,7 +8,11 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { isLostConnection } from "@pi-canopy/host/protocol/connection";
+import {
+  INVALID_PARAMS,
+  isLostConnection,
+  ProtocolError,
+} from "@pi-canopy/host/protocol/connection";
 import {
   type DialogRequest,
   type HostToServer,
@@ -808,29 +812,52 @@ export class PiHarness implements Harness {
 
   private async setModel(args: {
     readonly sessionId: SessionId;
-    readonly model: ModelRef;
+    readonly model: ModelRef | null;
   }): Promise<Result<void, UnknownSession>> {
     const live = await this.ensureOpen(args.sessionId);
     if (live?.open === undefined) return err(UNKNOWN_SESSION);
-    await live.open.host.connection.request("session.setModel", {
-      sessionKey: live.ref.key,
+    const { connection } = live.open.host;
+    const sessionKey = live.ref.key;
+    if (args.model === null) {
+      await this.toDefault(sessionKey, () =>
+        connection.request("session.setModel", { sessionKey, model: null }),
+      );
+      return ok(undefined);
+    }
+    await connection.request("session.setModel", {
+      sessionKey,
       model: { provider: args.model.provider, modelId: args.model.id },
     });
     return ok(undefined);
   }
 
+  /** A host from before defaults could be asked for keeps the session as it is. */
+  private async toDefault(key: string, request: () => Promise<unknown>): Promise<void> {
+    try {
+      await request();
+    } catch (error) {
+      if (!(error instanceof ProtocolError) || error.code !== INVALID_PARAMS) throw error;
+      this.options.log.warn({ key }, "pi host is too old to go back to pi's defaults");
+    }
+  }
+
   private async setThinking(args: {
     readonly sessionId: SessionId;
-    readonly level: ThinkingLevel;
+    readonly level: ThinkingLevel | null;
   }): Promise<Result<void, UnknownSession>> {
     const live = await this.ensureOpen(args.sessionId);
     if (live?.open === undefined) return err(UNKNOWN_SESSION);
+    const { connection } = live.open.host;
+    const sessionKey = live.ref.key;
+    if (args.level === null) {
+      await this.toDefault(sessionKey, () =>
+        connection.request("session.setThinking", { sessionKey, level: null }),
+      );
+      return ok(undefined);
+    }
     const level = PiThinkingLevel.safeParse(args.level);
     if (!level.success) throw new Error(`pi has no thinking level "${args.level}"`);
-    await live.open.host.connection.request("session.setThinking", {
-      sessionKey: live.ref.key,
-      level: level.data,
-    });
+    await connection.request("session.setThinking", { sessionKey, level: level.data });
     return ok(undefined);
   }
 

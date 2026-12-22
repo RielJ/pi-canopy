@@ -270,6 +270,11 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         expect(await setModel({ sessionId: missing, model: session.fixture.model })).toEqual(
           unknownSession,
         );
+        expect(await setModel({ sessionId: session.sessionId, model: null })).toEqual({
+          ok: true,
+          value: undefined,
+        });
+        expect(await setModel({ sessionId: missing, model: null })).toEqual(unknownSession);
       });
     },
     setThinking: (when) => {
@@ -282,6 +287,11 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
           value: undefined,
         });
         expect(await setThinking({ sessionId: missing, level })).toEqual(unknownSession);
+        expect(await setThinking({ sessionId: session.sessionId, level: null })).toEqual({
+          ok: true,
+          value: undefined,
+        });
+        expect(await setThinking({ sessionId: missing, level: null })).toEqual(unknownSession);
       });
     },
     compact: (when) => {

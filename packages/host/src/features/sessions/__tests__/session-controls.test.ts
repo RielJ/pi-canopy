@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -118,7 +118,7 @@ describe("session controls", { timeout: 20_000 }, () => {
     h = await createTestHost();
     await open(h, "pt_think", SCRIPTED_REASONING_MODEL_REF);
 
-    expect(h.registry.setThinking({ sessionKey: "pt_think", level: "max" })).toEqual({
+    expect(await h.registry.setThinking({ sessionKey: "pt_think", level: "max" })).toEqual({
       level: "xhigh",
     });
     expect(
@@ -128,6 +128,29 @@ describe("session controls", { timeout: 20_000 }, () => {
       model: SCRIPTED_MODEL_REF,
       thinking: "off",
     });
+  });
+
+  it("goes back to the model and thinking level in the user's settings now", async () => {
+    h = await createTestHost();
+    await open(h, "pt_reset", SCRIPTED_MODEL_REF);
+    // Written after the open: the default is read when it is asked for.
+    const settings = JSON.stringify({
+      defaultProvider: SCRIPTED_REASONING_MODEL_REF.provider,
+      defaultModel: SCRIPTED_REASONING_MODEL_REF.modelId,
+      defaultThinkingLevel: "low",
+    });
+    writeFileSync(join(h.agentDir, "settings.json"), settings);
+
+    await h.registry.setModel({ sessionKey: "pt_reset", model: null });
+    await h.registry.setThinking({ sessionKey: "pt_reset", level: "high" });
+    expect((await h.registry.models({ sessionKey: "pt_reset" })).current).toEqual({
+      model: SCRIPTED_REASONING_MODEL_REF,
+      thinking: "high",
+    });
+    expect(await h.registry.setThinking({ sessionKey: "pt_reset", level: null })).toEqual({
+      level: "low",
+    });
+    expect(readFileSync(join(h.agentDir, "settings.json"), "utf8")).toBe(settings);
   });
 
   it("refuses a model nobody registered", async () => {

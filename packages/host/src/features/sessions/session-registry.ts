@@ -499,13 +499,15 @@ export class SessionRegistry {
   async setModel(params: Params<"session.setModel">): Promise<Result<"session.setModel">> {
     const live = this.require(params.sessionKey);
     return await this.scope.run(live.key, () =>
-      controls.setModel(live.opened.session, params.model),
+      controls.setModel(live.opened.session, params.model, this.options),
     );
   }
 
-  setThinking(params: Params<"session.setThinking">): Result<"session.setThinking"> {
+  async setThinking(params: Params<"session.setThinking">): Promise<Result<"session.setThinking">> {
     const live = this.require(params.sessionKey);
-    return this.scope.run(live.key, () => controls.setThinking(live.opened.session, params.level));
+    return await this.scope.run(live.key, () =>
+      controls.setThinking(live.opened.session, params.level, this.options),
+    );
   }
 
   replay(params: Params<"session.replay">): Result<"session.replay"> {

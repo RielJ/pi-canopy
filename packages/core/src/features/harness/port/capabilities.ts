@@ -64,16 +64,18 @@ export interface OptionalMethods {
   fork: {
     fork(args: ForkRequest): Promise<Result<SessionId, ForkFailure>>;
   };
+  /** `null` puts the session back on the harness's own default model. */
   setModel: {
     setModel(args: {
       readonly sessionId: SessionId;
-      readonly model: ModelRef;
+      readonly model: ModelRef | null;
     }): Promise<Result<void, UnknownSession>>;
   };
+  /** `null` puts the session back on the harness's default level for its current model. */
   setThinking: {
     setThinking(args: {
       readonly sessionId: SessionId;
-      readonly level: ThinkingLevel;
+      readonly level: ThinkingLevel | null;
     }): Promise<Result<void, UnknownSession>>;
   };
   /**

@@ -301,14 +301,20 @@ export const ServerToHost = {
     Ok,
   ),
   "session.setPolicy": request(z.object({ sessionKey: SessionKey, policy: NodePolicy }), Ok),
-  /** pi clamps the thinking level to the new model; `thinking` is the level now in effect. */
+  /**
+   * pi clamps the thinking level to the new model; `thinking` is the level now in effect. `null`
+   * is pi's default model. A host from before `null` answers it with InvalidParams.
+   */
   "session.setModel": request(
-    z.object({ sessionKey: SessionKey, model: ModelRef }),
+    z.object({ sessionKey: SessionKey, model: ModelRef.nullable() }),
     z.object({ thinking: ThinkingLevel }),
   ),
-  /** `level` is the requested level clamped to what the model supports. */
+  /**
+   * The result's `level` is the requested level clamped to what the model supports. `null` is pi's
+   * default for the session's model; an older host answers it with InvalidParams.
+   */
   "session.setThinking": request(
-    z.object({ sessionKey: SessionKey, level: ThinkingLevel }),
+    z.object({ sessionKey: SessionKey, level: ThinkingLevel.nullable() }),
     z.object({ level: ThinkingLevel }),
   ),
   /** pi's RPC `get_commands`: extension commands, prompt templates, then skills as `skill:<name>`. */
