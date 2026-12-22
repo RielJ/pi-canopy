@@ -1,7 +1,7 @@
 /**
- * The scripted model's part in the browser journeys `pi-tree` and `lineage`. Each node's prompt
- * picks its steps: a brief by its exact text, a message canopy sends by how it starts (it names
- * ids a script cannot know).
+ * The scripted model's part in the browser journeys `pi-tree`, `lineage` and `improve`. Each
+ * node's prompt picks its steps: a brief by its exact text, a message canopy sends by how it starts
+ * (it names ids a script cannot know).
  *
  * `pi-tree`:
  * - The HEAD proposes a build child and a discuss child that waits for it.
@@ -12,6 +12,9 @@
  * - The last report makes the HEAD answer the user.
  *
  * `lineage`: the HEAD proposes three children, two of which stay drafts while they wait.
+ *
+ * `improve`: a Grow driver asks to launch a tree. Once the user agreed it proposes its feature as
+ * complete.
  */
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,6 +55,10 @@ const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
     }),
     say("Three children proposed."),
   ],
+  "core: plan a dark mode": [
+    tools("call_launch", "launch_tree", { title: "Dark mode", brief: "scripted: dark mode" }),
+    say("The plan waits for your yes."),
+  ],
   [BUILD_BRIEF]: [
     tools("call_write_a", "write", { path: "a.txt", content: "a\n" }),
     tools("call_outside", "write", { path: OUTSIDE_FILE, content: "x\n" }),
@@ -67,6 +74,13 @@ const BY_PREFIX: readonly (readonly [string, readonly ScriptStep[]])[] = [
   [
     "[canopy] The user approved ",
     [tools("call_report_a", "report", { text: "Wrote `a.txt`." }), say("Done.")],
+  ],
+  [
+    '[canopy] The user agreed: "Dark mode" is launched',
+    [
+      tools("call_complete", "propose_complete", { summary: "Dark mode **shipped** in one tree." }),
+      say("Confirm it when you are happy."),
+    ],
   ],
   // The discuss child moved into its worktree.
   [

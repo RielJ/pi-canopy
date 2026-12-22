@@ -28,6 +28,8 @@
 #                child moving into its worktree, the HEAD's report, a fork (journeys/pi-tree.sh)
 #   restart      the server restarts and crashes: a running turn goes on in the open page, and an
 #                approval still waits (journeys/restart.sh)
+#   improve      Grow: Start a driver, its launch card, the launched tree, the Feature complete
+#                card and Confirm, phone (journeys/improve.sh)
 #
 # Every journey works in one project: the scratch repo, added on first run through Add project.
 # A RUN_DIR whose instance already has other projects but not the scratch repo fails add-project.
@@ -50,7 +52,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree restart"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree restart improve"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
@@ -62,6 +64,8 @@ source "$HERE/journeys/bg-run.sh"
 source "$HERE/journeys/pi-tree.sh"
 # shellcheck source=journeys/restart.sh
 source "$HERE/journeys/restart.sh"
+# shellcheck source=journeys/improve.sh
+source "$HERE/journeys/improve.sh"
 
 usage() {
   echo "usage: journey.sh --list | journey.sh [RUN_DIR] [JOURNEY...]   (journeys: $JOURNEYS)" >&2
