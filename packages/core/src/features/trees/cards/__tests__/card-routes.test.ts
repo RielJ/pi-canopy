@@ -13,6 +13,7 @@ it("asks the other owner first, and the nodes for a card it does not know", asyn
     asks: { answerAsUser: () => {} },
     answers: {
       answer: async (args) => ({ answer: args.answer, delivery: "queued" }),
+      askedAgain: () => {},
       turnEnded: () => {},
     },
     answerOther: async (id, given) =>

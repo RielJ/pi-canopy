@@ -141,8 +141,8 @@ export class SessionRouter {
       );
       return { answer: null };
     });
-    connection.onRequest("canopy.hook", (request, signal) => {
-      const handler = this.handlers.get(request.sessionKey);
+    connection.onRequest("canopy.hook", async (request, signal) => {
+      const handler = await this.ownerOf(request.sessionKey, signal);
       return handler?.hook?.(request, signal) ?? { messages: [] };
     });
     connection.onRequest("canopy.tool", async (request, signal) => {

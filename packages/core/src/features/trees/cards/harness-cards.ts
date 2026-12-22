@@ -30,7 +30,7 @@ export function createHarnessCards({
   opened,
 }: {
   cards: Pick<CardStore, "open">;
-  answers: Pick<CardAnswers, "turnEnded">;
+  answers: Pick<CardAnswers, "turnEnded" | "askedAgain">;
   /** The node is parked now. */
   opened: (threadId: ThreadId) => void;
 }): { onEvent(threadId: ThreadId, event: HarnessEvent): void } {
@@ -62,6 +62,7 @@ export function createHarnessCards({
           purpose: { kind: "harnessApproval", sessionId, turnId, callId: call.id },
         });
         if (id !== undefined) opened(threadId);
+        else answers.askedAgain(threadId, { sessionId, turnId, callId: call.id });
       }
       if (event.type === "turnEnded") answers.turnEnded(threadId, event);
     },

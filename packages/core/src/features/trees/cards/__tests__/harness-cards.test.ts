@@ -8,6 +8,7 @@ import {
   messagesTo,
   type NodeFixture,
 } from "../../sessions/__tests__/node-testing";
+import { createCardStore } from "../card-store";
 
 const ASK: ScriptedStep = { kind: "ask", question: "Which port?", options: ["80", "8080"] };
 const RUN: ScriptedStep[] = [
@@ -165,6 +166,22 @@ describe("a harness's approval", () => {
     ).rejects.toMatchObject({ status: 400 });
     expect(await answer(id, { kind: "approval", approve })).toMatchObject({ delivery: "now" });
     await eventually(() => expect(toolCall()).toMatchObject(ended));
+  });
+
+  it("gives a call that asks again the answer that came while nothing waited", async () => {
+    const id = await hold(...RUN);
+    const store = createCardStore({ store: fx.store, records: fx.records });
+    const purpose = store.get(id)?.purpose;
+    const { toolApprovals } = fx.fake.capabilities;
+    if (!toolApprovals.on || purpose?.kind !== "harnessApproval") throw new Error("no approval");
+    const resolve = vi
+      .spyOn(toolApprovals, "resolveApproval")
+      .mockResolvedValueOnce({ ok: false, error: { kind: "not_pending" } });
+    const yes = { kind: "approval", approve: true } as const;
+    expect(await answer(id, yes)).toMatchObject({ delivery: "queued" });
+    fx.nodes.answers.askedAgain(fx.headId, purpose);
+    await eventually(() => expect(toolCall()).toMatchObject({ status: "done" }));
+    expect(resolve).toHaveBeenCalledTimes(2);
   });
 
   it.each([

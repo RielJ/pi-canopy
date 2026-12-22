@@ -108,6 +108,21 @@ it("stopping the turn ends the wait, and the call does not run", async () => {
   expect(existsSync(outside)).toBe(false);
 });
 
+it("a call that waits over a server restart asks the new server, and runs once approved", async () => {
+  const { fixture, harness, sessionId, cwd, outside, log, run } = await open();
+  await run(harness, [WRITE_OUTSIDE]);
+  const before = await log.waitFor("approvalRequested");
+  const after = await fixture.restart();
+  await after.attach({ sessionId, tools: [], guard: writesIn(cwd) });
+  const afterLog = new EventLog({ harness: after, sessionId });
+  const again = await afterLog.waitFor("approvalRequested");
+  expect(again).toMatchObject({ turnId: before.turnId, call: { id: before.call.id } });
+  expect(existsSync(outside)).toBe(false);
+  await decide(after, { sessionId, callId: again.call.id, decision: { kind: "approve" } });
+  await afterLog.waitFor("turnEnded");
+  expect(existsSync(outside)).toBe(true);
+});
+
 it("discarding the session ends the wait, and the call does not run", async () => {
   const { harness, sessionId, outside, log, run } = await open();
   await run(harness, [WRITE_OUTSIDE]);

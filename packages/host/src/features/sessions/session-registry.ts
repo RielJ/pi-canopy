@@ -59,14 +59,14 @@ export type SendCanopyTool = (
   params: ParamsOut<typeof HostToServer, "canopy.tool">,
   signal: AbortSignal,
 ) => Promise<ResultOut<typeof HostToServer, "canopy.tool">> | undefined;
-/** Sends a `canopy.hook` request to the server; `undefined` when none is connected. */
+/**
+ * Sends a `canopy.hook` request to the server; `undefined` when none is connected. A registry
+ * without it answers every hook with nothing, so a guarded call is refused.
+ */
 export type SendCanopyHook = (
   params: ParamsOut<typeof HostToServer, "canopy.hook">,
   signal: AbortSignal,
 ) => Promise<ResultOut<typeof HostToServer, "canopy.hook">> | undefined;
-
-/** A hook the server has not answered by then is skipped, so a stuck server cannot hold a run. */
-const HOOK_TIMEOUT_MS = 30_000;
 
 /**
  * After a session's last pi child exits, how long it stays `waiting` for the followUp turn the
@@ -435,8 +435,10 @@ export class SessionRegistry {
         canopyNodeExtension({
           cwd,
           policy: () => policy.current,
-          sendHook: (call) =>
-            sendHook?.({ sessionKey, ...call }, AbortSignal.timeout(HOOK_TIMEOUT_MS)),
+          sendHook: (call, signal) =>
+            sendHook === undefined
+              ? Promise.resolve({ messages: [] })
+              : sendHook({ sessionKey, ...call }, signal),
         }),
       ],
       customTools: createProxyTools(

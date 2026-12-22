@@ -18,24 +18,18 @@
  *   before `turn_start`.
  * - `session_compact` → the server's coordination text, delivered with the next turn.
  *
- * A hook the server cannot answer (not connected, restarting, an old server without the method)
+ * `hook-calls.ts` says how long each hook waits, also over a server restart. A hook without a reply
  * changes nothing: the run goes ahead with pi's prompt.
  */
-import type { ExtensionAPI, InlineExtension } from "@earendil-works/pi-coding-agent";
-import type { HostToServer, NodePolicy, ParamsOut, ResultOut } from "@/features/protocol/messages";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  InlineExtension,
+} from "@earendil-works/pi-coding-agent";
+import type { NodePolicy } from "@/features/protocol/messages";
+import { callHook, type HookCall, type SendHook } from "./hook-calls";
 import { checkToolCall } from "./node-guard";
 import { createWriteWatch, type ReadStatus } from "./write-watch";
-
-type HookParams = ParamsOut<typeof HostToServer, "canopy.hook">;
-type HookCall = HookParams extends infer P
-  ? P extends unknown
-    ? Omit<P, "sessionKey">
-    : never
-  : never;
-type HookReply = ResultOut<typeof HostToServer, "canopy.hook">;
-
-/** Sends one `canopy.hook` request; `undefined` when no server is connected. */
-export type SendHook = (call: HookCall) => Promise<HookReply> | undefined;
 
 export const DEFAULT_MAX_TURNS = 30;
 
@@ -53,13 +47,8 @@ export function canopyNodeExtension(options: CanopyNodeOptions): InlineExtension
 }
 
 function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
-  const hook = async (call: HookCall): Promise<HookReply | undefined> => {
-    try {
-      return await options.sendHook(call);
-    } catch {
-      return undefined;
-    }
-  };
+  const hook = (call: HookCall, ctx: ExtensionContext) =>
+    callHook(options.sendHook, call, { signal: ctx.signal });
 
   pi.on("cache_warming_decision", () => ({ action: "stop" }));
 
@@ -85,8 +74,8 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
   /** Set per run by the server's `before_agent_start` reply. */
   let watching = false;
 
-  pi.on("before_agent_start", async (event) => {
-    const reply = await hook({ hook: "before_agent_start" });
+  pi.on("before_agent_start", async (event, ctx) => {
+    const reply = await hook({ hook: "before_agent_start" }, ctx);
     watching = reply?.watchWrites === true;
     writes.reset();
     if (reply?.activeTools !== undefined) pi.setActiveTools(reply.activeTools);
@@ -108,7 +97,7 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
     };
   });
 
-  pi.on("tool_call", async (event) => {
+  pi.on("tool_call", async (event, ctx) => {
     /** Runs once the call is let through, so a blocked call takes no status. */
     const watch = () =>
       watching
@@ -134,13 +123,16 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
       return undefined;
     }
     if (decision.kind === "blocked") return { block: true, reason: decision.reason };
-    const reply = await hook({
-      hook: "approval",
-      toolName: event.toolName,
-      toolCallId: event.toolCallId,
-      reason: decision.reason,
-      input: event.input,
-    });
+    const reply = await hook(
+      {
+        hook: "approval",
+        toolName: event.toolName,
+        toolCallId: event.toolCallId,
+        reason: decision.reason,
+        input: event.input,
+      },
+      ctx,
+    );
     if (reply?.approved === true) {
       await watch();
       return undefined;
@@ -148,7 +140,7 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
     return { block: true, reason: reply?.blockReason ?? `${decision.reason}; not allowed` };
   });
 
-  pi.on("tool_result", async (event) => {
+  pi.on("tool_result", async (event, ctx) => {
     if (!watching) return undefined;
     const paths = await writes.after({
       toolCallId: event.toolCallId,
@@ -156,7 +148,7 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
       input: event.input,
     });
     if (paths.length === 0) return undefined;
-    const reply = await hook({ hook: "wrote", toolCallId: event.toolCallId, paths });
+    const reply = await hook({ hook: "wrote", toolCallId: event.toolCallId, paths }, ctx);
     if (!reply?.warning) return undefined;
     return { content: [...event.content, { type: "text", text: `\n\n${reply.warning}` }] };
   });
@@ -171,8 +163,11 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
     if (turns >= (options.policy()?.maxTurns ?? DEFAULT_MAX_TURNS)) ctx.abort();
   });
 
-  pi.on("session_compact", async (event) => {
-    const reply = await hook({ hook: "session_compact", summary: event.compactionEntry.summary });
+  pi.on("session_compact", async (event, ctx) => {
+    const reply = await hook(
+      { hook: "session_compact", summary: event.compactionEntry.summary },
+      ctx,
+    );
     if (!reply?.summaryAppend) return;
     pi.sendMessage(
       { customType: "canopy.compact", content: reply.summaryAppend, display: false },

@@ -513,9 +513,13 @@ export class PiHarness implements Harness {
     if (live === undefined) return err(UNKNOWN_SESSION);
     const { listener } = args;
     live.listeners.add(listener);
-    // A dialog that outlived a server restart was found before anyone could subscribe.
+    // A dialog or approval that outlived a server restart can come before anyone subscribes.
     const open = [...live.asks.values()];
+    const approvals = live.approvals.waiting();
     queueMicrotask(() => {
+      for (const event of approvals) {
+        if (live.listeners.has(listener) && live.approvals.has(event.call.id)) listener(event);
+      }
       for (const { event } of open) {
         if (live.listeners.has(listener) && live.asks.has(event.askId)) listener(event);
       }
@@ -867,14 +871,15 @@ export class PiHarness implements Harness {
       cwd: live.ref.cwd,
       pending: "running",
     });
-    const decision = live.approvals.hold(request.toolCallId, signal);
-    this.emit(live, {
+    const event = {
       type: "approvalRequested",
       sessionId: encodeSessionId(live.ref),
       turnId,
       call: { ...call, status: "waiting" },
       reason: request.reason,
-    });
+    } as const;
+    const decision = live.approvals.hold(event, signal);
+    this.emit(live, event);
     return decision;
   }
 
