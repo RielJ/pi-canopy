@@ -174,6 +174,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function Code({ children }: { children: string }) {
   return (
     <pre
+      // A scrollable region must take focus, so a keyboard user can scroll it.
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       className="max-h-48 overflow-auto overscroll-contain rounded-md bg-muted p-3 font-mono text-xs leading-5"
     >

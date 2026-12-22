@@ -213,6 +213,8 @@ export function SeedCard(props: SeedCardProps) {
               <TooltipTrigger asChild>
                 <time
                   dateTime={new Date(date.at).toISOString()}
+                  // The tooltip trigger: it must take focus, so the full date reaches keyboard users.
+                  // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
                   tabIndex={0}
                   className={cn(LIFT, "rounded-sm outline-none focus-visible:underline")}
                 >

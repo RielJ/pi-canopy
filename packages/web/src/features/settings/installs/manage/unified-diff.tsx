@@ -31,6 +31,8 @@ export function UnifiedDiff({ diff }: { diff: string }) {
   return (
     <pre
       aria-label="Changes"
+      // A scrollable region must take focus, so a keyboard user can scroll it.
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       className="max-h-[50dvh] min-w-0 overflow-auto rounded-md border bg-muted/30 py-1 font-mono text-xs leading-5"
     >

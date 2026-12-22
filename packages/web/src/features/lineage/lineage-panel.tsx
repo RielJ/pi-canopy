@@ -272,7 +272,11 @@ function LinkDependency({
   return (
     <div className="flex flex-col gap-2">
       <Command label="Link a thread this waits on" className="rounded-lg border">
-        <CommandInput autoFocus placeholder="Search threads in this root…" />
+        <CommandInput
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- the user opened the link picker to search.
+          autoFocus
+          placeholder="Search threads in this root…"
+        />
         <CommandList>
           <CommandEmpty>No thread to link.</CommandEmpty>
           {candidates.map((node) => (

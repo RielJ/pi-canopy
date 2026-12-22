@@ -157,6 +157,8 @@ export function TagEditor({
           />
           <ul
             id={listId}
+            // The ARIA combobox pattern: the input owns the keyboard through aria-activedescendant.
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role
             role="listbox"
             aria-label="Existing tags"
             hidden={options.length === 0}
@@ -166,6 +168,7 @@ export function TagEditor({
               <li
                 key={tag}
                 id={`${listId}-${index}`}
+                // eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- ARIA option of the listbox above.
                 role="option"
                 aria-selected={index === active}
                 // Keep focus in the input: pick on mousedown, before the blur closes the list.

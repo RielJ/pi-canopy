@@ -50,10 +50,10 @@ function List({ nav, scroller = null }: { nav: TranscriptNav; scroller?: HTMLEle
         <div data-row-index="4" data-testid="row-4" />
         <div data-row-index="5" data-testid="row-5">
           <div className="chat-markdown">
-            <h2 data-testid="h-0" />
-            <h2 data-testid="h-1" />
+            <h2 data-testid="h-0">h0</h2>
+            <h2 data-testid="h-1">h1</h2>
           </div>
-          <h3 data-testid="card-heading" />
+          <h3 data-testid="card-heading">card</h3>
         </div>
       </div>
     </>

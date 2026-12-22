@@ -20,6 +20,7 @@ export function QuestionNote({
   if (open) {
     return (
       <Textarea
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- the user asked to add a note; the field is the target.
         autoFocus
         dir="auto"
         aria-label="Note for the agent"

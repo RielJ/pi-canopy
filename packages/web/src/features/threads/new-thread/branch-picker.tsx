@@ -49,6 +49,8 @@ export function BranchPicker({
         <Button
           type="button"
           variant="ghost"
+          // PopoverTrigger adds aria-controls (the popover's id), which this static check can't see.
+          // eslint-disable-next-line jsx-a11y/role-has-required-aria-props
           role="combobox"
           aria-expanded={open}
           aria-label={`Base branch: ${name}. Change base branch`}

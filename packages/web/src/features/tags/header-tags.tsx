@@ -116,6 +116,7 @@ function TagPanelBody({ threadId, rootId, tags, suggestedTags }: ThreadTags) {
       tags={tags}
       suggestedTags={suggestedTags}
       existing={existing}
+      // eslint-disable-next-line jsx-a11y/no-autofocus -- the user opened the editor; not on a phone, where focus raises the keyboard.
       autoFocus={!phone}
     />
   );

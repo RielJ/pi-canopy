@@ -91,6 +91,7 @@ export function OptionButtons({
       </ToggleGroupItem>
       {own ? (
         <Textarea
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- the user chose "Type my own answer"; the field is the target.
           autoFocus={opened}
           dir="auto"
           aria-label="Your own answer"

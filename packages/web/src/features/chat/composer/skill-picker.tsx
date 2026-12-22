@@ -377,6 +377,8 @@ function SkillList({
   return (
     <ul
       id={id}
+      // The ARIA listbox pattern: the textarea owns the keyboard through aria-activedescendant.
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role
       role="listbox"
       aria-label={noun === "skill" ? "Skills" : "Commands"}
       className="max-h-[min(16rem,40dvh)] overflow-y-auto overscroll-contain rounded-xl border bg-popover p-1 text-popover-foreground shadow-sm"
@@ -384,10 +386,13 @@ function SkillList({
       {matches.map((row, index) => {
         const active = index === activeIndex;
         return (
+          // ARIA option: keys go to the textarea (aria-activedescendant); the click is for mouse and touch.
+          // eslint-disable-next-line jsx-a11y/click-events-have-key-events
           <li
             key={row.key}
             id={optionId(index)}
             ref={active ? activeRef : undefined}
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role
             role="option"
             aria-selected={active}
             // Keep focus in the textarea, so the caret stays and the keyboard stays up on a phone.

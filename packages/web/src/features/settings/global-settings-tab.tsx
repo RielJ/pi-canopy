@@ -139,6 +139,7 @@ export function GlobalSettingsTab({
           onSave={(value) => saveConfig.mutate(value)}
           saving={saveConfig.isPending}
           saveError={saveConfig.error}
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- the user followed a link to the config editor.
           autoFocus={focusConfig}
         />
       </SettingsSection>

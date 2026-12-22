@@ -78,6 +78,8 @@ export function FailedStep({
         <section aria-label="Install output" className="flex min-w-0 flex-col gap-2">
           <h3 className="text-sm font-medium">Last output</h3>
           <pre
+            // A scrollable region must take focus, so a keyboard user can scroll it.
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
             className="max-h-64 overflow-auto overscroll-contain rounded-md bg-muted p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-all"
           >

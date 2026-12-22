@@ -32,7 +32,12 @@ correctness = "error"
 "@typescript-eslint/require-array-sort-compare" = "off"
 "@typescript-eslint/restrict-template-expressions" = "off"
 "@typescript-eslint/unbound-method" = "off"
-"jsx-a11y/*" = "off"
+# Wrong for this code: it asks for <output> for role="status", <section> for role="region", <fieldset> for
+# role="group", <dialog> and <select>/<datalist> for Radix dialogs and the combobox/listbox pickers.
+# Those elements bring their own default styles and behaviour, and the roles are the accessible markup here.
+"jsx-a11y/prefer-tag-over-role" = "off"
+# Our shadcn Checkbox is a Radix button, a labelable control.
+"jsx-a11y/label-has-associated-control" = ["error", { controlComponents = ["Checkbox"] }]
 "promise/*" = "off"
 "bun:test/*" = "off"
 

@@ -78,6 +78,7 @@ export function GlobalConfirmStep({
       </Field>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         {/* Default focus on the safe choice (W4). */}
+        {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog just opened; Cancel is the safe default. */}
         <Button type="button" variant="outline" autoFocus onClick={onCancel}>
           Cancel
         </Button>

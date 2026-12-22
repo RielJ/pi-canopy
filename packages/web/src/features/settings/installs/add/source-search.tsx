@@ -76,6 +76,7 @@ export function SourceSearch({
               spellCheck={false}
               enterKeyHint={pasted === null ? "search" : "go"}
               // The dialog opens on this field; typing is the first thing to do.
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- see above.
               autoFocus
               value={text}
               aria-invalid={error !== undefined || undefined}

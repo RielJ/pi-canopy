@@ -126,6 +126,8 @@ export function ThreadList({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      {/* Arrow keys move between the row links (roving tabindex); the list only delegates them. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <ul
         ref={listRef}
         aria-label="Threads"
