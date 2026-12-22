@@ -81,7 +81,13 @@ function SetupForm({
       className="flex flex-col gap-5"
       noValidate
     >
-      <ProjectGeneralFields draft={draft} onChange={setDraft} errors={errors} buildCap={buildCap} />
+      <ProjectGeneralFields
+        projectId={projectId}
+        draft={draft}
+        onChange={setDraft}
+        errors={errors}
+        buildCap={buildCap}
+      />
       <section
         aria-labelledby={`${projectId}-later`}
         className="rounded-lg border border-dashed p-3"

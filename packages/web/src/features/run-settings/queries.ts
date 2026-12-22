@@ -7,12 +7,25 @@ import { START_BUILD_TEXT, type RunSettingsBody } from "./run-settings";
 
 /**
  * GET /models?harness=: what the model picker offers. Changes only when the server's config
- * does. A thread's picker takes pi's list; a Terminal tab asks for its own harness.
+ * does. A thread's picker takes pi's list; a Terminal tab asks for its own harness. With a
+ * `projectId`, the list has the models that project's own extensions add.
  */
-export function useModels({ harness = "pi", enabled }: { harness?: HarnessId; enabled: boolean }) {
+export function useModels({
+  harness = "pi",
+  projectId,
+  enabled,
+}: {
+  harness?: HarnessId;
+  projectId?: string | undefined;
+  enabled: boolean;
+}) {
   return useQuery({
-    queryKey: ["models", harness],
-    queryFn: ({ signal }) => contractRequest("listModels", { query: { harness }, signal }),
+    queryKey: ["models", harness, projectId],
+    queryFn: ({ signal }) =>
+      contractRequest("listModels", {
+        query: { harness, ...(projectId === undefined ? {} : { projectId }) },
+        signal,
+      }),
     enabled,
     staleTime: 5 * 60_000,
   });

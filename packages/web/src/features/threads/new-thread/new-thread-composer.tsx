@@ -187,6 +187,7 @@ export function NewThreadComposer({
                 <ImagePlusIcon />
               </Button>
               <ModelPicker
+                projectId={projectId}
                 model={settings.model ?? null}
                 thinkingLevel={ThinkingLevelSchema.safeParse(settings.thinkingLevel).data ?? null}
                 onPick={(pick) => setSettings((current) => withPick(current, pick))}

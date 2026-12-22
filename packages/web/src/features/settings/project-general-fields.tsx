@@ -16,18 +16,20 @@ import { INHERIT, modelKey, type GeneralDraft } from "./project-general";
  * the name may stay empty, which inherits the global value.
  */
 export function ProjectGeneralFields({
+  projectId,
   draft,
   onChange,
   errors,
   buildCap,
 }: {
+  projectId: string;
   draft: GeneralDraft;
   onChange: (draft: GeneralDraft) => void;
   errors: Partial<Record<keyof GeneralDraft, string>>;
   buildCap: number;
 }) {
   const id = useId();
-  const models = useModels({ enabled: true });
+  const models = useModels({ projectId, enabled: true });
   const set = <K extends keyof GeneralDraft>(key: K, value: GeneralDraft[K]) =>
     onChange({ ...draft, [key]: value });
   const known = models.data?.models ?? [];

@@ -41,7 +41,7 @@ export function TerminalModelPicker({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const models = useModels({ harness: tab.harness, enabled: open });
+  const models = useModels({ harness: tab.harness, projectId, enabled: open });
   const setModel = useSetTerminalModel(projectId, tab.id);
   const setThinking = useSetTerminalThinking(projectId, tab.id);
   const pending = setModel.isPending || setThinking.isPending;

@@ -59,6 +59,7 @@ export type ModelPick =
  * `@container` ancestor), so the composer's right-hand buttons never get pushed out.
  */
 export function ModelPicker({
+  projectId,
   model,
   thinkingLevel,
   onPick,
@@ -66,6 +67,8 @@ export function ModelPicker({
   pending = false,
   note,
 }: {
+  /** Whose models to list. Undefined: only the ones every project has. */
+  projectId: string | undefined;
   model: ModelRef | null;
   thinkingLevel: ThinkingLevel | null;
   onPick: (pick: ModelPick, label: string) => void;
@@ -77,7 +80,7 @@ export function ModelPicker({
 }) {
   const [open, setOpen] = useState(false);
   // Cached for minutes and shared with Run settings; names the default model when none is set.
-  const models = useModels({ enabled: true });
+  const models = useModels({ projectId, enabled: true });
   const listed: readonly ListedModel[] = models.data?.models ?? [];
 
   const shown = model ?? models.data?.defaultModel ?? null;
@@ -213,10 +216,13 @@ function NotLoggedIn({ onRetry }: { onRetry: () => void }) {
  * agent on every send, so the next message runs on it and earlier replies keep theirs.
  */
 export function ModelChip({
+  projectId,
   thread,
   disabled,
   running,
 }: {
+  /** The project the thread belongs to, when the page knows it. */
+  projectId?: string | undefined;
   thread: ThreadFacts;
   disabled?: boolean;
   /** A turn is running now. Pass the composer's live run state; default: from `thread.status`. */
@@ -243,6 +249,7 @@ export function ModelChip({
 
   return (
     <ModelPicker
+      projectId={projectId}
       model={thread.settings.model}
       thinkingLevel={ThinkingLevelSchema.safeParse(thread.settings.thinkingLevel).data ?? null}
       onPick={onPick}

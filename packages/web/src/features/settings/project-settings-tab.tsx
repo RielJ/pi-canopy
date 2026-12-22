@@ -153,7 +153,13 @@ function ProjectGeneralForm({
         save.mutate(result.settings);
       }}
     >
-      <ProjectGeneralFields draft={draft} onChange={setDraft} errors={errors} buildCap={buildCap} />
+      <ProjectGeneralFields
+        projectId={projectId}
+        draft={draft}
+        onChange={setDraft}
+        errors={errors}
+        buildCap={buildCap}
+      />
       <SaveRow dirty={dirty} saving={save.isPending} error={save.error} label="Save" />
     </form>
   );

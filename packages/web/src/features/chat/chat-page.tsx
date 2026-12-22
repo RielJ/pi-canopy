@@ -351,7 +351,9 @@ function ChatBody({
                 // & graph still opens the panel while the section shows; it anchors to ⋯ then.
                 leading: (
                   <>
-                    {thread === undefined ? null : <ModelChip thread={thread} />}
+                    {thread === undefined ? null : (
+                      <ModelChip projectId={params.projectId} thread={thread} />
+                    )}
                     <LineagePanel
                       panel={lineage}
                       rootId={rootId}
