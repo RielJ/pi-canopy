@@ -8,12 +8,12 @@ import type { HarnessId } from "@pi-canopy/shared/harness";
 import type { ProjectId } from "@pi-canopy/shared/keys";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
-import type { CreateRootRequest } from "@pi-canopy/shared/tree/tree-requests";
+import type { CreateRootRequest, RootTaskRequest } from "@pi-canopy/shared/tree/tree-requests";
 import {
   type CreateTreeResponse,
   CreateTreeResponseSchema,
 } from "@pi-canopy/shared/tree/tree-routes";
-import type { Task } from "@pi-canopy/shared/tasks/task";
+import type { Task, TaskKind } from "@pi-canopy/shared/tasks/task";
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import { ApiRouteError } from "@/app/errors";
 import { RequestIdSchema } from "@/features/harness/port/ids";
@@ -72,6 +72,36 @@ export type ResolveTreeProject = (
   readonly mode?: ThreadMode;
 }>;
 
+type TreeTasks = Pick<TaskService, "checkTake" | "createFromText" | "store" | "takeOnCreate">;
+
+/**
+ * Files the task a tree starts on from its first message and returns its id. With `auto` the kind
+ * is the small model's to pick, as for a task filed from free text.
+ */
+function fileFromMessage({
+  service,
+  body,
+  kind,
+  projectId,
+}: {
+  service: TreeTasks;
+  body: CreateRootRequest;
+  kind: TaskKind | "auto";
+  projectId: ProjectId | null;
+}): string {
+  const filed =
+    projectId === null
+      ? ({ kind: "error", code: "not_found", message: "A new task needs a project" } as const)
+      : service.createFromText({
+          requestId: `${CREATE_TREE_ROUTE}:${body.requestId}`,
+          projectId,
+          text: body.message ?? "",
+          ...(kind === "auto" ? {} : { kind }),
+        });
+  if (filed.kind === "error") throw failureError(filed);
+  return filed.task.id;
+}
+
 export type CreateTree = (body: CreateRootRequest) => Promise<CreateTreeResponse>;
 
 export function createTreeHandler({
@@ -101,10 +131,13 @@ export function createTreeHandler({
   /** Absent: a tree has the project its request names, unchecked. */
   resolveProject?: ResolveTreeProject;
   /** Absent: a tree cannot start on a task. */
-  tasks?: (() => Pick<TaskService, "checkTake" | "store" | "takeOnCreate">) | undefined;
+  tasks?: (() => TreeTasks) | undefined;
   now?: () => number;
 }): CreateTree {
-  return async (body) => {
+  /** Requests that are still being answered, so a repeat does not start a second tree. */
+  const running = new Map<string, Promise<CreateTreeResponse>>();
+
+  async function create(body: CreateRootRequest): Promise<CreateTreeResponse> {
     const replay = replays.find({
       route: CREATE_TREE_ROUTE,
       requestId: body.requestId,
@@ -124,12 +157,12 @@ export function createTreeHandler({
     const projectId = project?.projectId ?? body.projectId ?? null;
     const taskId = body.task?.from === "existing" ? body.task.taskId : undefined;
     const tasks = tasksOf?.();
+    if (body.task !== undefined && tasks === undefined) {
+      throw failureError({ kind: "error", code: "not_found", message: "This server has no tasks" });
+    }
     if (taskId !== undefined) {
       // Before the head gets a session and a worktree. The take below checks again.
-      const refused =
-        tasks === undefined
-          ? ({ kind: "error", code: "not_found", message: "This server has no tasks" } as const)
-          : tasks.checkTake({ taskId, projectId: projectId ?? undefined });
+      const refused = tasks?.checkTake({ taskId, projectId: projectId ?? undefined }) ?? null;
       if (refused !== null) throw failureError(refused);
     }
     const task = taskId === undefined ? undefined : tasks?.store.get(taskId);
@@ -181,24 +214,29 @@ export function createTreeHandler({
           },
         },
       });
-    const writeAndTake = (service: Pick<TaskService, "takeOnCreate">, id: string) => {
-      // In a batch: the tree's listeners hear of it once the take has committed too.
-      const taken = records.batch(() =>
-        service.takeOnCreate({
-          taskId: id,
-          projectId: projectId ?? undefined,
-          create(_task, take) {
-            const written = write();
-            take(written.head.id);
-            return written;
-          },
+    // In one batch: the listeners hear of the tree and the task once both are committed, and a
+    // failure files nothing and takes nothing.
+    const writeOnTask = (service: TreeTasks, source: RootTaskRequest) =>
+      records.batch(() =>
+        service.store.write(() => {
+          const taken = service.takeOnCreate({
+            taskId:
+              source.from === "existing"
+                ? source.taskId
+                : fileFromMessage({ service, body, kind: source.kind, projectId }),
+            projectId: projectId ?? undefined,
+            create(_task, take) {
+              const written = write();
+              take(written.head.id);
+              return written;
+            },
+          });
+          if (taken.kind === "error") throw failureError(taken);
+          return taken.result;
         }),
       );
-      if (taken.kind === "error") throw failureError(taken);
-      return taken.result;
-    };
     const { tree } =
-      tasks === undefined || taskId === undefined ? write() : writeAndTake(tasks, taskId);
+      tasks === undefined || body.task === undefined ? write() : writeOnTask(tasks, body.task);
     if (parts !== undefined) {
       const delivered = await harness.deliver({
         sessionId,
@@ -223,5 +261,13 @@ export function createTreeHandler({
     const response: CreateTreeResponse = { tree: summary };
     replays.save({ route: CREATE_TREE_ROUTE, requestId: body.requestId, response });
     return response;
+  }
+
+  return (body) => {
+    const current = running.get(body.requestId);
+    if (current !== undefined) return current;
+    const started = create(body).finally(() => running.delete(body.requestId));
+    running.set(body.requestId, started);
+    return started;
   };
 }
