@@ -88,6 +88,7 @@ Run named journeys. Never improvise a browser session for something a journey co
 | `decisions`   | Decision mode (S42c) | `pair`, `add-project`, `stepper` (a new chat's confirm card replaces the composer), `marker` (one-line marker after the last row), `write-instead` (composer and "1 waiting on you", Review reopens), `answer` (Yes: receipt, tool resumes), `phone` (stepper fits 390 px) (`journeys/decisions.sh`) |
 | `bg-run`      | Background runs (S42b) | `pair`, `add-project`, `card` (the scripted `plan_multi` call becomes a run card with two member rows; status line segment), `graph-badge` (`plan_multi n/2` on the node's graph card), `peek` (Plan B's transcript, then its Prompt tab), `compare` (both outputs once the members exit), `settled` (card reads 2 done; status line lets go), `phone` (card fits 390 px) (`journeys/bg-run.sh`) |
 | `pi-tree`     | Trees on pi   | `pair`, `add-project`, `grow` (the HEAD's children on the graph), `approval` (a write outside the worktree asks on a card), `approve`, `discuss-edit` (a Discuss child moves into its worktree), `head-report`, `fork` (`journeys/pi-tree.sh`) |
+| `restart`     | Server stops  | `pair`, `add-project`, `approval` (a write outside the project folder asks on a card), `run-restart` (a running turn goes on in the open page after `SIGUSR2`), `run-crash` (the same after `SIGKILL`), `approval-kept` (the card still waits, and approving it runs the call) |
 
 - No name runs `core`. Several names run in one instance; each journey starts a new browser and
   pairs it with a fresh link.

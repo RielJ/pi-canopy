@@ -26,6 +26,8 @@
 #                the peek (transcript, prompt), Compare, the settled card, phone (journeys/bg-run.sh)
 #   pi-tree      a whole pi tree: children on the graph, a guard approval on a child, a Discuss
 #                child moving into its worktree, the HEAD's report, a fork (journeys/pi-tree.sh)
+#   restart      the server restarts and crashes: a running turn goes on in the open page, and an
+#                approval still waits (journeys/restart.sh)
 #
 # Every journey works in one project: the scratch repo, added on first run through Add project.
 # A RUN_DIR whose instance already has other projects but not the scratch repo fails add-project.
@@ -48,7 +50,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree restart"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
@@ -58,6 +60,8 @@ source "$HERE/journeys/decisions.sh"
 source "$HERE/journeys/bg-run.sh"
 # shellcheck source=journeys/pi-tree.sh
 source "$HERE/journeys/pi-tree.sh"
+# shellcheck source=journeys/restart.sh
+source "$HERE/journeys/restart.sh"
 
 usage() {
   echo "usage: journey.sh --list | journey.sh [RUN_DIR] [JOURNEY...]   (journeys: $JOURNEYS)" >&2
@@ -366,7 +370,8 @@ start_chat() {
   wait_js '!!document.querySelector("[role=dialog] button[aria-label=Send]:not(:disabled)")' 10 || return 1
   [[ -z "${2:-}" ]] || shot "$2"
   click_el 'return document.querySelector("[role=dialog] button[aria-label=Send]");' || return 1
-  wait_js '/^\/p\/[^/]+\/r\//.test(location.pathname) && !!document.querySelector("textarea[aria-label=\"Message text\"]")' 15
+  # A turn that asks the user at once shows the card stepper where the composer would be.
+  wait_js '/^\/p\/[^/]+\/r\//.test(location.pathname) && !!document.querySelector("textarea[aria-label=\"Message text\"], [data-role=card-stepper]")' 15
 }
 
 # new_chat MESSAGE [SHOT]: start_chat, then wait until the scripted model has answered "ok", so a

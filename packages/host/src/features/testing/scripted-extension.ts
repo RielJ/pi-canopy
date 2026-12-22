@@ -68,6 +68,29 @@ export const SCENARIOS: Readonly<Record<string, readonly ScriptStep[]>> = {
     },
     { kind: "text", text: "Part two is here.", delayMs: 3_000 },
   ],
+  /** Browser journey `restart`: the server restarts between the two parts. */
+  "answer over a restart": [
+    {
+      kind: "tools",
+      text: "Part one is here.",
+      calls: [{ name: "probe", arguments: {}, id: "call_restart" }],
+    },
+    { kind: "text", text: "Part two is here.", delayMs: 20_000 },
+  ],
+  /** Browser journey `restart`: the guard asks the user first. */
+  "write outside the folder": [
+    {
+      kind: "tools",
+      calls: [
+        {
+          name: "write",
+          arguments: { path: "../restart-outside.txt", content: "approved\n" },
+          id: "call_outside",
+        },
+      ],
+    },
+    { kind: "text", text: "Wrote it outside." },
+  ],
   /** Browser journey `file-viewer`: a path that exists in its repo, and one that does not. */
   "Open `src/verify.ts:3-5` and `nope/missing.ts`": [
     { kind: "text", text: "See `src/verify.ts:3-5` and `nope/missing.ts`. Both paths are named." },
