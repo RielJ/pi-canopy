@@ -366,7 +366,8 @@ describe("CL-7: a running node", () => {
     expect(existsSync(path)).toBe(true);
 
     fake.finishBackground({ sessionId, runId: "bg-1" });
-    await vi.waitFor(() => expect(existsSync(path)).toBe(false));
-    expect(fx.worktreeRecords.list()).toEqual([]);
+    // The record goes after the folder, so wait for the record.
+    await vi.waitFor(() => expect(fx.worktreeRecords.list()).toEqual([]));
+    expect(existsSync(path)).toBe(false);
   });
 });
