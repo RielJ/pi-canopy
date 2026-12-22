@@ -87,6 +87,8 @@ export async function createRouteFixture({
     dir,
     repo,
     fake,
+    registry,
+    store: server.store,
     records,
     nodes,
     lifecycle,

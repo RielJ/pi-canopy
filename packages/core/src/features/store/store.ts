@@ -528,6 +528,22 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("ALTER TABLE threads ADD COLUMN pending_completion TEXT");
     },
   },
+  {
+    // A node's Split with AI while it runs, or once it failed (`features/trees/forks/split-thread.ts`).
+    // `request` is the route's body, `anchor` a transcript row; `error` is null while it runs.
+    id: 26,
+    name: "splits",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE splits (
+          thread_id TEXT PRIMARY KEY REFERENCES threads (id) ON DELETE CASCADE,
+          request TEXT NOT NULL,
+          anchor TEXT NOT NULL,
+          error TEXT
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

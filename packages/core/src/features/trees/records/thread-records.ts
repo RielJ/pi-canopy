@@ -533,7 +533,7 @@ export function createThreadRecords({
       if (!archived) where.push("threads.archived = 0");
       const sql = `SELECT threads.* FROM threads JOIN trees ON trees.id = threads.tree_id
         ${where.length === 0 ? "" : `WHERE ${where.join(" AND ")}`}
-        ORDER BY threads.created_at, threads.id`;
+        ORDER BY threads.created_at, threads.child_order, threads.id`;
       return db
         .prepare(sql)
         .all(...params)

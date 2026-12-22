@@ -156,14 +156,13 @@ export const threadActionRoutes = {
     body: SideQuestRequestSchema,
     response: CreatedThreadResponseSchema,
   },
-  /** P3, deferred: designed and schematized, not built yet. */
+  /** Split with AI: drafts of the thread's work, written in the background. */
   split: {
     method: "POST",
     path: "/threads/:id/split",
     params: ThreadParamsSchema,
     body: SplitRequestSchema,
     response: AckResponseSchema,
-    deferred: true,
   },
   /** A child of the thread with the user's own brief. */
   addBranch: {

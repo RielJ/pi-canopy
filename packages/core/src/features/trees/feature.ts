@@ -24,6 +24,8 @@ import { createSummaryOf } from "./finish/node-summary";
 import { createReopenNode } from "./finish/reopen-node";
 import { createAddBranch } from "./forks/add-branch";
 import { createForkGroups } from "./forks/fork-groups";
+import { createSplitRecords } from "./forks/split-records";
+import { createSplitThread } from "./forks/split-thread";
 import { createForkThread } from "./forks/fork-thread";
 import { createSideQuests } from "./forks/side-quest";
 import { createConfirmFeatureComplete } from "./grow/propose-complete";
@@ -147,12 +149,20 @@ export function createTreesFeature({
       });
       const { waits, needsYou } = nodes;
       const pulls = createPullRecords({ store, now });
+      const splits = createSplitRecords({ store });
       const readModel = createReadModel({ records, registry, waits, needsYou, pulls, log });
       const readTranscript = createReadTranscript({ records, registry });
       const sources = createBackgroundSources({ records, registry, other: otherBackgroundRuns });
       if (topics !== undefined) {
         const { outbox } = nodes;
-        const forkGroups = createForkGroups({ records, readModel, pulls, outbox, readTranscript });
+        const forkGroups = createForkGroups({
+          records,
+          readModel,
+          pulls,
+          splits,
+          outbox,
+          readTranscript,
+        });
         const { sent } = nodes;
         registerThreadTopic({
           topics,
@@ -183,6 +193,15 @@ export function createTreesFeature({
       const sideQuests = createSideQuests({
         records,
         replays,
+        registry,
+        readTranscript,
+        signal: closing.signal,
+        log,
+        now,
+      });
+      const splitThread = createSplitThread({
+        records,
+        splits,
         registry,
         readTranscript,
         signal: closing.signal,
@@ -266,6 +285,7 @@ export function createTreesFeature({
       const pullSummary = createPullSummary({
         records,
         pulls,
+        splits,
         outbox: nodes.outbox,
         scheduler: nodes.scheduler,
         readTranscript,
@@ -306,6 +326,17 @@ export function createTreesFeature({
         api,
         contractRoutes.sideQuest,
         ({ params, body }) => sideQuests.create({ threadId: params.id, body }),
+      );
+      registerRoute<typeof contractRoutes.split, ApiEnv>(
+        api,
+        contractRoutes.split,
+        ({ params: { id: threadId }, body }) =>
+          once({
+            route: "split",
+            threadId,
+            requestId: body.requestId,
+            work: (saveReply) => splitThread.split({ threadId, body, saveReply }),
+          }),
       );
       registerRoute<typeof contractRoutes.addBranch, ApiEnv>(
         api,
@@ -357,6 +388,7 @@ export function createTreesFeature({
       await lifecycle.start();
       nodes.start();
       sideQuests.start();
+      splitThread.start();
     },
     async close() {
       closing.abort();

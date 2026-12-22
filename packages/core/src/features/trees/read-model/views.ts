@@ -8,6 +8,7 @@ import type {
 } from "@pi-canopy/shared/background-runs/background-runs";
 import type { GrowView } from "@pi-canopy/shared/grow/grow";
 import type { TreeHarness } from "@pi-canopy/shared/harness";
+import type { ThreadId } from "@pi-canopy/shared/keys";
 import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import type { ComposerState, WhenBusy } from "@pi-canopy/shared/transcript/composer";
 import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
@@ -17,6 +18,7 @@ import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
 import type { ClosedTreeView, ThreadSummary } from "@pi-canopy/shared/threads/thread-summary";
 import type { SessionActivity } from "@/features/harness/port/harness";
 import type { NodeWait, WaitBadges } from "../cards/node-waits";
+import { isUserFork } from "../children/child-state";
 import type { ThreadRecord, TreeRecord } from "../records/thread-records";
 import type { TurnResult } from "./users-move";
 
@@ -234,16 +236,21 @@ function nodeLabel(thread: ThreadRecord): TreeNode["label"] {
   return "THREAD";
 }
 
+const FORK_GROUP_PREFIX = "fg-";
+
 /**
- * The user's forks of one node are a group. Children a node proposed have a brief and are in none,
- * nor is a side quest or a driver: its parent goes on without it.
+ * The user's forks of one node are a group (`isUserFork`). A child a node proposed is in none, nor
+ * is a side quest or a driver.
  */
-export function forkGroupId(thread: ThreadRecord): string | null {
-  const isAlone = thread.kind === "side_quest" || thread.role === "driver";
-  return thread.parentId === null || thread.brief !== null || isAlone
-    ? null
-    : `fg-${thread.parentId}`;
-}
+export const forkGroupId = (thread: ThreadRecord): string | null =>
+  thread.parentId === null || !isUserFork(thread) ? null : forkGroupIdOf(thread.parentId);
+
+/** The id of the one fork group a node has. */
+export const forkGroupIdOf = (threadId: ThreadId): string => `${FORK_GROUP_PREFIX}${threadId}`;
+
+/** The node a fork group is of. */
+export const forkGroupSource = (groupId: string): ThreadId | undefined =>
+  groupId.startsWith(FORK_GROUP_PREFIX) ? groupId.slice(FORK_GROUP_PREFIX.length) : undefined;
 
 /** A node's runs with a member still running. */
 export function runBadges(runs: readonly BackgroundRun[]): BackgroundRunBadge[] {

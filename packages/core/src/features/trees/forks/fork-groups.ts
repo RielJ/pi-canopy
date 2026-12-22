@@ -1,11 +1,12 @@
 /**
  * The fork group card of a node: the forks the user made of it, as its transcript shows them. A
- * node has one group (`forkGroupId`), which Pull and Cancel fork act on.
+ * node has one group (`forkGroupId`), which Pull and Cancel fork act on. A Split with AI that runs or
+ * failed shows on it too, also before the group has a fork.
  *
  * The buttons follow the same checks the routes run. Nothing here opens a session: a done fork's
  * folder would come back.
  */
-import type { ForkBranchView, ForkGroupView } from "@pi-canopy/shared/cards/fork-group";
+import type { ForkBranchView, ForkGroupView, SplitView } from "@pi-canopy/shared/cards/fork-group";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
 import { isOpen } from "../children/child-state";
@@ -14,12 +15,13 @@ import { lastSummary } from "../finish/node-summary";
 import { checkReopen } from "../finish/reopen-node";
 import type { PullRecords } from "../pulls/pull-records";
 import type { ReadModel } from "../read-model/read-model";
-import { forkGroupId } from "../read-model/views";
+import { forkGroupId, forkGroupIdOf } from "../read-model/views";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
+import type { SplitRecord, SplitRecords } from "./split-records";
 
 export interface ForkGroups {
-  /** The node's fork groups, for its card. Empty when the user never forked it. */
+  /** The node's fork groups, for its card. Empty when the user never forked or split it. */
   of(threadId: ThreadId): Promise<ForkGroupView[]>;
 }
 
@@ -31,16 +33,21 @@ function stateOf(forks: readonly ThreadRecord[]): ForkGroupView["state"] {
   return forks.every(({ lifecycle }) => lifecycle === "dropped") ? "cancelled" : "settled";
 }
 
+const splitView = ({ error, request: { requestId } }: SplitRecord): SplitView =>
+  error === null ? { state: "running" } : { state: "failed", error, requestId };
+
 export function createForkGroups({
   records,
   readModel,
   pulls,
+  splits,
   outbox,
   readTranscript,
 }: {
   records: ThreadRecords;
   readModel: Pick<ReadModel, "chat" | "activity">;
   pulls: Pick<PullRecords, "pulledFrom">;
+  splits: Pick<SplitRecords, "get">;
   outbox: Pick<NodeOutbox, "isPending">;
   /** Opens no session. */
   readTranscript: (thread: ThreadRecord) => Promise<readonly TranscriptEntry[]>;
@@ -112,22 +119,24 @@ export function createForkGroups({
         .listThreads({ treeId: parent.treeId, archived: true })
         .filter((thread) => thread.parentId === threadId && forkGroupId(thread) !== null);
       const newest = forks.at(-1);
-      const id = newest === undefined ? null : forkGroupId(newest);
-      if (newest === undefined || id === null) return [];
+      const split = splits.get(threadId);
+      const anchor = split?.anchor ?? (newest && anchorOf(parent, newest));
+      if (anchor === undefined) return [];
       const pulled = new Set(pulls.pulledFrom(threadId));
       const [anchorKey, built] = await Promise.all([
-        anchorOf(parent, newest),
+        anchor,
         Promise.all(forks.map((fork) => branchOf(fork, pulled))),
       ]);
       const branches = built.filter((branch) => branch !== undefined);
       return [
         {
-          id,
+          id: forkGroupIdOf(threadId),
           anchorKey,
-          state: stateOf(forks),
+          state: split === undefined ? stateOf(forks) : "open",
           settled: forks.filter(isSettled).length,
           total: branches.length,
           branches,
+          ...(split === undefined ? {} : { split: splitView(split) }),
         },
       ];
     },

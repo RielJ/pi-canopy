@@ -11,6 +11,7 @@ import { type TaskKind, TaskKindSchema } from "@pi-canopy/shared/tasks/task";
 import type { Logger } from "pino";
 import { z } from "zod";
 import type { OneShotRequest, OneShotResult } from "@/features/harness/port/one-shot";
+import { jsonReply } from "@/lib/json-reply";
 
 export const TASK_FIELDS_SYSTEM_PROMPT = [
   "You label tasks in a software project's tracker.",
@@ -55,27 +56,13 @@ function cleanTitle(reply: string): string | undefined {
   return cut === "" ? undefined : cut;
 }
 
-/** The reply's JSON object (a Markdown code fence around it is allowed), or undefined. */
-function replyOf(reply: string): z.infer<typeof ReplySchema> | undefined {
-  const bare = reply
-    .trim()
-    .replace(/^```(?:json)?\s*/iu, "")
-    .replace(/\s*```$/u, "");
-  try {
-    const parsed = ReplySchema.safeParse(JSON.parse(bare));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * A model reply as task fields, or undefined when it is not the asked-for JSON or has no title.
  * Tags are normalised; invalid ones and duplicates are dropped, then at most
  * {@link MAX_TAGS_PER_THREAD} are kept.
  */
 export function parseTaskFields(reply: string): TaskFields | undefined {
-  const parsed = replyOf(reply);
+  const { data: parsed } = ReplySchema.safeParse(jsonReply(reply));
   if (parsed === undefined) return undefined;
   const title = cleanTitle(parsed.title);
   if (title === undefined) return undefined;

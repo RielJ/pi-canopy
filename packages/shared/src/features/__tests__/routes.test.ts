@@ -232,7 +232,6 @@ describe("contractRoutes", () => {
   it("marks deferred routes and leaves built ones unmarked", () => {
     const deferredNames = entries.filter(([, r]) => "deferred" in r).map(([n]) => n);
     expect(deferredNames.length).toBeGreaterThan(0);
-    expect(deferredNames).toContain("split");
     expect(contractRoutes.listRows).not.toHaveProperty("deferred");
   });
 
