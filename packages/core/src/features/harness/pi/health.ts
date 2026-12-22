@@ -10,6 +10,7 @@ import type { Models } from "@earendil-works/pi-ai";
 import type { ReleaseChoice } from "@pi-canopy/host/protocol/release";
 import { z } from "zod";
 import type { HealthReport } from "../port/harness";
+import type { KeptModels } from "./models/host-model-list";
 
 type Unavailable = Extract<HealthReport, { readonly kind: "unavailable" }>;
 
@@ -50,8 +51,8 @@ const Settings = z.looseObject({
 });
 
 /**
- * True when pi may have providers canopy cannot list from outside a session: an extension or a
- * package. Their auth lives in pi, so credentials seen from outside prove nothing.
+ * True when pi may have providers only a host can list: from an extension or a package. Their auth
+ * lives in pi, so credentials seen from outside prove nothing.
  */
 async function hasCustomProviders(agentDir: string): Promise<boolean> {
   const extensions = await readdir(join(agentDir, "extensions")).catch(() => []);
@@ -70,16 +71,22 @@ async function hasCustomProviders(agentDir: string): Promise<boolean> {
 }
 
 /**
- * pi is logged out when no provider, built-in or from `models.json`, has credentials and no
- * extension or package could add a provider of its own.
+ * pi is logged out when no provider has credentials: none built in or from `models.json`, and none
+ * a host lists when an extension or package could add one. Without a current answer from a host that
+ * is unknown, and pi counts as logged in.
  */
 export async function checkLoggedIn(args: {
   readonly models: Pick<Models, "getAvailable">;
   readonly agentDir: string;
+  /** The models a host lists. Asked only when the rest does not decide it. */
+  readonly listedByHost: () => Promise<KeptModels | undefined>;
 }): Promise<Unavailable | undefined> {
-  if (await hasCustomProviders(args.agentDir)) return undefined;
   const available = await args.models.getAvailable().catch(() => []);
   if (available.length > 0) return undefined;
+  if (await hasCustomProviders(args.agentDir)) {
+    const listed = await args.listedByHost();
+    if (!listed?.isCurrent || listed.models.length > 0) return undefined;
+  }
   return {
     kind: "unavailable",
     reason: "pi is logged out: no provider has credentials.",

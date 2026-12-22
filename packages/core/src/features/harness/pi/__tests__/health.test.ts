@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkInstalled, checkLoggedIn } from "../health";
+import type { KeptModels } from "../models/host-model-list";
 import { loadPiModels } from "../models/pi-models";
 
 let agentDir: string;
@@ -14,8 +15,12 @@ afterEach(() => {
   rmSync(agentDir, { recursive: true, force: true });
 });
 
-async function loggedIn(env: NodeJS.ProcessEnv = {}) {
-  return checkLoggedIn({ models: await loadPiModels({ agentDir, env }), agentDir });
+async function loggedIn(env: NodeJS.ProcessEnv = {}, listed?: KeptModels) {
+  return checkLoggedIn({
+    models: await loadPiModels({ agentDir, env }),
+    agentDir,
+    listedByHost: async () => listed,
+  });
 }
 
 describe("checkInstalled", () => {
@@ -60,9 +65,13 @@ describe("checkLoggedIn", () => {
     expect(await loggedIn({ ANTHROPIC_API_KEY: "sk-test" })).toBeUndefined();
   });
 
-  it("does not judge when pi's config can add providers canopy cannot list", async () => {
+  it("does not judge extensions without a current list from a host", async () => {
     mkdirSync(join(agentDir, "extensions"));
     writeFileSync(join(agentDir, "extensions", "mine.ts"), "export default () => {};\n");
     expect(await loggedIn()).toBeUndefined();
+    expect(await loggedIn({}, { models: [], isCurrent: false })).toBeUndefined();
+    expect(await loggedIn({}, { models: [], isCurrent: true })).toMatchObject({
+      kind: "unavailable",
+    });
   });
 });
