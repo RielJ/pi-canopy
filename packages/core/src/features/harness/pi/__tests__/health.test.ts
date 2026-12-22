@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkInstalled, checkLoggedIn } from "../health";
-import { createPiModels } from "../models/pi-models";
+import { loadPiModels } from "../models/pi-models";
 
 let agentDir: string;
 
@@ -14,8 +14,8 @@ afterEach(() => {
   rmSync(agentDir, { recursive: true, force: true });
 });
 
-function loggedIn(env: NodeJS.ProcessEnv = {}) {
-  return checkLoggedIn({ models: createPiModels({ agentDir, env }), agentDir });
+async function loggedIn(env: NodeJS.ProcessEnv = {}) {
+  return checkLoggedIn({ models: await loadPiModels({ agentDir, env }), agentDir });
 }
 
 describe("checkInstalled", () => {

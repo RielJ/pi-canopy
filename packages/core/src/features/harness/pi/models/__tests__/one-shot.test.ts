@@ -1,7 +1,7 @@
 import type { AssistantMessage, Context, Model, Models } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { runOneShot } from "../one-shot";
-import { createPiModels } from "../pi-models";
+import { loadPiModels } from "../pi-models";
 
 const MODEL = { provider: "anthropic", id: "small" };
 
@@ -118,7 +118,7 @@ describe("runOneShot", () => {
   });
 
   it("fails, without a network call, when pi has no credentials for the small model", async () => {
-    const models = createPiModels({ agentDir: "/nonexistent-pi-agent-dir", env: {} });
+    const models = await loadPiModels({ agentDir: "/nonexistent-pi-agent-dir", env: {} });
     const known = models.getModels("anthropic")[0];
     if (known === undefined) throw new Error("pi-ai lists no anthropic model");
     const out = await runOneShot({

@@ -83,7 +83,7 @@ import { createDeferred, type Deferred } from "@/lib/deferred";
 import { createKeyedLock } from "@/lib/keyed-lock";
 import { runOneShot } from "./models/one-shot";
 import { listPiModels } from "./models/pi-model-list";
-import { createPiModels } from "./models/pi-models";
+import { loadPiModels } from "./models/pi-models";
 import { decodeSessionId, encodeSessionId, type PiSessionRef } from "./session-id";
 import { piSettingsView } from "./settings/settings-view";
 import { forkPath } from "./transcript/fork-path";
@@ -190,7 +190,6 @@ export class PiHarness implements Harness {
   private readonly hostLock = createKeyedLock();
   private readonly background: BackgroundRuns;
   private readonly agentDir: string;
-  private piModels: Pick<Models, "getAvailable" | "getModel" | "completeSimple"> | undefined;
   private readonly turnWrites = new Map<string, Promise<void>>();
 
   constructor(private readonly options: PiHarnessOptions) {
@@ -214,7 +213,10 @@ export class PiHarness implements Harness {
     const release = (this.options.resolveRelease ?? (() => resolveRelease(this.agentDir)))();
     const missing = checkInstalled(release);
     if (missing !== undefined) return missing;
-    const loggedOut = await checkLoggedIn({ models: this.piAi(), agentDir: this.agentDir });
+    const loggedOut = await checkLoggedIn({
+      models: await this.piAi(),
+      agentDir: this.agentDir,
+    });
     if (loggedOut !== undefined) return loggedOut;
     try {
       const hosts = await this.hosts();
@@ -231,8 +233,8 @@ export class PiHarness implements Harness {
     }
   }
 
-  models(): Promise<Result<HarnessModels, StartFailure>> {
-    return listPiModels({ models: this.piAi(), agentDir: this.agentDir });
+  async models(): Promise<Result<HarnessModels, StartFailure>> {
+    return listPiModels({ models: await this.piAi(), agentDir: this.agentDir });
   }
 
   async start(request: StartRequest): Promise<Result<SessionId, StartFailure>> {
@@ -419,9 +421,9 @@ export class PiHarness implements Harness {
     );
   }
 
-  oneShot(request: OneShotRequest): Promise<OneShotResult> {
+  async oneShot(request: OneShotRequest): Promise<OneShotResult> {
     return runOneShot({
-      models: this.piAi(),
+      models: await this.piAi(),
       model: this.options.smallModel?.(),
       request,
     });
@@ -480,11 +482,11 @@ export class PiHarness implements Harness {
     this.sessions.clear();
   }
 
-  private piAi(): Pick<Models, "getAvailable" | "getModel" | "completeSimple"> {
-    this.piModels ??=
+  private async piAi(): Promise<Pick<Models, "getAvailable" | "getModel" | "completeSimple">> {
+    return (
       this.options.models ??
-      createPiModels({ agentDir: this.agentDir, env: this.options.env ?? process.env });
-    return this.piModels;
+      (await loadPiModels({ agentDir: this.agentDir, env: this.options.env ?? process.env }))
+    );
   }
 
   private hosts(): Promise<HostManager> {

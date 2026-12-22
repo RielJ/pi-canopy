@@ -4,7 +4,7 @@ import { ThinkingLevel } from "@pi-canopy/host/protocol/messages";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { removeDir, tempDir } from "@/lib/git/testing/temp-repo";
 import { listPiModels } from "../pi-model-list";
-import { createPiModels } from "../pi-models";
+import { loadPiModels } from "../pi-models";
 
 let agentDir: string;
 
@@ -14,7 +14,7 @@ beforeEach(async () => {
 afterEach(() => removeDir(agentDir));
 
 const list = async (env: NodeJS.ProcessEnv = {}) => {
-  const result = await listPiModels({ models: createPiModels({ agentDir, env }), agentDir });
+  const result = await listPiModels({ models: await loadPiModels({ agentDir, env }), agentDir });
   if (!result.ok) throw new Error(result.error.reason);
   return result.value;
 };
@@ -41,8 +41,36 @@ it("takes the default from pi's settings when pi can use that model", async () =
   expect((await list(env)).defaultModel).toBeNull();
 });
 
+it("lists the models of pi's models.json, and one of them can be the default (F107)", async () => {
+  await writeFile(
+    join(agentDir, "models.json"),
+    JSON.stringify({
+      providers: {
+        local: {
+          baseUrl: "http://127.0.0.1:1/v1",
+          api: "openai-completions",
+          apiKey: "$LOCAL_KEY",
+          models: [{ id: "qwen", name: "Qwen" }],
+        },
+      },
+    }),
+  );
+  await savePiDefault("local", "qwen");
+  expect(await list({ LOCAL_KEY: "test" })).toEqual({
+    models: [
+      { provider: "local", id: "qwen", name: "Qwen", shortName: "qwen", thinkingLevels: [] },
+    ],
+    defaultModel: { provider: "local", id: "qwen" },
+  });
+  // Its key is not set, so pi could not use it.
+  expect(await list()).toEqual({ models: [], defaultModel: null });
+});
+
 it("says why the models cannot be read", async () => {
   await mkdir(join(agentDir, "auth.json"));
-  const result = await listPiModels({ models: createPiModels({ agentDir, env: {} }), agentDir });
+  const result = await listPiModels({
+    models: await loadPiModels({ agentDir, env: {} }),
+    agentDir,
+  });
   expect(result).toMatchObject({ ok: false, error: { kind: "unavailable" } });
 });

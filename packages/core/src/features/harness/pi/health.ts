@@ -50,11 +50,10 @@ const Settings = z.looseObject({
 });
 
 /**
- * True when pi may have providers canopy cannot list from outside a session: a `models.json`, an
- * extension or a package. Their auth lives in pi, so credentials seen from outside prove nothing.
+ * True when pi may have providers canopy cannot list from outside a session: an extension or a
+ * package. Their auth lives in pi, so credentials seen from outside prove nothing.
  */
 async function hasCustomProviders(agentDir: string): Promise<boolean> {
-  if (existsSync(join(agentDir, "models.json"))) return true;
   const extensions = await readdir(join(agentDir, "extensions")).catch(() => []);
   if (extensions.length > 0) return true;
   const text = await readFile(join(agentDir, "settings.json"), "utf8").catch(() => undefined);
@@ -71,8 +70,8 @@ async function hasCustomProviders(agentDir: string): Promise<boolean> {
 }
 
 /**
- * pi is logged out when no built-in provider has credentials (`auth.json` or its env variable) and
- * nothing in pi's config could add a provider of its own.
+ * pi is logged out when no provider, built-in or from `models.json`, has credentials and no
+ * extension or package could add a provider of its own.
  */
 export async function checkLoggedIn(args: {
   readonly models: Pick<Models, "getAvailable">;
