@@ -21,7 +21,6 @@ export const growRoutes = {
     params: ProjectParamsSchema,
     body: StartProjectImproveRequestSchema,
     response: CreatedThreadResponseSchema,
-    deferred: true,
   },
   confirmFeatureComplete: {
     method: "POST",

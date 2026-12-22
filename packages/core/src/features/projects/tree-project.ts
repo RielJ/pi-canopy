@@ -1,6 +1,6 @@
 /**
- * The project a new tree belongs to, and what it starts with. A request that names a project must
- * name its folder too; one that names none gets the project of its folder.
+ * The project a new tree belongs to, and what it starts with. A request names its project, its
+ * folder or both, and both must fit.
  */
 import { realpath } from "node:fs/promises";
 import type { Project } from "@pi-canopy/shared/projects/project";
@@ -24,15 +24,20 @@ export function createTreeProjectResolver({
   return async ({ projectId, repoPath }) => {
     const settings = settingsOf();
     // Projects are saved under their realpath. A folder that is gone keeps its name for the error.
-    const path = await realpath(repoPath).catch(() => repoPath);
+    const path =
+      repoPath === undefined ? undefined : await realpath(repoPath).catch(() => repoPath);
     const project =
-      projectId === undefined ? settings.projectAt(path) : settings.getProject(projectId);
+      projectId !== undefined
+        ? settings.getProject(projectId)
+        : path === undefined
+          ? undefined
+          : settings.projectAt(path);
     if (!isLive(project)) {
       throw projectId === undefined
         ? new ApiRouteError({
             status: 400,
             code: "repo_invalid",
-            message: `${repoPath} is not a project. Add it first.`,
+            message: `${repoPath ?? "The request"} is not a project. Add it first.`,
           })
         : new ApiRouteError({
             status: 404,
@@ -40,7 +45,7 @@ export function createTreeProjectResolver({
             message: `No project ${projectId}`,
           });
     }
-    if (project.path !== path) {
+    if (path !== undefined && project.path !== path) {
       throw new ApiRouteError({
         status: 400,
         code: "repo_invalid",

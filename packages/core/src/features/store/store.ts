@@ -498,6 +498,17 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("ALTER TABLE threads ADD COLUMN new_task_kind TEXT");
     },
   },
+  {
+    // The tree that holds a project's Grow drivers (`features/trees/grow`): one per project.
+    id: 23,
+    name: "improve_trees",
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE trees ADD COLUMN system TEXT;
+        CREATE UNIQUE INDEX trees_system ON trees (project_id, system) WHERE system IS NOT NULL;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

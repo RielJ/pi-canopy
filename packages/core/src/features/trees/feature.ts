@@ -52,7 +52,8 @@ import { registerTagRoutes } from "./tags/tag-routes";
 import { createDeleteThread } from "./thread-edits/delete-thread";
 import { createPatchThread } from "./thread-edits/patch-thread";
 import { registerThreadEditRoutes } from "./thread-edits/thread-edit-routes";
-import { createNameTree } from "./titles/name-tree";
+import { createStartDriver } from "./grow/start-driver";
+import { createNameThread } from "./titles/name-thread";
 
 const threadNotFound = (id: string): ApiRouteError =>
   new ApiRouteError({ status: 404, code: "not_found", message: `No thread ${id}` });
@@ -187,6 +188,7 @@ export function createTreesFeature({
         log,
         now,
       });
+      const nameThread = createNameThread({ records, registry, signal: closing.signal, log });
       const createTree = createTreeHandler({
         records,
         readModel,
@@ -194,7 +196,7 @@ export function createTreesFeature({
         resolveRepo,
         harness,
         sessions: nodes.sessions,
-        nameTree: createNameTree({ records, registry, signal: closing.signal, log }),
+        nameThread,
         ...(resolveProject === undefined ? {} : { resolveProject }),
         tasks,
       });
@@ -211,6 +213,22 @@ export function createTreesFeature({
       const { cleanup } = lifecycle;
       const messages = createNodeMessages({ records, registry, ...nodes, cleanup });
       registerMessageRoutes({ api, once, messages });
+      const startDriver = createStartDriver({
+        records,
+        replays,
+        resolveProject,
+        resolveRepo,
+        harness,
+        messages,
+        nameThread,
+        tasks,
+        now,
+      });
+      registerRoute<typeof contractRoutes.startProjectImprove, ApiEnv>(
+        api,
+        contractRoutes.startProjectImprove,
+        ({ params, body }) => startDriver({ projectId: params.id, body }),
+      );
       const patchThread = createPatchThread({ records, ...nodes, cleanup, log });
       const dropNodes = createDropNodes({ records, nodes, lifecycle, log });
       const deleteThread = createDeleteThread({ records, nodes, dropNodes, log });

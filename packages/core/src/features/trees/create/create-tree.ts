@@ -22,7 +22,7 @@ import type { TaskService } from "@/features/tasks/task-service";
 import type { ReadModel } from "../read-model/read-model";
 import type { ThreadRecords } from "../records/thread-records";
 import type { NodeSessions } from "../sessions/node-sessions";
-import type { NameTree } from "../titles/name-tree";
+import type { NameThread } from "../titles/name-thread";
 import { firstLineTitle } from "../titles/thread-title";
 import type { RequestReplays } from "./request-replays";
 import type { ResolveRepo } from "./resolve-repo";
@@ -64,7 +64,8 @@ function firstMessageParts(
  * Throws an `ApiRouteError` when the request fits no project.
  */
 export type ResolveTreeProject = (
-  request: Pick<CreateRootRequest, "projectId" | "repoPath">,
+  /** Its project, its folder, or both. */
+  request: Partial<Pick<CreateRootRequest, "projectId" | "repoPath">>,
 ) => Promise<{
   readonly projectId: ProjectId;
   readonly repoPath: string;
@@ -83,7 +84,7 @@ export function createTreeHandler({
   harness: harnessId,
   sessions,
   headMode = "discuss",
-  nameTree,
+  nameThread,
   resolveProject,
   tasks: tasksOf,
   now = Date.now,
@@ -98,7 +99,7 @@ export function createTreeHandler({
   /** The head's mode. A `build` head's session cwd is its worktree. Default `discuss`. */
   headMode?: ThreadMode;
   /** Gives a tree that was sent without a title a better one than its first line, later. */
-  nameTree: NameTree;
+  nameThread: NameThread;
   /** Absent: a tree has the project its request names, unchecked. */
   resolveProject?: ResolveTreeProject;
   /** Absent: a tree cannot start on a task. */
@@ -232,7 +233,7 @@ export function createTreeHandler({
       records.updateThread({ id: tree.id, patch: { messageCount: 1, lastActivityAt: now() } });
     }
     if (isUnnamed && body.message !== undefined) {
-      nameTree({ treeId: tree.id, message: body.message });
+      nameThread({ threadId: tree.id, message: body.message });
     }
     const summary = await readModel.treeSummary(tree.id);
     if (summary === undefined) throw new Error(`tree ${tree.id} vanished after create`);

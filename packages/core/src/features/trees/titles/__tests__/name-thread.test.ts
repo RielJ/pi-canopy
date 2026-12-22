@@ -8,7 +8,7 @@ import type { OneShotResult } from "@/features/harness/port/one-shot";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createRouteFixture, eventually, type RouteFixture } from "../../__tests__/route-testing";
 import { createTreesFeature } from "../../feature";
-import { createNameTree } from "../name-tree";
+import { createNameThread } from "../name-thread";
 import { cleanTitle, firstLineTitle } from "../thread-title";
 
 let fx: RouteFixture;
@@ -89,13 +89,13 @@ describe("a new tree's title", () => {
     );
     const log = pino({ level: "silent" });
     const info = vi.spyOn(log, "info");
-    createNameTree({
+    createNameThread({
       records: fx.records,
       registry: createHarnessRegistry([{ harness: fx.fake }]),
       signal: new AbortController().signal,
       log,
       timeoutMs: 10,
-    })({ treeId: fx.headId, message: "Fix the login" });
+    })({ threadId: fx.headId, message: "Fix the login" });
     await eventually(() => expect(info).toHaveBeenCalledTimes(1));
     expect(titles(fx.headId)).toEqual(["Port it", "Port it"]);
   });

@@ -127,6 +127,7 @@ export function treeSummary(args: {
     id: tree.id,
     title: tree.title,
     ...(tree.projectId === null ? {} : { projectId: tree.projectId }),
+    ...(tree.system === null ? {} : { system: tree.system }),
     tree: harness,
     repo: { ...tree.repo },
     ...baseShortSha(tree),
@@ -229,10 +230,11 @@ function nodeLabel(thread: ThreadRecord): TreeNode["label"] {
 
 /**
  * The user's forks of one node are a group. Children a node proposed have a brief and are in none,
- * nor is a side quest: its parent goes on without it.
+ * nor is a side quest or a driver: its parent goes on without it.
  */
 export function forkGroupId(thread: ThreadRecord): string | null {
-  return thread.parentId === null || thread.brief !== null || thread.kind === "side_quest"
+  const isAlone = thread.kind === "side_quest" || thread.role === "driver";
+  return thread.parentId === null || thread.brief !== null || isAlone
     ? null
     : `fg-${thread.parentId}`;
 }

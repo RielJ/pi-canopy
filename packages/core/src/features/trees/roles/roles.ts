@@ -5,8 +5,11 @@
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
 
-/** `lead` splits work into children; `build` changes code; `discuss` explores and decides. */
-export const ThreadRoleSchema = z.enum(["lead", "build", "discuss"]);
+/**
+ * `lead` splits work into children; `build` changes code; `discuss` explores and decides; `driver`
+ * plans one feature with the user (`grow/start-driver.ts`).
+ */
+export const ThreadRoleSchema = z.enum(["lead", "build", "discuss", "driver"]);
 export type ThreadRole = z.infer<typeof ThreadRoleSchema>;
 
 /** The role of a thread created without one: a tree's head leads, any other follows its mode. */

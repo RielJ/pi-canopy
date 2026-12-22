@@ -32,7 +32,11 @@ export const createBuildFixture = (
 ): Promise<RouteFixture> =>
   createRouteFixture({
     ...options,
-    resolveProject: async ({ repoPath }) => ({ projectId: "project", repoPath, mode: "build" }),
+    resolveProject: async ({ repoPath = "" }) => ({
+      projectId: "project",
+      repoPath,
+      mode: "build",
+    }),
   });
 
 export async function createRouteFixture({

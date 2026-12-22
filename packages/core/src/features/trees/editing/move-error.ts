@@ -8,7 +8,7 @@ export function moveError(failure: MoveFailure): ApiRouteError {
     case "unsupported":
       return unsupported({ capability: "fork", message: failure.reason });
     case "not_discuss":
-      return conflict("Only an open discuss node can go to build.");
+      return conflict("Only an open discuss node can go to build. A Grow driver only plans.");
     case "session_busy":
       return conflict(
         "This node is still running. Stop it first, or wait until its turn and background work end.",

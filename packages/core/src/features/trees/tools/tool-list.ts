@@ -44,6 +44,8 @@ const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {
   lead: ["propose_children", "list_nodes", "remove_node", "move_node", "update_node", "report"],
   build: ["list_nodes", "report"],
   discuss: ["list_nodes", "start_editing", "report"],
+  // It answers to the user, and the other nodes of its tree are other features.
+  driver: [],
 };
 
 /** The tree's head has no parent, so it gets no `report`. */

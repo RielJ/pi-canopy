@@ -109,10 +109,12 @@ export function createNodeOutbox({
     db.prepare("DELETE FROM node_outbox WHERE key = ?").run(row.key);
   };
 
+  /** Nothing for the head of canopy's own tree: it has no session, and a message would start one. */
   function post(message: { key: string; threadId: ThreadId; text: string }): void {
     db.prepare(
-      "INSERT OR IGNORE INTO node_outbox (key, thread_id, text, created_at) VALUES (?, ?, ?, ?)",
-    ).run(message.key, message.threadId, message.text, now());
+      `INSERT OR IGNORE INTO node_outbox (key, thread_id, text, created_at) SELECT ?, ?, ?, ?
+         WHERE NOT EXISTS (SELECT 1 FROM trees WHERE id = ? AND system IS NOT NULL)`,
+    ).run(message.key, message.threadId, message.text, now(), message.threadId);
   }
 
   /** Not those to an archived node: a message would start it. They wait until it is unarchived. */

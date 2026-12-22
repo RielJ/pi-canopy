@@ -39,11 +39,16 @@ export type ClosedTree = {
   readonly at: Ts;
 };
 
+const TreeSystemSchema = z.enum(["improve"]);
+export type TreeSystem = z.infer<typeof TreeSystemSchema>;
+
 export type TreeRecord = {
   readonly id: TreeId;
   /** Set on create, never changes (a trigger refuses the update). */
   readonly harness: HarnessId;
   readonly projectId: ProjectId | null;
+  /** Made by canopy: `improve` holds the project's Grow drivers. Null for a user's tree. */
+  readonly system: TreeSystem | null;
   readonly repo: Repo;
   readonly title: string;
   readonly createdAt: Ts;
@@ -121,7 +126,7 @@ export type NewThread = Pick<
   >;
 
 export type NewTree = Pick<TreeRecord, "harness" | "projectId" | "repo" | "title"> &
-  Partial<Pick<TreeRecord, "createdAt">>;
+  Partial<Pick<TreeRecord, "createdAt" | "system">>;
 
 /** Fields a tree write may change. `harness` is not one of them. */
 export type TreePatch = Partial<Pick<TreeRecord, "title" | "projectId" | "closed">>;
@@ -240,6 +245,7 @@ const TreeRowSchema = z
     id: z.string().min(1),
     harness: HarnessIdSchema,
     project_id: nullable(z.string().min(1)),
+    system: nullable(TreeSystemSchema),
     repo_path: z.string(),
     base_branch: z.string(),
     base_sha: z.string(),
@@ -253,6 +259,7 @@ const TreeRowSchema = z
     id: row.id,
     harness: row.harness,
     projectId: row.project_id,
+    system: row.system,
     repo: { path: row.repo_path, baseBranch: row.base_branch, baseSha: row.base_sha },
     title: row.title,
     createdAt: row.created_at,
@@ -441,7 +448,7 @@ export function createThreadRecords({
       const result = store.transaction(() => {
         db.prepare(
           `INSERT INTO trees (id, harness, project_id, repo_path, base_branch, base_sha, title,
-             created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+             created_at, system) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           head.id,
           tree.harness,
@@ -451,6 +458,7 @@ export function createThreadRecords({
           tree.repo.baseSha,
           tree.title,
           createdAt,
+          tree.system ?? null,
         );
         insertThread({
           createdAt,

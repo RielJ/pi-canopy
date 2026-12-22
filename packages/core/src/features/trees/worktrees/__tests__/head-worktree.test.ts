@@ -24,7 +24,7 @@ async function handler(headMode: "discuss" | "build") {
   return {
     fake,
     createTree: createTreeHandler({
-      nameTree: () => {},
+      nameThread: () => {},
       records: fx.records,
       readModel: createReadModel({ records: fx.records, registry }),
       replays: createRequestReplays({ store: fx.store }),
