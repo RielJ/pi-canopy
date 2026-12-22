@@ -46,6 +46,12 @@ const errorOf = (res: { status: number; json: unknown }) => ({
   ...ApiErrorSchema.parse(res.json).error,
 });
 const listOf = (res: { json: unknown }) => ListHarnessesResponseSchema.parse(res.json).harnesses;
+/** pi's settings, from a list where they loaded. */
+const piOf = (res: { json: unknown }) => {
+  const [entry] = listOf(res);
+  if (entry?.state !== "ready") throw new Error(`pi is ${entry?.state ?? "not listed"}`);
+  return entry.settings;
+};
 const putSmall = (smallModel: unknown) =>
   app.call("PUT", "/harnesses/pi/small-model", { requestId: "small", smallModel });
 const putDeny = (entries: readonly DenyEntry[]) =>
@@ -83,19 +89,33 @@ describe("GET /models", () => {
 });
 
 describe("GET /harnesses", () => {
-  it("leaves out a harness that fails, is slow or has no settings", async () => {
-    const options: FakeHarnessOptions[] = [
-      { settingsView: () => Promise.reject(new Error("broken")) },
-      { settingsView: () => new Promise(() => {}) },
-      {},
-    ];
-    for (const fake of options) {
-      await boot(fake);
-      const res = await app.call("GET", "/harnesses");
-      expect(res.status).toBe(200);
-      expect(listOf(res)).toEqual([]);
-      await app.server.close();
-    }
+  const failed = { state: "failed", harness: "pi", fixHint: expect.stringContaining("Try again") };
+  const cases: { name: string; fake: FakeHarnessOptions; entry: object }[] = [
+    {
+      name: "fails",
+      fake: { settingsView: () => Promise.reject(new Error("broken")) },
+      entry: { ...failed, reason: "The pi settings did not load: broken" },
+    },
+    {
+      name: "is slow",
+      fake: { settingsView: () => new Promise(() => {}) },
+      entry: { ...failed, reason: "The pi settings did not load: no answer in 0.05 s" },
+    },
+    {
+      name: "has no settings",
+      fake: {},
+      entry: {
+        state: "noSettings",
+        harness: "pi",
+        reason: "The fake harness has no settings panel.",
+      },
+    },
+  ];
+  it.each(cases)("still lists a harness that $name, with the reason (F109)", async (each) => {
+    await boot(each.fake);
+    const res = await app.call("GET", "/harnesses");
+    expect(res.status).toBe(200);
+    expect(listOf(res)).toEqual([each.entry]);
   });
 });
 
@@ -103,11 +123,11 @@ describe("PUT /harnesses/:harness/small-model", () => {
   it("saves, shows and clears the small model, and keeps it after a restart", async () => {
     await boot();
     const small = { provider: "fake", id: "small" };
-    expect(listOf(await putSmall(small))[0]?.smallModel).toEqual(small);
+    expect(piOf(await putSmall(small)).smallModel).toEqual(small);
     await app.server.close();
     await boot();
-    expect(listOf(await app.call("GET", "/harnesses"))[0]?.smallModel).toEqual(small);
-    expect(listOf(await putSmall(null))[0]?.smallModel).toBeNull();
+    expect(piOf(await app.call("GET", "/harnesses")).smallModel).toEqual(small);
+    expect(piOf(await putSmall(null)).smallModel).toBeNull();
   });
 
   it("refuses a model the harness does not list", async () => {
@@ -123,12 +143,12 @@ describe("PUT /harnesses/pi/deny-list", () => {
     await boot();
     await putSmall({ provider: "fake", id: "small" });
     const entry: DenyEntry = { extension: "idle", reason: "noisy", origin: "user" };
-    expect(listOf(await putDeny([entry]))[0]?.panel.denyLists.tree).toEqual([entry]);
+    expect(piOf(await putDeny([entry])).panel.denyLists.tree).toEqual([entry]);
     expect(saved()).toEqual({
       smallModel: { provider: "fake", id: "small" },
       denyLists: { tree: [entry] },
     });
     expect(errorOf(await putDeny([entry, entry]))).toMatchObject({ code: "bad_request" });
-    expect(listOf(await putDeny([]))[0]?.panel.denyLists.tree).toEqual([]);
+    expect(piOf(await putDeny([])).panel.denyLists.tree).toEqual([]);
   });
 });

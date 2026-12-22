@@ -77,9 +77,9 @@ async function put(path: string, body: object) {
     body: JSON.stringify({ requestId: "put", ...body }),
   });
   expect(res.status).toBe(200);
-  const [view] = ListHarnessesResponseSchema.parse(await res.json()).harnesses;
-  if (view === undefined) throw new Error("pi is not listed");
-  return view;
+  const [entry] = ListHarnessesResponseSchema.parse(await res.json()).harnesses;
+  if (entry?.state !== "ready") throw new Error(`pi is ${entry?.state ?? "not listed"}`);
+  return entry.settings;
 }
 
 beforeEach(async () => {

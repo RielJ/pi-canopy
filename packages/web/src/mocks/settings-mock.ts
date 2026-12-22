@@ -3,6 +3,7 @@ import type {
   DuplicateSkill,
   SkillView,
 } from "@pi-canopy/shared/installs/skills-extensions";
+import type { HarnessEntry } from "@pi-canopy/shared/settings/harness-settings";
 import {
   GlobalSettingsViewSchema,
   ProjectSettingsViewSchema,
@@ -37,6 +38,7 @@ export interface SettingsMockState {
   projectSettings: Map<string, ProjectSettingsView>;
   projectCheckConfigs: Map<string, ProjectChecksView>;
   global: GlobalSettingsView;
+  harnesses: HarnessEntry[];
   /** Absolute folder paths under the browse roots. Parents are implied by the paths. */
   folders: Map<string, MockFolder>;
   /** Threads that block Remove, per project id (FR-P6). */
@@ -50,6 +52,24 @@ export interface SettingsMockState {
 }
 
 const HOME = "/Users/dev";
+
+const PI_READY: HarnessEntry = {
+  state: "ready",
+  settings: {
+    harness: "pi",
+    installed: true,
+    health: { state: "ok", summary: "pi 1.10.0 is ready." },
+    smallModel: null,
+    panel: {
+      release: { source: "installed", version: "1.10.0" },
+      testedRange: ">=1.10.0 <1.11.0",
+      cacheFix: "hook",
+      hosts: [],
+      denyLists: { interactive: [], tree: [] },
+      defaultDenyLists: { interactive: [], tree: [] },
+    },
+  },
+};
 
 /**
  * Two projects; the first has a running build and a queued one, so Remove is refused until Stop
@@ -113,6 +133,7 @@ export function createSettingsMockState(now: number = Date.now()): SettingsMockS
     projectSettings,
     projectCheckConfigs: new Map(records.map((project) => [project.id, {}])),
     global: GlobalSettingsViewSchema.parse({ harness: "pi" }),
+    harnesses: [PI_READY],
     folders,
     liveThreads,
     ...createSkillsAndExtensions(),
@@ -477,6 +498,8 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       state.global = body.settings;
       return { settings: state.global };
     }),
+
+    mockContractRoute("listHarnesses", () => ({ harnesses: state.harnesses })),
 
     mockContractRoute("browseFs", ({ query }) => {
       if (query.path === undefined) {

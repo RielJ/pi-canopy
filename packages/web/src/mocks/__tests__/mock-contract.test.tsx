@@ -51,7 +51,7 @@ describe("the mock's handler list", () => {
     // Each is built on the server but no web page calls it yet, so the mock has no handler:
     // threadHeader, listRows: the mock threads send whole transcripts as their view over sync.
     // deleteThread, compact: no delete or compact control in the web yet.
-    // listHarnesses, setSmallModel, setDenyList: Settings does not read or write them yet.
+    // setSmallModel, setDenyList: Settings does not write them yet.
     // listProjectCards: the project cards are not on a page yet.
     // needsYou: the Needs-you dock is not on a page yet.
     // Add the handler with the page that first calls the route, and drop its name here.
@@ -60,7 +60,6 @@ describe("the mock's handler list", () => {
       "listRows",
       "deleteThread",
       "compact",
-      "listHarnesses",
       "setSmallModel",
       "setDenyList",
       "listProjectCards",

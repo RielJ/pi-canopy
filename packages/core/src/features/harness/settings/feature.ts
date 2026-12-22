@@ -3,7 +3,11 @@
  * the settings feature.
  */
 import { setTimeout as sleep } from "node:timers/promises";
-import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-settings";
+import type { HarnessId } from "@pi-canopy/shared/harness";
+import type {
+  HarnessEntry,
+  ListHarnessesResponse,
+} from "@pi-canopy/shared/settings/harness-settings";
 import { contractRoutes } from "@pi-canopy/shared/routes";
 import type { Logger } from "pino";
 import { ApiRouteError } from "@/app/errors";
@@ -13,7 +17,7 @@ import type { SettingsFeature } from "@/features/settings/feature";
 import type { Harness, HarnessModels } from "../port/harness";
 import type { HarnessRegistry } from "../registry/registry";
 
-/** A harness whose settings take longer is left out of the list. */
+/** A harness whose settings take longer is listed as failed. */
 const VIEW_TIMEOUT_MS = 10_000;
 
 export function createHarnessSettingsFeature({
@@ -41,20 +45,29 @@ export function createHarnessSettingsFeature({
     });
   };
 
-  const viewOf = async (id: string, log: Logger): Promise<HarnessSettingsView | undefined> => {
+  const entryOf = async (id: HarnessId, log: Logger): Promise<HarnessEntry> => {
     const { settingsPanel } = harness(id).capabilities;
-    if (!settingsPanel.on) return undefined;
+    if (!settingsPanel.on) {
+      return { state: "noSettings", harness: id, reason: settingsPanel.reason };
+    }
     const timer = new AbortController();
     try {
-      return await Promise.race([
+      const settings = await Promise.race([
         settingsPanel.settingsView(),
         sleep(viewTimeoutMs, undefined, { signal: timer.signal }).then(() => {
-          throw new Error(`no answer in ${viewTimeoutMs} ms`);
+          throw new Error(`no answer in ${viewTimeoutMs / 1000} s`);
         }),
       ]);
+      return { state: "ready", settings };
     } catch (error) {
       log.warn({ err: error, harness: id }, "harness settings did not load");
-      return undefined;
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        state: "failed",
+        harness: id,
+        reason: `The ${id} settings did not load: ${message}`,
+        fixHint: `Try again. If it keeps failing, run \`${id}\` in a terminal to see whether it starts, then restart canopy.`,
+      };
     } finally {
       timer.abort();
     }
@@ -65,10 +78,9 @@ export function createHarnessSettingsFeature({
     routes({ api, log }) {
       const settings = settingsFeature.settings();
 
-      const list = async (): Promise<{ harnesses: HarnessSettingsView[] }> => {
-        const views = await Promise.all(registry.ids().map((id) => viewOf(id, log)));
-        return { harnesses: views.filter((view) => view !== undefined) };
-      };
+      const list = async (): Promise<ListHarnessesResponse> => ({
+        harnesses: await Promise.all(registry.ids().map((id) => entryOf(id, log))),
+      });
 
       registerRoute<typeof contractRoutes.listModels, ApiEnv>(
         api,

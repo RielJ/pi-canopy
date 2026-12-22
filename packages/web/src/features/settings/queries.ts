@@ -136,6 +136,14 @@ export function useGlobalSettings() {
   });
 }
 
+/** GET /harnesses: every harness of this server, also one that did not load. */
+export function useHarnesses() {
+  return useQuery({
+    queryKey: ["harnesses"],
+    queryFn: ({ signal }) => contractRequest("listHarnesses", { signal }),
+  });
+}
+
 export function usePutProjectSettings(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
