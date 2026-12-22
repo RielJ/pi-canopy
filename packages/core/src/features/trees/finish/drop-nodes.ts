@@ -14,6 +14,7 @@ import { conflict, notFound } from "../cards/answer-card";
 import { isOpen } from "../children/child-state";
 import { isWithin } from "../children/subtree";
 import type { TreeLifecycle } from "../close/lifecycle";
+import { canopyNote, nodeName } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeRuntime } from "../sessions/node-runtime";
 import type { Shelved } from "../worktrees/shelve-worktrees";
@@ -121,10 +122,11 @@ export function createDropNode({
           outbox.post({
             key: `drop:${threadId}:${requestId}`,
             threadId: target.parentId,
-            text:
-              `[canopy] The user dropped "${target.title}" (${threadId})` +
-              `${others > 0 ? ` and ${others} node(s) below it` : ""}.` +
-              (reason === undefined ? "" : `\n\nWhy: ${reason}`),
+            text: canopyNote(
+              `The user dropped ${nodeName(target)}` +
+                `${others > 0 ? ` and ${others} node(s) below it` : ""}.` +
+                (reason === undefined ? "" : `\n\nWhy: ${reason}`),
+            ),
           });
           // What waited on them starts, as after `remove_node`.
           scheduler.startReady(treeId);

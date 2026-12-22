@@ -22,7 +22,7 @@ import { usePlanAnchor } from "./scroll/plan-anchor";
 import { useRunAnchors } from "./run-anchors";
 import { RunsProvider } from "@/features/background-runs/runs-context";
 import { PendingPlans, PlansProvider } from "@/features/plans/plans-context";
-import { AskUserContext, openQuestionId, questionAnswers } from "../ask-user/ask-user";
+import { AskUserContext, questionsIn } from "../ask-user/ask-user";
 import { OutsideReadContext } from "../outside-read/outside-read-card";
 import { outsideReadDecisions } from "../outside-read/outside-read";
 import type { TurnWork } from "./turn-work";
@@ -56,6 +56,8 @@ type ListContext = {
   /** Retry, drawn on the row with key `failedKey` (the failed turn). */
   readonly retry?: ReactNode;
   readonly failedKey?: string;
+  /** User rows a question card already shows. They keep their place in the list, drawn empty. */
+  readonly inCard: ReadonlySet<string>;
 };
 
 /**
@@ -208,26 +210,36 @@ function renderItem(_index: number, item: ListItem, context: ListContext) {
     );
   }
   const { row, rail } = item;
+  const isInCard = context.inCard.has(row.key);
   return (
     <div
       className={cn(
         "mx-auto w-full max-w-3xl px-4",
         // Steps in a turn's run of work sit tight against each other, so the run reads as one
         // block. A row outside a run keeps its space.
-        rail === undefined ? "py-3" : rail.mode === "answer" || rail.end ? "pb-3" : undefined,
+        // The list needs every item to have a height.
+        isInCard
+          ? "py-px"
+          : rail === undefined
+            ? "py-3"
+            : rail.mode === "answer" || rail.end
+              ? "pb-3"
+              : undefined,
       )}
       data-row-key={row.key}
       data-row-index={item.rowIndex}
     >
-      <RowBody
-        row={row}
-        quietLive={context.quietLive}
-        action={row.key === context.failedKey ? context.retry : undefined}
-        turnEnd={item.turnEnd}
-        rail={rail}
-        work={item.work}
-        running={running}
-      />
+      {isInCard ? null : (
+        <RowBody
+          row={row}
+          quietLive={context.quietLive}
+          action={row.key === context.failedKey ? context.retry : undefined}
+          turnEnd={item.turnEnd}
+          rail={rail}
+          work={item.work}
+          running={running}
+        />
+      )}
       <GroupCards groups={placement.byRow.get(row.key)} renderGroup={renderGroup} />
     </div>
   );
@@ -398,6 +410,9 @@ export function Transcript({
     () => groupActivity(rows, (key) => placement.byRow.has(key)),
     [rows, placement],
   );
+  // The `ask_user` question still waiting for an answer takes answers (§12.3); answered ones show
+  // the reply that followed them.
+  const questions = useMemo(() => ({ threadId: sync.id, ...questionsIn(rows) }), [sync.id, rows]);
   const [expanded, setChoices] = useState(NO_CHOICES);
   const setExpanded = useCallback((key: string, open: boolean) => {
     setChoices((choices) => {
@@ -413,6 +428,7 @@ export function Transcript({
     expanded,
     setExpanded,
     quietLive: followsRunningGroup(items),
+    inCard: questions.inCard,
     ...(runFrom === undefined ? {} : { runFrom }),
     ...(retry === undefined ? {} : { retry, failedKey: failedTurnKey(rows) }),
     ...(rows[0]?.kind === "earlier" ? {} : { origin }),
@@ -429,12 +445,6 @@ export function Transcript({
   // Each plan renders as a card at its `propose_threads` call (W12.2).
   const plans = useStore(sync.store, (state) => state.plans);
   usePlanAnchor({ rows, plans, nav, hash, scroller: scrolledIn });
-  // The `ask_user` question still waiting for an answer takes answers (§12.3); answered ones show
-  // the reply that followed them.
-  const questions = useMemo(
-    () => ({ threadId: sync.id, open: openQuestionId(rows), answers: questionAnswers(rows) }),
-    [sync.id, rows],
-  );
   // The header's status chip jumps to the open question or the newest failure.
   useEffect(() => {
     nav?.store.setState({ jumps: jumpTargets(rows, questions.open) });

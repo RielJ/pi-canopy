@@ -608,6 +608,21 @@ describe("an ask_user call in the transcript (design review finding 2)", () => {
     expect(block).not.toHaveTextContent("Answered in chat");
   });
 
+  it("shows an answer given on a card in the question only, not as a message too", async () => {
+    openThread([
+      userEntry(1, "Pick a library."),
+      ...structuredEntries(2, "c1", [LIBRARY]),
+      userEntry(4, `**${LIBRARY.question}**\nUse Temporal`),
+      assistantEntry(5, { parts: [textPart("On it.")] }),
+    ]);
+    const block = await cardOf(LIBRARY.question);
+    expect(block).toHaveTextContent("Use Temporal");
+    // The outline names the messages too, so only the drawn bubbles count.
+    await screen.findAllByText("On it.");
+    const bubbles = [...document.querySelectorAll("[data-role=user]")];
+    expect(bubbles.map((bubble) => bubble.textContent)).toEqual(["Pick a library."]);
+  });
+
   it("shows Answered in chat when the user typed their own answer", async () => {
     openThread([
       userEntry(1, "Pick a library."),

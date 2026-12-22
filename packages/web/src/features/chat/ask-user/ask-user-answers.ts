@@ -31,6 +31,35 @@ export function askedArgs(call: ToolCallView): AskUserArgs | undefined {
 /** What one question got: the chosen option labels and an optional note ("" for none). */
 export type Answer = { readonly labels: readonly string[]; readonly note: string };
 
+/** The question texts of a call. */
+export const questionTexts = (asked: AskUserArgs): string[] =>
+  "question" in asked ? [asked.question] : asked.questions.map((each) => each.question);
+
+/**
+ * The answers in the message core sends once every card of a call is answered, in question order:
+ * `**<question>**`, a line break and the answer, with a blank line between questions
+ * (`cardAnswersText` in core's `trees/messages/node-texts.ts`). Undefined for any other text.
+ */
+export function parseCardAnswers(questions: readonly string[], text: string): string[] | undefined {
+  const answers: string[] = [];
+  let rest = text;
+  for (const [index, question] of questions.entries()) {
+    const head = `**${question}**\n`;
+    if (!rest.startsWith(head)) return undefined;
+    rest = rest.slice(head.length);
+    const next = questions[index + 1];
+    if (next === undefined) {
+      answers.push(rest);
+      continue;
+    }
+    const end = rest.indexOf(`\n\n**${next}**\n`);
+    if (end === -1) return undefined;
+    answers.push(rest.slice(0, end));
+    rest = rest.slice(end + 2);
+  }
+  return answers.length === 0 ? undefined : answers;
+}
+
 /** One answer per question, in question order. */
 export type Answers = readonly Answer[];
 
@@ -106,6 +135,23 @@ function readTail(rest: string): { note: string; rest: string } | undefined {
     note: line.slice(NOTES.length, line.endsWith(".") ? -1 : undefined),
     rest: lineEnd === -1 ? "" : rest.slice(lineEnd + 1),
   };
+}
+
+/** The card's answers in either format: this module's, or the one core sends (`parseCardAnswers`). */
+export function readAnswers(
+  questions: readonly AskUserQuestion[],
+  text: string,
+): Answer[] | undefined {
+  const fromCards = parseCardAnswers(
+    questions.map((each) => each.question),
+    text,
+  );
+  if (fromCards === undefined) return parseAnswers(questions, text);
+  return fromCards.map((answer, index) =>
+    questions[index]?.options.some((option) => option.label === answer)
+      ? { labels: [answer], note: "" }
+      : { labels: [], note: answer },
+  );
 }
 
 /**

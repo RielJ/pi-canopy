@@ -23,6 +23,7 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { Store } from "@/features/store/store";
 import type { ChildNotes } from "../children/child-notes";
 import { type Child, isStarted } from "../children/settle";
+import { canopyNote } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeFolders } from "../sessions/node-folders";
 import type { NodeOutbox } from "../sessions/node-outbox";
@@ -153,9 +154,10 @@ export function createEditing({
       outbox.post({
         key: `move-failed:${threadId}:${asked}`,
         threadId,
-        text:
-          `[canopy] You did not get a worktree of your own: ${problem}\n\nYou still cannot change ` +
-          "files. Call `start_editing` to try again, or describe the change in your report.",
+        text: canopyNote(
+          `You did not get a worktree of your own: ${problem}\n\nYou still cannot change ` +
+            "files. Call `start_editing` to try again, or describe the change in your report.",
+        ),
       });
       return "told";
     });
@@ -218,11 +220,12 @@ export function createEditing({
       outbox.postRider({
         key: `moved:${threadId}:${sessionId}`,
         threadId,
-        text:
-          `[canopy] You are now in your own worktree \`${folder.path}\`, on branch ` +
-          `\`${folder.branch}\`. You can change files here, and only here. Commit your changes on ` +
-          "your branch. Uncommitted files of the folder you worked in before are not here." +
-          (isHead ? "" : " Call `report` when you are done."),
+        text: canopyNote(
+          `You are now in your own worktree \`${folder.path}\`, on branch ` +
+            `\`${folder.branch}\`. You can change files here, and only here. Commit your changes on ` +
+            "your branch. Uncommitted files of the folder you worked in before are not here." +
+            (isHead ? "" : " Call `report` when you are done."),
+        ),
       }),
     );
     return isMoved ? ok(undefined) : err({ kind: "not_discuss" });
@@ -252,10 +255,11 @@ export function createEditing({
       outbox.post({
         key: `moved:${threadId}:${sessionId}`,
         threadId,
-        text:
-          `[canopy] You are now in your own worktree \`${folder.path}\`, on branch ` +
-          `\`${folder.branch}\`. You can change files here, and only here. Go on with the change ` +
-          "you started, and commit it on your branch. Call `report` when you are done.",
+        text: canopyNote(
+          `You are now in your own worktree \`${folder.path}\`, on branch ` +
+            `\`${folder.branch}\`. You can change files here, and only here. Go on with the change ` +
+            "you started, and commit it on your branch. Call `report` when you are done.",
+        ),
       }),
     );
     return isMoved ? "told" : "none";

@@ -14,7 +14,8 @@ import type { UsageView } from "@pi-canopy/shared/usage";
 import type { HarnessEvent } from "@/features/harness/port/events";
 import type { ReplyId } from "@/features/harness/port/ids";
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
-import { assistantRowFrom, userRowFrom } from "./rows-from-entries";
+import { assistantRowFrom } from "./rows-from-entries";
+import { userRowsFrom, type ViewOf } from "./user-rows";
 
 /** What the stream sends a thread's subscribers. */
 export type LiveStreamMessage = ThreadRowsMessage | ThreadStreamMessage | ThreadToolOutputMessage;
@@ -52,6 +53,8 @@ export interface LiveStreamOptions {
    * this read already has keeps its position instead of taking a new one.
    */
   readonly saved?: readonly TranscriptEntry[];
+  /** Which user entries core sent; it also gets the event's request id. */
+  readonly viewOf?: ViewOf;
 }
 
 /** The failure row's text: a short sentence, then the harness's message. */
@@ -120,6 +123,7 @@ export class LiveStream {
   private readonly emitMessage: (message: LiveStreamMessage) => void;
   private readonly schedule: Schedule;
   private readonly clock: (() => number) | undefined;
+  private readonly viewOf: ViewOf | undefined;
   private readonly saved: readonly TranscriptEntry[];
   /** The position of `saved[0]`. */
   private readonly firstSavedSeq: number;
@@ -149,6 +153,7 @@ export class LiveStream {
     this.emitMessage = options.emit;
     this.schedule = options.schedule ?? realSchedule;
     this.clock = options.clock;
+    this.viewOf = options.viewOf;
     this.nextSeq = options.nextSeq;
     this.saved = options.saved ?? [];
     this.firstSavedSeq = options.nextSeq - this.saved.length;
@@ -179,13 +184,12 @@ export class LiveStream {
       case "userMessage":
         this.finishLastReply(null);
         this.rows({
-          upsert: [
-            userRowFrom({
-              entry: event.entry,
-              seq: this.seqOf(event.entry.key),
-              capabilities: this.capabilities,
-            }),
-          ],
+          upsert: userRowsFrom({
+            entry: event.entry,
+            seq: this.seqOf(event.entry.key),
+            capabilities: this.capabilities,
+            view: this.viewOf?.(event.entry, event.requestId),
+          }),
         });
         return;
       case "replyStarted":

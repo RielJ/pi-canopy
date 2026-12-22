@@ -469,6 +469,26 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("ALTER TABLE threads ADD COLUMN fork_anchor TEXT");
     },
   },
+  {
+    // Messages canopy sent to a node, or put a note before, and the transcript entry each became
+    // (F164, `features/trees/messages/sent-messages.ts`). `text` is the message as delivered.
+    id: 21,
+    name: "node_messages",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE node_messages (
+          thread_id TEXT NOT NULL REFERENCES threads (id) ON DELETE CASCADE,
+          request_id TEXT NOT NULL,
+          text TEXT NOT NULL,
+          lead TEXT,
+          is_canopy INTEGER NOT NULL,
+          entry_key TEXT,
+          PRIMARY KEY (thread_id, request_id)
+        ) STRICT;
+        CREATE INDEX node_messages_entry ON node_messages (thread_id, entry_key);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

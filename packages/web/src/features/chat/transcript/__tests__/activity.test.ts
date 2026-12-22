@@ -1,6 +1,8 @@
 import {
   assistantRow,
   liveRow,
+  noticeRow,
+  pulledRow,
   textPart,
   thinkingPart,
   toolCall,
@@ -42,6 +44,24 @@ function calls(...names: string[]): ToolCallView[] {
     call(`c${index}`, name, name === "bash" ? { command: `cmd ${index}` } : { path: `p${index}` }),
   );
 }
+
+describe("a message from canopy or another node", () => {
+  const reply = (seq: number) => assistantRow({ seq, parts: [textPart("Done.")] });
+
+  it("ends the turn before it, unlike a notice in the middle of a turn", () => {
+    const report = pulledRow({
+      seq: 2,
+      via: "roll_up",
+      fromThreadId: "t-1",
+      title: "Child",
+      summary: "Done.",
+    });
+    const note = noticeRow({ seq: 4, notice: "custom", text: "Note", startsTurn: true });
+    const compacted = noticeRow({ seq: 6, notice: "compaction" });
+    const rows = [reply(1), report, reply(3), note, reply(5), compacted, reply(7)];
+    expect([...turnEndKeys(rows)].toSorted()).toEqual(["a1", "a3", "a7"]);
+  });
+});
 
 describe("groupActivity", () => {
   it("keeps a lone read as its own row", () => {

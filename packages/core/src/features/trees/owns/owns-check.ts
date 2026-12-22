@@ -11,6 +11,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import type { Store } from "@/features/store/store";
 import { isOpen } from "../children/child-state";
+import { canopyNote, nodeName } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { ownWorktree } from "../sessions/node-folders";
 import type { NodeSessions } from "../sessions/node-sessions";
@@ -106,7 +107,8 @@ export function createOwnsCheck({
   now?: () => number;
 }): OwnsCheck {
   const { db } = store;
-  const nameOf = (id: ThreadId): string => `"${records.getThread(id)?.title ?? "a node"}" (${id})`;
+  const nameOf = (id: ThreadId): string =>
+    nodeName({ id, title: records.getThread(id)?.title ?? "a node" });
 
   async function run(threadId: ThreadId): Promise<void> {
     const writer = records.getThread(threadId);
@@ -164,16 +166,20 @@ export function createOwnsCheck({
       if (asOwner.length > 0) {
         const lines = asOwner.map((each) => `- \`${each.path}\` by ${nameOf(each.writer_id)}`);
         parts.push(
-          `[canopy] Other nodes changed files you own:\n\n${listed(lines)}\n\n` +
-            "Their work can conflict with yours when it lands.",
+          canopyNote(
+            `Other nodes changed files you own:\n\n${listed(lines)}\n\n` +
+              "Their work can conflict with yours when it lands.",
+          ),
         );
       }
       if (asWriter.length > 0) {
         const lines = asWriter.map((each) => `- \`${each.path}\`: ${nameOf(each.owner_id)}`);
         parts.push(
-          `[canopy] You changed files other nodes own:\n\n${listed(lines)}\n\nNothing was ` +
-            "blocked, and each owner is told. Leave these files to their owner where you can, or " +
-            "expect a merge conflict.",
+          canopyNote(
+            `You changed files other nodes own:\n\n${listed(lines)}\n\nNothing was ` +
+              "blocked, and each owner is told. Leave these files to their owner where you can, or " +
+              "expect a merge conflict.",
+          ),
         );
       }
       if (parts.length === 0) return undefined;

@@ -19,6 +19,7 @@ import {
   type SettleDeps,
 } from "../children/settle";
 import type { ThreadRecord } from "../records/thread-records";
+import { markedDoneText } from "../messages/node-texts";
 import { sessionError } from "../messages/send-message";
 import type { OwnsCheck } from "../owns/owns-check";
 import type { NodeOutbox } from "../sessions/node-outbox";
@@ -162,7 +163,7 @@ export function createCompleteNode(
         outbox.post({
           key: `complete:${threadId}:${requestId}`,
           threadId: child.parentId,
-          text: `[canopy] The user marked "${child.title}" (${threadId}) as done.\n\n${word}`,
+          text: markedDoneText(child, word),
         });
       }
       if (applyLanding(deps, child, landed) === "done") endWaits([threadId]);

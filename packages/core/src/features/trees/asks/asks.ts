@@ -14,6 +14,13 @@ import { conflict, notFound } from "../cards/answer-card";
 import type { NodeWaits } from "../cards/node-waits";
 import type { ChildNotes } from "../children/child-notes";
 import { isWithin } from "../children/subtree";
+import {
+  answerToAskText,
+  canopyNote,
+  nodeName,
+  type NodeRef,
+  questionText,
+} from "../messages/node-texts";
 import type { ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
@@ -70,7 +77,10 @@ export function createAsks({
   /** The node waits for one thing less. */
   advance: (node: { readonly threadId: ThreadId; readonly treeId: TreeId }) => void;
 }): Asks {
-  const nameOf = (id: ThreadId): string => `"${records.getThread(id)?.title ?? "a node"}" (${id})`;
+  const refOf = (id: ThreadId): NodeRef => ({
+    id,
+    title: records.getThread(id)?.title ?? "a node",
+  });
 
   /** The first node from `start` up that can answer `askerId`; null for the user. */
   function answererFrom(start: ThreadId | null, askerId: ThreadId): ThreadId | null {
@@ -86,28 +96,28 @@ export function createAsks({
   /** Tells the node in `to` about the question. The user sees it as a card. */
   function deliver(ask: StoredAsk): void {
     if (ask.to === null) return;
-    const handed =
-      ask.handedFrom === null
-        ? ""
-        : ` It was meant for ${nameOf(ask.handedFrom)}, which cannot answer now.`;
     outbox.post({
       key: `ask:${ask.id}:${ask.to}`,
       threadId: ask.to,
-      text:
-        `[canopy] ${nameOf(ask.threadId)} asks you, and waits for the answer.${handed}\n\n` +
-        `${ask.question}\n\nAnswer with \`reply\` and the ask id \`${ask.id}\`.`,
+      text: questionText({
+        from: refOf(ask.threadId),
+        handedFrom: ask.handedFrom === null ? null : refOf(ask.handedFrom),
+        question: ask.question,
+        askId: ask.id,
+      }),
     });
   }
 
   function close(ask: StoredAsk, args: { answer: string; by: ThreadId | null; from: ThreadId }) {
     store.answer({ id: ask.id, ...args });
-    const [firstLine] = ask.question.split("\n", 1);
     outbox.post({
       key: `ask-answer:${ask.id}`,
       threadId: ask.threadId,
-      text:
-        `[canopy] ${args.by === null ? "The user" : nameOf(args.by)} answered your question ` +
-        `"${firstLine}":\n\n${args.answer}`,
+      text: answerToAskText({
+        by: args.by === null ? null : refOf(args.by),
+        question: ask.question,
+        answer: args.answer,
+      }),
     });
   }
 
@@ -201,15 +211,16 @@ export function createAsks({
         if (first === undefined) return "open";
         const list = remind.map((ask) => {
           const [firstLine] = ask.question.split("\n", 1);
-          return `- \`${ask.id}\` from ${nameOf(ask.threadId)}: ${firstLine}`;
+          return `- \`${ask.id}\` from ${nodeName(refOf(ask.threadId))}: ${firstLine}`;
         });
         outbox.post({
           key: `ask-reminder:${threadId}:${first.id}`,
           threadId,
-          text:
-            `[canopy] Your turn ended, and these questions still wait for your answer:\n\n` +
-            `${list.join("\n")}\n\nAnswer each with \`reply\`, also when you do not know. A ` +
-            "question you leave open goes to the user.",
+          text: canopyNote(
+            `Your turn ended, and these questions still wait for your answer:\n\n` +
+              `${list.join("\n")}\n\nAnswer each with \`reply\`, also when you do not know. A ` +
+              "question you leave open goes to the user.",
+          ),
         });
         return "told";
       });

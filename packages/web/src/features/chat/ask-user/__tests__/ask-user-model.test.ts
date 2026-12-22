@@ -1,10 +1,17 @@
-import { assistantRow, toolCall } from "@/mocks/row-builder";
+import { assistantRow, pulledRow, toolCall } from "@/mocks/row-builder";
 import { userEntry } from "@/mocks/thread-fixtures";
 import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 import type { AskUserQuestion } from "@pi-canopy/shared/canopy-tools/ask-user";
 import { describe, expect, it } from "vitest";
-import { openQuestionId, questionAnswers } from "../ask-user";
-import { askedArgs, canSend, formatAnswers, parseAnswers, type Answer } from "../ask-user-answers";
+import { questionsIn } from "../ask-user";
+import {
+  askedArgs,
+  canSend,
+  formatAnswers,
+  parseAnswers,
+  readAnswers,
+  type Answer,
+} from "../ask-user-answers";
 
 function ask(seq: number, callId: string, name = "ask_user") {
   return assistantRow({
@@ -13,21 +20,76 @@ function ask(seq: number, callId: string, name = "ask_user") {
   });
 }
 
-describe("openQuestionId", () => {
+describe("the open question", () => {
   it("is the newest ask_user or ask_user_question call with no user message after it", () => {
-    expect(openQuestionId([userEntry(1, "go"), ask(2, "a"), ask(3, "b")])).toBe("b");
-    expect(openQuestionId([ask(1, "a", "ask_user_question")])).toBe("a");
+    expect(questionsIn([userEntry(1, "go"), ask(2, "a"), ask(3, "b")]).open).toBe("b");
+    expect(questionsIn([ask(1, "a", "ask_user_question")]).open).toBe("a");
   });
 
   it("is undefined once the user replied, or when nothing asked", () => {
-    expect(openQuestionId([ask(1, "a"), userEntry(2, "yes")])).toBeUndefined();
-    expect(openQuestionId([userEntry(1, "go")])).toBeUndefined();
+    expect(questionsIn([ask(1, "a"), userEntry(2, "yes")]).open).toBeUndefined();
+    expect(questionsIn([userEntry(1, "go")]).open).toBeUndefined();
+  });
+
+  it("still waits for the user after another node's message", () => {
+    const report = pulledRow({
+      seq: 2,
+      via: "roll_up",
+      fromThreadId: "t-1",
+      title: "Child",
+      summary: "Done.",
+    });
+    expect(questionsIn([ask(1, "a"), report]).open).toBe("a");
+    expect([...questionsIn([ask(1, "a"), report, userEntry(3, "yes")]).answers]).toEqual([
+      ["a", "yes"],
+    ]);
   });
 });
 
-describe("questionAnswers", () => {
+describe("answers from the cards core shows", () => {
+  const two = (seq: number, callId: string, name: string) =>
+    assistantRow({
+      seq,
+      parts: [toolCall({ id: callId, name: "ask_user", args: { question: name } })],
+    });
+
+  it("answers only the call it is for, and is not drawn a second time", () => {
+    const first = userEntry(3, "**A?**\nYes");
+    const rows = [two(1, "a", "A?"), two(2, "b", "B?"), first];
+    const state = questionsIn(rows);
+    expect(state.open).toBe("b");
+    expect([...state.answers]).toEqual([["a", "**A?**\nYes"]]);
+    expect([...state.inCard]).toEqual([first.key]);
+  });
+
+  it("keeps an ordinary message in the chat", () => {
+    const state = questionsIn([two(1, "a", "A?"), userEntry(2, "Yes")]);
+    expect([...state.inCard]).toEqual([]);
+  });
+
+  it("reads options and typed answers", () => {
+    const question = (text: string): AskUserQuestion => ({
+      question: text,
+      header: "H",
+      options: [
+        { label: "Node", description: "" },
+        { label: "Bun", description: "" },
+      ],
+      multiSelect: false,
+    });
+    const questions = [question("A?"), question("B?")];
+    expect(readAnswers(questions, "**A?**\nBun\n\n**B?**\nDeno.\n\nIt is fine.")).toEqual([
+      { labels: ["Bun"], note: "" },
+      { labels: [], note: "Deno.\n\nIt is fine." },
+    ]);
+    expect(readAnswers(questions, "**A?**\nBun")).toBeUndefined();
+  });
+});
+
+describe("answers in the chat", () => {
   it("maps each answered call to the next user message's text", () => {
-    const answers = questionAnswers([ask(1, "a"), ask(2, "b"), userEntry(3, "both"), ask(4, "c")]);
+    const rows = [ask(1, "a"), ask(2, "b"), userEntry(3, "both"), ask(4, "c")];
+    const { answers } = questionsIn(rows);
     expect([...answers]).toEqual([
       ["a", "both"],
       ["b", "both"],

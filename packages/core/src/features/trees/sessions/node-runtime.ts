@@ -27,6 +27,7 @@ import { type ChildScheduler, createChildScheduler } from "../children/scheduler
 import { createEditing, type Editing } from "../editing/start-editing";
 import { type ChildLanding, createChildLanding } from "../landing/land-child";
 import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
+import { createSentMessages, type SentMessages } from "../messages/sent-messages";
 import { createOwnsCheck, type OwnsCheck } from "../owns/owns-check";
 import { lastTurnAfter } from "../records/last-turn";
 import type { ThreadRecords } from "../records/thread-records";
@@ -43,6 +44,8 @@ export interface NodeRuntime {
   readonly folders: NodeFolders;
   /** Canopy's own messages to nodes. */
   readonly outbox: NodeOutbox;
+  /** Which transcript entries are canopy's messages. */
+  readonly sent: SentMessages;
   readonly scheduler: ChildScheduler;
   /** What canopy told each child; cleared when its work changes. */
   readonly notes: ChildNotes;
@@ -80,6 +83,7 @@ export function createNodeRuntime({
   /** Called only when a task tool runs. Absent: the tools answer with an error. */
   tasks?: (() => TaskService) | undefined;
 }): NodeRuntime {
+  const sent = createSentMessages({ store });
   const calls = createToolCalls({ store, records, log, now });
   const cards = createCardStore({ store, records, now });
   const askStore = createAskStore({ store, records, now });
@@ -103,7 +107,10 @@ export function createNodeRuntime({
       // The last events of a deleted node: there is nothing left to write them to.
       const thread = records.getThread(threadId);
       if (thread === undefined) return;
-      // First: a card its harness stopped waiting for must not keep the node parked below.
+      if (event.type === "userMessage" && event.requestId !== undefined) {
+        sent.claim({ threadId, requestId: event.requestId, entry: event.entry });
+      }
+      // Before the rest: a card its harness stopped waiting for must not keep the node parked below.
       harnessCards.onEvent(threadId, event);
       const lastTurn = lastTurnAfter(thread.lastTurn, event, { isFromUser, now });
       // Not for an archived node: Your turn does not show it, and a record change makes the cleanup
@@ -132,6 +139,7 @@ export function createNodeRuntime({
     store,
     records,
     sessions,
+    sent,
     riderFor: (threadId) => owns.riderFor(threadId),
     log,
     now,
@@ -219,6 +227,7 @@ export function createNodeRuntime({
     sessions,
     folders,
     outbox,
+    sent,
     scheduler,
     notes,
     editing,

@@ -2,7 +2,7 @@ import { assistantEntry, userEntry } from "@/mocks/thread-fixtures";
 import { toolCall } from "@/mocks/row-builder";
 import type { JsonObject } from "@pi-canopy/shared/json";
 import { describe, expect, it } from "vitest";
-import { openQuestionId } from "../../ask-user/ask-user";
+import { questionsIn } from "../../ask-user/ask-user";
 import { jumpTargets, waitingLine } from "../jump-targets";
 
 function ask(seq: number, callId: string, args: JsonObject) {
@@ -28,7 +28,7 @@ describe("jumpTargets", () => {
         ],
       }),
     ];
-    const targets = jumpTargets(rows, openQuestionId(rows));
+    const targets = jumpTargets(rows, questionsIn(rows).open);
     expect(targets.question).toEqual({ row: 1, questions: ["Page size?", "HTTP or WebSocket?"] });
     expect(targets.failure).toBeUndefined();
   });
@@ -47,7 +47,7 @@ describe("jumpTargets", () => {
         ],
       }),
     ];
-    expect(openQuestionId(rows)).toBe("q");
+    expect(questionsIn(rows).open).toBe("q");
     expect(jumpTargets(rows, "q").question).toEqual({
       row: 1,
       questions: ["Expose over Tailscale?"],
@@ -56,7 +56,7 @@ describe("jumpTargets", () => {
 
   it("has no question once the user answered", () => {
     const rows = [ask(1, "a", { question: "Which host?" }), userEntry(2, "this one")];
-    expect(jumpTargets(rows, openQuestionId(rows)).question).toBeUndefined();
+    expect(jumpTargets(rows, questionsIn(rows).open).question).toBeUndefined();
   });
 
   it("points at the newest reply that stopped on an error", () => {

@@ -17,6 +17,7 @@ import type { SessionId } from "@/features/harness/port/ids";
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { RequestReplays } from "../create/request-replays";
+import type { SentMessages } from "../messages/sent-messages";
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
 import type { ThreadRole } from "../roles/roles";
 import type { NodeFolders } from "../sessions/node-folders";
@@ -78,6 +79,7 @@ export type ForkThread = (args: {
 
 export function createForkThread({
   records,
+  sent,
   replays,
   sessions,
   registry,
@@ -86,6 +88,7 @@ export function createForkThread({
   now = Date.now,
 }: {
   records: ThreadRecords;
+  sent: Pick<SentMessages, "copy">;
   replays: RequestReplays;
   sessions: Pick<NodeSessions, "ensureSession" | "forkSession">;
   registry: HarnessRegistry;
@@ -207,6 +210,7 @@ export function createForkThread({
         runSettings: source.runSettings,
         createdAt: now(),
       });
+      sent.copy({ from: source.id, to: id });
       const response: CreatedThreadResponse = { threadId: id };
       replays.save({ route: FORK_ROUTE, requestId: body.requestId, response });
       return response;

@@ -147,13 +147,24 @@ export function createTreesFeature({
       if (topics !== undefined) {
         const { outbox } = nodes;
         const forkGroups = createForkGroups({ records, readModel, pulls, outbox, readTranscript });
-        registerThreadTopic({ topics, records, registry, readModel, forkGroups, log, clock: now });
+        const { sent } = nodes;
+        registerThreadTopic({
+          topics,
+          records,
+          registry,
+          readModel,
+          forkGroups,
+          sent,
+          log,
+          clock: now,
+        });
         registerGraphTopic({ topics, records, registry, readModel, log });
       }
       wired = { records, readModel, lifecycle, nodes };
       const replays = createRequestReplays({ store });
       const forkThread = createForkThread({
         records,
+        sent: nodes.sent,
         replays,
         sessions: nodes.sessions,
         registry,
@@ -261,7 +272,13 @@ export function createTreesFeature({
         api,
         contractRoutes.listRows,
         async ({ params, query }) => {
-          const page = await listRows({ records, registry, threadId: params.id, query });
+          const page = await listRows({
+            records,
+            registry,
+            sent: nodes.sent,
+            threadId: params.id,
+            query,
+          });
           if (page.kind === "no_thread") throw threadNotFound(params.id);
           if (page.kind === "unknown_before") {
             throw new ApiRouteError({

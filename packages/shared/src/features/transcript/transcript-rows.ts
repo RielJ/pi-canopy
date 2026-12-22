@@ -71,6 +71,8 @@ export const NoticeRowSchema = RowBase.extend({
   kind: z.literal("notice"),
   notice: NoticeKindSchema,
   text: z.string(),
+  /** A message canopy sent to the node: what follows is a new turn, as after a user message. */
+  startsTurn: z.boolean().optional(),
   files: z.array(z.string()).optional(),
   verdicts: z.array(z.object({ tag: z.string(), feedback: z.string() })).optional(),
 });

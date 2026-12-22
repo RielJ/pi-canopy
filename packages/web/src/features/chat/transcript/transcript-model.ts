@@ -25,6 +25,16 @@ import { BOLD_TITLE_LEVEL, boldTitleLabel } from "../content/bold-title";
 /** One transcript row, as the server sends it. */
 export type TranscriptRow = ContractTranscriptRow;
 
+/** An input the agent works on next: the reply before it ended its turn. */
+export function startsTurn(row: TranscriptRow): boolean {
+  return (
+    row.kind === "user" ||
+    row.kind === "synthesis" ||
+    row.kind === "pulled" ||
+    (row.kind === "notice" && row.startsTurn === true)
+  );
+}
+
 /** A system line's kind and text, with the files or verdicts some kinds list under it. */
 export type Notice = Pick<NoticeRow, "notice" | "text" | "files" | "verdicts">;
 export type NoticeKind = ContractNoticeKind;

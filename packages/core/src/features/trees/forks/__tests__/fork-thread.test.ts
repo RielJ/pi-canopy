@@ -27,6 +27,7 @@ async function boot(harness?: FakeHarness): Promise<void> {
   fx = await createNodeFixture(harness);
   forkThread = createForkThread({
     records: fx.records,
+    sent: fx.nodes.sent,
     replays: createRequestReplays({ store: fx.store }),
     sessions: fx.nodes.sessions,
     registry: fx.registry,
@@ -85,6 +86,15 @@ describe("fork a node", () => {
     const session = sessionOf(threadId);
     expect(session.systemPrompt).toContain("You discuss.");
     expect(session.cwd).toBe(thread(fx.headId).worktreePath);
+  });
+
+  it("still knows which of the copied messages canopy sent", async () => {
+    await boot();
+    await say(fx.headId, "[canopy] A note.");
+    const { threadId } = await fork(fx.headId, { mode: "discuss" });
+    const copied = sessionOf(threadId).entries.find((entry) => entry.kind === "user");
+    if (copied?.kind !== "user") throw new Error("nothing was copied");
+    expect(fx.nodes.sent.viewOf(threadId, copied)?.body).toMatchObject({ kind: "notice" });
   });
 
   it("gives a build fork its own worktree, cut from the source's branch", async () => {

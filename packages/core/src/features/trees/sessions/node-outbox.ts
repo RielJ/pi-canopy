@@ -16,6 +16,8 @@ import type { Delivery } from "@/features/harness/port/harness";
 import { RequestIdSchema } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { Store } from "@/features/store/store";
+import { canopyNote } from "../messages/node-texts";
+import type { SentMessages } from "../messages/sent-messages";
 import type { ThreadRecords } from "../records/thread-records";
 import type { OwnsCheck, Rider } from "../owns/owns-check";
 import type { NodeSessions, SessionFailure } from "./node-sessions";
@@ -80,6 +82,7 @@ export function createNodeOutbox({
   store,
   records,
   sessions,
+  sent,
   riderFor = () => undefined,
   log,
   now = Date.now,
@@ -87,6 +90,7 @@ export function createNodeOutbox({
   store: Store;
   records: ThreadRecords;
   sessions: Pick<NodeSessions, "sessionForTurn">;
+  sent: Pick<SentMessages, "record" | "forget">;
   /** What goes before the node's next message without a message of its own. */
   riderFor?: OwnsCheck["riderFor"];
   log: Logger;
@@ -154,12 +158,15 @@ export function createNodeOutbox({
       : [{ type: "text", markdown: text }, ...parts];
   }
 
-  /** `settled` runs in the transaction that records the delivery. */
+  /** `stored`: a message of canopy itself; it leaves the outbox when its delivery is recorded. */
   async function handOver(
     threadId: ThreadId,
     message: NodeMessage,
-    settled: () => void = () => {},
+    stored?: OutboxRow,
   ): Promise<Result<Delivered, SessionFailure>> {
+    const settled = (): void => {
+      if (stored !== undefined) discard(stored);
+    };
     if (isDropped(threadId)) {
       settled();
       return ok("dropped");
@@ -173,12 +180,18 @@ export function createNodeOutbox({
     }
     const { sessionId, harness } = session.value;
     const rider = ridersFor(threadId);
-    const delivered = await harness.deliver({
-      ...message,
-      sessionId,
-      parts: withRider(rider?.text, message.parts),
+    const parts = withRider(rider?.text, message.parts);
+    const { requestId } = message;
+    sent.record({
+      threadId,
+      requestId,
+      parts,
+      lead: rider?.text,
+      isCanopy: stored !== undefined,
     });
+    const delivered = await harness.deliver({ ...message, sessionId, parts });
     if (!delivered.ok) {
+      sent.forget({ threadId, requestId });
       return err({
         kind: "session_gone",
         message: `The harness does not know session ${sessionId}.`,
@@ -207,7 +220,7 @@ export function createNodeOutbox({
         parts: [{ type: "text", markdown: row.text }],
         whenBusy: "followUp",
       },
-      () => discard(row),
+      row,
     );
 
   async function deliver(
@@ -220,8 +233,8 @@ export function createNodeOutbox({
     delivering.add(threadId);
     try {
       for (const row of waiting(treeId).filter((each) => each.thread_id === threadId)) {
-        const sent = await send(row);
-        if (!sent.ok) return sent;
+        const result = await send(row);
+        if (!result.ok) return result;
       }
       return await handOver(threadId, message);
     } finally {
@@ -235,10 +248,11 @@ export function createNodeOutbox({
     post({
       key: `unreachable:${row.key}`,
       threadId: thread.parentId,
-      text:
-        `[canopy] A message to "${thread.title}" could not be delivered: ${problem} ` +
-        "Canopy tries again when a node in this tree is added, changed or done. Use " +
-        "remove_node to give up on it.",
+      text: canopyNote(
+        `A message to "${thread.title}" could not be delivered: ${problem} ` +
+          "Canopy tries again when a node in this tree is added, changed or done. Use " +
+          "remove_node to give up on it.",
+      ),
     });
   }
 
@@ -251,8 +265,8 @@ export function createNodeOutbox({
       if (row === undefined) return;
       let problem: string | undefined;
       try {
-        const sent = await send(row);
-        problem = sent.ok ? undefined : sent.error.message;
+        const result = await send(row);
+        problem = result.ok ? undefined : result.error.message;
       } catch (error) {
         problem = error instanceof Error ? error.message : String(error);
       }

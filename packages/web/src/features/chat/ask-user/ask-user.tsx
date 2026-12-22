@@ -21,7 +21,13 @@ import type { TranscriptRow } from "../transcript/transcript-model";
 import { Markdown } from "../content/markdown";
 import { userAskOf } from "../node-messages/node-message";
 import { AnswerForm } from "./answer-form";
-import { parseAnswers, type Answer } from "./ask-user-answers";
+import {
+  askedArgs,
+  parseCardAnswers,
+  questionTexts,
+  readAnswers,
+  type Answer,
+} from "./ask-user-answers";
 import { QuestionCard, QuestionHead } from "./question-parts";
 
 /** The open thread's questions: which one waits for an answer, and how each was answered. */
@@ -35,53 +41,67 @@ export type AskUserState = {
 
 export const AskUserContext = createContext<AskUserState | undefined>(undefined);
 
-/** A row that answers the questions before it. Queued inputs have not reached the agent yet. */
+/**
+ * A row that answers the questions before it. Queued inputs have not reached the agent yet, and a
+ * message from another node (`pulled`) leaves the question waiting for the user.
+ */
 function answerText(row: TranscriptRow): string | undefined {
   if (row.kind === "user") {
     return row.parts.flatMap((part) => (part.type === "text" ? [part.markdown] : [])).join("");
   }
-  return row.kind === "synthesis" || row.kind === "pulled" ? "" : undefined;
+  return row.kind === "synthesis" ? "" : undefined;
 }
+
+type AskCall = { readonly id: string; readonly questions: readonly string[] };
 
 /**
- * The ids of the calls in an assistant row that ask the user: `ask_user`, and an `ask` the server
+ * The calls in an assistant row that ask the user: `ask_user`, and an `ask` the server
  * routed to the user (the tree's messaging tool, `userAskOf`). Both end the turn and wait on you.
  */
-function askCallIds(row: TranscriptRow): string[] {
+function askCalls(row: TranscriptRow): AskCall[] {
   if (row.kind !== "assistant") return [];
-  return row.parts.flatMap((part) =>
-    part.type === "toolCall" && (isAskUserToolName(part.name) || userAskOf(part) !== undefined)
-      ? [part.id]
-      : [],
-  );
+  return row.parts.flatMap((part) => {
+    if (part.type !== "toolCall") return [];
+    if (isAskUserToolName(part.name)) {
+      const asked = askedArgs(part);
+      return [{ id: part.id, questions: asked === undefined ? [] : questionTexts(asked) }];
+    }
+    return userAskOf(part) === undefined ? [] : [{ id: part.id, questions: [] }];
+  });
 }
 
-/** The newest `ask_user` call with no user message after it. */
-export function openQuestionId(rows: readonly TranscriptRow[]): string | undefined {
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const row = rows[i];
-    if (row === undefined) continue;
-    if (answerText(row) !== undefined) return undefined;
-    const last = askCallIds(row).at(-1);
-    if (last !== undefined) return last;
-  }
-  return undefined;
-}
+/** What became of the questions in a transcript. */
+export type QuestionState = {
+  /** The newest call that still waits. */
+  readonly open: string | undefined;
+  /** Per answered call id, the text of the message that answered it. */
+  readonly answers: ReadonlyMap<string, string>;
+  /** Keys of the user rows a question card shows in full, so the row itself is not drawn. */
+  readonly inCard: ReadonlySet<string>;
+};
 
-/** Each `ask_user` call that a later user message answered, with that message's text. */
-export function questionAnswers(rows: readonly TranscriptRow[]): Map<string, string> {
+/**
+ * A message with the answers of one call's cards answers that call only. Any other user message
+ * answers every question that waits.
+ */
+export function questionsIn(rows: readonly TranscriptRow[]): QuestionState {
   const answers = new Map<string, string>();
-  let waiting: string[] = [];
+  const inCard = new Set<string>();
+  let waiting: AskCall[] = [];
   for (const row of rows) {
     const text = answerText(row);
-    if (text !== undefined) {
-      for (const id of waiting) answers.set(id, text);
-      waiting = [];
-    } else {
-      waiting.push(...askCallIds(row));
+    if (text === undefined) {
+      waiting.push(...askCalls(row));
+      continue;
     }
+    const ofCards = waiting.find(
+      ({ questions }) => parseCardAnswers(questions, text) !== undefined,
+    );
+    for (const { id } of ofCards === undefined ? waiting : [ofCards]) answers.set(id, text);
+    if (ofCards !== undefined) inCard.add(row.key);
+    waiting = ofCards === undefined ? [] : waiting.filter((call) => call !== ofCards);
   }
-  return answers;
+  return { open: waiting.at(-1)?.id, answers, inCard };
 }
 
 /** What one question got, after the answer arrived: its labels and note, or "Unanswered". */
@@ -129,7 +149,7 @@ function AnsweredQuestions({
   questions: readonly Question[];
   answer: string;
 }) {
-  const parsed = parseAnswers(questions, answer);
+  const parsed = readAnswers(questions, answer);
   return (
     <div className="flex flex-col gap-3" data-answered="">
       {questions.map((question, index) => {
@@ -153,9 +173,11 @@ export function AskUserQuestion({ callId, asked }: { callId: string; asked: AskU
   const state = use(AskUserContext);
   const open = state?.open === callId;
   if ("question" in asked) {
+    const [given] = parseCardAnswers([asked.question], state?.answers.get(callId) ?? "") ?? [];
     return (
       <QuestionCard labelId={labelId} open={open} title="Question for you">
         <Markdown text={asked.question} />
+        {given === undefined ? null : <ChosenLine answer={{ labels: [], note: given }} />}
         {open ? (
           <p className="text-xs text-muted-foreground">Answer in the message box below.</p>
         ) : null}

@@ -32,7 +32,7 @@ function askedQuestions(call: ToolCallView): readonly string[] {
   return "question" in asked ? [asked.question] : asked.questions.map((each) => each.question);
 }
 
-/** The row holding the open question `openId` (from `openQuestionId`), and the newest failure. */
+/** The row holding the open question `openId` (from `questionsIn`), and the newest failure. */
 export function jumpTargets(
   rows: readonly TranscriptRow[],
   openId: string | undefined,

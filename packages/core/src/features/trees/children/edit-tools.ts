@@ -8,6 +8,7 @@
  * - Update changes the title, the brief, what a waiting node depends on, or adds owned paths. A
  *   started node gets a new brief or owned paths as its next message.
  */
+import { leadNote } from "../messages/node-texts";
 import type { ThreadPatch, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import {
@@ -66,7 +67,11 @@ function move(
     deps.outbox.post({
       key: `node-move:${key}`,
       threadId: target.id,
-      text: `[moved by "${tree.editor.title}"] You now report to "${parentTitle}".`,
+      text: leadNote({
+        kind: "moved by",
+        title: tree.editor.title,
+        text: `You now report to "${parentTitle}".`,
+      }),
     });
   }
   return {
@@ -157,7 +162,11 @@ function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string)
     deps.outbox.post({
       key: `node-update:${key}`,
       threadId: target.id,
-      text: `[update from "${tree.editor.title}"] ${messages.join("\n\n")}`,
+      text: leadNote({
+        kind: "update from",
+        title: tree.editor.title,
+        text: messages.join("\n\n"),
+      }),
     });
   }
   const unblocked = deps.scheduler.startReady(target.treeId);

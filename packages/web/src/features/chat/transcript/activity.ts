@@ -16,7 +16,7 @@ import { isAskUserToolName } from "@pi-canopy/shared/canopy-tools/ask-user";
 import { isNodeMessageTool } from "../node-messages/node-message";
 import { outsideReadRequest } from "../outside-read/outside-read";
 import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
-import type { TranscriptRow } from "./transcript-model";
+import { startsTurn, type TranscriptRow } from "./transcript-model";
 import type { RailEnds } from "./step";
 import { startedRun } from "./run-anchors";
 
@@ -136,7 +136,7 @@ function runningCountOf(
   let count = 0;
   while (from > 0) {
     const row = rows[from - 1];
-    if (row === undefined || row.kind === "user" || row.kind === "synthesis") break;
+    if (row === undefined || startsTurn(row)) break;
     if (row.kind === "assistant") count += toolCalls(row).length;
     from -= 1;
   }
@@ -153,7 +153,7 @@ export function turnEndKeys(rows: readonly TranscriptRow[]): ReadonlySet<string>
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i];
     if (row === undefined) continue;
-    if (row.kind === "user" || row.kind === "synthesis") laterInTurn = false;
+    if (startsTurn(row)) laterInTurn = false;
     else if (row.kind === "live") laterInTurn = true;
     else if (row.kind === "assistant") {
       if (!laterInTurn) ends.add(row.key);

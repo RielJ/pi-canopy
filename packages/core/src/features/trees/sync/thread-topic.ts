@@ -23,7 +23,9 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry, Unsubscribe } from "@/features/sync/topics";
 import { LiveStream, type Schedule } from "@/features/transcript/live-stream";
 import { rowsFromEntries } from "@/features/transcript/rows-from-entries";
+import type { ViewOf } from "@/features/transcript/user-rows";
 import type { ForkGroups } from "../forks/fork-groups";
+import type { SentMessages } from "../messages/sent-messages";
 import type { ReadModel } from "../read-model/read-model";
 import { rowsPage, withEarlier } from "../read-model/rows";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
@@ -36,6 +38,7 @@ export type ThreadTopicDeps = {
   readonly registry: HarnessRegistry;
   readonly readModel: ReadModel;
   readonly forkGroups: ForkGroups;
+  readonly sent: Pick<SentMessages, "claim" | "viewOf">;
   readonly log: Logger;
   /** Wall clock for `durationMs` (F50). */
   readonly clock: () => number;
@@ -67,6 +70,12 @@ async function subscribeThread(args: {
   const { records, registry, readModel, forkGroups, log } = deps;
   const first = records.getThread(id);
   if (first === undefined) throw new Error(`No thread ${id}`);
+
+  const viewOf: ViewOf = (entry, requestId) => {
+    // The node's own listener claims it too, but can hear the event after this one.
+    if (requestId !== undefined) deps.sent.claim({ threadId: id, requestId, entry });
+    return deps.sent.viewOf(id, entry);
+  };
 
   let closed = false;
   let session: WatchedSession | null = null;
@@ -168,6 +177,7 @@ async function subscribeThread(args: {
       nextSeq: entries.length,
       saved: entries,
       emit: send,
+      viewOf,
       clock: deps.clock,
       ...(deps.schedule === undefined ? {} : { schedule: deps.schedule }),
     });
@@ -206,6 +216,7 @@ async function subscribeThread(args: {
         const rows = rowsFromEntries({
           entries: connected.entries,
           capabilities: connected.session.capabilities,
+          viewOf,
         });
         if (rows.length > 0) send({ type: "thread.rows", id, upsert: rows, remove: [] });
         startStream(connected);
@@ -218,7 +229,7 @@ async function subscribeThread(args: {
 
   try {
     const connected = await connect(first);
-    const page = connected === null ? null : snapshotPage(connected);
+    const page = connected === null ? null : snapshotPage(connected, viewOf);
     forkActivity.watchTree(first.treeId);
     const [header, composer, forks] = await Promise.all([
       readModel.header(id),
@@ -252,11 +263,15 @@ async function subscribeThread(args: {
   }
 }
 
-function snapshotPage(connected: Connected): { rows: TranscriptRow[]; more: boolean } {
+function snapshotPage(
+  connected: Connected,
+  viewOf: ViewOf,
+): { rows: TranscriptRow[]; more: boolean } {
   const page = rowsPage({
     entries: connected.entries,
     capabilities: connected.session.capabilities,
     query: SNAPSHOT_QUERY,
+    viewOf,
   });
   // Without `before` there is no unknown key, so the page always exists.
   return page.kind === "page" ? page : { rows: [], more: false };

@@ -5,6 +5,7 @@
  * user's fork: it has no brief to report on.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import { canopyNote, nodeName } from "../messages/node-texts";
 import { type Child, type SettleDeps, type Settled, unheldChild } from "./settle";
 
 export async function remindWhenQuiet(
@@ -35,9 +36,10 @@ export async function remindWhenQuiet(
         threadId,
         kind: "reminded",
         to: threadId,
-        text:
-          "[canopy] Your turn ended without a report. If your brief is not done, finish it. Then " +
-          "call `report`, also when you cannot go on: your parent waits for it.",
+        text: canopyNote(
+          "Your turn ended without a report. If your brief is not done, finish it. Then " +
+            "call `report`, also when you cannot go on: your parent waits for it.",
+        ),
       });
       return "told";
     }
@@ -45,10 +47,11 @@ export async function remindWhenQuiet(
       threadId,
       kind: "silence_told",
       to: child.parentId,
-      text:
-        `[canopy] "${child.title}" (${threadId}) stopped without a report, also after a reminder. ` +
-        "It stays open, and what depends on it waits. Change its brief with update_node, or give " +
-        "up on it with remove_node.",
+      text: canopyNote(
+        `${nodeName(child)} stopped without a report, also after a reminder. ` +
+          "It stays open, and what depends on it waits. Change its brief with update_node, or give " +
+          "up on it with remove_node.",
+      ),
     });
     return "told";
   });

@@ -1,5 +1,5 @@
 import { diffStat } from "../content/tool-summary";
-import type { TranscriptRow } from "./transcript-model";
+import { startsTurn, type TranscriptRow } from "./transcript-model";
 
 /** What a turn did before its answer: shown as one divider line above the answer. */
 export type TurnWork = {
@@ -56,7 +56,7 @@ export function turnWork(
       tally = freshTally(row.at);
       continue;
     }
-    if (row.kind === "synthesis") {
+    if (startsTurn(row)) {
       tally = freshTally(undefined);
       continue;
     }

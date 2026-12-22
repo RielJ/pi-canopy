@@ -3,36 +3,13 @@ import type {
   AssistantRow,
   NoticeRow,
   TranscriptRow,
-  UserRow,
 } from "@pi-canopy/shared/transcript/transcript-rows";
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
 import type { UsageView } from "@pi-canopy/shared/usage";
+import { UNKNOWN_AT, userRowsFrom, type ViewOf } from "./user-rows";
 
-type UserEntry = Extract<TranscriptEntry, { readonly kind: "user" }>;
 type AssistantEntry = Extract<TranscriptEntry, { readonly kind: "assistant" }>;
 type NoticeEntry = Extract<TranscriptEntry, { readonly kind: "notice" }>;
-
-/**
- * The timestamp of an entry the harness gave none for. `0` is plainly wrong on screen, which beats
- * a made-up time; an adapter that knows the time sets `at`.
- */
-const UNKNOWN_AT = 0;
-
-export function userRowFrom(args: {
-  readonly entry: UserEntry;
-  readonly seq: number;
-  readonly capabilities: Capabilities;
-}): UserRow {
-  const { entry, seq, capabilities } = args;
-  return {
-    kind: "user",
-    key: entry.key,
-    seq,
-    at: entry.at ?? UNKNOWN_AT,
-    parts: [...entry.parts],
-    forkable: capabilities.fork.on,
-  };
-}
 
 /**
  * `turnEnd` true is the turn's last reply and the only one that shows usage: `usage` is then the
@@ -89,14 +66,15 @@ export function rowsFromEntries(args: {
   readonly entries: readonly TranscriptEntry[];
   readonly capabilities: Capabilities;
   readonly firstSeq?: number;
+  readonly viewOf?: ViewOf;
 }): TranscriptRow[] {
-  const { entries, capabilities, firstSeq = 0 } = args;
+  const { entries, capabilities, firstSeq = 0, viewOf } = args;
   const rows: TranscriptRow[] = [];
   entries.forEach((entry, index) => {
     const seq = firstSeq + index;
     switch (entry.kind) {
       case "user":
-        rows.push(userRowFrom({ entry, seq, capabilities }));
+        rows.push(...userRowsFrom({ entry, seq, capabilities, view: viewOf?.(entry) }));
         return;
       case "assistant": {
         const next = entries[index + 1];

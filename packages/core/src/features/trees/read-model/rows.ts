@@ -15,6 +15,8 @@ import type { EarlierRow, TranscriptRow } from "@pi-canopy/shared/transcript/tra
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { rowsFromEntries } from "@/features/transcript/rows-from-entries";
+import type { ViewOf } from "@/features/transcript/user-rows";
+import type { SentMessages } from "../messages/sent-messages";
 import type { ThreadRecords } from "../records/thread-records";
 
 export type RowsPage =
@@ -42,8 +44,10 @@ export function rowsPage(args: {
   readonly entries: readonly TranscriptEntry[];
   readonly capabilities: Capabilities;
   readonly query: ListRowsQuery;
+  readonly viewOf: ViewOf;
 }): RowsPage {
-  const rows = rowsFromEntries({ entries: args.entries, capabilities: args.capabilities });
+  const { entries, capabilities, viewOf } = args;
+  const rows = rowsFromEntries({ entries, capabilities, viewOf });
   return pageRows({ rows, query: args.query });
 }
 
@@ -72,10 +76,11 @@ export function withEarlier(args: {
 export async function listRows(args: {
   readonly records: ThreadRecords;
   readonly registry: HarnessRegistry;
+  readonly sent: Pick<SentMessages, "viewOf">;
   readonly threadId: ThreadId;
   readonly query: ListRowsQuery;
 }): Promise<RowsPage> {
-  const { records, registry, threadId, query } = args;
+  const { records, registry, sent, threadId, query } = args;
   const thread = records.getThread(threadId);
   if (thread === undefined) return { kind: "no_thread" };
   const tree = records.getTree(thread.treeId);
@@ -86,5 +91,10 @@ export async function listRows(args: {
   if (!harness.ok || !capabilities.ok) return EMPTY;
   const entries = await harness.value.transcript({ sessionId: thread.sessionId });
   if (!entries.ok) return EMPTY;
-  return rowsPage({ entries: entries.value, capabilities: capabilities.value, query });
+  return rowsPage({
+    entries: entries.value,
+    capabilities: capabilities.value,
+    query,
+    viewOf: (entry) => sent.viewOf(threadId, entry),
+  });
 }

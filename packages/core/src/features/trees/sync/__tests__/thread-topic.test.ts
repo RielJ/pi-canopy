@@ -23,6 +23,7 @@ import { createNodeWaits } from "../../cards/node-waits";
 import { createNeedsYou } from "../../needs-you/needs-you";
 import { createReadModel } from "../../read-model/read-model";
 import { createThreadRecords, type ThreadRecords } from "../../records/thread-records";
+import { createSentMessages } from "../../messages/sent-messages";
 import { registerThreadTopic } from "../thread-topic";
 
 const REPO = { path: "/repo", baseBranch: "main", baseSha: "abc1234def" };
@@ -70,6 +71,7 @@ beforeEach(async () => {
     }),
     // The cards have their own test: `forks/__tests__/fork-groups.test.ts`.
     forkGroups: { of: async () => [] },
+    sent: createSentMessages({ store }),
     log: pino({ level: "silent" }),
     clock: () => now,
     schedule: microtaskSchedule,

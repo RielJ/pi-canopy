@@ -9,6 +9,7 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import { END_YOUR_TURN } from "../cards/ask-user";
 import type { CardStore } from "../cards/card-store";
 import { clipCardText } from "../cards/card-text";
+import { canopyNote } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
@@ -138,8 +139,7 @@ export function createNodeRemoval({
     }),
 
     answered({ leadId, targetId, title, isYes, key }) {
-      const tell = (text: string) =>
-        outbox.post({ key, threadId: leadId, text: `[canopy] ${text}` });
+      const tell = (text: string) => outbox.post({ key, threadId: leadId, text: canopyNote(text) });
       const found = openTarget({ records, editorId: leadId, ref: targetId });
       if (!found.ok) {
         tell(

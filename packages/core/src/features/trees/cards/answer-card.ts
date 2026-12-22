@@ -13,6 +13,7 @@ import { ApiRouteError } from "@/app/errors";
 import type { HarnessEvent } from "@/features/harness/port/events";
 import type { NodeRemoval } from "../children/remove-node";
 import { isWithin } from "../children/subtree";
+import { canopyNote, cardAnswersText } from "../messages/node-texts";
 import type { ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { HeldAnswer, NodeSessions } from "../sessions/node-sessions";
@@ -152,14 +153,14 @@ export function createCardAnswers({
       .filter(({ purpose }) => purpose.kind === "askUser" && purpose.callKey === callKey);
     const answered = call.flatMap(({ card, purpose, state }) =>
       state.kind === "answered" && purpose.kind === "askUser"
-        ? [`**${purpose.question}**\n${forNode(card, state.answer)}`]
+        ? [{ question: purpose.question, answer: forNode(card, state.answer) }]
         : [],
     );
     if (answered.length < call.length) return;
     outbox.post({
       key: `ask-user:${callKey}`,
       threadId,
-      text: `[canopy] The user answered:\n\n${answered.join("\n\n")}`,
+      text: cardAnswersText(answered),
     });
   }
 
@@ -187,7 +188,7 @@ export function createCardAnswers({
         outbox.post({
           key: `card-answer:${card.id}`,
           threadId,
-          text: `[canopy] The user answered:\n\n**${purpose.question}**\n${forNode(card, answer)}`,
+          text: cardAnswersText([{ question: purpose.question, answer: forNode(card, answer) }]),
         });
         return undefined;
       case "harnessApproval": {
@@ -197,9 +198,11 @@ export function createCardAnswers({
         outbox.post({
           key: `card-answer:${card.id}`,
           threadId,
-          text: isApproved(answer)
-            ? `[canopy] The user approved ${call}. It did not run: try it again.`
-            : `[canopy] The user denied ${call}. It did not run. Try another way, or go on without it.`,
+          text: canopyNote(
+            isApproved(answer)
+              ? `The user approved ${call}. It did not run: try it again.`
+              : `The user denied ${call}. It did not run. Try another way, or go on without it.`,
+          ),
         });
         return undefined;
       }

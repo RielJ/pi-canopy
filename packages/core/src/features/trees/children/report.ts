@@ -1,6 +1,7 @@
 /** `report`: a node tells its parent what it did. The node is done once it is quiet (`settle.ts`). */
 import { MESSAGE_TEXT_MAX } from "@pi-canopy/shared/canopy-tools/messaging";
 import { z } from "zod";
+import { reportText } from "../messages/node-texts";
 import type { ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
@@ -44,7 +45,7 @@ export function createReportTool({
       outbox.post({
         key: `report:${key}`,
         threadId: parent.id,
-        text: `[report from "${me.title}" (${me.id})]\n\n${text}`,
+        text: reportText(me, text),
       });
       return {
         ...toolText(`Sent to "${parent.title}".`),

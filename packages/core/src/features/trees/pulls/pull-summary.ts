@@ -17,6 +17,7 @@ import { isOpen } from "../children/child-state";
 import type { ChildScheduler } from "../children/scheduler";
 import type { DropNode } from "../finish/drop-nodes";
 import { lastSummary } from "../finish/node-summary";
+import { pullText } from "../messages/node-texts";
 import { forkGroupId } from "../read-model/views";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
@@ -80,9 +81,7 @@ export function createPullSummary({
         outbox.post({
           key: `pull:${targetId}:${source.id}:${requestId}`,
           threadId: targetId,
-          text:
-            `[canopy] The user pulled the result of "${source.title}" (${source.id}) into this ` +
-            `node. No files were moved.\n\n${text}`,
+          text: pullText(source, text),
         });
         pulls.save(pull);
         // Sends the header again, with its `pulledFrom`.

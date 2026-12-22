@@ -15,6 +15,7 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { Logger } from "pino";
 import type { NodeWaits } from "../cards/node-waits";
 import type { ChildLanding, ChildLandResult } from "../landing/land-child";
+import { canopyNote, conflictText, nodeName } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
@@ -72,30 +73,27 @@ export function unheldChild(
 /** Tells the child about its conflict, or its parent once the child had enough notes. */
 function tellConflict(notes: ChildNotes, child: Child, files: readonly string[]): Settled {
   const threadId = child.id;
-  const list = files.map((file) => `- \`${file}\``).join("\n");
   if (notes.count(threadId, "conflict") < MAX_CONFLICT_NOTES) {
     notes.send({
       threadId,
       kind: "conflict",
       to: threadId,
-      text:
-        "[canopy] Your work conflicts with the branch it lands on. That branch is merged into " +
-        `your worktree, and these files have conflict markers:\n\n${list}\n\nResolve them and ` +
-        "end your turn; canopy commits the merge and lands your work. You do not need to report " +
-        "again.",
+      text: conflictText(files),
     });
     return "told";
   }
   if (notes.count(threadId, "conflict_told") > 0) return "open";
+  const list = files.map((file) => `- \`${file}\``).join("\n");
   notes.send({
     threadId,
     kind: "conflict_told",
     to: child.parentId,
-    text:
-      `[canopy] "${child.title}" (${threadId}) is not done: its work conflicts with the branch it ` +
-      `lands on, and it did not resolve that after ${MAX_CONFLICT_NOTES} notes. Files:\n\n${list}` +
-      `\n\nIts worktree is \`${child.worktreePath}\`. Change its brief with update_node, or give ` +
-      "up on it with remove_node.",
+    text: canopyNote(
+      `${nodeName(child)} is not done: its work conflicts with the branch it ` +
+        `lands on, and it did not resolve that after ${MAX_CONFLICT_NOTES} notes. Files:\n\n${list}` +
+        `\n\nIts worktree is \`${child.worktreePath}\`. Change its brief with update_node, or give ` +
+        "up on it with remove_node.",
+    ),
   });
   return "told";
 }
@@ -106,10 +104,11 @@ function tellFailure(notes: ChildNotes, child: Child, message: string): Settled 
     threadId: child.id,
     kind: "failure_told",
     to: child.parentId,
-    text:
-      `[canopy] "${child.title}" (${child.id}) reported, but git failed while its work landed: ` +
-      `${message}\n\nIt stays open. Canopy tries again when a node in this tree is added, changed ` +
-      "or done.",
+    text: canopyNote(
+      `${nodeName(child)} reported, but git failed while its work landed: ` +
+        `${message}\n\nIt stays open. Canopy tries again when a node in this tree is added, changed ` +
+        "or done.",
+    ),
   });
   return "told";
 }
@@ -137,7 +136,7 @@ export function applyLanding(
         // The count: a node that was reopened can be done again, with other work.
         key: `child-branch:${threadId}:${child.messageCount}`,
         threadId: child.parentId,
-        text: `[canopy] "${child.title}" (${threadId}) is done. ${landed.note}`,
+        text: canopyNote(`${nodeName(child)} is done. ${landed.note}`),
       });
       break;
     case "landed":
