@@ -33,7 +33,11 @@ export async function bootProjects({
   now?: () => number;
   /** Default: none, so no test finds the real pi-check. */
   piCheckBin?: string;
-  more?: (parts: { settings: SettingsFeature; registry: HarnessRegistry }) => ServerFeature[];
+  more?: (parts: {
+    settings: SettingsFeature;
+    trees: TreesFeature;
+    registry: HarnessRegistry;
+  }) => ServerFeature[];
 }): Promise<ProjectsTestServer> {
   const fake = new FakeHarness(options);
   const registry = createHarnessRegistry([{ harness: fake }]);
@@ -55,7 +59,7 @@ export async function bootProjects({
   });
   const server = await bootTestServer({
     dir,
-    features: [settings, trees, projects, ...more({ settings, registry })],
+    features: [settings, trees, projects, ...more({ settings, trees, registry })],
   });
   const { token } = await pair(server);
   return {

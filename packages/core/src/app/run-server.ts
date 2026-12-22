@@ -19,9 +19,18 @@ import { PiHarness } from "@/features/harness/pi/pi-harness";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createHarnessSettingsFeature } from "@/features/harness/settings/feature";
 import { createProjectsFeature } from "@/features/projects/feature";
+import { liveThreads } from "@/features/projects/live-work";
 import { createTreeProjectResolver } from "@/features/projects/tree-project";
+import {
+  createRestartFeature,
+  isSupervised,
+  restartSignalHandler,
+} from "@/features/restart/feature";
+import { touchRestartFile } from "@/features/restart/restart-file";
+import { createRestartTrigger, type RestartTrigger } from "@/features/restart/restart-trigger";
 import { createSettingsFeature } from "@/features/settings/feature";
 import { createSkillsFeature } from "@/features/skills/feature";
+import { createStatusFeature } from "@/features/status/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createTasksFeature } from "@/features/tasks/feature";
 import { createTopicRegistry } from "@/features/sync/topics";
@@ -55,11 +64,14 @@ export function composeFeatures({
   release,
   paths,
   log,
+  restart,
 }: {
   /** The sha in `<release>/RELEASE`, or null in a working tree. */
   release: string | null;
   paths: ServerPaths;
   log: Logger;
+  /** The restart a request, SIGUSR2 or a built update fires; `runServer` ties it to its shutdown. */
+  restart: RestartTrigger;
 }): readonly ServerFeature[] {
   const settings = createSettingsFeature({ defaultHarness: "pi" });
   const pi = new PiHarness({
@@ -112,13 +124,20 @@ export function composeFeatures({
         ),
       packageInstaller: createPackageInstaller(),
     }),
-    // `onBuilt` (restart onto the new release) waits for the restart feature.
+    createRestartFeature({
+      // Every live thread: what a restart pauses.
+      runningThreads: () => liveThreads({ records: trees.parts().records, registry }),
+      trigger: restart,
+    }),
+    createStatusFeature({ settings, trees, registry }),
+    // `release.sh` sends SIGUSR2 after the swap; `onBuilt` is the fallback.
     createUpdateFeature({
       availability: updateAvailability({
         env: process.env,
-        supervised: process.env.PI_CANOPY_SUPERVISED === "1",
+        supervised: isSupervised(),
         running: release,
       }),
+      onBuilt: () => void restart.request(),
     }),
   ];
 }
@@ -167,22 +186,36 @@ export async function runServer(): Promise<void> {
   });
   log.info({ release: release ?? "working tree" }, "pi-canopy release");
 
+  // FR-29: POST /server/restart and SIGUSR2 (sent by `just release`) reuse the one graceful
+  // shutdown below and exit 75. Under `tsx watch` (`just server`) the touched restart file makes
+  // tsx rerun the server.
+  const restart = createRestartTrigger({
+    exit: (code) => {
+      touchRestartFile();
+      process.exit(code);
+    },
+  });
+  process.on("SIGUSR2", restartSignalHandler({ trigger: restart, log }));
   const server = await createServer({
     paths,
     network,
-    features: composeFeatures({ release, paths, log }),
+    features: composeFeatures({ release, paths, log, restart }),
     log,
   });
 
   let lostLock = false;
   const grace = closeWithGrace({ delay: 10_000, logger: log }, async ({ signal, err }) => {
+    restart.shuttingDown();
     if (err instanceof PortUnavailableError) log.error(err.message);
     else if (err !== undefined) log.error({ err }, "shutting down after an error");
+    else if (restart.requested()) log.info("restarting");
     else log.info({ signal }, "shutting down");
     await server.close();
     await dataDirLock.release();
+    restart.afterClose();
     if (lostLock) process.exit(1);
   });
+  restart.attach(() => void grace.close());
   stopAfterLostLock = () => {
     lostLock = true;
     grace.close();

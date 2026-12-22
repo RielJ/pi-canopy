@@ -1,7 +1,7 @@
 /**
  * What runs in a project now: the threads that block Remove, and the ones Stop all stops. Read from
  * the tree records and each session's activity. A thread without a session has no live work, and
- * asking never starts a host or a session.
+ * asking never starts a host or a session. Shared by the projects, restart and status features.
  */
 import type { ProjectId } from "@pi-canopy/shared/keys";
 import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
@@ -15,7 +15,8 @@ export async function liveThreads({
 }: {
   records: TreesParts["records"];
   registry: HarnessRegistry;
-  projectId: ProjectId;
+  /** Absent: the threads of every project. */
+  projectId?: ProjectId | undefined;
 }): Promise<LiveThreadRef[]> {
   const threads = records.listThreads({ projectId, archived: true });
   const refs = await Promise.all(
