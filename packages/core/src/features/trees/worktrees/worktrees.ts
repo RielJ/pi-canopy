@@ -16,7 +16,7 @@ import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import { mergeBranches } from "../landing/landing-git";
-import type { ThreadRecords } from "../records/thread-records";
+import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { addWorktree, canonicalPath, commitOf } from "./worktree-git";
 import type { WorktreeKind, WorktreeRecord, WorktreeRecords } from "./worktree-records";
 
@@ -119,6 +119,27 @@ export function createWorktrees({
   }
 
   /**
+   * The branches a done node's work is on: its own, or, for a node without one such as a lead,
+   * those of its done build descendants, each level in `order`.
+   */
+  function branchesWithWorkOf(node: ThreadRecord): { branch: string; title: string }[] {
+    const branchOf = (threadId: ThreadId): string | null =>
+      worktrees.get({ threadId, kind: "edit" })?.branch ?? null;
+    const own = branchOf(node.id);
+    if (own !== null) return [{ branch: own, title: node.title }];
+    const members = records.listThreads({ treeId: node.treeId, archived: true });
+    const below = (parentId: ThreadId): { branch: string; title: string }[] =>
+      members
+        .filter((member) => member.parentId === parentId && member.lifecycle !== "dropped")
+        .toSorted((a, b) => a.order - b.order)
+        .flatMap(({ id, title, role, lifecycle }) => {
+          const branch = role === "build" && lifecycle === "completed" ? branchOf(id) : null;
+          return [...(branch === null ? [] : [{ branch, title }]), ...below(id)];
+        });
+    return below(node.id);
+  }
+
+  /**
    * The commit an `edit` worktree starts from: `base` with the work of the node's done
    * dependencies. That is already there when they landed on `base`, and not below a head without a
    * branch, or when the folder above had uncommitted changes.
@@ -134,8 +155,8 @@ export function createWorktrees({
     const titles = new Map<string, string>();
     for (const id of records.getThread(threadId)?.dependsOn ?? []) {
       const dep = records.getThread(id);
-      const branch = worktrees.get({ threadId: id, kind: "edit" })?.branch ?? null;
-      if (dep?.lifecycle === "completed" && branch !== null) titles.set(branch, dep.title);
+      if (dep?.lifecycle !== "completed") continue;
+      for (const { branch, title } of branchesWithWorkOf(dep)) titles.set(branch, title);
     }
     const merged = await mergeBranches({ repoPath, base, branches: [...titles.keys()] });
     switch (merged.kind) {

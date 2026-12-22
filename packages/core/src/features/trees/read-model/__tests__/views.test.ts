@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { SessionActivity } from "@/features/harness/port/harness";
 import { TurnIdSchema } from "@/features/harness/port/ids";
-import type { ThreadRecord } from "../../records/thread-records";
-import { threadStatus } from "../views";
+import type { ThreadRecord, TreeRecord } from "../../records/thread-records";
+import { threadStatus, threadSummary, treeNode } from "../views";
 
 const thread: ThreadRecord = {
   id: "t1",
@@ -50,5 +50,32 @@ describe("threadStatus", () => {
       kind: "building",
     });
     expect(threadStatus({ thread, activity: idle })).toEqual({ kind: "idle" });
+  });
+});
+
+describe("treeNode", () => {
+  const tree: TreeRecord = {
+    id: "t1",
+    harness: "pi",
+    projectId: null,
+    repo: { path: "/repo", baseBranch: "main", baseSha: "abc" },
+    title: "Head",
+    closed: null,
+    createdAt: 1,
+  };
+  const groupOf = (fields: Partial<ThreadRecord>): string | null => {
+    const node = { ...thread, ...fields };
+    const summary = threadSummary({ thread: node, shortId: node.id, status: { kind: "idle" } });
+    return treeNode({ summary, thread: node, tree, threads: [node] }).forkGroupId;
+  };
+
+  it("groups the user's forks of one node, and not a head or a proposed child", () => {
+    const fork = { kind: "fork", parentId: "t1" } as const;
+    const group = groupOf({ ...fork, id: "f1" });
+    expect(group).not.toBeNull();
+    expect(groupOf({ ...fork, id: "f2" })).toBe(group);
+    expect(groupOf({ ...fork, id: "f3", parentId: "f1" })).not.toBe(group);
+    expect(groupOf({ ...fork, id: "c1", brief: "Do it." })).toBeNull();
+    expect(groupOf({})).toBeNull();
   });
 });

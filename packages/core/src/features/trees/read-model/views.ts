@@ -123,7 +123,7 @@ export function chatRow(args: {
   };
 }
 
-/** Not built yet: `suggestedTags` (C5), `pulledFrom`, `archivedAncestor`, gate, chain, grow. */
+/** Not built yet: `suggestedTags` (C5), `pulledFrom` (no Pull route yet), `archivedAncestor`, gate, chain, grow. */
 export function threadHeader(args: {
   readonly summary: ThreadSummary;
   readonly thread: ThreadRecord;
@@ -198,7 +198,12 @@ function nodeLabel(thread: ThreadRecord): TreeNode["label"] {
   return "THREAD";
 }
 
-/** Not built yet: fork groups, goal, chain, gate, asks, approvals and background badges. */
+/** The user's forks of one node are a group. Children a node proposed have a brief and are in none. */
+function forkGroupId(thread: ThreadRecord): string | null {
+  return thread.parentId === null || thread.brief !== null ? null : `fg-${thread.parentId}`;
+}
+
+/** Not built yet: goal, chain, gate, asks, approvals and background badges. */
 export function treeNode(args: {
   readonly summary: ThreadSummary;
   readonly thread: ThreadRecord;
@@ -210,7 +215,7 @@ export function treeNode(args: {
   return {
     ...summary,
     label: nodeLabel(thread),
-    forkGroupId: null,
+    forkGroupId: forkGroupId(thread),
     archivedInTree: thread.archived,
     ...withClosed(tree),
     modelShortName: thread.runSettings.model?.id ?? null,

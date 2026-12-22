@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { NewThread } from "../../records/thread-records";
 import { createWorktreeFixture, type WorktreeFixture } from "./worktree-testing";
 import { shortThreadId, threadSlug } from "../worktrees";
 
@@ -131,5 +133,77 @@ describe("Worktrees.ensure", () => {
     if (again.kind !== "ready") throw new Error(again.message);
     expect(again.created).toBe(true);
     expect(existsSync(join(again.path, "README.md"))).toBe(true);
+  });
+});
+
+describe("the worktree of a node that depends on a lead", () => {
+  const add = (
+    id: string,
+    parentId: string,
+    fields: Pick<NewThread, "role"> & Partial<NewThread>,
+  ): void => {
+    fx.records.createThread({
+      id,
+      treeId: fx.headId,
+      parentId,
+      kind: "fork",
+      title: id,
+      mode: fields.role === "build" ? "build" : "discuss",
+      lifecycle: "completed",
+      ...fields,
+    });
+  };
+
+  /** Commits one file on the node's own branch. */
+  async function commitIn(threadId: string, file: string, text: string): Promise<void> {
+    const made = await fx.worktrees.ensure({ threadId, kind: "edit" });
+    if (made.kind !== "ready") throw new Error(made.message);
+    await writeFile(join(made.path, file), text);
+    fx.repo.git("-C", made.path, "add", "-A");
+    fx.repo.git("-C", made.path, "commit", "--quiet", "--no-gpg-sign", "-m", file);
+  }
+
+  const ensureNext = () => fx.worktrees.ensure({ threadId: "next", kind: "edit" });
+
+  it("starts with the work of the lead's done build descendants", async () => {
+    add("lead", fx.headId, { role: "lead" });
+    add("one", "lead", { role: "build", order: 1 });
+    add("sub", "lead", { role: "lead", order: 2 });
+    add("deep", "sub", { role: "build", order: 3 });
+    add("gone", "lead", { role: "build", order: 4 });
+    add("next", fx.headId, {
+      role: "build",
+      order: 5,
+      lifecycle: "active",
+      dependsOn: ["lead"],
+    });
+    await commitIn("one", "one.txt", "1\n");
+    await commitIn("deep", "deep.txt", "2\n");
+    await commitIn("gone", "gone.txt", "3\n");
+    fx.records.updateThread({ id: "gone", patch: { lifecycle: "dropped" } });
+
+    const made = await ensureNext();
+    if (made.kind !== "ready") throw new Error(made.message);
+    expect(existsSync(join(made.path, "one.txt"))).toBe(true);
+    expect(existsSync(join(made.path, "deep.txt"))).toBe(true);
+    expect(existsSync(join(made.path, "gone.txt"))).toBe(false);
+  });
+
+  it("merges them in order, and names the later one when two conflict", async () => {
+    add("lead", fx.headId, { role: "lead" });
+    add("second", "lead", { role: "build", order: 2 });
+    add("first", "lead", { role: "build", order: 1 });
+    add("next", fx.headId, {
+      role: "build",
+      order: 3,
+      lifecycle: "active",
+      dependsOn: ["lead"],
+    });
+    await commitIn("second", "README.md", "second\n");
+    await commitIn("first", "README.md", "first\n");
+    const made = await ensureNext();
+    if (made.kind !== "failed") throw new Error("no conflict");
+    expect(made.message).toContain('The work of "second"');
+    expect(made.message).toContain("README.md");
   });
 });
