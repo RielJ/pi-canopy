@@ -330,6 +330,34 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Tasks and their write replays (CP8d, `features/tasks/task-records.ts`). `seq` is creation
+    // order. No foreign key to `threads`: a task whose thread is gone still lists. `taken_by`
+    // mirrors the stored task's `takenBy` for the lookup by thread.
+    id: 14,
+    name: "tasks",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE tasks (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          id TEXT NOT NULL UNIQUE,
+          project_id TEXT NOT NULL,
+          slug TEXT NOT NULL,
+          taken_by TEXT,
+          data TEXT NOT NULL,
+          UNIQUE (project_id, slug)
+        ) STRICT;
+        CREATE INDEX tasks_project ON tasks (project_id, seq);
+        CREATE INDEX tasks_taken_by ON tasks (taken_by);
+        CREATE TABLE task_replays (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          request_id TEXT NOT NULL UNIQUE,
+          task_id TEXT NOT NULL,
+          outcome TEXT NOT NULL
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {
