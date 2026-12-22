@@ -9,6 +9,7 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { CompleteRequest } from "@pi-canopy/shared/threads/thread-requests";
 import { ApiRouteError } from "@/app/errors";
 import { conflict, notFound } from "../cards/answer-card";
+import type { SessionActivity } from "@/features/harness/port/harness";
 import type { ChildScheduler } from "../children/scheduler";
 import {
   applyLanding,
@@ -20,8 +21,64 @@ import {
 import type { ThreadRecord } from "../records/thread-records";
 import { sessionError } from "../messages/send-message";
 import type { OwnsCheck } from "../owns/owns-check";
+import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
 import type { SummaryOf } from "./node-summary";
+
+/** Whether canopy's records let the user complete a node. `done`: it is completed already. */
+export type CompleteCheck =
+  | { readonly kind: "ok"; readonly child: Child }
+  | { readonly kind: "done" }
+  | { readonly kind: "refused"; readonly error: ApiRouteError };
+
+/** Shared by the route and the fork card's Complete button. The session is `busyRefusal`'s. */
+export function checkComplete(
+  { records, outbox }: Pick<SettleDeps, "records"> & { outbox: Pick<NodeOutbox, "isPending"> },
+  threadId: ThreadId,
+): CompleteCheck {
+  const refused = (error: ApiRouteError): CompleteCheck => ({ kind: "refused", error });
+  const thread = records.getThread(threadId);
+  if (thread === undefined) return refused(notFound(`No thread ${threadId}`));
+  if (thread.parentId === null) {
+    return refused(conflict("This node is the head of its tree. Close the tree instead."));
+  }
+  if (thread.lifecycle === "completed") return { kind: "done" };
+  if (records.getTree(thread.treeId)?.closed !== null) {
+    return refused(conflict("This tree is closed. Reopen it first."));
+  }
+  if (thread.lifecycle === "dropped") {
+    return refused(conflict("This node was dropped. Reopen it first."));
+  }
+  if (!isStarted(thread)) {
+    return refused(conflict("This node has not started yet. Drop it instead."));
+  }
+  const below = openBelow(records, thread).map(({ title }) => `"${title}"`);
+  if (below.length > 0) {
+    return refused(conflict(`Nodes below this one are still open: ${below.join(", ")}.`));
+  }
+  if (outbox.isPending(threadId)) {
+    return refused(conflict("A message to this node is on its way. Wait until its turn ends."));
+  }
+  return { kind: "ok", child: thread };
+}
+
+/** Why a node whose session does this cannot be completed now; undefined when it can. */
+export function busyRefusal(activity: SessionActivity): ApiRouteError | undefined {
+  switch (activity.kind) {
+    case "idle":
+      return undefined;
+    case "running":
+      return conflict("This node's turn is still running. Stop it first, or wait until it ends.");
+    case "compacting":
+      return conflict("This node's conversation is being compacted. Stop that first, or wait.");
+    case "background":
+      return conflict("This node's background work is still running. Stop it first, or wait.");
+    default: {
+      const _exhaustive: never = activity;
+      return _exhaustive;
+    }
+  }
+}
 
 export type CompleteNode = (threadId: ThreadId, request: CompleteRequest) => Promise<void>;
 
@@ -41,25 +98,9 @@ export function createCompleteNode(
 
   /** The child when nothing in canopy's records holds it. Undefined: it is done already. */
   function completable(threadId: ThreadId): Child | undefined {
-    const thread = records.getThread(threadId);
-    if (thread === undefined) throw notFound(`No thread ${threadId}`);
-    if (thread.parentId === null) {
-      throw conflict("This node is the head of its tree. Close the tree instead.");
-    }
-    if (thread.lifecycle === "completed") return undefined;
-    if (records.getTree(thread.treeId)?.closed !== null) {
-      throw conflict("This tree is closed. Reopen it first.");
-    }
-    if (thread.lifecycle === "dropped") throw conflict("This node was dropped. Reopen it first.");
-    if (!isStarted(thread)) throw conflict("This node has not started yet. Drop it instead.");
-    const below = openBelow(records, thread).map(({ title }) => `"${title}"`);
-    if (below.length > 0) {
-      throw conflict(`Nodes below this one are still open: ${below.join(", ")}.`);
-    }
-    if (outbox.isPending(threadId)) {
-      throw conflict("A message to this node is on its way. Wait until its turn ends.");
-    }
-    return thread;
+    const check = checkComplete({ records, outbox }, threadId);
+    if (check.kind === "refused") throw check.error;
+    return check.kind === "ok" ? check.child : undefined;
   }
 
   async function refuseBusy({ id, sessionId }: ThreadRecord): Promise<void> {
@@ -73,15 +114,8 @@ export function createCompleteNode(
         message: "The harness does not know this node's session.",
       });
     }
-    if (activity.value.kind === "running") {
-      throw conflict("This node's turn is still running. Stop it first, or wait until it ends.");
-    }
-    if (activity.value.kind === "compacting") {
-      throw conflict("This node's conversation is being compacted. Stop that first, or wait.");
-    }
-    if (activity.value.kind === "background") {
-      throw conflict("This node's background work is still running. Stop it first, or wait.");
-    }
+    const refusal = busyRefusal(activity.value);
+    if (refusal !== undefined) throw refusal;
   }
 
   /** What the parent gets. Undefined when the node's own report went there already. */

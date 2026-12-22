@@ -83,6 +83,8 @@ export type ThreadRecord = {
   readonly owns: readonly string[];
   /** When a child last reported to its parent; null while its current work is not reported. */
   readonly reportedAt: Ts | null;
+  /** The parent's row a user's fork was made at. Null for other nodes and for older forks. */
+  readonly forkAnchor: string | null;
   readonly createdAt: Ts;
   readonly lastActivityAt: Ts;
 };
@@ -109,6 +111,7 @@ export type NewThread = Pick<
       | "dependsOn"
       | "order"
       | "owns"
+      | "forkAnchor"
       | "createdAt"
     >
   >;
@@ -278,6 +281,7 @@ const ThreadRowSchema = z.object({
   child_order: z.number().int().min(0),
   owns: jsonColumn(z.array(z.string().min(1))),
   reported_at: nullable(z.number()),
+  fork_anchor: nullable(z.string()),
   created_at: z.number(),
   last_activity_at: z.number(),
 });
@@ -314,6 +318,7 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     order: row.child_order,
     owns: row.owns,
     reportedAt: row.reported_at,
+    forkAnchor: row.fork_anchor,
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at,
   };
@@ -397,8 +402,8 @@ export function createThreadRecords({
     db.prepare(
       `INSERT INTO threads (id, tree_id, parent_id, kind, title, mode, role, lifecycle, tags,
          run_settings, brief, worktree_path, session_id, child_order, owns, created_at,
-         last_activity_at, title_is_placeholder)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         last_activity_at, title_is_placeholder, fork_anchor)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       thread.id,
       thread.treeId,
@@ -418,6 +423,7 @@ export function createThreadRecords({
       createdAt,
       createdAt,
       thread.hasPlaceholderTitle === true ? 1 : 0,
+      thread.forkAnchor ?? null,
     );
     if (thread.dependsOn !== undefined) writeDeps(db, thread.id, thread.dependsOn);
   };

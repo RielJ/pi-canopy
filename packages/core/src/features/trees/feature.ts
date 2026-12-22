@@ -22,6 +22,7 @@ import { createDropNode, createDropNodes } from "./finish/drop-nodes";
 import { registerFinishRoutes } from "./finish/finish-routes";
 import { createSummaryOf } from "./finish/node-summary";
 import { createReopenNode } from "./finish/reopen-node";
+import { createForkGroups } from "./forks/fork-groups";
 import { createForkThread } from "./forks/fork-thread";
 import { registerMessageRoutes } from "./messages/message-routes";
 import { createNodeMessages } from "./messages/send-message";
@@ -142,8 +143,11 @@ export function createTreesFeature({
       const { waits, needsYou } = nodes;
       const pulls = createPullRecords({ store, now });
       const readModel = createReadModel({ records, registry, waits, needsYou, pulls, log });
+      const readTranscript = createReadTranscript({ records, registry });
       if (topics !== undefined) {
-        registerThreadTopic({ topics, records, registry, readModel, log, clock: now });
+        const { outbox } = nodes;
+        const forkGroups = createForkGroups({ records, readModel, pulls, outbox, readTranscript });
+        registerThreadTopic({ topics, records, registry, readModel, forkGroups, log, clock: now });
         registerGraphTopic({ topics, records, registry, readModel, log });
       }
       wired = { records, readModel, lifecycle, nodes };
@@ -199,7 +203,7 @@ export function createTreesFeature({
         pulls,
         outbox: nodes.outbox,
         scheduler: nodes.scheduler,
-        readTranscript: createReadTranscript({ records, registry }),
+        readTranscript,
         dropNode,
       });
       registerPullRoutes({ api, once, pullSummary });

@@ -107,11 +107,14 @@ export function createForkThread({
     return { source, tree };
   }
 
-  /** The entry the fork ends with; undefined for the whole transcript. */
+  /**
+   * `at` is the entry the fork ends with, undefined for the whole transcript; `row` is the row its
+   * group's card sits at.
+   */
   async function anchorIn(
     source: ThreadRecord,
     anchorKey: string | undefined,
-  ): Promise<TranscriptEntry | undefined> {
+  ): Promise<{ readonly at?: TranscriptEntry; readonly row: string | null }> {
     if (source.sessionId === null) throw conflict(SILENT);
     // Attaches the source: a harness only forks a session it knows.
     const session = await sessions.ensureSession(source.id);
@@ -125,10 +128,12 @@ export function createForkThread({
     if (activity.ok && activity.value.kind === "running") {
       throw forkError(SESSION_BUSY);
     }
-    if (anchorKey === undefined) return undefined;
-    const anchor = entries.find((entry) => entry.key === anchorKey);
-    if (anchor === undefined) throw badAnchor();
-    return anchor;
+    if (anchorKey === undefined) {
+      return { row: entries.findLast((entry) => entry.kind !== "usage")?.key ?? null };
+    }
+    const at = entries.find((entry) => entry.key === anchorKey);
+    if (at === undefined) throw badAnchor();
+    return { at, row: at.key };
   }
 
   async function folderFor(args: {
@@ -159,7 +164,7 @@ export function createForkThread({
     if (capabilities.ok && !capabilities.value.fork.on) {
       throw unsupported({ capability: "fork", message: capabilities.value.fork.reason });
     }
-    const at = await anchorIn(source, body.anchorKey);
+    const { at, row: forkAnchor } = await anchorIn(source, body.anchorKey);
     const id = randomUUID();
     const role = forkRole(source, body.mode);
     const { cwd, worktreePath } = await folderFor({ id, role, title: body.title, source, tree });
@@ -170,7 +175,8 @@ export function createForkThread({
       ...(at === undefined ? {} : { at: at.key }),
     });
     if (!forked.ok) throw forkError(forked.error);
-    return save({ id, role, worktreePath, sessionId: forked.value.sessionId, threadId, body });
+    const { sessionId } = forked.value;
+    return save({ id, role, worktreePath, sessionId, forkAnchor, threadId, body });
   }
 
   function save(args: {
@@ -178,10 +184,11 @@ export function createForkThread({
     readonly role: ThreadRole;
     readonly worktreePath: string | null;
     readonly sessionId: SessionId;
+    readonly forkAnchor: string | null;
     readonly threadId: ThreadId;
     readonly body: ForkRequest;
   }): CreatedThreadResponse {
-    const { id, role, worktreePath, sessionId, threadId, body } = args;
+    const { id, role, worktreePath, sessionId, forkAnchor, threadId, body } = args;
     return records.batch(() => {
       // The tree can close while the harness copies the session.
       const { source, tree } = forkable(threadId);
@@ -196,6 +203,7 @@ export function createForkThread({
         lifecycle: "active",
         worktreePath,
         sessionId,
+        forkAnchor,
         runSettings: source.runSettings,
         createdAt: now(),
       });

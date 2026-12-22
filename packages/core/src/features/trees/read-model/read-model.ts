@@ -48,6 +48,8 @@ export interface ReadModel {
   chat(id: ThreadId): Promise<ChatRow | undefined>;
   header(id: ThreadId): Promise<ThreadHeader | undefined>;
   composer(id: ThreadId): Promise<ComposerState | undefined>;
+  /** What the thread's session does; undefined when its harness cannot be reached. */
+  activity(id: ThreadId): Promise<SessionActivity | undefined>;
   /** The open cards of the thread, oldest first. */
   cards(id: ThreadId): DecisionCard[];
   /** What the thread and the ones below it ask the user; undefined for an unknown thread. */
@@ -85,16 +87,21 @@ export function createReadModel({
   const treeHarness = (tree: TreeRecord): TreeHarness =>
     treeHarnessView({ registry, harness: tree.harness, archived: false });
 
-  /** Idle when there is no session, the harness is offline or unknown, or the session is gone. */
-  const activityOf = async (thread: ThreadRecord, tree: TreeRecord): Promise<SessionActivity> => {
+  /** Undefined when the harness is offline or unknown. Idle without a session, or a gone one. */
+  const reachedActivity = async (
+    thread: ThreadRecord,
+    tree: TreeRecord,
+  ): Promise<SessionActivity | undefined> => {
     if (thread.sessionId === null) return IDLE;
     const health = registry.lastHealth(tree.harness);
-    if (!health.ok || health.value.kind === "unavailable") return IDLE;
+    if (!health.ok || health.value.kind === "unavailable") return undefined;
     const harness = registry.get(tree.harness);
-    if (!harness.ok) return IDLE;
+    if (!harness.ok) return undefined;
     const activity = await harness.value.activity({ sessionId: thread.sessionId });
     return activity.ok ? activity.value : IDLE;
   };
+  const activityOf = async (thread: ThreadRecord, tree: TreeRecord): Promise<SessionActivity> =>
+    (await reachedActivity(thread, tree)) ?? IDLE;
 
   /** The last answer of each finished turn. The rows are built often, and a transcript is long. */
   const answers = new Map<ThreadId, { readonly endedAt: number; readonly text: string }>();
@@ -221,6 +228,12 @@ export function createReadModel({
       if (tree === undefined) return undefined;
       const activity = await activityOf(thread, tree);
       return composerState({ thread, harness: treeHarness(tree), activity });
+    },
+
+    async activity(id) {
+      const thread = records.getThread(id);
+      const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
+      return thread === undefined || tree === undefined ? undefined : reachedActivity(thread, tree);
     },
 
     cards: (id) => waits?.cardsOf(id) ?? [],

@@ -460,6 +460,15 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // The source's row a user's fork was made at (F157, `features/trees/forks/fork-groups.ts`).
+    // Null for a fork from before this: its place is found from when it was made.
+    id: 20,
+    name: "thread_fork_anchor",
+    up: (db) => {
+      db.exec("ALTER TABLE threads ADD COLUMN fork_anchor TEXT");
+    },
+  },
 ];
 
 export class MigrationError extends Error {

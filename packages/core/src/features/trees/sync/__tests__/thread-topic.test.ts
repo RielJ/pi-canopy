@@ -68,6 +68,8 @@ beforeEach(async () => {
       waits: createNodeWaits({ records, cards, asks }),
       needsYou: createNeedsYou({ records, cards, asks }),
     }),
+    // The cards have their own test: `forks/__tests__/fork-groups.test.ts`.
+    forkGroups: { of: async () => [] },
     log: pino({ level: "silent" }),
     clock: () => now,
     schedule: microtaskSchedule,

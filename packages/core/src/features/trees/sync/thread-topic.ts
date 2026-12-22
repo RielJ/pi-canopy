@@ -1,14 +1,14 @@
 /**
  * The `thread` sync topic (§5): a `thread.snapshot`, then the thread's live rows, stream and tool
- * output from `LiveStream`, and `thread.header`, `thread.composer` and `thread.cards` whenever they
- * change. `thread.needsYou` follows the snapshot and every change to it in the thread's subtree.
+ * output from `LiveStream`, and `thread.header`, `thread.composer`, `thread.cards` and `thread.forks`
+ * whenever they change. `thread.needsYou` follows the snapshot and every change to it in the thread's subtree.
  *
  * F51: the topic listens to the session before it reads the transcript and holds every event until
  * the snapshot is out, so no event falls between the read and the stream. The stream starts at
  * `nextSeq = entries.length` from that same read, and an entry the read already has keeps its
  * position (`LiveStream`'s `saved`).
  *
- * Not built here: forks and plans (empty), queued rows, and resuming from `fromKey` (every
+ * Not built here: plans (empty), queued rows, and resuming from `fromKey` (every
  * subscribe gets a fresh snapshot).
  */
 import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
@@ -23,16 +23,19 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry, Unsubscribe } from "@/features/sync/topics";
 import { LiveStream, type Schedule } from "@/features/transcript/live-stream";
 import { rowsFromEntries } from "@/features/transcript/rows-from-entries";
+import type { ForkGroups } from "../forks/fork-groups";
 import type { ReadModel } from "../read-model/read-model";
 import { rowsPage, withEarlier } from "../read-model/rows";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
-import { createSerial, gate } from "./serial";
+import { createActivityWatch } from "./activity-watch";
+import { coalesced, createSerial, gate } from "./serial";
 import { isActivityEvent, watchSession, type WatchedSession } from "./session-watch";
 
 export type ThreadTopicDeps = {
   readonly records: ThreadRecords;
   readonly registry: HarnessRegistry;
   readonly readModel: ReadModel;
+  readonly forkGroups: ForkGroups;
   readonly log: Logger;
   /** Wall clock for `durationMs` (F50). */
   readonly clock: () => number;
@@ -61,7 +64,7 @@ async function subscribeThread(args: {
   readonly send: (message: ServerMessage) => void;
 }): Promise<Unsubscribe> {
   const { deps, id, send } = args;
-  const { records, registry, readModel, log } = deps;
+  const { records, registry, readModel, forkGroups, log } = deps;
   const first = records.getThread(id);
   if (first === undefined) throw new Error(`No thread ${id}`);
 
@@ -69,7 +72,7 @@ async function subscribeThread(args: {
   let session: WatchedSession | null = null;
   let stream: LiveStream | null = null;
   let buffered: HarnessEvent[] = [];
-  const sent = { header: "", composer: "", needsYou: "" };
+  const sent = { header: "", composer: "", needsYou: "", forks: "" };
   /** The open cards this subscriber has: key and JSON. */
   let sentCards = new Map<string, string>();
   const snapshotSent = gate();
@@ -99,6 +102,22 @@ async function subscribeThread(args: {
     sent.needsYou = json;
     send({ type: "thread.needsYou", id, view });
   };
+
+  // A fork's session changes its status and its Complete button.
+  const forkActivity = createActivityWatch({
+    records,
+    registry,
+    includes: ({ parentId }) => parentId === id,
+    onActivity: () => refreshForks(),
+  });
+  const refreshForks = coalesced(serial, async () => {
+    forkActivity.watchTree(first.treeId);
+    const groups = await forkGroups.of(id);
+    const json = JSON.stringify(groups);
+    if (closed || json === sent.forks) return;
+    sent.forks = json;
+    send({ type: "thread.forks", id, groups });
+  });
 
   /** Sends the header, composer and cards when they differ from what this subscriber has. */
   const pushState = async (): Promise<void> => {
@@ -162,6 +181,7 @@ async function subscribeThread(args: {
     if (closed) return;
     closed = true;
     stopChanges();
+    forkActivity.close();
     session?.unsubscribe();
     stream?.dispose();
   };
@@ -173,6 +193,8 @@ async function subscribeThread(args: {
       if (records.getThread(change.id)?.treeId === first.treeId) {
         serial(async () => pushNeedsYou());
       }
+      // Also for a thread that is gone: it can have been a fork of this one.
+      refreshForks();
       return;
     }
     serial(async () => {
@@ -191,12 +213,19 @@ async function subscribeThread(args: {
       await pushState();
       if (!closed) pushNeedsYou();
     });
+    refreshForks();
   });
 
   try {
     const connected = await connect(first);
     const page = connected === null ? null : snapshotPage(connected);
-    const [header, composer] = await Promise.all([readModel.header(id), readModel.composer(id)]);
+    forkActivity.watchTree(first.treeId);
+    const [header, composer, forks] = await Promise.all([
+      readModel.header(id),
+      readModel.composer(id),
+      forkGroups.of(id),
+    ]);
+    sent.forks = JSON.stringify(forks);
     if (header === undefined || composer === undefined) throw new Error(`No thread ${id}`);
     sent.header = JSON.stringify(header);
     sent.composer = JSON.stringify(composer);
@@ -210,7 +239,7 @@ async function subscribeThread(args: {
       rows: page === null ? [] : withEarlier(page),
       more: page?.more ?? false,
       cards,
-      forks: [],
+      forks,
       plans: [],
     });
     pushNeedsYou();

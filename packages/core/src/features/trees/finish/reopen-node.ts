@@ -4,6 +4,7 @@
  * top. A dropped draft never ran, so it goes back to waiting for its turn to start.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { ApiRouteError } from "@/app/errors";
 import { conflict, notFound } from "../cards/answer-card";
 import type { ChildNotes } from "../children/child-notes";
 import { isOpen } from "../children/child-state";
@@ -14,6 +15,47 @@ import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { type NodeFolders, ownWorktree } from "../sessions/node-folders";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { WorktreeCleanup } from "../worktrees/cleanup";
+
+/** Whether canopy's records let the user reopen a node. `open`: it is open already. */
+export type ReopenCheck =
+  | { readonly kind: "ok"; readonly thread: ThreadRecord }
+  | { readonly kind: "open" }
+  | { readonly kind: "refused"; readonly error: ApiRouteError };
+
+/** Shared by the route and the fork card's Reopen button. */
+export function checkReopen(
+  records: Pick<ThreadRecords, "getThread" | "getTree">,
+  threadId: ThreadId,
+): ReopenCheck {
+  const refused = (error: ApiRouteError): ReopenCheck => ({ kind: "refused", error });
+  const thread = records.getThread(threadId);
+  const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
+  if (thread === undefined || tree === undefined) {
+    return refused(notFound(`No thread ${threadId}`));
+  }
+  if (thread.parentId === null) {
+    return refused(conflict("This node is the head of its tree. Reopen the tree instead."));
+  }
+  if (tree.closed !== null) return refused(conflict("This tree is closed. Reopen it first."));
+  if (records.getThread(thread.treeId)?.archived === true) {
+    return refused(conflict("This tree is archived. Unarchive it first."));
+  }
+  if (thread.archived) return refused(conflict("This node is archived. Unarchive it first."));
+  if (isOpen(thread)) return { kind: "open" };
+  // Its work would land on the branch of a node that never lands.
+  for (
+    let above = records.getThread(thread.parentId);
+    above !== undefined;
+    above = above.parentId === null ? undefined : records.getThread(above.parentId)
+  ) {
+    if (above.lifecycle === "dropped") {
+      return refused(
+        conflict(`"${above.title}" above this node was dropped. Reopen that one first.`),
+      );
+    }
+  }
+  return { kind: "ok", thread };
+}
 
 export type ReopenNode = (threadId: ThreadId) => Promise<void>;
 
@@ -34,29 +76,9 @@ export function createReopenNode({
 }): ReopenNode {
   /** Undefined: it is open already. */
   function reopenable(threadId: ThreadId): ThreadRecord | undefined {
-    const thread = records.getThread(threadId);
-    const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
-    if (thread === undefined || tree === undefined) throw notFound(`No thread ${threadId}`);
-    if (thread.parentId === null) {
-      throw conflict("This node is the head of its tree. Reopen the tree instead.");
-    }
-    if (tree.closed !== null) throw conflict("This tree is closed. Reopen it first.");
-    if (records.getThread(thread.treeId)?.archived === true) {
-      throw conflict("This tree is archived. Unarchive it first.");
-    }
-    if (thread.archived) throw conflict("This node is archived. Unarchive it first.");
-    if (isOpen(thread)) return undefined;
-    // Its work would land on the branch of a node that never lands.
-    for (
-      let above = records.getThread(thread.parentId);
-      above !== undefined;
-      above = above.parentId === null ? undefined : records.getThread(above.parentId)
-    ) {
-      if (above.lifecycle === "dropped") {
-        throw conflict(`"${above.title}" above this node was dropped. Reopen that one first.`);
-      }
-    }
-    return thread;
+    const check = checkReopen(records, threadId);
+    if (check.kind === "refused") throw check.error;
+    return check.kind === "ok" ? check.thread : undefined;
   }
 
   return async (threadId) => {
