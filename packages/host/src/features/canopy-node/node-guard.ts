@@ -7,6 +7,8 @@
  *   Paths resolve the way pi's tools read them: a leading `@` dropped, `~` is the home folder,
  *   `file://` URLs are paths, the rest resolve against the session's cwd. Symlinks are followed
  *   through the deepest part that exists, so a link inside the worktree that points out is caught.
+ * - A path in `policy.protected` is refused for every tool, before any other rule. So is a command
+ *   that names one by an absolute or `~/` path; that scan is best effort (no variables, no globs).
  * - A tool in `readTools` may read inside `root` and the `readable` folders; elsewhere it asks.
  * - Any other tool with a path writes: refused when `writes` is false, refused for the worktree's
  *   `.git`, and asks outside `root`.
@@ -45,6 +47,13 @@ const PATH_KEYS = new Set([
   "destination",
 ]);
 const COMMAND_KEYS = new Set(["command", "cmd", "script"]);
+/**
+ * Where an absolute or `~/` path starts in a command: at its start, or after a space, a quote, an
+ * operator, or the `=`, `:`, `,` and `@` of an argument such as `--file=/x` or `-d @/x`.
+ */
+const COMMAND_PATH_START = /(?<![^\s'"`=:,@(){}<>|;&])(?:\/|~(?=\/|$|[\s'"`;|&<>()]))/g;
+/** A path up to the next space or operator; `\ ` is part of it. */
+const UNQUOTED_PATH = /(?:\\.|[^\s'"`;|&<>()\\])+/y;
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 
 /** The path and command strings in a tool's arguments, at any depth. */
@@ -107,6 +116,62 @@ async function realFolder(path: string): Promise<string> {
   return realTarget(resolve(path));
 }
 
+/**
+ * The paths a command names, each as its possible readings: up to the next space, and after a quote
+ * also up to the closing quote (`"/a b/c"` is `/a` or `/a b/c`; `bash -c "/a b"` means the first).
+ */
+function commandPaths(command: string): string[][] {
+  return [...command.matchAll(COMMAND_PATH_START)].map(({ index }) => {
+    UNQUOTED_PATH.lastIndex = index;
+    const word = UNQUOTED_PATH.exec(command)?.[0] ?? "";
+    const readings = [word.replace(/\\(.)/g, "$1")];
+    const quote = command[index - 1];
+    if (quote === "'" || quote === '"') {
+      const end = command.indexOf(quote, index);
+      if (end !== -1) readings.push(command.slice(index, end));
+    }
+    return readings;
+  });
+}
+
+/** Why the call may not run: the first path it names that is protected. */
+async function protectedReason(args: {
+  policy: NodePolicy;
+  cwd: string;
+  paths: readonly string[];
+  commands: readonly string[];
+}): Promise<string | undefined> {
+  const { policy, cwd } = args;
+  if (policy.protected === undefined || policy.protected.length === 0) return undefined;
+  const root = await realFolder(policy.root);
+  // The node can replace a folder inside its root with a link, so that one grants nothing.
+  const granted = policy.readable.filter(
+    (folder) => !inside(resolve(policy.root), resolve(folder)) && !inside(root, resolve(folder)),
+  );
+  const allowed = [root, ...(await Promise.all(granted.map(realFolder)))];
+  const refused = await Promise.all(policy.protected.map(realFolder));
+
+  const named = [...args.paths.map((path) => [path]), ...args.commands.flatMap(commandPaths)];
+  const seen = new Set<string>();
+  for (const readings of named) {
+    const key = readings.join("\0");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const targets = await Promise.all(
+      readings.map(async (reading) => {
+        const path = toolTargetPath(cwd, reading);
+        return { path, real: await realTarget(path) };
+      }),
+    );
+    if (targets.some(({ real }) => allowed.some((folder) => inside(folder, real)))) continue;
+    const hit = targets.find(({ real }) => refused.some((folder) => inside(folder, real)));
+    if (hit !== undefined) {
+      return `${hit.path} is protected: no node may touch canopy's own files or the user's credentials`;
+    }
+  }
+  return undefined;
+}
+
 export async function checkToolCall(args: {
   policy: NodePolicy;
   cwd: string;
@@ -118,6 +183,8 @@ export async function checkToolCall(args: {
     return { kind: "blocked", reason: `${toolName} is not available to this node` };
   }
   const { paths, commands } = toolArguments(args.input);
+  const secret = await protectedReason({ policy, cwd, paths, commands });
+  if (secret !== undefined) return { kind: "blocked", reason: secret };
 
   let asked: GuardDecision = ALLOWED;
   for (const command of commands) {

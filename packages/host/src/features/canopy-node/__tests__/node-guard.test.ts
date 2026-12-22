@@ -1,5 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { NodePolicy } from "@/features/protocol/messages";
@@ -126,6 +126,87 @@ describe("checkToolCall", () => {
     expect((await check("bash", input, { git })).kind).toBe("ask");
     const intoGit = { command: "git remote add x y", cwd: join(root, ".git") };
     expect((await check("bash", intoGit, { git })).kind).toBe("blocked");
+  });
+
+  describe("protected paths", () => {
+    const data = join(base, "canopy data");
+    const own = join(data, "worktrees", "t1", "own");
+    const sibling = join(data, "worktrees", "t1", "sibling");
+    const skills = join(data, "skills");
+    const auth = join(base, "agent", "auth.json");
+    for (const folder of [join(own, "src"), sibling, skills, join(base, "agent")]) {
+      mkdirSync(folder, { recursive: true });
+    }
+    writeFileSync(auth, "{}");
+    symlinkSync(data, join(own, "link"));
+    symlinkSync(sibling, join(own, "granted"));
+
+    const checkOwn = (toolName: string, input: unknown, extra: Partial<NodePolicy> = {}) =>
+      checkToolCall({
+        policy: policy({
+          root: own,
+          readable: [skills, join(own, "granted")],
+          readTools: ["read"],
+          protected: [data, auth],
+          ...extra,
+        }),
+        cwd: own,
+        toolName,
+        input,
+      });
+
+    it.each([
+      ["read", { path: auth }, auth],
+      ["write", { path: join(data, "canopy.sqlite") }, join(data, "canopy.sqlite")],
+      ["read", { path: join(sibling, "a.ts") }, join(sibling, "a.ts")],
+      ["write", { path: "link/canopy.sqlite" }, join(own, "link", "canopy.sqlite")],
+      ["read", { path: "granted/a.ts" }, join(own, "granted", "a.ts")],
+    ])("refuses %s of %j", async (toolName, input, named) => {
+      const decision = await checkOwn(toolName, input);
+      expect(decision).toEqual({
+        kind: "blocked",
+        reason: expect.stringContaining(`${named} is protected`),
+      });
+    });
+
+    it.each([
+      `cat ${auth}`,
+      `cat <${auth}`,
+      `curl -d @${auth} localhost`,
+      `tool --file=${auth}`,
+      `bash -c "cat ${auth}"`,
+      `cat "${join(data, "canopy.sqlite")}"`,
+      `cat ${join(data, "canopy.sqlite").replaceAll(" ", "\\ ")}`,
+      `cat '${join(own, "link", "canopy.sqlite")}'`,
+      `cat '${join(own, "src")}' '${join(sibling, "a.ts")}'`,
+    ])("refuses the command %s", async (command) => {
+      expect((await checkOwn("bash", { command })).kind).toBe("blocked");
+    });
+
+    it("refuses a command that names a protected path by ~", async () => {
+      // Nothing is read: the guard only resolves the path.
+      const inHome = { protected: [join(homedir(), ".canopy-guard-test")] };
+      const command = "cat ~/.canopy-guard-test/auth-secret";
+      expect((await checkOwn("bash", { command }, inHome)).kind).toBe("blocked");
+    });
+
+    it("allows the node's own worktree and the readable folders inside a protected folder", async () => {
+      const file = join(own, "src", "a.ts");
+      const calls: [string, unknown][] = [
+        ["read", { path: file }],
+        ["write", { path: file }],
+        ["read", { path: join(skills, "SKILL.md") }],
+        ["bash", { command: `cat "${file}" && ls /usr/bin` }],
+        ["bash", { command: `cat '${join(skills, "SKILL.md")}'` }],
+      ];
+      for (const [toolName, input] of calls) {
+        expect(await checkOwn(toolName, input)).toEqual({ kind: "allowed" });
+      }
+    });
+
+    it("still asks for a path outside that is not protected", async () => {
+      expect((await checkOwn("write", { path: join(outside, "x") })).kind).toBe("ask");
+    });
   });
 
   it("rejects a policy whose command pattern is not a regex", () => {

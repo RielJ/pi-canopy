@@ -111,6 +111,8 @@ export interface PiHarnessOptions {
   readonly log: Pick<Logger, "info" | "warn" | "error">;
   /** pi's agent dir; default `PI_CODING_AGENT_DIR` or `~/.pi/agent`. */
   readonly agentDir?: string;
+  /** Canopy's config and data folders: no node touches them, except its own folder inside. */
+  readonly protectedPaths?: readonly string[];
   /** The environment hosts start from; default `process.env`. */
   readonly env?: NodeJS.ProcessEnv;
   /** Tests: pick the release without reading `agentDir`. */
@@ -731,6 +733,7 @@ export class PiHarness implements Harness {
       cwd: live.ref.cwd,
       agentDir: this.agentDir,
       homeDir: (this.options.env ?? process.env)["HOME"] ?? homedir(),
+      protectedPaths: this.options.protectedPaths ?? [],
     });
   }
 

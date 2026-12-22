@@ -79,6 +79,7 @@ export function composeFeatures({
   const pi = new PiHarness({
     dataDir: join(paths.dataDir, "pi"),
     logsDir: paths.logsDir,
+    protectedPaths: [paths.configDir, paths.dataDir],
     log: log.child({ harness: "pi" }),
     smallModel: () => settings.settings().harnessSettings("pi").smallModel,
     denyLists: () => settings.settings().harnessSettings("pi").denyLists,

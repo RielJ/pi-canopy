@@ -141,18 +141,46 @@ it("reads a project skill without asking, and asks for the rest of pi's agent fo
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "SKILL.md"), "a skill");
   }
-  writeFileSync(join(agentDir, "auth.json"), "{}");
   await run(harness, [
     ...skills.map((folder): Call => ["read", { path: join(folder, "SKILL.md") }]),
-    ["read", { path: join(agentDir, "auth.json") }],
+    ["read", { path: join(agentDir, "settings.json") }],
   ]);
   const { call } = await log.waitFor("approvalRequested");
-  expect(call.args).toMatchObject({ path: join(agentDir, "auth.json") });
+  expect(call.args).toMatchObject({ path: join(agentDir, "settings.json") });
   await decide(harness, { sessionId, callId: call.id, decision: { kind: "deny", reason: "No." } });
   await log.waitFor("turnEnded");
   expect(log.ofType("approvalRequested")).toHaveLength(1);
   const read = log.ofType("toolCallEnded").filter((event) => event.call.id !== call.id);
   expect(read.map((event) => event.call.result?.text)).toEqual(["a skill", "a skill"]);
+});
+
+it("refuses canopy's folders and pi's credentials without asking, but not the node's own worktree", async () => {
+  const own = (cwd: string) => join(cwd, "..", "data", "worktrees", "t1", "own");
+  const { fixture, harness, cwd, log, run } = await open((folder) => writesIn(own(folder)));
+  const worktree = own(cwd);
+  mkdirSync(worktree, { recursive: true });
+  const auth = join(fixture.root, "agent", "auth.json");
+  writeFileSync(auth, "{}");
+  const inData = join(fixture.root, "data", "stolen.txt");
+  const mine = join(worktree, "a.txt");
+  await run(harness, [
+    ["bash", { command: `cat ${auth}` }],
+    ["read", { path: auth }],
+    ["write", { path: inData, content: "x" }],
+    ["write", { path: mine, content: "mine" }],
+    ["bash", { command: `cat ${mine}` }],
+  ]);
+  await log.waitFor("turnEnded");
+  expect(log.ofType("approvalRequested")).toEqual([]);
+  const ended = log.ofType("toolCallEnded").map(({ call }) => call);
+  const refusedPaths = [auth, auth, inData];
+  for (const [index, path] of refusedPaths.entries()) {
+    expect(ended[index]?.status).toBe("error");
+    expect(ended[index]?.result?.text).toContain(`${path} is protected`);
+  }
+  expect(ended.slice(3).map((call) => call.status)).not.toContain("error");
+  expect(ended[4]?.result?.text).toContain("mine");
+  expect(existsSync(inData)).toBe(false);
 });
 
 it("a new guard applies to a live session, and to one taken back after a restart", async () => {

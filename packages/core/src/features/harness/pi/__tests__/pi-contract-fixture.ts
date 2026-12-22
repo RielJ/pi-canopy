@@ -135,6 +135,7 @@ export function piContractFixture(options?: {
     const harness = new PiHarness({
       dataDir: join(root, "data"),
       logsDir: join(root, "logs"),
+      protectedPaths: [join(root, "config"), join(root, "data")],
       log: silent,
       agentDir,
       env: {

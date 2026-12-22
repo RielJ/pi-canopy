@@ -95,6 +95,12 @@ export const NodePolicy = z.object({
   writes: z.boolean(),
   /** Folders outside `root` the node may read (granted outside reads). */
   readable: z.array(z.string().min(1)).default([]),
+  /**
+   * Files and folders no call may name, in a path argument or a command: canopy's own files and the
+   * user's credentials. `root` and `readable` stay allowed inside them. Added within protocol 3: a
+   * host older than it ignores the field.
+   */
+  protected: z.array(z.string().min(1)).optional(),
   /** Tools that only read; their paths check against `root` plus `readable`. */
   readTools: z
     .array(z.string().min(1))
