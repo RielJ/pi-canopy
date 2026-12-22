@@ -6,6 +6,8 @@ import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { Store } from "@/features/store/store";
+import { createFileTaskTool } from "@/features/tasks/file-task-tool";
+import type { TaskService } from "@/features/tasks/task-service";
 import { createAskStore } from "../asks/ask-store";
 import { createAskTools } from "../asks/ask-tools";
 import { type Asks, createAsks } from "../asks/asks";
@@ -65,6 +67,7 @@ export function createNodeRuntime({
   worktrees,
   log,
   now = Date.now,
+  tasks,
 }: {
   store: Store;
   /** The server's one `ThreadRecords`. */
@@ -73,6 +76,8 @@ export function createNodeRuntime({
   worktrees: Worktrees;
   log: Logger;
   now?: () => number;
+  /** Called only when `file_task` runs. Absent: the tool answers with an error. */
+  tasks?: (() => Pick<TaskService, "fileTask">) | undefined;
 }): NodeRuntime {
   const calls = createToolCalls({ store, records, log, now });
   const cards = createCardStore({ store, records, now });
@@ -205,6 +210,7 @@ export function createNodeRuntime({
     ...createAskUserTools({ records, cards, kick }),
     ...createAskTools({ records, asks, kick }),
     suggest_tags: createSuggestTagsTool({ records }),
+    file_task: createFileTaskTool({ records, tasks }),
   };
   return {
     sessions,

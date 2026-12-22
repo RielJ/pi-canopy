@@ -13,9 +13,12 @@ import {
   type CreateTreeResponse,
   CreateTreeResponseSchema,
 } from "@pi-canopy/shared/tree/tree-routes";
+import type { Task } from "@pi-canopy/shared/tasks/task";
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import { ApiRouteError } from "@/app/errors";
 import { RequestIdSchema } from "@/features/harness/port/ids";
+import { failureError } from "@/features/tasks/task-errors";
+import type { TaskService } from "@/features/tasks/task-service";
 import type { ReadModel } from "../read-model/read-model";
 import type { ThreadRecords } from "../records/thread-records";
 import type { NodeSessions } from "../sessions/node-sessions";
@@ -29,19 +32,30 @@ export const CREATE_TREE_ROUTE = "POST /roots";
 
 const UNTITLED = "Untitled";
 
-function titleFrom(body: CreateRootRequest): string {
+function titleFrom(body: CreateRootRequest, task: Task | undefined): string {
   if (body.title !== undefined) return body.title;
-  return firstLineTitle(body.message ?? "") || UNTITLED;
+  return task?.title ?? (firstLineTitle(body.message ?? "") || UNTITLED);
 }
 
-function firstMessageParts(body: CreateRootRequest): UserPart[] | undefined {
-  if (body.message === undefined) return undefined;
+/** FR-R9: the task comes first, then what the user wrote. */
+function taskMessage(task: Task, message: string | undefined): string {
+  return [`Task ${task.slug} (${task.kind}): ${task.title}`, task.body, message ?? ""]
+    .filter((part) => part.trim() !== "")
+    .join("\n\n");
+}
+
+function firstMessageParts(
+  body: CreateRootRequest,
+  task: Task | undefined,
+): UserPart[] | undefined {
+  const markdown = task === undefined ? body.message : taskMessage(task, body.message);
+  if (markdown === undefined) return undefined;
   const images = (body.images ?? []).map((image): UserPart => ({
     type: "image",
     mimeType: image.mimeType,
     data: image.data,
   }));
-  return [{ type: "text", markdown: body.message }, ...images];
+  return [{ type: "text", markdown }, ...images];
 }
 
 /**
@@ -70,6 +84,7 @@ export function createTreeHandler({
   headMode = "discuss",
   nameTree,
   resolveProject,
+  tasks: tasksOf,
   now = Date.now,
 }: {
   records: ThreadRecords;
@@ -85,6 +100,8 @@ export function createTreeHandler({
   nameTree: NameTree;
   /** Absent: a tree has the project its request names, unchecked. */
   resolveProject?: ResolveTreeProject;
+  /** Absent: a tree cannot start on a task. */
+  tasks?: (() => Pick<TaskService, "checkTake" | "store" | "takeOnCreate">) | undefined;
   now?: () => number;
 }): CreateTree {
   return async (body) => {
@@ -105,13 +122,26 @@ export function createTreeHandler({
     }
     const treeHarness = body.harness ?? project?.harness ?? harnessId;
     const projectId = project?.projectId ?? body.projectId ?? null;
+    const taskId = body.task?.from === "existing" ? body.task.taskId : undefined;
+    const tasks = tasksOf?.();
+    if (taskId !== undefined) {
+      // Before the head gets a session and a worktree. The take below checks again.
+      const refused =
+        tasks === undefined
+          ? ({ kind: "error", code: "not_found", message: "This server has no tasks" } as const)
+          : tasks.checkTake({ taskId, projectId: projectId ?? undefined });
+      if (refused !== null) throw failureError(refused);
+    }
+    const task = taskId === undefined ? undefined : tasks?.store.get(taskId);
+    const title = titleFrom(body, task);
+    const isUnnamed = body.title === undefined && task === undefined;
     const model = body.settings?.model ?? project?.model;
     const thinkingLevel = body.settings?.thinkingLevel;
     const mode = project?.mode ?? headMode;
     const headId = randomUUID();
     const started = await sessions.startHead({
       id: headId,
-      title: titleFrom(body),
+      title,
       harness: treeHarness,
       repo: resolved.repo,
       mode,
@@ -125,31 +155,50 @@ export function createTreeHandler({
         : new ApiRouteError({ status: 500, code: "internal", message });
     }
     const { sessionId, harness, worktreePath } = started.value;
-    const parts = firstMessageParts(body);
+    const parts = firstMessageParts(body, task);
     const createdAt = now();
-    const { tree } = records.createTree({
-      tree: {
-        harness: treeHarness,
-        projectId,
-        repo: resolved.repo,
-        title: titleFrom(body),
-        createdAt,
-      },
-      head: {
-        id: headId,
-        title: titleFrom(body),
-        hasPlaceholderTitle: body.title === undefined && body.message !== undefined,
-        mode,
-        lifecycle: "active",
-        worktreePath,
-        sessionId,
-        createdAt,
-        runSettings: {
-          ...(model === undefined ? {} : { model }),
-          ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+    const write = () =>
+      records.createTree({
+        tree: {
+          harness: treeHarness,
+          projectId,
+          repo: resolved.repo,
+          title,
+          createdAt,
         },
-      },
-    });
+        head: {
+          id: headId,
+          title,
+          hasPlaceholderTitle: isUnnamed && body.message !== undefined,
+          mode,
+          lifecycle: "active",
+          worktreePath,
+          sessionId,
+          createdAt,
+          runSettings: {
+            ...(model === undefined ? {} : { model }),
+            ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+          },
+        },
+      });
+    const writeAndTake = (service: Pick<TaskService, "takeOnCreate">, id: string) => {
+      // In a batch: the tree's listeners hear of it once the take has committed too.
+      const taken = records.batch(() =>
+        service.takeOnCreate({
+          taskId: id,
+          projectId: projectId ?? undefined,
+          create(_task, take) {
+            const written = write();
+            take(written.head.id);
+            return written;
+          },
+        }),
+      );
+      if (taken.kind === "error") throw failureError(taken);
+      return taken.result;
+    };
+    const { tree } =
+      tasks === undefined || taskId === undefined ? write() : writeAndTake(tasks, taskId);
     if (parts !== undefined) {
       const delivered = await harness.deliver({
         sessionId,
@@ -166,7 +215,7 @@ export function createTreeHandler({
       }
       records.updateThread({ id: tree.id, patch: { messageCount: 1, lastActivityAt: now() } });
     }
-    if (body.title === undefined && body.message !== undefined) {
+    if (isUnnamed && body.message !== undefined) {
       nameTree({ treeId: tree.id, message: body.message });
     }
     const summary = await readModel.treeSummary(tree.id);

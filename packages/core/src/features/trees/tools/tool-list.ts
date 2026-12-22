@@ -18,12 +18,19 @@ export type NodeToolName =
   | "ask"
   | "reply"
   | "report"
-  | "suggest_tags";
+  | "suggest_tags"
+  | "file_task";
 
 export type NodeToolSet = Readonly<Record<NodeToolName, NodeTool>>;
 
-/** Every role can ask and suggest tags. */
-const SHARED: readonly NodeToolName[] = [...ASK_USER_TOOL_NAMES, "ask", "reply", "suggest_tags"];
+/** Every role can ask, suggest tags and file tasks. */
+const SHARED: readonly NodeToolName[] = [
+  ...ASK_USER_TOOL_NAMES,
+  "ask",
+  "reply",
+  "suggest_tags",
+  "file_task",
+];
 
 const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {
   lead: ["propose_children", "list_nodes", "remove_node", "move_node", "update_node", "report"],

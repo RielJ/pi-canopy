@@ -152,6 +152,24 @@ export type RecordChange =
 
 export type RecordChangeListener = (change: RecordChange) => void;
 
+/**
+ * A node's work ended or started again. A tree's head never completes: closing its tree ends its
+ * work, and reopening the tree starts it again.
+ */
+export type WorkEvent = {
+  readonly threadId: ThreadId;
+  readonly event: "completed" | "dropped" | "reopened";
+};
+
+function workEventOf(
+  before: ThreadRecord["lifecycle"],
+  after: ThreadRecord["lifecycle"],
+): WorkEvent["event"] | undefined {
+  if (before === after) return undefined;
+  if (after === "completed" || after === "dropped") return after;
+  return before === "completed" || before === "dropped" ? "reopened" : undefined;
+}
+
 export type ThreadQuery = {
   readonly treeId?: TreeId;
   readonly projectId?: ProjectId;
@@ -341,9 +359,12 @@ function columnValue(value: string | number | boolean | object | null): SQLInput
 export function createThreadRecords({
   store,
   now = Date.now,
+  onWork,
 }: {
   store: Store;
   now?: () => Ts;
+  /** Runs inside the write's transaction, so what it stores commits or rolls back with it. */
+  onWork?: ((event: WorkEvent) => void) | undefined;
 }): ThreadRecords {
   const { db } = store;
   const listeners = new Set<RecordChangeListener>();
@@ -481,7 +502,8 @@ export function createThreadRecords({
 
     updateTree({ id, patch }) {
       const updated = store.transaction(() => {
-        if (getTree(id) === undefined) return undefined;
+        const before = getTree(id);
+        if (before === undefined) return undefined;
         if (patch.title !== undefined) {
           db.prepare("UPDATE trees SET title = ? WHERE id = ?").run(patch.title, id);
         }
@@ -497,6 +519,12 @@ export function createThreadRecords({
             patch.closed?.at ?? null,
             id,
           );
+          if (patch.closed !== null) {
+            const event = patch.closed.outcome === "done" ? "completed" : "dropped";
+            onWork?.({ threadId: id, event });
+          } else if (before.closed !== null) {
+            onWork?.({ threadId: id, event: "reopened" });
+          }
         }
         return getTree(id);
       });
@@ -506,7 +534,8 @@ export function createThreadRecords({
 
     updateThread({ id, patch }) {
       const updated = store.transaction(() => {
-        if (getThread(id) === undefined) return undefined;
+        const before = getThread(id);
+        if (before === undefined) return undefined;
         for (const [key, column] of THREAD_COLUMNS) {
           const value = patch[key];
           if (value === undefined) continue;
@@ -516,6 +545,8 @@ export function createThreadRecords({
           db.prepare("UPDATE threads SET title_is_placeholder = 0 WHERE id = ?").run(id);
         }
         if (patch.dependsOn !== undefined) writeDeps(db, id, patch.dependsOn);
+        const event = workEventOf(before.lifecycle, patch.lifecycle ?? before.lifecycle);
+        if (event !== undefined) onWork?.({ threadId: id, event });
         return mustThread(id);
       });
       if (updated !== undefined) emit([{ kind: "thread", id }]);

@@ -115,6 +115,21 @@ describe("files", () => {
     expect((await file("a", "gone.txt")).status).toBe(404);
   });
 
+  it("opens secret files only when config.json allows it", async () => {
+    fx = await createRouteFixture();
+    const path = await started("a");
+    await writeFile(join(path, ".env"), "TOKEN=1\n");
+    const configJson = join(fx.dir, "config", "config.json");
+    for (const text of ["{", '{"files":{"allowSecrets":"yes"}}', '{"files":{}}']) {
+      await writeFile(configJson, text);
+      expect((await file("a", ".env")).status).toBe(403);
+    }
+    await writeFile(configJson, '{"files":{"allowSecrets":true}}');
+    expect(await read("a", ".env")).toMatchObject({ content: "TOKEN=1\n", source: "worktree" });
+    await drop("a");
+    expect(await read("a", ".env")).toMatchObject({ content: "TOKEN=1\n", source: "branch" });
+  });
+
   it("refuses what is outside the folder, and secret files", async () => {
     fx = await createRouteFixture();
     const path = await started("a");

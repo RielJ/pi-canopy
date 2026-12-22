@@ -14,12 +14,10 @@ import { notFound } from "../cards/answer-card";
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
 import { commitOf } from "../worktrees/worktree-git";
 import type { Worktrees } from "../worktrees/worktrees";
+import { readAllowSecrets } from "./allow-secrets";
 import { createReadTranscript, nodeOverview } from "./node-overview";
 import { createNodePlaces } from "./node-place";
 import { branchDiff, folderDiff } from "./work-diff";
-
-/** `config.json` `files.allowSecrets` is not read by core yet, so secret files stay closed. */
-const ALLOW_SECRETS = false;
 
 function fileOrThrow(result: FileResult): Omit<FileView, "source"> {
   switch (result.kind) {
@@ -52,6 +50,7 @@ export function registerSidePanelRoutes({
   registry,
   worktrees,
   protectedPaths,
+  configJson,
 }: {
   api: Hono<ApiEnv>;
   records: Pick<ThreadRecords, "getThread" | "getTree">;
@@ -59,6 +58,8 @@ export function registerSidePanelRoutes({
   worktrees: Pick<Worktrees, "recordOf">;
   /** Canopy's own data and config, which no file read opens. */
   protectedPaths: readonly string[];
+  /** Read on each file request, so a change needs no restart. */
+  configJson: string;
 }): void {
   const placeOf = createNodePlaces({ records, worktrees });
   const readTranscript = createReadTranscript({ records, registry });
@@ -111,10 +112,9 @@ export function registerSidePanelRoutes({
     async ({ params: { id }, query: { path } }) => {
       const { thread, tree } = nodeOf(id);
       const place = await placeOf(thread);
+      const allowSecrets = await readAllowSecrets(configJson);
       const read = async (dir: string) =>
-        fileOrThrow(
-          await readThreadFile({ dir, path, lister, protectedPaths, allowSecrets: ALLOW_SECRETS }),
-        );
+        fileOrThrow(await readThreadFile({ dir, path, lister, protectedPaths, allowSecrets }));
       const repo = tree.repo.path;
       if (place === undefined) return { ...(await read(repo)), source: "repo" };
       const { record, isOnDisk } = place;
@@ -125,7 +125,7 @@ export function registerSidePanelRoutes({
           branch: record.branch,
           worktree: record.path,
           path,
-          allowSecrets: ALLOW_SECRETS,
+          allowSecrets,
         });
         if (found.kind === "read") return { ...fileOrThrow(found.result), source: "branch" };
       }

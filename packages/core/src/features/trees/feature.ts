@@ -11,6 +11,7 @@ import type { ApiEnv, ServerFeature } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry } from "@/features/sync/topics";
+import type { TaskService } from "@/features/tasks/task-service";
 import { registerCardRoutes } from "./cards/card-routes";
 import { createAckOnce } from "./create/ack-once";
 import { createTreeHandler, type ResolveTreeProject } from "./create/create-tree";
@@ -73,6 +74,7 @@ export function createTreesFeature({
   now = Date.now,
   retryMs,
   resolveProject,
+  tasks,
 }: {
   registry: HarnessRegistry;
   /** The harness `POST /roots` starts a tree on. */
@@ -86,6 +88,11 @@ export function createTreesFeature({
   retryMs?: number;
   /** Finds the project of a `POST /roots` and its defaults. */
   resolveProject?: ResolveTreeProject;
+  /**
+   * The task service, for `file_task`, trees that start on a task, and tasks that follow their
+   * thread. Called once this feature's routes run, so list the tasks feature before it.
+   */
+  tasks?: () => TaskService;
 }): TreesFeature {
   let wired: TreesParts | undefined;
   const closing = new AbortController();
@@ -103,7 +110,10 @@ export function createTreesFeature({
           log.error({ err: error, harness: id }, "harness health check failed");
         });
       }
-      const records = createThreadRecords({ store });
+      const records = createThreadRecords({
+        store,
+        ...(tasks === undefined ? {} : { onWork: (event) => tasks().followThread(event) }),
+      });
       const lifecycle = createTreeLifecycle({
         store,
         records,
@@ -120,6 +130,7 @@ export function createTreesFeature({
         worktrees: lifecycle.worktrees,
         log,
         now,
+        tasks,
       });
       const { waits, needsYou } = nodes;
       const pulls = createPullRecords({ store, now });
@@ -148,6 +159,7 @@ export function createTreesFeature({
         sessions: nodes.sessions,
         nameTree: createNameTree({ records, registry, signal: closing.signal, log }),
         ...(resolveProject === undefined ? {} : { resolveProject }),
+        tasks,
       });
       registerLifecycleRoutes({ api, lifecycle });
       registerCardRoutes({ api, answers: nodes.answers, asks: nodes.asks });
@@ -186,6 +198,7 @@ export function createTreesFeature({
         registry,
         worktrees,
         protectedPaths: [paths.configDir, paths.dataDir],
+        configJson: paths.configJson,
       });
 
       registerRoute<typeof contractRoutes.listTrees, ApiEnv>(

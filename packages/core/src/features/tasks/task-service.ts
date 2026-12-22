@@ -116,6 +116,8 @@ export type TaskService = {
   }): { readonly kind: "ok"; readonly task: TaskRow; readonly blocker: TaskRow } | TaskFailure;
   /** FR-T3: `threadId` takes `taskId`. `task_taken` names the thread holding it. */
   takeTask(input: { taskId: string; threadId: string }): TaskResult;
+  /** Whether a new thread of `projectId` could take `taskId` now. Takes nothing. */
+  checkTake(input: { taskId: string; projectId: string | undefined }): TaskFailure | null;
   /**
    * FR-R9: checks that `taskId` in `projectId` can be taken, then runs `create` with the task and a
    * `take` that marks it taken by the new thread. All of it is one transaction, so no other take
@@ -313,6 +315,15 @@ export function createTaskService({
       return fail("task_taken", `Task ${task.slug} is taken by thread ${task.takenBy}`);
     }
     return null;
+  }
+
+  /** The task a new thread of `projectId` may take, or why it may not. */
+  function takeable(taskId: string, projectId: string | undefined): Task | TaskFailure {
+    const task = store.get(taskId);
+    if (task === undefined || (projectId !== undefined && task.projectId !== projectId)) {
+      return fail("not_found", "No such task in this project");
+    }
+    return takeRefusal(task) ?? task;
   }
 
   function takenTask(task: Task, threadId: string): Task {
@@ -530,14 +541,15 @@ export function createTaskService({
       return { kind: "ok", task: result.task, blocker: blockerRow };
     },
 
+    checkTake({ taskId, projectId }) {
+      const task = takeable(taskId, projectId);
+      return isFailure(task) ? task : null;
+    },
+
     takeOnCreate({ taskId, projectId, create: createThread }) {
       return store.write((writer) => {
-        const task = writer.current(taskId);
-        if (task === undefined || (projectId !== undefined && task.projectId !== projectId)) {
-          return fail("not_found", "No such task in this project");
-        }
-        const refused = takeRefusal(task);
-        if (refused !== null) return refused;
+        const task = takeable(taskId, projectId);
+        if (isFailure(task)) return task;
         const result = createThread(task, (threadId) => {
           writer.put(takenTask(writer.current(task.id) ?? task, threadId));
         });

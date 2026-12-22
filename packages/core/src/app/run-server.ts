@@ -33,7 +33,7 @@ import { createSettingsFeature } from "@/features/settings/feature";
 import { createSkillsFeature } from "@/features/skills/feature";
 import { createStatusFeature } from "@/features/status/feature";
 import { createSyncFeature } from "@/features/sync/feature";
-import { createTasksFeature } from "@/features/tasks/feature";
+import { createTasksFeature, type TasksFeature } from "@/features/tasks/feature";
 import { createTopicRegistry } from "@/features/sync/topics";
 import { createTerminalFeature } from "@/features/terminal/feature";
 import { createTreesFeature } from "@/features/trees/feature";
@@ -103,6 +103,14 @@ export function composeFeatures({
     // The trees own the `thread` topic; a Terminal tab's id on it goes to the terminal.
     topics: terminal.threadTopics(topics),
     resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
+    tasks: () => tasks.service(),
+  });
+  const tasks: TasksFeature = createTasksFeature({
+    settings,
+    trees,
+    registry,
+    harness: "pi",
+    topics,
   });
   const skills = createSkillsFeature({
     settings,
@@ -117,10 +125,11 @@ export function composeFeatures({
     createSyncFeature({ registry: topics }),
     // Before the features that read settings.
     settings,
+    // Before the trees: a node that settles at boot moves its task.
+    tasks,
     trees,
     terminal,
     createProjectsFeature({ settings, trees, registry, topics }),
-    createTasksFeature({ settings, trees, registry, harness: "pi", topics }),
     createHarnessSettingsFeature({ settings, registry }),
     createCatalogsFeature(),
     skills,

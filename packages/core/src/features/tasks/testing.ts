@@ -52,8 +52,9 @@ export async function bootTasks({
     registry,
     harness: fake.id,
     resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
+    tasks: () => tasks.service(),
   });
-  const tasks = createTasksFeature({
+  const tasks: TasksFeature = createTasksFeature({
     settings,
     trees,
     registry,
@@ -64,9 +65,9 @@ export async function bootTasks({
     dir,
     features: [
       settings,
+      tasks,
       trees,
       createProjectsFeature({ settings, trees, registry, ...(now === undefined ? {} : { now }) }),
-      tasks,
     ],
   });
   const { token } = await pair(server);
