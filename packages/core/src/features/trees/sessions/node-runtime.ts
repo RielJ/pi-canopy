@@ -8,6 +8,7 @@ import type { Store } from "@/features/store/store";
 import { createEditTools } from "../children/edit-tools";
 import { createListNodesTool } from "../children/list-nodes";
 import { createProposeChildrenTool } from "../children/propose-children";
+import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
 import type { ThreadRecords } from "../records/thread-records";
 import { createToolCalls } from "../tools/tool-calls";
@@ -49,13 +50,19 @@ export function createNodeRuntime({
     worktrees,
     toolsFor: ({ threadId, ...node }) =>
       toolNamesFor(node).map((name) => calls.bind({ tool: tools[name], threadId })),
+    onEvent(threadId, event) {
+      if (event.type === "turnEnded" || event.type === "backgroundIdle") {
+        scheduler.wentQuiet(threadId);
+      }
+    },
   });
   const outbox = createNodeOutbox({ store, records, sessions, log, now });
-  const scheduler = createChildScheduler({ records, outbox });
+  const scheduler = createChildScheduler({ records, outbox, sessions, log });
   const tools: NodeToolSet = {
     list_nodes: createListNodesTool({ records }),
     propose_children: createProposeChildrenTool({ records, scheduler }),
     ...createEditTools({ records, outbox, scheduler, sessions }),
+    report: createReportTool({ records, outbox, scheduler, now }),
   };
   return {
     sessions,
@@ -63,8 +70,7 @@ export function createNodeRuntime({
     scheduler,
     start: () => scheduler.start(),
     async stop() {
-      scheduler.stop();
-      await outbox.stop();
+      await Promise.all([scheduler.stop(), outbox.stop()]);
       sessions.stop();
     },
   };

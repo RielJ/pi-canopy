@@ -11,21 +11,24 @@ export type NodeToolName =
   | "list_nodes"
   | "remove_node"
   | "move_node"
-  | "update_node";
+  | "update_node"
+  | "report";
 
 export type NodeToolSet = Readonly<Record<NodeToolName, NodeTool>>;
 
 const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {
-  lead: ["propose_children", "list_nodes", "remove_node", "move_node", "update_node"],
-  build: ["list_nodes"],
-  discuss: ["list_nodes"],
+  lead: ["propose_children", "list_nodes", "remove_node", "move_node", "update_node", "report"],
+  build: ["list_nodes", "report"],
+  discuss: ["list_nodes", "report"],
 };
 
+/** The tree's head has no parent, so it gets no `report`. */
 export function toolNamesFor({
   role,
+  isHead,
 }: {
   readonly role: ThreadRole;
   readonly isHead: boolean;
 }): readonly NodeToolName[] {
-  return TOOLS_BY_ROLE[role];
+  return TOOLS_BY_ROLE[role].filter((name) => !(isHead && name === "report"));
 }

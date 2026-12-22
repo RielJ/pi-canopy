@@ -71,6 +71,8 @@ export type ThreadRecord = {
   readonly order: number;
   /** Repository path prefixes a build child was given to change. Stored, not enforced. */
   readonly owns: readonly string[];
+  /** When a child last reported to its parent; null while its current work is not reported. */
+  readonly reportedAt: Ts | null;
   readonly createdAt: Ts;
   readonly lastActivityAt: Ts;
 };
@@ -123,6 +125,7 @@ export type ThreadPatch = Partial<
     | "messageCount"
     | "dependsOn"
     | "owns"
+    | "reportedAt"
     | "lastActivityAt"
   >
 >;
@@ -230,6 +233,7 @@ const ThreadRowSchema = z.object({
   message_count: z.number().int().min(0),
   child_order: z.number().int().min(0),
   owns: jsonColumn(z.array(z.string().min(1))),
+  reported_at: nullable(z.number()),
   created_at: z.number(),
   last_activity_at: z.number(),
 });
@@ -261,6 +265,7 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     dependsOn: deps,
     order: row.child_order,
     owns: row.owns,
+    reportedAt: row.reported_at,
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at,
   };
@@ -288,6 +293,7 @@ const THREAD_COLUMNS = [
   ["sessionId", "session_id"],
   ["messageCount", "message_count"],
   ["owns", "owns"],
+  ["reportedAt", "reported_at"],
   ["lastActivityAt", "last_activity_at"],
 ] as const satisfies readonly (readonly [Exclude<keyof ThreadPatch, "dependsOn">, string])[];
 

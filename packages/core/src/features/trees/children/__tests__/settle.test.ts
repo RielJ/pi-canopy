@@ -1,0 +1,171 @@
+/** A child that reports is done once its turn, its background work and its own children are. */
+import type { JsonObject } from "@pi-canopy/shared/json";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ScriptedStep, ScriptedTurn } from "@/features/harness/port/contract-fixture";
+import type { SessionId } from "@/features/harness/port/ids";
+import type { ThreadRecord } from "../../records/thread-records";
+import {
+  callTool,
+  createNodeFixture,
+  messagesTo,
+  type NodeFixture,
+} from "../../sessions/__tests__/node-testing";
+
+const turn = (...steps: ScriptedStep[]): ScriptedTurn => ({ steps, usage: null });
+const HOLD: ScriptedStep = { kind: "hold" };
+const BACKGROUND: ScriptedStep = {
+  kind: "background",
+  runId: "bg-1",
+  runKind: "subagent",
+  label: "Review",
+};
+const report = (text: string): ScriptedStep => ({
+  kind: "toolCall",
+  name: "report",
+  toolKind: "other",
+  paths: [],
+  args: { text },
+  output: "",
+});
+
+let fx: NodeFixture;
+beforeEach(async () => {
+  fx = await createNodeFixture();
+});
+afterEach(() => fx.close());
+
+const propose = (children: JsonObject[], threadId = fx.headId) =>
+  callTool(fx, { threadId, name: "propose_children", callId: "propose", input: { children } });
+
+const talk = (title: string, more: JsonObject = {}): JsonObject => ({
+  title,
+  brief: `Do ${title}.`,
+  mode: "discuss",
+  ...more,
+});
+
+function child(title: string): ThreadRecord {
+  const found = fx.records
+    .listThreads({ treeId: fx.headId, archived: true })
+    .find((thread) => thread.title === title);
+  if (found === undefined) throw new Error(`no child ${title}`);
+  return found;
+}
+
+function sessionOf(title: string): SessionId {
+  const { sessionId } = child(title);
+  if (sessionId === null) throw new Error(`${title} has no session`);
+  return sessionId;
+}
+
+const state = (title: string) => child(title).lifecycle;
+const becomes = (title: string, lifecycle: ThreadRecord["lifecycle"]) =>
+  vi.waitFor(() => expect(state(title)).toBe(lifecycle));
+
+/** Long enough for a wrong settle to have happened: everything on the fake runs on microtasks. */
+const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+describe("report", () => {
+  it("keeps a child open while background work runs, then settles it and starts the next", async () => {
+    fx.fake.script([
+      turn(BACKGROUND, report("Did **a**."), HOLD),
+      turn({ kind: "text", text: "Read it." }),
+      turn(HOLD),
+    ]);
+    await propose([talk("a"), talk("b", { dependsOn: [0] })]);
+
+    await vi.waitFor(() =>
+      expect(messagesTo(fx, fx.headId)).toEqual([
+        `[report from "a" (${child("a").id})]\n\nDid **a**.`,
+      ]),
+    );
+    fx.fake.release({ sessionId: sessionOf("a") });
+    await vi.waitFor(async () =>
+      expect(await fx.fake.activity({ sessionId: sessionOf("a") })).toMatchObject({
+        value: { kind: "background" },
+      }),
+    );
+    await pause();
+    expect([state("a"), state("b")]).toEqual(["active", "draft"]);
+
+    fx.fake.finishBackground({ sessionId: sessionOf("a"), runId: "bg-1" });
+    await becomes("a", "completed");
+    expect(state("b")).toBe("active");
+    await vi.waitFor(() => expect(messagesTo(fx, child("b").id)).toEqual(["Do b."]));
+  });
+
+  it("leaves a child that ends its turn without a report open", async () => {
+    fx.fake.script([turn({ kind: "text", text: "Hm." })]);
+    await propose([talk("a")]);
+    await vi.waitFor(() => expect(messagesTo(fx, child("a").id)).toHaveLength(1));
+    await pause();
+    expect(state("a")).toBe("active");
+  });
+
+  it("keeps a lead that reported open until its own children are done", async () => {
+    fx.fake.script([turn(HOLD), turn(HOLD)]);
+    await propose([talk("lead", { lead: true })]);
+    await vi.waitFor(() => expect(messagesTo(fx, child("lead").id)).toHaveLength(1));
+    await propose([talk("leaf")], child("lead").id);
+    await vi.waitFor(() => expect(messagesTo(fx, child("leaf").id)).toHaveLength(1));
+    const say = (title: string) =>
+      callTool(fx, {
+        threadId: child(title).id,
+        name: "report",
+        callId: `report-${title}`,
+        input: { text: `${title} is done.` },
+      });
+    await say("lead");
+    fx.fake.release({ sessionId: sessionOf("lead") });
+    await pause();
+    expect(state("lead")).toBe("active");
+
+    await say("leaf");
+    fx.fake.release({ sessionId: sessionOf("leaf") });
+    await becomes("leaf", "completed");
+    await becomes("lead", "completed");
+    expect(messagesTo(fx, child("lead").id)[1]).toContain("leaf is done.");
+  });
+
+  it("needs a new report when the brief of a node that reported changes", async () => {
+    fx.fake.script([turn(report("Done."), HOLD)]);
+    await propose([talk("a")]);
+    await vi.waitFor(() => expect(child("a").reportedAt).not.toBeNull());
+    await callTool(fx, {
+      threadId: fx.headId,
+      name: "update_node",
+      callId: "update",
+      input: { threadId: "a", brief: "Do more." },
+    });
+    fx.fake.release({ sessionId: sessionOf("a") });
+    await vi.waitFor(() => expect(messagesTo(fx, child("a").id)).toHaveLength(2));
+    await pause();
+    expect(state("a")).toBe("active");
+  });
+
+  it("keeps a child that reported open while its session cannot be reached", async () => {
+    fx.fake.script([turn(report("Done."), HOLD)]);
+    await propose([talk("a")]);
+    await vi.waitFor(() => expect(child("a").reportedAt).not.toBeNull());
+    await fx.nodes.stop();
+    const after = await fx.restart();
+    after.attached.mockResolvedValueOnce({ ok: false, error: { kind: "unknown_session" } });
+    after.nodes.start();
+    await vi.waitFor(() => expect(after.attached).toHaveBeenCalled());
+    await pause();
+    expect(state("a")).toBe("active");
+    after.nodes.scheduler.kick(fx.headId);
+    await becomes("a", "completed");
+  });
+
+  it("settles after a restart a child that reported before it", async () => {
+    fx.fake.script([turn(report("Done."), HOLD)]);
+    await propose([talk("a")]);
+    await vi.waitFor(() => expect(child("a").reportedAt).not.toBeNull());
+    await fx.nodes.stop();
+    expect(state("a")).toBe("active");
+    const after = await fx.restart();
+    after.nodes.start();
+    await becomes("a", "completed");
+  });
+});

@@ -52,6 +52,12 @@ export interface NodeSessions {
   startHead(
     head: NewHead,
   ): Promise<Result<NodeSession & { readonly worktreePath: string | null }, SessionFailure>>;
+  /**
+   * True when the harness says the node's session runs no turn and no background work. False when
+   * it cannot be asked: Pi also answers "unknown session" when its host does not open, and the
+   * node's subagents can still run then.
+   */
+  isQuiet(threadId: ThreadId): Promise<boolean>;
   /** Stops the node's running turn; does nothing for a node without a session. */
   stopRun(threadId: ThreadId): Promise<void>;
   /** Drops the event subscriptions. */
@@ -211,13 +217,24 @@ export function createNodeSessions({
     return session;
   }
 
+  function ensureSession(threadId: ThreadId): Promise<Result<NodeSession, SessionFailure>> {
+    const running = pending.get(threadId);
+    if (running !== undefined) return running;
+    const next = ensure(threadId).finally(() => pending.delete(threadId));
+    pending.set(threadId, next);
+    return next;
+  }
+
   return {
-    ensureSession(threadId) {
-      const running = pending.get(threadId);
-      if (running !== undefined) return running;
-      const next = ensure(threadId).finally(() => pending.delete(threadId));
-      pending.set(threadId, next);
-      return next;
+    ensureSession,
+
+    async isQuiet(threadId) {
+      // Attached again so its events arrive when it is still busy.
+      const session = await ensureSession(threadId);
+      if (!session.ok) return false;
+      const { sessionId, harness } = session.value;
+      const activity = await harness.activity({ sessionId });
+      return activity.ok && activity.value.kind === "idle";
     },
 
     async startHead({ id, title, harness: harnessId, repo, mode, model }) {

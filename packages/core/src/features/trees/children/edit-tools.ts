@@ -187,8 +187,12 @@ function update(deps: Deps, edit: Edit, args: UpdateNodeArgs, key: string): Tool
     messages.push(`Your brief changed. The whole new brief:\n\n${args.brief}`);
   }
 
-  deps.records.updateThread({ id: target.id, patch });
   const tells = started && messages.length > 0;
+  // Changed work needs a new report before the node is done.
+  deps.records.updateThread({
+    id: target.id,
+    patch: tells ? { ...patch, reportedAt: null } : patch,
+  });
   if (tells) {
     deps.outbox.post({
       key: `node-update:${key}`,

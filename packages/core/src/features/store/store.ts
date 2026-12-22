@@ -179,6 +179,15 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // When a child last reported (CP6d, `features/trees/children/settle.ts`): it is done once it is
+    // quiet, which can be after a restart.
+    id: 6,
+    name: "child-reported-at",
+    up: (db) => {
+      db.exec("ALTER TABLE threads ADD COLUMN reported_at INTEGER;");
+    },
+  },
 ];
 
 export class MigrationError extends Error {

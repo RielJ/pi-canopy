@@ -23,6 +23,7 @@ const thread: ThreadRecord = {
   dependsOn: [],
   order: 0,
   owns: [],
+  reportedAt: null,
   createdAt: 1,
   lastActivityAt: 1,
 };
