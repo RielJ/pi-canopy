@@ -74,15 +74,18 @@ describe("terminal tabs", () => {
     await t.tabs.send(tab.id, send("m2", "steer it", "steer"));
     await t.tabs.send(tab.id, send("m3", "then this", "followUp"));
     t.release();
-    await until(() => expect(page.text()).toContain("three"));
-    expect(page.rows().map((row) => row.kind)).toEqual([
-      "user",
-      "assistant",
-      "user",
-      "assistant",
-      "user",
-      "assistant",
-    ]);
+    // The last row is "live" until its turn ends, so the text alone is not enough to wait for.
+    await until(() =>
+      expect(page.rows().map((row) => row.kind)).toEqual([
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+      ]),
+    );
+    expect(page.text()).toContain("three");
     t.close();
   });
 
