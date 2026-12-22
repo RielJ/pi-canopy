@@ -150,6 +150,42 @@ describe("POST /roots", () => {
     });
   });
 
+  it("answers an ask of the head and decides an approval over their routes", async () => {
+    await boot();
+    const run = toolTurn("bash", {});
+    fake.script([
+      toolTurn("ask", { to: "you", kind: "product", question: "Which port?" }),
+      { ...run, steps: [{ kind: "requireApproval" }, ...run.steps] },
+    ]);
+    const tree = await createRoot({ message: "Plan it" });
+    const { waits } = trees.parts().nodes;
+    const post = (path: string, body: JsonObject) =>
+      call(`/threads/${tree.id}/${path}`, { method: "POST", body: { requestId: "a1", ...body } });
+    const askId = await vi.waitFor(() => {
+      const [first] = waits.cardsOf(tree.id);
+      if (first?.kind !== "ask") throw new Error("no ask yet");
+      return first.askId;
+    });
+    expect((await post("ask-answer", { askId: "none", answer: "1" })).status).toBe(404);
+    expect((await post("ask-answer", { askId, answer: "8080" })).json).toEqual({ ok: true });
+
+    // The answer starts the turn whose call needs an approval.
+    const cardId = await vi.waitFor(() => {
+      const [first] = waits.cardsOf(tree.id);
+      if (first?.kind !== "approval") throw new Error("no approval yet");
+      return first.id;
+    });
+    const saved = await post("approvals", { cardId, approve: true, allowAlways: true });
+    expect(saved.status).toBe(400);
+    const elsewhere = await call("/threads/none/approvals", {
+      method: "POST",
+      body: { requestId: "a1", cardId, approve: true },
+    });
+    expect(elsewhere.status).toBe(404);
+    expect((await post("approvals", { cardId, approve: true })).json).toEqual({ ok: true });
+    expect(waits.cardsOf(tree.id)).toEqual([]);
+  });
+
   it("forks the head over the route", async () => {
     await boot();
     const tree = await createRoot({ message: "Plan it" });

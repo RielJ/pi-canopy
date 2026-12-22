@@ -1,0 +1,165 @@
+/** A harness's own asks and approvals as cards, on the fake harness. */
+import type { CardAnswer } from "@pi-canopy/shared/cards/cards";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ScriptedStep } from "@/features/harness/port/contract-fixture";
+import { createReadModel } from "../../read-model/read-model";
+import {
+  createNodeFixture,
+  messagesTo,
+  type NodeFixture,
+} from "../../sessions/__tests__/node-testing";
+
+const ASK: ScriptedStep = { kind: "ask", question: "Which port?", options: ["80", "8080"] };
+const RUN: ScriptedStep[] = [
+  { kind: "requireApproval" },
+  {
+    kind: "toolCall",
+    name: "bash",
+    toolKind: "shell",
+    paths: ["deploy.sh"],
+    args: {},
+    output: "deployed",
+  },
+];
+
+let fx: NodeFixture;
+beforeEach(async () => {
+  fx = await createNodeFixture();
+});
+afterEach(() => fx.close());
+
+const eventually = (check: () => void | Promise<void>) => vi.waitFor(check, { timeout: 5000 });
+const cards = (on: Pick<NodeFixture, "nodes"> = fx) => on.nodes.waits.cardsOf(fx.headId);
+const last = (on: Pick<NodeFixture, "fake"> = fx) =>
+  messagesTo({ fake: on.fake, records: fx.records }, fx.headId).at(-1);
+const status = async () =>
+  (await createReadModel({ ...fx, waits: fx.nodes.waits }).header(fx.headId))?.status;
+
+/** Runs a turn of the head that stops at its card, and returns the card's id. */
+async function hold(...steps: ScriptedStep[]): Promise<string> {
+  fx.fake.script([{ steps, usage: null }]);
+  fx.records.batch(() => fx.nodes.outbox.post({ key: "go", threadId: fx.headId, text: "Go." }));
+  await fx.nodes.outbox.flush(fx.headId);
+  return vi.waitFor(() => {
+    const [card] = cards();
+    if (card?.kind !== "prompt" && card?.kind !== "approval") throw new Error("no card yet");
+    return card.id;
+  });
+}
+
+function sessionId() {
+  const id = fx.records.getThread(fx.headId)?.sessionId;
+  if (id === null || id === undefined) throw new Error("expected a session");
+  return id;
+}
+
+/** The finished tool call in the head's transcript. */
+const toolCall = () =>
+  fx.fake.store.sessions
+    .get(sessionId())
+    ?.entries.flatMap((entry) => (entry.kind === "assistant" ? entry.parts : []))
+    .find((part) => part.type === "toolCall");
+
+const answer = (cardId: string, value: CardAnswer, on: Pick<NodeFixture, "nodes"> = fx) =>
+  on.nodes.answers.answer({ cardId, answer: value });
+
+describe("a harness's ask", () => {
+  it("is a card, and its answer goes on with the turn that waits", async () => {
+    const id = await hold(ASK);
+    expect(cards()).toEqual([
+      expect.objectContaining({
+        kind: "prompt",
+        origin: "harness",
+        prompt: { kind: "select", title: "Which port?", options: ["80", "8080"] },
+      }),
+    ]);
+    expect(await status()).toEqual({ kind: "needs_you", cause: "ask_user" });
+    const choice = { kind: "select", choice: "8080" } as const;
+    expect(await answer(id, choice)).toEqual({ answer: choice, delivery: "now" });
+    await eventually(() => expect(toolCall()).toMatchObject({ result: { text: "8080" } }));
+    expect(cards()).toEqual([]);
+    expect(await answer(id, { kind: "text", text: "1" })).toEqual({
+      answer: choice,
+      delivery: "now",
+    });
+    await eventually(async () => expect(await status()).toEqual({ kind: "idle" }));
+    expect(messagesTo(fx, fx.headId)).toEqual(["Go."]);
+  });
+
+  it("puts options a card cannot hold in its text", async () => {
+    await hold({ ...ASK, options: Array.from({ length: 101 }, (_, index) => `port ${index}`) });
+    expect(cards()).toMatchObject([
+      { prompt: { kind: "input", title: expect.stringContaining("- port 100") } },
+    ]);
+  });
+
+  it("goes away when its turn is stopped", async () => {
+    const id = await hold(ASK);
+    await fx.nodes.sessions.stopRun(fx.headId);
+    await eventually(() => expect(fx.nodes.waits.isParked(fx.headId)).toBe(false));
+    await expect(answer(id, { kind: "text", text: "1" })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("keeps an answer that is on its way when the turn stops", async () => {
+    const id = await hold(ASK);
+    const { nativeAsks } = fx.fake.capabilities;
+    if (!nativeAsks.on) throw new Error("the fake has asks on");
+    const take = nativeAsks.answerAsk;
+    vi.spyOn(nativeAsks, "answerAsk").mockImplementation(async (args) => {
+      await fx.nodes.sessions.stopRun(fx.headId);
+      return take(args);
+    });
+    expect(await answer(id, { kind: "text", text: "81" })).toMatchObject({ delivery: "queued" });
+    await eventually(() => expect(last()).toContain("**Which port?**\n81"));
+  });
+
+  it("stays over a restart, and its answer arrives as a message", async () => {
+    const id = await hold(ASK);
+    await fx.nodes.stop();
+    const after = await fx.restart();
+    after.nodes.start();
+    expect(cards(after)).toHaveLength(1);
+    const text = { kind: "text", text: "81" } as const;
+    expect(await answer(id, text, after)).toEqual({ answer: text, delivery: "queued" });
+    await eventually(() =>
+      expect(last(after)).toBe("[canopy] The user answered:\n\n**Which port?**\n81"),
+    );
+  });
+});
+
+describe("a harness's approval", () => {
+  it.each([
+    [true, { status: "done", result: { text: "deployed" } }],
+    [false, { status: "error", error: "Denied: The user denied this call." }],
+  ])("runs or refuses the held call: %s", async (approve, ended) => {
+    const id = await hold(...RUN);
+    expect(cards()).toEqual([
+      expect.objectContaining({
+        kind: "approval",
+        tool: "bash",
+        detail: "deploy.sh",
+        grants: [],
+      }),
+    ]);
+    expect(await status()).toEqual({ kind: "needs_you", cause: "approval" });
+    await expect(
+      answer(id, { kind: "approval", approve: true, grant: "15m" }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(await answer(id, { kind: "approval", approve })).toMatchObject({ delivery: "now" });
+    await eventually(() => expect(toolCall()).toMatchObject(ended));
+  });
+
+  it.each([
+    [true, "The user approved your `bash` call (deploy.sh)"],
+    [false, "The user denied your `bash` call (deploy.sh)"],
+  ])("tells the node what was decided when the call no longer waits: %s", async (approve, text) => {
+    const id = await hold(...RUN);
+    await fx.nodes.stop();
+    const after = await fx.restart();
+    after.nodes.start();
+    expect(await answer(id, { kind: "approval", approve }, after)).toMatchObject({
+      delivery: "queued",
+    });
+    await eventually(() => expect(last(after)).toContain(text));
+  });
+});

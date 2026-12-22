@@ -19,6 +19,7 @@ import {
   TsSchema,
 } from "@pi-canopy/shared/keys";
 import { z } from "zod";
+import { AskIdSchema, SessionIdSchema, TurnIdSchema } from "@/features/harness/port/ids";
 import type { Store } from "@/features/store/store";
 import type { ThreadRecords } from "../records/thread-records";
 
@@ -26,6 +27,21 @@ import type { ThreadRecords } from "../records/thread-records";
 export const CardPurposeSchema = z.discriminatedUnion("kind", [
   /** One question of an `ask_user` call. The cards of one call share its key. */
   z.object({ kind: z.literal("askUser"), callKey: z.string().min(1), question: z.string() }),
+  /** The harness's own ask, which holds its turn. */
+  z.object({
+    kind: z.literal("harnessAsk"),
+    sessionId: SessionIdSchema,
+    turnId: TurnIdSchema,
+    askId: AskIdSchema,
+    question: z.string(),
+  }),
+  /** A tool call the harness holds until the user decides. */
+  z.object({
+    kind: z.literal("harnessApproval"),
+    sessionId: SessionIdSchema,
+    turnId: TurnIdSchema,
+    callId: z.string().min(1),
+  }),
 ]);
 export type CardPurpose = z.infer<typeof CardPurposeSchema>;
 
@@ -81,6 +97,8 @@ export interface CardStore {
   }): void;
   /** The node was removed: nobody waits for its open cards. */
   withdraw(threadId: ThreadId): void;
+  /** Nobody waits for this card any more. Does nothing when it is not open. */
+  withdrawCard(id: CardId): void;
 }
 
 const json = <T extends z.ZodType>(schema: T) =>
@@ -190,6 +208,15 @@ export function createCardStore({
         .prepare("UPDATE cards SET state = 'withdrawn' WHERE thread_id = ? AND state = 'open'")
         .run(threadId);
       if (changes !== 0) records.touch(threadId);
+    },
+    withdrawCard(id) {
+      const row = db
+        .prepare(
+          `UPDATE cards SET state = 'withdrawn' WHERE id = ? AND state = 'open'
+           RETURNING thread_id`,
+        )
+        .get(id);
+      if (row !== undefined) records.touch(ThreadIdSchema.parse(row["thread_id"]));
     },
   };
 }

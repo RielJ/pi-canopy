@@ -1,28 +1,37 @@
 /**
  * The user's answer to a card. The first answer wins: it is stored in the same transaction as the
  * message that carries it to the node, and a later one gets the stored answer back.
+ *
+ * A harness that still holds the call gets the answer at once (`now`). One that stopped waiting
+ * gets it as a message, like the answer to canopy's own questions (`queued`).
  */
 import type { AnswerableCard, CardAnswer, CardId } from "@pi-canopy/shared/cards/cards";
 import type { AnswerCardResponse } from "@pi-canopy/shared/cards/project-cards";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import { ApiRouteError } from "@/app/errors";
+import type { HarnessEvent } from "@/features/harness/port/events";
+import { isWithin } from "../children/subtree";
 import type { ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
-import type { CardStore, StoredCard } from "./card-store";
+import type { HeldAnswer, NodeSessions } from "../sessions/node-sessions";
+import type { CardDelivery, CardStore, StoredCard } from "./card-store";
 
 export interface CardAnswers {
   /**
-   * `from`: the thread whose page it was answered on; absent, the node that asked. Throws an
-   * `ApiRouteError` for a card that cannot be answered or an answer that does not fit it.
+   * `from`: the thread whose page it was answered on, the node that asked or one above it; absent,
+   * the node that asked. Throws an `ApiRouteError` for a card that cannot be answered or an answer
+   * that does not fit it.
    */
   answer(args: {
     readonly cardId: CardId;
     readonly answer: CardAnswer;
     readonly from?: ThreadId;
   }): Promise<AnswerCardResponse>;
+  /** Withdraws the cards the harness held in the turn that ended. */
+  turnEnded(threadId: ThreadId, event: Extract<HarnessEvent, { type: "turnEnded" }>): void;
 }
 
-const badRequest = (message: string): ApiRouteError =>
+export const badRequest = (message: string): ApiRouteError =>
   new ApiRouteError({ status: 400, code: "bad_request", message });
 export const conflict = (message: string): ApiRouteError =>
   new ApiRouteError({ status: 409, code: "conflict", message });
@@ -83,6 +92,8 @@ export function answerText(card: AnswerableCard, answer: CardAnswer): string {
   }
 }
 
+const isApproved = (answer: CardAnswer): boolean => answer.kind === "approval" && answer.approve;
+
 const forNode = (card: AnswerableCard, answer: CardAnswer): string =>
   answer.kind === "reject" ? "(The user declined to answer.)" : answerText(card, answer);
 
@@ -90,11 +101,13 @@ export function createCardAnswers({
   records,
   cards,
   outbox,
+  sessions,
   advance,
 }: {
   records: Pick<ThreadRecords, "batch" | "getThread" | "getTree">;
   cards: CardStore;
   outbox: Pick<NodeOutbox, "post">;
+  sessions: Pick<NodeSessions, "answerHeld">;
   /** The node waits for one thing less. */
   advance: (node: { readonly threadId: ThreadId; readonly treeId: TreeId }) => void;
 }): CardAnswers {
@@ -133,22 +146,86 @@ export function createCardAnswers({
     });
   }
 
+  /** Tells the node the answer. For use inside a batch. */
+  function tell({ threadId, card, purpose }: StoredCard, answer: CardAnswer): void {
+    switch (purpose.kind) {
+      case "askUser":
+        tellAskUser(threadId, purpose.callKey);
+        return;
+      case "harnessAsk":
+        outbox.post({
+          key: `card-answer:${card.id}`,
+          threadId,
+          text: `[canopy] The user answered:\n\n**${purpose.question}**\n${forNode(card, answer)}`,
+        });
+        return;
+      case "harnessApproval": {
+        if (card.kind !== "approval") return;
+        const detail = card.detail === "" ? "" : ` (${card.detail})`;
+        const call = `your \`${card.tool}\` call${detail}, which no longer waits`;
+        outbox.post({
+          key: `card-answer:${card.id}`,
+          threadId,
+          text: isApproved(answer)
+            ? `[canopy] The user approved ${call}. It did not run: try it again.`
+            : `[canopy] The user denied ${call}. It did not run. Try another way, or go on without it.`,
+        });
+        return;
+      }
+      default: {
+        const _exhaustive: never = purpose;
+        return _exhaustive;
+      }
+    }
+  }
+
+  /** `now` when the harness still held the call and took the answer. */
+  async function handOver(
+    { threadId, card, purpose }: StoredCard,
+    answer: CardAnswer,
+  ): Promise<CardDelivery> {
+    if (purpose.kind !== "harnessAsk" && purpose.kind !== "harnessApproval") return "queued";
+    const held: HeldAnswer =
+      purpose.kind === "harnessAsk"
+        ? { kind: "ask", askId: purpose.askId, answer: forNode(card, answer) }
+        : {
+            kind: "approval",
+            callId: purpose.callId,
+            decision: isApproved(answer)
+              ? { kind: "approve" }
+              : { kind: "deny", reason: "The user denied this call." },
+          };
+    const { sessionId } = purpose;
+    return (await sessions.answerHeld({ threadId, sessionId, held })) ? "now" : "queued";
+  }
+
   async function answerOnce(
     cardId: CardId,
     answer: CardAnswer,
     from: ThreadId | undefined,
   ): Promise<AnswerCardResponse> {
+    const asker = cards.get(cardId)?.threadId;
+    if (
+      from !== undefined &&
+      asker !== undefined &&
+      !isWithin({ records, id: asker, ancestorId: from })
+    ) {
+      throw notFound(`No card ${cardId} in thread ${from}`);
+    }
     const found = lookup(cardId);
     if ("delivery" in found) return found;
     const problem = misfit(found.card, answer);
     if (problem !== undefined) throw badRequest(problem);
-    const { threadId, treeId, purpose } = found;
+    const { threadId, treeId } = found;
+    const delivery = await handOver(found, answer);
+    // The node can be removed while the harness takes the answer.
+    if (cards.get(cardId)?.state.kind !== "open") throw conflict("This question was withdrawn.");
     records.batch(() => {
-      cards.answer({ id: cardId, answer, delivery: "queued", from: from ?? threadId });
-      tellAskUser(threadId, purpose.callKey);
+      cards.answer({ id: cardId, answer, delivery, from: from ?? threadId });
+      if (delivery === "queued") tell(found, answer);
     });
     advance({ threadId, treeId });
-    return { answer, delivery: "queued" };
+    return { answer, delivery };
   }
 
   return {
@@ -160,6 +237,27 @@ export function createCardAnswers({
         return await mine;
       } finally {
         if (answering.get(cardId) === mine) answering.delete(cardId);
+      }
+    },
+
+    turnEnded(threadId, { sessionId, turnId }) {
+      for (const { card, purpose, state } of cards.list({ threadId })) {
+        if (state.kind !== "open") continue;
+        if (purpose.kind !== "harnessAsk" && purpose.kind !== "harnessApproval") continue;
+        if (purpose.sessionId !== sessionId || purpose.turnId !== turnId) continue;
+        const current = answering.get(card.id);
+        if (current === undefined) {
+          cards.withdrawCard(card.id);
+          continue;
+        }
+        // An answer on its way still counts. The card goes only when that answer is refused.
+        const withdraw = (): void => {
+          if (cards.get(card.id)?.state.kind !== "open") return;
+          cards.withdrawCard(card.id);
+          const treeId = records.getThread(threadId)?.treeId;
+          if (treeId !== undefined) advance({ threadId, treeId });
+        };
+        void current.then(withdraw, withdraw);
       }
     },
   };

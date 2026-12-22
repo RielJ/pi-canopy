@@ -19,8 +19,9 @@ const SHORT_SHA_LENGTH = 7;
 /**
  * A thread's status from its record and its session's activity. Built here: `archived`, `dropped`,
  * `done` (records), `discussing` / `building` (a running or background session, by mode),
- * `waiting_on_node` / `waiting_on_parent` / `needs_you` (an open ask or card), else `idle`. The other kinds in `THREAD_STATUS_PRECEDENCE` (queued,
- * waiting, merged, failed, …) are added by the features that own them, each in its precedence slot.
+ * `waiting_on_node` / `waiting_on_parent` / `needs_you` (an open ask or card), else `idle`. The
+ * other kinds in `THREAD_STATUS_PRECEDENCE` (queued, waiting, merged, failed, …) are added by the
+ * features that own them, each in its precedence slot.
  */
 export function threadStatus(args: {
   readonly thread: ThreadRecord;

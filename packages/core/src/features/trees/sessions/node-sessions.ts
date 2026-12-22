@@ -7,10 +7,10 @@ import type { HarnessId } from "@pi-canopy/shared/harness";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { Repo, ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
-import type { ForkFailure } from "@/features/harness/port/capabilities";
+import type { ApprovalDecision, ForkFailure } from "@/features/harness/port/capabilities";
 import type { HarnessEventListener } from "@/features/harness/port/events";
 import type { CanopyTool, Harness, Unsubscribe } from "@/features/harness/port/harness";
-import type { EntryKey, SessionId } from "@/features/harness/port/ids";
+import type { AskId, EntryKey, SessionId } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadRecords } from "../records/thread-records";
@@ -42,6 +42,11 @@ export type NodeIdentity = {
 };
 
 export type NodeSession = { readonly sessionId: SessionId; readonly harness: Harness };
+
+/** The user's answer to a call the harness holds. */
+export type HeldAnswer =
+  | { readonly kind: "ask"; readonly askId: AskId; readonly answer: string }
+  | { readonly kind: "approval"; readonly callId: string; readonly decision: ApprovalDecision };
 
 export type NewHead = {
   readonly id: ThreadId;
@@ -83,6 +88,15 @@ export interface NodeSessions {
   isQuiet(threadId: ThreadId): Promise<boolean>;
   /** Stops the node's running turn; does nothing for a node without a session. */
   stopRun(threadId: ThreadId): Promise<void>;
+  /**
+   * Hands the answer to the call the harness holds. False when nothing waits for it any more: the
+   * turn was stopped or the harness restarted.
+   */
+  answerHeld(args: {
+    readonly threadId: ThreadId;
+    readonly sessionId: SessionId;
+    readonly held: HeldAnswer;
+  }): Promise<boolean>;
   /** Drops the event subscriptions. */
   stop(): void;
 }
@@ -280,6 +294,23 @@ export function createNodeSessions({
       const harness = harnessOf(tree.harness);
       // A session the harness does not know runs nothing.
       if (harness.ok) await harness.value.abort({ sessionId: thread.sessionId });
+    },
+
+    async answerHeld({ threadId, sessionId, held }) {
+      const thread = records.getThread(threadId);
+      const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
+      const harness = tree === undefined ? undefined : harnessOf(tree.harness);
+      if (harness === undefined || !harness.ok) return false;
+      const { nativeAsks, toolApprovals } = harness.value.capabilities;
+      if (held.kind === "ask") {
+        const { askId, answer } = held;
+        return nativeAsks.on && (await nativeAsks.answerAsk({ sessionId, askId, answer })).ok;
+      }
+      const { callId, decision } = held;
+      return (
+        toolApprovals.on &&
+        (await toolApprovals.resolveApproval({ sessionId, callId, decision })).ok
+      );
     },
 
     stop() {

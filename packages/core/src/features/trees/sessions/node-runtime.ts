@@ -12,6 +12,7 @@ import { type Asks, createAsks } from "../asks/asks";
 import { type CardAnswers, createCardAnswers } from "../cards/answer-card";
 import { createAskUserTools } from "../cards/ask-user";
 import { createCardStore } from "../cards/card-store";
+import { createHarnessCards } from "../cards/harness-cards";
 import { createNodeWaits, type NodeWaits } from "../cards/node-waits";
 import { createChildNotes } from "../children/child-notes";
 import { createEditTools } from "../children/edit-tools";
@@ -80,6 +81,8 @@ export function createNodeRuntime({
     toolsFor: ({ threadId, ...node }) =>
       toolNamesFor(node).map((name) => calls.bind({ tool: tools[name], threadId })),
     onEvent(threadId, event) {
+      // First: a card its harness stopped waiting for must not keep the node parked below.
+      harnessCards.onEvent(threadId, event);
       if (event.type === "turnStarted") notes.setAborted(threadId, false);
       if (event.type === "turnEnded") {
         notes.setAborted(threadId, event.outcome.kind === "aborted");
@@ -137,9 +140,18 @@ export function createNodeRuntime({
     records,
     cards,
     outbox,
+    sessions,
     advance,
   });
   const kick = (treeId: TreeId): void => scheduler.kick(treeId);
+  const harnessCards = createHarnessCards({
+    cards,
+    answers,
+    opened(threadId) {
+      const treeId = records.getThread(threadId)?.treeId;
+      if (treeId !== undefined) kick(treeId);
+    },
+  });
   const tools: NodeToolSet = {
     list_nodes: createListNodesTool({ records }),
     propose_children: createProposeChildrenTool({ records, scheduler }),

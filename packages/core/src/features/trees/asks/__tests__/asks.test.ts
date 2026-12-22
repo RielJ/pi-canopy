@@ -150,6 +150,28 @@ describe("an unanswered ask", () => {
     expect(messagesTo(fx, id).join()).not.toContain("9090");
   });
 
+  it("survives a restart: the head is still reminded, and its reply arrives", async () => {
+    await start("a");
+    const { id } = node("a");
+    // The restart cuts off the head's turn of the question, so no turn end is ever heard.
+    fx.fake.script([HELD]);
+    await ask(id, "parent");
+    const { askId } = askCard(id);
+    await eventually(() => expect(last(fx.headId)).toContain(askId));
+    await fx.nodes.stop();
+    const after = { ...fx, ...(await fx.restart()) };
+    after.fake.script([HELD]);
+    after.nodes.start();
+    await eventually(() =>
+      expect(messagesTo(after, fx.headId).at(-1)).toContain("still wait for your answer"),
+    );
+    const reply = { threadId: fx.headId, name: "reply", callId: "r1" };
+    expect(await callTool(after, { ...reply, input: { askId, answer: "8080" } })).toMatchObject({
+      kind: "ok",
+    });
+    await eventually(() => expect(messagesTo(after, id).join()).toContain("8080"));
+  });
+
   it("keeps the node that owes the answer from being done", async () => {
     const [a, b] = await start("a", "b");
     if (a === undefined || b === undefined) throw new Error("no children");
