@@ -219,6 +219,27 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Paths a node changed that another node owns, and which side was told (CP6h,
+    // `features/trees/owns/owns-check.ts`).
+    id: 9,
+    name: "owns-notices",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE owns_notices (
+          id INTEGER PRIMARY KEY,
+          writer_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          owner_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          path TEXT NOT NULL,
+          owner_told INTEGER NOT NULL DEFAULT 0,
+          writer_told INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          UNIQUE (writer_id, owner_id, path)
+        ) STRICT;
+        CREATE INDEX owns_notices_owner ON owns_notices (owner_id);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

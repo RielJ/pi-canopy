@@ -4,6 +4,7 @@
  */
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { Editing } from "../editing/start-editing";
+import type { OwnsCheck } from "../owns/owns-check";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
 import { remindWhenQuiet } from "./remind";
@@ -34,9 +35,10 @@ export function createChildScheduler(
     readonly outbox: NodeOutbox;
     readonly sessions: Pick<NodeSessions, "ensureSession" | "isQuiet">;
     readonly editing: Pick<Editing, "moveIfPending">;
+    readonly owns: Pick<OwnsCheck, "check">;
   },
 ): ChildScheduler {
-  const { records, outbox, sessions, editing, log } = deps;
+  const { records, outbox, sessions, editing, owns, log } = deps;
   let unsubscribe: (() => void) | undefined;
   let stopped = false;
   const running = new Set<Promise<void>>();
@@ -59,6 +61,8 @@ export function createChildScheduler(
     const moved = await editing.moveIfPending(threadId);
     if (moved === "told") await outbox.flush(thread.treeId);
     if (moved !== "none") return;
+    // Before its work lands: after that its commits are on the branch above it too.
+    await owns.check(threadId);
     const settled =
       thread.reportedAt === null
         ? await remindWhenQuiet(deps, threadId)

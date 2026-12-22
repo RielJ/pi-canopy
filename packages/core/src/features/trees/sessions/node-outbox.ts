@@ -12,6 +12,7 @@ import { z } from "zod";
 import { RequestIdSchema } from "@/features/harness/port/ids";
 import type { Store } from "@/features/store/store";
 import type { ThreadRecords } from "../records/thread-records";
+import type { OwnsCheck } from "../owns/owns-check";
 import type { NodeSessions } from "./node-sessions";
 
 const OutboxRowSchema = z.object({
@@ -41,12 +42,15 @@ export function createNodeOutbox({
   store,
   records,
   sessions,
+  riderFor = () => undefined,
   log,
   now = Date.now,
 }: {
   store: Store;
   records: ThreadRecords;
   sessions: Pick<NodeSessions, "ensureSession">;
+  /** What goes before the node's next message without a message of its own. */
+  riderFor?: OwnsCheck["riderFor"];
   log: Logger;
   now?: () => number;
 }): NodeOutbox {
@@ -92,10 +96,11 @@ export function createNodeOutbox({
       return undefined;
     }
     const { sessionId, harness } = session.value;
+    const rider = riderFor(threadId);
     const delivered = await harness.deliver({
       sessionId,
       requestId: RequestIdSchema.parse(`node-outbox:${row.key}`),
-      parts: [{ type: "text", markdown: row.text }],
+      parts: [{ type: "text", markdown: rider ? `${rider.text}\n\n${row.text}` : row.text }],
       whenBusy: "followUp",
     });
     if (!delivered.ok) return `The harness does not know session ${sessionId}.`;
@@ -103,6 +108,7 @@ export function createNodeOutbox({
       discard(row);
       const thread = records.getThread(threadId);
       if (thread === undefined || delivered.value.kind === "duplicate") return;
+      rider?.delivered();
       records.updateThread({
         id: threadId,
         patch: { messageCount: thread.messageCount + 1, lastActivityAt: now() },

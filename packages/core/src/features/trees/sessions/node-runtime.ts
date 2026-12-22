@@ -13,6 +13,7 @@ import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
 import { createEditing } from "../editing/start-editing";
 import { createChildLanding } from "../landing/land-child";
+import { createOwnsCheck } from "../owns/owns-check";
 import type { ThreadRecords } from "../records/thread-records";
 import { createToolCalls } from "../tools/tool-calls";
 import { type NodeToolSet, toolNamesFor } from "../tools/tool-list";
@@ -70,7 +71,15 @@ export function createNodeRuntime({
       }
     },
   });
-  const outbox = createNodeOutbox({ store, records, sessions, log, now });
+  const owns = createOwnsCheck({ store, records, worktrees, sessions, log, now });
+  const outbox = createNodeOutbox({
+    store,
+    records,
+    sessions,
+    riderFor: (threadId) => owns.riderFor(threadId),
+    log,
+    now,
+  });
   const notes = createChildNotes({ store, outbox, now });
   const editing = createEditing({
     store,
@@ -86,6 +95,7 @@ export function createNodeRuntime({
   });
   const scheduler = createChildScheduler({
     editing,
+    owns,
     records,
     outbox,
     sessions,

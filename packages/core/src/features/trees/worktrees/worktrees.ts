@@ -70,6 +70,11 @@ export interface Worktrees {
     /** A new head gets its folder before its session starts, so before its records exist. */
     readonly context?: NewThreadContext | undefined;
   }): Promise<EnsureWorktreeResult>;
+  /** What is on record of the node's worktree, also after it was removed. */
+  recordOf(args: {
+    readonly threadId: ThreadId;
+    readonly kind: WorktreeKind;
+  }): WorktreeRecord | undefined;
   /** Notes that canopy changed the folder, so a later check does not take it for a person (CL-4). */
   touch(threadId: ThreadId): void;
   /** An edit worktree's edits landed (CL-2). */
@@ -240,6 +245,7 @@ export function createWorktrees({
       pending.set(key, started);
       return started;
     },
+    recordOf: (args) => worktrees.get(args),
     touch: (threadId) => worktrees.touch({ threadId, at: now() }),
     markLanded: (threadId) => worktrees.markLanded({ threadId, at: now() }),
   };
