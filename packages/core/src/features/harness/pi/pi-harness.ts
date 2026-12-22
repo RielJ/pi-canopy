@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   type HostToServer,
   type ParamsIn,
@@ -30,7 +31,7 @@ import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-set
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
 import type { Logger } from "pino";
 import { z } from "zod";
-import type { CapabilityGrants } from "../port/capabilities";
+import type { CapabilityGrants, ForkFailure, ForkRequest } from "../port/capabilities";
 import type {
   AttachRequest,
   CanopyTool,
@@ -46,7 +47,14 @@ import type {
 import type { HarnessEventListener } from "../port/events";
 import { BackgroundRunIdSchema, RequestIdSchema, type SessionId, TurnIdSchema } from "../port/ids";
 import type { OneShotRequest, OneShotResult } from "../port/one-shot";
-import { err, ok, type Result, UNKNOWN_SESSION, type UnknownSession } from "../port/result";
+import {
+  err,
+  ok,
+  type Result,
+  SESSION_BUSY,
+  UNKNOWN_SESSION,
+  type UnknownSession,
+} from "../port/result";
 import type { TranscriptEntry } from "../port/transcript";
 import { BackgroundRuns } from "./background/background-runs";
 import { PiEventMapper } from "./events/event-mapper";
@@ -59,6 +67,7 @@ import { runOneShot } from "./models/one-shot";
 import { createPiModels } from "./models/pi-models";
 import { decodeSessionId, encodeSessionId, type PiSessionRef } from "./session-id";
 import { piSettingsView } from "./settings/settings-view";
+import { forkPath } from "./transcript/fork-path";
 import { transcriptFromEntries } from "./transcript/pi-transcript";
 
 export interface PiHarnessOptions {
@@ -105,6 +114,12 @@ const NOT_BUILT = "The pi adapter does not offer this yet.";
 type HostConnection = HostClient["connection"];
 type HostRequest<M extends keyof typeof ServerToHost> = ParamsIn<typeof ServerToHost, M>;
 
+/** Where a session's history comes from: a new file, its own file, or another session's. */
+type OpenSource = Pick<
+  HostRequest<"session.open">,
+  "cwd" | "file" | "sessionDir" | "model" | "forkFrom" | "forkLeaf" | "reuseSessionId"
+>;
+
 /** The session key `health` reserves a host slot under while it checks a host starts. */
 const HEALTH_PROBE_KEY = "pi-health-probe";
 
@@ -114,7 +129,7 @@ export class PiHarness implements Harness {
     abort: { on: true },
     steer: { on: true },
     followUp: { on: true },
-    fork: { on: false, reason: NOT_BUILT },
+    fork: { on: true, fork: (args) => this.fork(args) },
     setModel: { on: true, setModel: (args) => this.setModel(args) },
     setThinking: { on: true, setThinking: (args) => this.setThinking(args) },
     compact: { on: false, reason: NOT_BUILT },
@@ -181,37 +196,55 @@ export class PiHarness implements Harness {
   async start(request: StartRequest): Promise<Result<SessionId, StartFailure>> {
     const key = `pi-${randomUUID()}`;
     await this.savePrompt(key, request.systemPrompt);
-    const live: LiveSession = {
+    const live = newLive({
       ref: { key, file: "", cwd: request.cwd },
       systemPrompt: request.systemPrompt,
       tools: request.tools,
-      status: "idle",
-      listeners: new Set(),
-      statusWaiters: new Set(),
-      mapper: undefined,
-      busyRuns: new Set(),
-      backgroundSync: Promise.resolve(),
-      open: undefined,
-    };
-    try {
-      const file = await this.open(live, {
-        cwd: request.cwd,
-        sessionDir: join(this.options.dataDir, "sessions"),
-        ...(request.model === undefined
+    });
+    return this.openNew(live, {
+      cwd: request.cwd,
+      sessionDir: join(this.options.dataDir, "sessions"),
+      ...(request.model === undefined
+        ? {}
+        : { model: { provider: request.model.provider, modelId: request.model.id } }),
+    });
+  }
+
+  /** Only reads the source's file, so the source needs no host. */
+  private async fork(request: ForkRequest): Promise<Result<SessionId, ForkFailure>> {
+    const source = this.known(request.sessionId);
+    if (source === undefined) return err(UNKNOWN_SESSION);
+    if (source.mapper?.turnId !== undefined) return err(SESSION_BUSY);
+    const { entries } = await readSessionFile(source.ref.file);
+    const path = forkPath({ entries, at: request.at });
+    if (path === undefined) return err({ kind: "unknown_entry" });
+
+    const key = `pi-${randomUUID()}`;
+    const cwd = request.cwd ?? source.ref.cwd;
+    const systemPrompt = request.systemPrompt ?? source.systemPrompt;
+    const tools = request.tools ?? source.tools;
+    await this.savePrompt(key, systemPrompt);
+    const leaf = path.at(-1);
+    return this.openNew(
+      newLive({ ref: { key, file: "", cwd }, systemPrompt, tools }),
+      {
+        cwd,
+        // A folder of its own: the host reopens the fork of this source it finds in `sessionDir`.
+        sessionDir: join(this.options.dataDir, "sessions", key),
+        // pi writes the file at the first reply; before that there is nothing to copy.
+        ...(leaf === undefined
           ? {}
-          : { model: { provider: request.model.provider, modelId: request.model.id } }),
-      });
-      live.ref = { ...live.ref, file };
-      this.sessions.set(key, live);
-      return ok(encodeSessionId(live.ref));
-    } catch (error) {
-      this.options.log.warn({ err: error, cwd: request.cwd }, "pi session did not start");
-      return err({
-        kind: "unavailable",
-        reason: `pi could not open a session: ${messageOf(error)}`,
-        fixHint: `Check the host log in ${this.options.logsDir}.`,
-      });
-    }
+          : {
+              forkFrom: source.ref.file,
+              forkLeaf: leaf.entry.id,
+              // Keeps the prompt cache; another prompt or tool list misses it anyway.
+              reuseSessionId:
+                systemPrompt === source.systemPrompt &&
+                isDeepStrictEqual(tools.map(toDescriptor), source.tools.map(toDescriptor)),
+            }),
+      },
+      path,
+    );
   }
 
   async attach(request: AttachRequest): Promise<Result<void, UnknownSession>> {
@@ -224,18 +257,7 @@ export class PiHarness implements Harness {
     }
     const systemPrompt = await this.loadPrompt(ref.key);
     if (systemPrompt === undefined) return err(UNKNOWN_SESSION);
-    const live: LiveSession = {
-      ref,
-      systemPrompt,
-      tools: request.tools,
-      status: "idle",
-      listeners: new Set(),
-      statusWaiters: new Set(),
-      mapper: undefined,
-      busyRuns: new Set(),
-      backgroundSync: Promise.resolve(),
-      open: undefined,
-    };
+    const live = newLive({ ref, systemPrompt, tools: request.tools });
     try {
       await this.reopen(live);
     } catch (error) {
@@ -409,7 +431,8 @@ export class PiHarness implements Harness {
       const hosts = await this.hosts();
       const holder = hosts.hostFor(live.ref.key);
       if (holder === undefined) {
-        await this.open(live, { cwd: live.ref.cwd, file: live.ref.file });
+        const { entries } = await readSessionFile(live.ref.file);
+        await this.open(live, { cwd: live.ref.cwd, file: live.ref.file }, entries);
         return;
       }
       const saved = await readSessionFile(live.ref.file);
@@ -429,14 +452,38 @@ export class PiHarness implements Harness {
     });
   }
 
-  /** Opens a new host session for `live` and returns its file. */
+  /** Opens a session no one has the id of yet: a start or a fork. */
+  private async openNew(
+    live: LiveSession,
+    source: OpenSource,
+    entries: readonly OrdinalEntry[] = [],
+  ): Promise<Result<SessionId, StartFailure>> {
+    try {
+      const file = await this.open(live, source, entries);
+      live.ref = { ...live.ref, file };
+      this.sessions.set(live.ref.key, live);
+      return ok(encodeSessionId(live.ref));
+    } catch (error) {
+      this.options.log.warn({ err: error, cwd: source.cwd }, "pi session did not start");
+      return err({
+        kind: "unavailable",
+        reason: `pi could not open a session: ${messageOf(error)}`,
+        fixHint: `Check the host log in ${this.options.logsDir}.`,
+      });
+    }
+  }
+
+  /**
+   * Opens a new host session for `live` and returns its file. `entries` are the ones the file
+   * holds when it opens.
+   */
   private async open(
     live: LiveSession,
-    source: Pick<HostRequest<"session.open">, "cwd" | "file" | "sessionDir" | "model">,
+    source: OpenSource,
+    entries: readonly OrdinalEntry[],
   ): Promise<string> {
     const hosts = await this.hosts();
-    const saved = source.file === undefined ? [] : (await readSessionFile(source.file)).entries;
-    const unregister = this.register(live, saved);
+    const unregister = this.register(live, entries);
     try {
       const host = await hosts.acquire("tree", live.ref.key);
       const opened = await this.hostLock(host.hostId, () =>
@@ -629,6 +676,19 @@ export class PiHarness implements Harness {
       () => undefined,
     );
   }
+}
+
+function newLive(args: Pick<LiveSession, "ref" | "systemPrompt" | "tools">): LiveSession {
+  return {
+    ...args,
+    status: "idle",
+    listeners: new Set(),
+    statusWaiters: new Set(),
+    mapper: undefined,
+    busyRuns: new Set(),
+    backgroundSync: Promise.resolve(),
+    open: undefined,
+  };
 }
 
 function toDescriptor(tool: CanopyTool): ToolDescriptor {

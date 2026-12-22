@@ -179,6 +179,11 @@ export function liveToolOutcome(args: {
   };
 }
 
+export function isToolResult(entry: Entry): boolean {
+  const message = MessageEntry.safeParse(entry);
+  return message.success && ToolResultMessage.safeParse(message.data.message).success;
+}
+
 /** Every tool result in the branch, by the call it answers. */
 function outcomesOf(branch: readonly Entry[]): Map<string, ToolOutcome> {
   const outcomes = new Map<string, ToolOutcome>();
@@ -301,6 +306,9 @@ function bashNotice(entry: Entry, message: z.infer<typeof BashExecutionMessage>)
   };
 }
 
+/** Ends the key of a run's usage entry; the rest is the id of the run's last reply. */
+export const USAGE_KEY = ":usage";
+
 /**
  * The transcript of one session file's entries. `cwd` makes tool paths repo-relative.
  */
@@ -317,7 +325,7 @@ export function transcriptFromEntries(args: {
 
   const closeRun = () => {
     const usage = sumUsage(run);
-    if (usage !== undefined) out.push({ kind: "usage", key: key(`${runKey}:usage`), usage });
+    if (usage !== undefined) out.push({ kind: "usage", key: key(`${runKey}${USAGE_KEY}`), usage });
     run = [];
   };
 

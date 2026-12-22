@@ -2,6 +2,7 @@ import type { Capabilities, Capability, CapabilityState } from "@pi-canopy/share
 import type { SetupStep } from "@pi-canopy/shared/project-setup/project-setup";
 import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-settings";
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
+import type { CanopyTool, StartFailure } from "./harness";
 import type { AskId, EntryKey, RequestId, SessionId, TurnId } from "./ids";
 import type { Result, SessionBusy, UnknownSession } from "./result";
 
@@ -24,7 +25,24 @@ export type ApprovalDecision =
   | { readonly kind: "approve" }
   | { readonly kind: "deny"; readonly reason: string };
 
-export type ForkFailure = UnknownSession | SessionBusy | { readonly kind: "unknown_entry" };
+/** `unavailable`: the copy could not be opened, with a reason and a hint to show. */
+export type ForkFailure =
+  | UnknownSession
+  | SessionBusy
+  | { readonly kind: "unknown_entry" }
+  | StartFailure;
+
+export interface ForkRequest {
+  readonly sessionId: SessionId;
+  /** The copy ends with this entry; absent: the whole transcript. */
+  readonly at?: EntryKey;
+  /** Where the copy works; absent: the source's folder. */
+  readonly cwd?: string;
+  /** Absent: the source's. */
+  readonly systemPrompt?: string;
+  /** Absent: the source's. */
+  readonly tools?: readonly CanopyTool[];
+}
 export type RetryFailure = UnknownSession | SessionBusy | { readonly kind: "nothing_to_retry" };
 export type PendingFailure = UnknownSession | { readonly kind: "not_pending" };
 
@@ -39,12 +57,12 @@ type SignalOnly = Readonly<Record<never, never>>;
  * have no method: with the flag on the adapter emits their events, with it off it never does.
  */
 export interface OptionalMethods {
-  /** A new session whose history is the source's transcript up to and including `at`. */
+  /**
+   * A new session whose history is the source's transcript up to and including `at`. The source is
+   * never changed.
+   */
   fork: {
-    fork(args: {
-      readonly sessionId: SessionId;
-      readonly at: EntryKey;
-    }): Promise<Result<SessionId, ForkFailure>>;
+    fork(args: ForkRequest): Promise<Result<SessionId, ForkFailure>>;
   };
   setModel: {
     setModel(args: {

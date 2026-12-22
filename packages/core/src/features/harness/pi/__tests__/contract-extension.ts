@@ -16,7 +16,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { type AssistantMessage, createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import {
+  type AssistantMessage,
+  createAssistantMessageEventStream,
+  getCurrentSystemPrompt,
+} from "@earendil-works/pi-ai";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { JsonObjectSchema } from "@pi-canopy/shared/json";
 import { z } from "zod";
@@ -149,7 +153,11 @@ const extension: ExtensionFactory = (pi) => {
         maxTokens: 4096,
       },
     ],
-    streamSimple: (model, _context, options) => {
+    streamSimple: (model, context, options) => {
+      appendFileSync(
+        join(dir(), "prompts"),
+        `${JSON.stringify(getCurrentSystemPrompt(context.messages))}\n`,
+      );
       const reply = nextReply();
       // pi needs `usage` on every reply; all zeros is how it reads "none reported" (US-2).
       const usage = reply.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };

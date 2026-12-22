@@ -1,6 +1,9 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CAPABILITIES } from "@pi-canopy/shared/harness";
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import {
   REQUIRED_CAPABILITIES,
   type CapabilityGrants,
@@ -9,7 +12,7 @@ import {
 import type { ContractFixture, ScriptedTurn } from "./contract-fixture";
 import { EventLog } from "./event-log";
 import type { HarnessEvent } from "./events";
-import type { Harness } from "./harness";
+import type { CanopyTool, Harness } from "./harness";
 import { EntryKeySchema, RequestIdSchema, SessionIdSchema, type SessionId } from "./ids";
 import type { TranscriptEntry } from "./transcript";
 
@@ -81,6 +84,16 @@ async function transcriptOf(
   return result.value;
 }
 
+/** A fork of `session`, to run turns in. */
+function forkedSession(session: Session, sessionId: SessionId): Session {
+  const { harness } = session;
+  return { ...session, sessionId, log: new EventLog({ harness, sessionId }) };
+}
+
+const partsOf = (entries: readonly TranscriptEntry[]) =>
+  entries.map((entry) =>
+    entry.kind === "user" || entry.kind === "assistant" ? entry.parts : null,
+  );
 const kinds = (entries: readonly TranscriptEntry[]) => entries.map((entry) => entry.kind);
 const types = (events: readonly HarnessEvent[]) => events.map((event) => event.type);
 
@@ -111,7 +124,19 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
     fork: (when) => {
       when("fork copies the transcript up to the entry", async (make) => {
         const session = await open(make);
-        session.fixture.script([textTurn("one"), textTurn("two")]);
+        // The entry has a tool call: its result comes along.
+        const read = {
+          kind: "toolCall",
+          name: "read",
+          toolKind: "read",
+          paths: ["src/a.ts"],
+          args: { path: "src/a.ts" },
+          output: "contents",
+        } as const;
+        session.fixture.script([
+          { steps: [read, { kind: "text", text: "one" }], usage: null },
+          textTurn("two"),
+        ]);
         await runTurn(session, { requestId: "r1", text: "first" });
         await runTurn(session, { requestId: "r2", text: "second" });
         const source = await transcriptOf(session.harness, session.sessionId);
@@ -122,22 +147,117 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         if (!forked.ok) throw new Error(`fork failed: ${forked.error.kind}`);
         expect(forked.value).not.toBe(session.sessionId);
         const copy = await transcriptOf(session.harness, forked.value);
-        expect(
-          copy.map((entry) =>
-            entry.kind === "user" || entry.kind === "assistant" ? entry.parts : null,
-          ),
-        ).toEqual(
-          source
-            .slice(0, 2)
-            .map((entry) =>
-              entry.kind === "user" || entry.kind === "assistant" ? entry.parts : null,
-            ),
-        );
+        expect(partsOf(copy)).toEqual(partsOf(source.slice(0, 2)));
+        expect(await transcriptOf(session.harness, session.sessionId)).toEqual(source);
         const unknown = await fork.fork({
           sessionId: session.sessionId,
           at: EntryKeySchema.parse("no-such-entry"),
         });
         expect(unknown).toEqual({ ok: false, error: { kind: "unknown_entry" } });
+        expect(await fork.fork({ sessionId: missing })).toEqual(unknownSession);
+      });
+
+      when("fork without an entry copies the whole transcript, each time anew", async (make) => {
+        const session = await open(make);
+        const { fork } = grant(session.harness, "fork");
+        const empty = await fork({ sessionId: session.sessionId });
+        if (!empty.ok) throw new Error(`fork failed: ${empty.error.kind}`);
+        expect(await transcriptOf(session.harness, empty.value)).toEqual([]);
+
+        session.fixture.script([textTurn("one"), textTurn("in the first fork")]);
+        await runTurn(session, { requestId: "r1", text: "first" });
+        const source = await transcriptOf(session.harness, session.sessionId);
+        const first = await fork({ sessionId: session.sessionId });
+        if (!first.ok) throw new Error(`fork failed: ${first.error.kind}`);
+        await runTurn(forkedSession(session, first.value), { requestId: "f1", text: "go on" });
+        const second = await fork({ sessionId: session.sessionId });
+        if (!second.ok) throw new Error(`fork failed: ${second.error.kind}`);
+
+        expect(new Set([session.sessionId, first.value, second.value]).size).toBe(3);
+        const longer = await transcriptOf(session.harness, first.value);
+        expect(partsOf(longer)).toEqual([
+          ...partsOf(source),
+          say("go on"),
+          [{ type: "text", markdown: "in the first fork" }],
+        ]);
+        expect(partsOf(await transcriptOf(session.harness, second.value))).toEqual(partsOf(source));
+        expect(await transcriptOf(session.harness, session.sessionId)).toEqual(source);
+      });
+
+      when("fork runs its next turn in the folder and with the tools given", async (make) => {
+        const session = await open(make);
+        const { fork } = grant(session.harness, "fork");
+        session.fixture.script([textTurn("one")]);
+        await runTurn(session, { requestId: "r1", text: "first" });
+        const source = await transcriptOf(session.harness, session.sessionId);
+
+        const cwd = await mkdtemp(join(tmpdir(), "contract-fork-"));
+        onTestFinished(() => rm(cwd, { recursive: true, force: true }));
+        const notes: unknown[] = [];
+        const note: CanopyTool = {
+          name: "contract_note",
+          description: "Takes a note.",
+          parameters: { type: "object", properties: { text: { type: "string" } } },
+          execute: async ({ input }) => {
+            notes.push(input);
+            return { kind: "ok", text: "noted" };
+          },
+        };
+        const forked = await fork({
+          sessionId: session.sessionId,
+          cwd,
+          systemPrompt: "You are a fork.",
+          tools: [note],
+        });
+        if (!forked.ok) throw new Error(`fork failed: ${forked.error.kind}`);
+        const copy = forkedSession(session, forked.value);
+        session.fixture.script([
+          {
+            steps: [
+              {
+                kind: "toolCall",
+                name: "contract_note",
+                toolKind: "other",
+                paths: [],
+                args: { text: "hi" },
+                output: "noted",
+              },
+              // Its own reply, so the calls end in order.
+              { kind: "text", text: "then" },
+              {
+                kind: "toolCall",
+                name: "read",
+                toolKind: "read",
+                paths: ["src/a.ts"],
+                // Relative to the fork's folder, this is `src/a.ts`.
+                args: { path: join(cwd, "src/a.ts") },
+                output: "x",
+              },
+            ],
+            usage: null,
+          },
+        ]);
+        await runTurn(copy, { requestId: "f1", text: "go on" });
+        expect(notes).toEqual([{ text: "hi" }]);
+        const calls = copy.log.ofType("toolCallEnded").map((event) => event.call);
+        expect(calls).toEqual([
+          expect.objectContaining({ name: "contract_note", status: "done" }),
+          expect.objectContaining({ name: "read", paths: ["src/a.ts"] }),
+        ]);
+        expect(session.log.ofType("toolCallEnded")).toEqual([]);
+        expect(await transcriptOf(session.harness, session.sessionId)).toEqual(source);
+      });
+
+      when("fork refuses a busy source", async (make) => {
+        const session = await open(make);
+        const { fork } = grant(session.harness, "fork");
+        await holdTurn(session, "r1");
+        expect(await fork({ sessionId: session.sessionId })).toEqual({
+          ok: false,
+          error: { kind: "busy" },
+        });
+        session.fixture.release({ sessionId: session.sessionId });
+        await session.log.waitFor("turnEnded");
       });
     },
     setModel: (when) => {

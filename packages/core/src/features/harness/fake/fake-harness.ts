@@ -7,6 +7,8 @@ import type {
   ApprovalDecision,
   CapabilityGrants,
   CapabilityOff,
+  ForkFailure,
+  ForkRequest,
   Grant,
   OptionalCapability,
   OptionalMethods,
@@ -323,20 +325,23 @@ export class FakeHarness implements Harness {
 
   // Optional capabilities.
 
-  private async fork({ sessionId, at }: { readonly sessionId: SessionId; readonly at: EntryKey }) {
-    const live = this.live.get(sessionId);
+  private async fork(request: ForkRequest): Promise<Result<SessionId, ForkFailure>> {
+    const { at } = request;
+    const live = this.live.get(request.sessionId);
     if (!live) return err(UNKNOWN_SESSION);
     if (live.turn) return err(SESSION_BUSY);
-    const index = live.record.entries.findIndex((entry) => entry.key === at);
-    if (index === -1) return err({ kind: "unknown_entry" } as const);
+    const { entries } = live.record;
+    const last =
+      at === undefined ? entries.length - 1 : entries.findIndex((entry) => entry.key === at);
+    if (at !== undefined && last === -1) return err({ kind: "unknown_entry" });
+    const history = entries.slice(0, last + 1);
     const started = await this.start({
-      cwd: live.record.cwd,
-      systemPrompt: live.record.systemPrompt,
-      tools: live.tools,
+      cwd: request.cwd ?? live.record.cwd,
+      systemPrompt: request.systemPrompt ?? live.record.systemPrompt,
+      tools: request.tools ?? live.tools,
     });
     if (!started.ok) return started;
-    const copy = this.store.sessions.get(started.value);
-    copy?.entries.push(...live.record.entries.slice(0, index + 1));
+    this.store.sessions.get(started.value)?.entries.push(...history);
     return started;
   }
 
