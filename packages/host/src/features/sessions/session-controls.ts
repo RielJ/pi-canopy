@@ -13,7 +13,7 @@ import {
   type ServerToHost,
   type ThinkingLevel,
 } from "@/features/protocol/messages";
-import { defaultSettings } from "./default-settings";
+import { defaultSettings } from "./opening/default-settings";
 
 /** Reads pi's defaults for a session's folder; `defaultSettings` with the host's options. */
 type DefaultsFactory = Parameters<typeof defaultSettings>[0];

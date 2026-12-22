@@ -8,8 +8,8 @@ import { CanopyEntriesEvent } from "@/features/protocol/session-entries";
 import { writeFolderExtension } from "@/features/testing/fixture-extensions";
 import { SCRIPTED_MODEL_REF } from "@/features/testing/scripted-provider";
 import { PICK_OPTIONS, PICK_TITLE, registerTestTools } from "@/features/testing/scripted-extension";
-import { DIALOG_HOLD_MS, type DialogParams } from "../host-dialogs";
-import type { TerminalPi } from "../terminal-pis";
+import { DIALOG_HOLD_MS, type DialogParams } from "../dialogs/host-dialogs";
+import type { TerminalPi } from "../listing/terminal-pis";
 import { createTestHost, type TestHost } from "@/features/testing/test-host";
 
 const hosts: TestHost[] = [];

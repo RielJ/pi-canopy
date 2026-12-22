@@ -38,11 +38,16 @@ import {
   TERMINAL_DENY_LIST,
 } from "@/features/protocol/deny-defaults";
 import { EventStream } from "./event-stream";
-import { DIALOG_HOLD_MS, HostDialogs, type SendDialog } from "./host-dialogs";
-import { createUiContext } from "./ui-context";
+import { DIALOG_HOLD_MS, HostDialogs, type SendDialog } from "./dialogs/host-dialogs";
+import { createUiContext } from "./dialogs/ui-context";
 import * as controls from "./session-controls";
-import { createPiSession, disposePiSession, LoadQueue, type OpenedSession } from "./open-session";
-import { listSessions, type SessionListDeps, terminalPiFor } from "./session-list";
+import {
+  createPiSession,
+  disposePiSession,
+  LoadQueue,
+  type OpenedSession,
+} from "./opening/open-session";
+import { listSessions, type SessionListDeps, terminalPiFor } from "./listing/session-list";
 import { RequestMarkers } from "./requests";
 import { ChildTracker } from "./child-tracker";
 import { SessionScope } from "./session-scope";

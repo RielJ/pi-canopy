@@ -19,7 +19,7 @@ import {
   type SessionEvent,
   ServerToHost,
 } from "@/features/protocol/messages";
-import type { SendDialog } from "@/features/sessions/host-dialogs";
+import type { SendDialog } from "@/features/sessions/dialogs/host-dialogs";
 import type {
   SendCanopyHook,
   SendCanopyTool,
