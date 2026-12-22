@@ -7,26 +7,37 @@
  * that still has it is taken back, else the session file is resumed.
  */
 import { randomUUID } from "node:crypto";
+import { realpath } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { ProtocolError } from "@pi-canopy/host/protocol/connection";
-import { HOST_ERROR } from "@pi-canopy/host/protocol/messages";
+import type { DenyEntry } from "@pi-canopy/host/protocol/deny-defaults";
+import { HOST_ERROR, SessionHolder, ThinkingLevel } from "@pi-canopy/host/protocol/messages";
 import { readSessionFile } from "@pi-canopy/host/protocol/read-session";
 import { CANOPY_ENTRIES_EVENT, CanopyEntriesEvent } from "@pi-canopy/host/protocol/session-entries";
 import type { ProjectId, Ts } from "@pi-canopy/shared/keys";
-import type { TerminalSendRequest } from "@pi-canopy/shared/terminal/terminal-requests";
+import {
+  TERMINAL_BUILTIN_COMMANDS,
+  type TerminalCommand,
+  type TerminalSendRequest,
+} from "@pi-canopy/shared/terminal/terminal-requests";
 import {
   type CreateTerminalTabRequest,
+  type TerminalHistoryEntry,
+  type TerminalSessionHolder,
   type TerminalTab,
   type TerminalTabId,
   terminalThreadId,
 } from "@pi-canopy/shared/terminal/terminal-tab";
+import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import type { Logger } from "pino";
+import { z } from "zod";
 import { ApiRouteError } from "@/app/errors";
 import type { HostClient } from "@/features/harness/pi/hosts/host-client";
 import type { HostManager } from "@/features/harness/pi/hosts/host-manager";
 import type { SessionRouter } from "@/features/harness/pi/hosts/session-router";
 import { createKeyedLock } from "@/lib/keyed-lock";
-import type { TabRow, TabRows } from "./tab-rows";
+import type { TabRow, TabRows, TabUpdate } from "./tab-rows";
 import { type TabChange, TabSession } from "./tab-session";
 
 const NEW_TAB_TITLE = "New tab";
@@ -42,12 +53,33 @@ export type TerminalTabsDeps = {
   readonly hosts: () => Promise<HostManager>;
   /** The project's checkout; undefined for an unknown or removed project. */
   readonly projectCwd: (projectId: ProjectId) => string | undefined;
+  /** Settings' deny list for the Terminal's hosts; undefined: the host's default list. */
+  readonly denyList: () => readonly Pick<DenyEntry, "name" | "reason">[] | undefined;
   readonly log: Pick<Logger, "warn">;
   readonly now: () => Ts;
 };
 
+const READ_ONLY =
+  "Another process has this session open, so the tab is read-only. Fork into new tab to continue here.";
+
+const LockedData = z.object({ holder: SessionHolder });
+
+/** Who has the file of a `locked` refusal. A host that does not say means a canopy lock. */
+function holderOf(error: ProtocolError): TerminalSessionHolder {
+  const parsed = LockedData.safeParse(error.data);
+  return parsed.success ? holderView(parsed.data.holder) : { by: "canopy" };
+}
+
+function holderView(holder: SessionHolder): TerminalSessionHolder {
+  return holder.by === "pi" ? { by: "harness", pid: holder.pid } : holder;
+}
+
 export function notFound(message: string): ApiRouteError {
   return new ApiRouteError({ status: 404, code: "not_found", message });
+}
+
+function badRequest(message: string): ApiRouteError {
+  return new ApiRouteError({ status: 400, code: "bad_request", message });
 }
 
 export function conflict(message: string): ApiRouteError {
@@ -119,6 +151,13 @@ export class TerminalTabs {
         throw conflict("This request already opened a tab in another project.");
       }
       const cwd = this.cwdOf(projectId);
+      const { resumeId, fork } = request;
+      if (fork && resumeId === undefined) throw badRequest("A fork needs the session to copy.");
+      const source = resumeId === undefined ? undefined : await this.savedFile(cwd, resumeId);
+      const file = fork ? undefined : source;
+      // Resuming a session an open tab shows gives that tab, not a second writer.
+      const shown = file === undefined ? undefined : this.openTabOf(projectId, file);
+      if (shown !== undefined) return this.toTab(shown);
       const now = this.deps.now();
       const id = randomUUID();
       this.deps.rows.insert({
@@ -126,8 +165,8 @@ export class TerminalTabs {
         requestId: request.requestId,
         projectId,
         cwd,
-        sessionFile: undefined,
-        resumed: false,
+        sessionFile: file,
+        resumed: file !== undefined,
         title: NEW_TAB_TITLE,
         model: undefined,
         thinking: undefined,
@@ -135,13 +174,92 @@ export class TerminalTabs {
         lastActiveAt: now,
       });
       try {
-        await this.live(id);
+        await this.lock(id, () => this.open(this.require(id), fork ? source : undefined));
       } catch (error) {
         // Without its row, a retry of the request opens the tab.
         this.deps.rows.remove(id);
         throw error;
       }
       return this.toTab(this.require(id));
+    });
+  }
+
+  /** The sessions pi saved for the project's checkout, newest first. */
+  async history(projectId: ProjectId): Promise<TerminalHistoryEntry[]> {
+    const sessions = await this.savedSessions(this.cwdOf(projectId));
+    return sessions.map((session) => {
+      const tab = this.openTabOf(projectId, session.file);
+      // A tab that writes the session holds its lock itself.
+      const own = tab !== undefined && this.sessions.get(tab.id)?.readOnly === undefined;
+      return {
+        resumeId: basename(session.file),
+        ...(session.name === undefined ? {} : { name: session.name }),
+        firstMessage: session.firstMessage,
+        messageCount: session.messageCount,
+        modifiedAt: Date.parse(session.modifiedAt),
+        ...(session.busy === undefined || own ? {} : { busy: holderView(session.busy) }),
+        ...(tab === undefined ? {} : { openTabId: tab.id }),
+      };
+    });
+  }
+
+  /** The harness's commands for the tab's session, then the built-ins. */
+  async commands(tabId: TerminalTabId): Promise<TerminalCommand[]> {
+    await this.live(tabId);
+    const { commands } = await this.openSession(tabId).connection.request("session.commands", {
+      sessionKey: terminalThreadId(tabId),
+    });
+    return [
+      ...commands.map(({ name, description, source }) => ({
+        source: source === "extension" ? ("harness" as const) : source,
+        name,
+        ...(description === undefined ? {} : { description }),
+      })),
+      ...TERMINAL_BUILTIN_COMMANDS,
+    ];
+  }
+
+  /** Switches the model and keeps it on the tab, with the thinking level pi clamped to it. */
+  async setModel(tabId: TerminalTabId, model: ModelRef): Promise<TerminalTab> {
+    await this.live(tabId);
+    const { thinking } = await this.openSession(tabId)
+      .connection.request("session.setModel", {
+        sessionKey: terminalThreadId(tabId),
+        model: { provider: model.provider, modelId: model.id },
+      })
+      .catch((error: unknown) => {
+        if (error instanceof ProtocolError && error.code === HOST_ERROR.unknownModel) {
+          throw badRequest(`pi has no model ${model.provider}/${model.id}.`);
+        }
+        throw error;
+      });
+    return this.keep(tabId, { model, thinking });
+  }
+
+  /** Sets the thinking level and keeps the one pi clamped it to. */
+  async setThinking(tabId: TerminalTabId, requested: string): Promise<TerminalTab> {
+    const wanted = ThinkingLevel.safeParse(requested);
+    if (!wanted.success) throw badRequest(`pi has no thinking level "${requested}".`);
+    await this.live(tabId);
+    const { level } = await this.openSession(tabId).connection.request("session.setThinking", {
+      sessionKey: terminalThreadId(tabId),
+      level: wanted.data,
+    });
+    return this.keep(tabId, { thinking: level });
+  }
+
+  /** Answers once the compaction finished. In the tab's lock: pi refuses a message during it. */
+  async compact(tabId: TerminalTabId, requestId: string): Promise<void> {
+    await this.live(tabId);
+    await this.lock(tabId, async () => {
+      const { session, connection } = this.openSession(tabId);
+      // pi would stop the turn to compact.
+      if (session.running) throw conflict("The tab is running. Compact when it is done.");
+      await connection
+        .request("session.compact", { sessionKey: terminalThreadId(tabId), requestId })
+        .catch((error: unknown) => {
+          throw error instanceof ProtocolError ? conflict(error.message) : error;
+        });
     });
   }
 
@@ -213,19 +331,25 @@ export class TerminalTabs {
     });
   }
 
-  /** The tab's session, opened first when needed. */
+  /** The tab's session, opened first when needed. A read-only one is tried again: it may be free. */
   async live(tabId: TerminalTabId): Promise<TabSession> {
+    const usable = () => {
+      const session = this.sessions.get(tabId);
+      return session?.readOnly === undefined ? session : undefined;
+    };
     return (
-      this.sessions.get(tabId) ??
-      this.lock(tabId, async () => this.sessions.get(tabId) ?? this.open(this.require(tabId)))
+      usable() ??
+      this.lock(tabId, async () => usable() ?? this.open(this.require(tabId), undefined))
     );
   }
 
-  private async open(row: TabRow): Promise<TabSession> {
+  private async open(row: TabRow, forkFrom: string | undefined): Promise<TabSession> {
     const hosts = await this.deps.hosts();
     const holder = hosts.hostFor(terminalThreadId(row.id));
     const session =
-      holder === undefined ? await this.openOnHost(row, hosts) : await this.reattach(row, holder);
+      holder === undefined
+        ? await this.openOnHost(row, hosts, forkFrom)
+        : await this.reattach(row, holder);
     this.sessions.set(row.id, session);
     this.notify(row.id, { kind: "reset" });
     return session;
@@ -270,10 +394,28 @@ export class TerminalTabs {
     }
   }
 
-  private async openOnHost(row: TabRow, hosts: HostManager): Promise<TabSession> {
-    const session = this.register(row, await this.entriesOf(row));
+  private async openOnHost(
+    row: TabRow,
+    hosts: HostManager,
+    forkFrom: string | undefined,
+  ): Promise<TabSession> {
+    let session = this.register(row, await this.entriesOf(row));
     try {
-      const { host, opened } = await this.requestOpen(row, hosts);
+      const result = await this.requestOpen(row, hosts, forkFrom);
+      if ("holder" in result) {
+        // Another writer has the file: show it, with no host session.
+        session.unregister();
+        session.readOnly = result.holder;
+        session.onStatus("idle");
+        return session;
+      }
+      const { host, opened } = result;
+      if (forkFrom !== undefined) {
+        // The history is the copy pi just wrote. Nothing runs yet, so no event is missed.
+        const { entries } = await readSessionFile(opened.file);
+        session.unregister();
+        session = this.register(row, entries);
+      }
       for (const warning of opened.warnings) {
         this.deps.log.warn({ tabId: row.id, warning }, "terminal session warning");
       }
@@ -292,8 +434,12 @@ export class TerminalTabs {
     }
   }
 
-  private async requestOpen(row: TabRow, hosts: HostManager) {
+  private async requestOpen(row: TabRow, hosts: HostManager, forkFrom: string | undefined) {
     const sessionKey = terminalThreadId(row.id);
+    const deny = this.deps.denyList();
+    const level = ThinkingLevel.safeParse(row.thinking);
+    /** The tab's own picks win over pi's defaults, until pi no longer knows the model. */
+    let picks = row.model !== undefined;
     for (;;) {
       const host = await hosts.acquire("interactive", sessionKey);
       try {
@@ -303,15 +449,32 @@ export class TerminalTabs {
           role: "terminal",
           cwd: row.cwd,
           canopyTools: [],
+          // pi takes no lock, so a file from History is also checked for a running `pi`.
+          checkTerminalPi: row.resumed,
           ...(row.sessionFile === undefined ? {} : { file: row.sessionFile }),
+          ...(forkFrom === undefined ? {} : { forkFrom }),
+          ...(deny === undefined
+            ? {}
+            : { deny: deny.map(({ name, reason }) => ({ name, reason })) }),
+          ...(picks && row.model !== undefined
+            ? { model: { provider: row.model.provider, modelId: row.model.id } }
+            : {}),
+          ...(picks && level.success ? { thinking: level.data } : {}),
         });
         return { host, opened };
       } catch (error) {
         hosts.releaseSession(sessionKey);
-        const locked = error instanceof ProtocolError && error.code === HOST_ERROR.locked;
+        if (!(error instanceof ProtocolError)) throw error;
+        if (picks && error.code === HOST_ERROR.unknownModel) {
+          this.deps.log.warn({ tabId: row.id, model: row.model }, "terminal tab's model is gone");
+          picks = false;
+          continue;
+        }
+        if (error.code !== HOST_ERROR.locked) throw error;
+        const holder = holderOf(error);
         // The lock can be the tab's own, left by the host that just died.
         const left = (this.lostAt.get(row.id) ?? -Infinity) + DEAD_LOCK_MS - Date.now();
-        if (!locked || left <= 0) throw error;
+        if (holder.by !== "canopy" || left <= 0) return { holder };
         await setTimeout(LOCK_RETRY_MS);
       }
     }
@@ -348,9 +511,47 @@ export class TerminalTabs {
     return (await this.deps.hosts()).hostFor(terminalThreadId(tabId));
   }
 
+  private async savedSessions(cwd: string) {
+    const hosts = await this.deps.hosts();
+    // Any interactive host can list; the key only reserves it for the call.
+    const key = `terminal-history:${randomUUID()}`;
+    const host = await hosts.acquire("interactive", key);
+    try {
+      return (await host.connection.request("sessions.list", { cwd })).sessions;
+    } finally {
+      hosts.releaseSession(key);
+    }
+  }
+
+  /**
+   * The session file a `resumeId` names. The id is a file name in pi's folder for `cwd`, and only a
+   * file pi lists there counts, so no path in an id reaches the disk. A link out of the folder is
+   * refused too.
+   */
+  private async savedFile(cwd: string, resumeId: string): Promise<string> {
+    const sessions = await this.savedSessions(cwd);
+    const file = sessions.find((session) => basename(session.file) === resumeId)?.file;
+    if (file !== undefined) {
+      const [real, folder] = await Promise.all([realpath(file), realpath(dirname(file))]);
+      if (real === join(folder, basename(file))) return file;
+    }
+    throw notFound("This project has no such saved session.");
+  }
+
+  private openTabOf(projectId: ProjectId, file: string): TabRow | undefined {
+    return this.deps.rows.listOpen(projectId).find((row) => row.sessionFile === file);
+  }
+
+  private keep(tabId: TerminalTabId, picks: Pick<TabUpdate, "model" | "thinking">): TerminalTab {
+    this.deps.rows.update(tabId, picks);
+    this.notify(tabId, { kind: "state" });
+    return this.toTab(this.require(tabId));
+  }
+
   private openSession(tabId: TerminalTabId) {
     this.require(tabId);
     const session = this.sessions.get(tabId);
+    if (session?.readOnly !== undefined) throw conflict(READ_ONLY);
     if (session?.connection === undefined) throw conflict("The tab's session closed. Try again.");
     return { session, connection: session.connection };
   }
@@ -381,7 +582,7 @@ export class TerminalTabs {
       harness: "pi",
       cwd: row.cwd,
       title: row.title,
-      ...(row.sessionFile === undefined ? {} : { resumeId: row.sessionFile }),
+      ...(row.sessionFile === undefined ? {} : { resumeId: basename(row.sessionFile) }),
       status: row.closedAt === undefined ? (session?.status ?? "idle") : "closed",
       ...(row.model === undefined ? {} : { model: row.model }),
       ...(row.thinking === undefined ? {} : { thinking: row.thinking }),

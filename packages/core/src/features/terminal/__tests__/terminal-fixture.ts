@@ -1,5 +1,5 @@
 /** Terminal tabs over real pi hosts and the contract suite's scripted model. */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CAPABILITIES, type Capabilities, CapabilitiesSchema } from "@pi-canopy/shared/harness";
 import type { ServerMessage } from "@pi-canopy/shared/sync/sync";
@@ -35,6 +35,7 @@ export async function terminalFixture(deps: Partial<TerminalTabsDeps> = {}) {
       rows: createTabRows({ store }),
       ...harness.terminalAccess(),
       projectCwd: (id) => (id === PROJECT ? pi.cwd : undefined),
+      denyList: () => undefined,
       log: { warn: () => {} },
       now: Date.now,
       ...deps,
@@ -87,10 +88,17 @@ export async function terminalFixture(deps: Partial<TerminalTabsDeps> = {}) {
         stop: () => stop?.(),
       };
     },
+    /** Pi's folder for the project's sessions. */
+    get sessionsDir(): string {
+      const [folder] = readdirSync(join(pi.root, "agent", "sessions"));
+      if (folder === undefined) throw new Error("pi saved no session");
+      return join(pi.root, "agent", "sessions", folder);
+    },
     /** What the user messages in the tab's session file say, one entry per message. */
     savedPrompts(tabId: string): string[] {
-      const file = tabs.get(tabId)?.resumeId;
-      if (file === undefined) return [];
+      const id = tabs.get(tabId)?.resumeId;
+      if (id === undefined) return [];
+      const file = join(this.sessionsDir, id);
       return readFileSync(file, "utf8")
         .split("\n")
         .filter((line) => line.includes('"role":"user"'));

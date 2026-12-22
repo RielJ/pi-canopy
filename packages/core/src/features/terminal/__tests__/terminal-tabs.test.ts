@@ -25,7 +25,6 @@ describe("terminal tabs", () => {
     t.pi.script([turn(text("Hello from pi"))]);
     const tab = await t.tabs.create(PROJECT, { requestId: "c1", fork: false });
     expect(tab).toMatchObject({ projectId: PROJECT, status: "idle", title: "New tab" });
-    expect(tab.resumeId).toContain(join(t.pi.root, "agent", "sessions"));
     expect((await t.tabs.create(PROJECT, { requestId: "c1", fork: false })).id).toBe(tab.id);
 
     const page = await t.subscribe(tab.id);
@@ -35,6 +34,7 @@ describe("terminal tabs", () => {
     await until(() => expect(t.tabs.get(tab.id)?.status).toBe("idle"));
     expect((await t.tabs.list(PROJECT)).map(({ title }) => title)).toEqual(["Say hello"]);
 
+    expect(existsSync(join(t.sessionsDir, tab.resumeId ?? ""))).toBe(true);
     // A sent request is not sent again.
     await t.tabs.send(tab.id, send("m1", "Say hello\nplease"));
     expect(t.savedPrompts(tab.id)).toHaveLength(1);
@@ -139,7 +139,7 @@ describe("terminal tabs", () => {
     await t.tabs.close(tab.id, "x1");
     await t.tabs.close(tab.id, "x1");
     expect(await t.tabs.list(PROJECT)).toEqual([]);
-    expect(existsSync(tab.resumeId ?? "")).toBe(true);
+    expect(existsSync(join(t.sessionsDir, tab.resumeId ?? ""))).toBe(true);
     await expect(t.tabs.send(tab.id, send("m2", "two"))).rejects.toMatchObject({ status: 404 });
     await expect(t.tabs.create("nope", { requestId: "c2", fork: false })).rejects.toMatchObject({
       status: 404,
