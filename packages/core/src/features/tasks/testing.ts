@@ -1,6 +1,7 @@
 /** Test helper: a server with settings, trees, projects and tasks on the fake harness. */
 import { join } from "node:path";
 import { ProjectResponseSchema } from "@pi-canopy/shared/projects/project-requests";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { CreateTreeResponseSchema } from "@pi-canopy/shared/tree/tree-routes";
 import type { CanopyServer } from "@/app/create-server";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
@@ -36,11 +37,14 @@ export async function bootTasks({
   dir,
   repoPath,
   fake: options = {},
+  defaultMode,
   now,
 }: {
   dir: string;
   repoPath: string;
   fake?: FakeHarnessOptions;
+  /** `build`: a new tree's head gets its own worktree. */
+  defaultMode?: ThreadMode;
   now?: () => number;
 }): Promise<TasksTestServer> {
   const fake = new FakeHarness(options);
@@ -84,7 +88,11 @@ export async function bootTasks({
     return { status: res.status, json: await res.json() };
   };
   const globals = settings.settings().globalSettings();
-  settings.settings().putGlobalSettings({ ...globals, browseRoots: [join(repoPath, "..")] });
+  settings.settings().putGlobalSettings({
+    ...globals,
+    browseRoots: [join(repoPath, "..")],
+    ...(defaultMode === undefined ? {} : { defaultMode }),
+  });
   const existing = settings.settings().projectAt(repoPath);
   const projectId =
     existing?.id ??

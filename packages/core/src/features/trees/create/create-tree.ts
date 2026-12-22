@@ -24,6 +24,7 @@ import type { ThreadRecords } from "../records/thread-records";
 import type { NodeSessions } from "../sessions/node-sessions";
 import type { NameTree } from "../titles/name-tree";
 import { firstLineTitle } from "../titles/thread-title";
+import { discardWorktree } from "./discard-worktree";
 import type { RequestReplays } from "./request-replays";
 import type { ResolveRepo } from "./resolve-repo";
 
@@ -235,8 +236,23 @@ export function createTreeHandler({
           return taken.result;
         }),
       );
-    const { tree } =
-      tasks === undefined || body.task === undefined ? write() : writeOnTask(tasks, body.task);
+    const writeTree = async () => {
+      try {
+        return tasks === undefined || body.task === undefined
+          ? write()
+          : writeOnTask(tasks, body.task);
+      } catch (error) {
+        // Another thread can take the task while the head starts. The caller gets that error, also
+        // when the cleanup fails.
+        if (worktreePath !== null) {
+          await discardWorktree({ repoPath: resolved.repo.path, path: worktreePath }).catch(
+            () => undefined,
+          );
+        }
+        throw error;
+      }
+    };
+    const { tree } = await writeTree();
     if (parts !== undefined) {
       const delivered = await harness.deliver({
         sessionId,
