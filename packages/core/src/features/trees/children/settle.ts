@@ -1,37 +1,98 @@
 /**
- * When a child is done: it reported, and it is quiet. Quiet means all of these hold:
+ * When a child is done: it reported, it is quiet, and its work is on the branch above it
+ * (`landing/land-child.ts`). Quiet means all of these hold:
  *
  * - its session runs no turn and no background work: a node whose subagents still run is not done;
  * - no message from canopy to it waits, which would run it again;
  * - none of its own children is open: a lead waits for their reports.
  *
+ * A child whose work conflicts stays open and is told so; its next quiet moment lands it again.
+ *
  * Done starts the children that waited on it in the same transaction.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { Logger } from "pino";
+import type { ChildLanding, ChildLandResult } from "../landing/land-child";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
+import type { Worktrees } from "../worktrees/worktrees";
+import type { ChildNotes } from "./child-notes";
 import { isOpen } from "./child-state";
 import { startReady } from "./start-ready";
 
-/** A child that reported and is not done yet. */
-export const isReported = (thread: ThreadRecord): boolean =>
-  thread.parentId !== null && thread.lifecycle === "active" && thread.reportedAt !== null;
+/** Conflict notes one child gets before its parent is told instead. */
+export const MAX_CONFLICT_NOTES = 3;
 
-/** Marks the child done when it reported and is quiet. True when this call did so. */
-export async function settleWhenQuiet({
-  records,
-  outbox,
-  sessions,
-  threadId,
-}: {
+export type SettleDeps = {
   readonly records: ThreadRecords;
   readonly outbox: Pick<NodeOutbox, "isPending" | "post">;
   readonly sessions: Pick<NodeSessions, "isQuiet">;
-  readonly threadId: ThreadId;
-}): Promise<boolean> {
+  readonly landing: ChildLanding;
+  readonly notes: ChildNotes;
+  readonly worktrees: Pick<Worktrees, "markLanded">;
+  readonly log: Logger;
+};
+
+/** `told`: the child stays open and a message waits in the outbox. */
+export type Settled = "done" | "told" | "open";
+
+type Child = ThreadRecord & { readonly parentId: ThreadId };
+
+/** A child that reported and is not done yet. */
+export const isReported = (thread: ThreadRecord): thread is Child =>
+  thread.parentId !== null && thread.lifecycle === "active" && thread.reportedAt !== null;
+
+/** Tells the child about its conflict, or its parent once the child had enough notes. */
+function tellConflict(notes: ChildNotes, child: Child, files: readonly string[]): Settled {
+  const threadId = child.id;
+  const list = files.map((file) => `- \`${file}\``).join("\n");
+  if (notes.count(threadId, "conflict") < MAX_CONFLICT_NOTES) {
+    notes.send({
+      threadId,
+      kind: "conflict",
+      to: threadId,
+      text:
+        "[canopy] Your work conflicts with the branch it lands on. That branch is merged into " +
+        `your worktree, and these files have conflict markers:\n\n${list}\n\nResolve them and ` +
+        "end your turn; canopy commits the merge and lands your work. You do not need to report " +
+        "again.",
+    });
+    return "told";
+  }
+  if (notes.count(threadId, "conflict_told") > 0) return "open";
+  notes.send({
+    threadId,
+    kind: "conflict_told",
+    to: child.parentId,
+    text:
+      `[canopy] "${child.title}" (${threadId}) is not done: its work conflicts with the branch it ` +
+      `lands on, and it did not resolve that after ${MAX_CONFLICT_NOTES} notes. Files:\n\n${list}` +
+      `\n\nIts worktree is \`${child.worktreePath}\`. Change its brief with update_node, or give ` +
+      "up on it with remove_node.",
+  });
+  return "told";
+}
+
+function tellFailure(notes: ChildNotes, child: Child, message: string): Settled {
+  if (notes.count(child.id, "failure_told") > 0) return "open";
+  notes.send({
+    threadId: child.id,
+    kind: "failure_told",
+    to: child.parentId,
+    text:
+      `[canopy] "${child.title}" (${child.id}) reported, but git failed while its work landed: ` +
+      `${message}\n\nIt stays open. Canopy tries again when a node in this tree is added, changed ` +
+      "or done.",
+  });
+  return "told";
+}
+
+/** Lands the child and marks it done when it reported and is quiet. One call at a time per child. */
+export async function settleWhenQuiet(deps: SettleDeps, threadId: ThreadId): Promise<Settled> {
+  const { records, outbox, sessions, landing, notes, worktrees, log } = deps;
   /** The child when nothing in canopy's records holds it. */
-  const releasable = (): ThreadRecord | undefined => {
+  const releasable = (): Child | undefined => {
     const thread = records.getThread(threadId);
     if (thread === undefined || !isReported(thread) || outbox.isPending(threadId)) return undefined;
     if (records.getTree(thread.treeId)?.closed !== null) return undefined;
@@ -40,13 +101,51 @@ export async function settleWhenQuiet({
       .some((other) => other.parentId === threadId && isOpen(other));
     return holdsIt ? undefined : thread;
   };
-  if (releasable() === undefined || !(await sessions.isQuiet(threadId))) return false;
-  return records.batch(() => {
-    // The records can change while the harness answers.
-    const thread = releasable();
-    if (thread === undefined) return false;
+  if (releasable() === undefined || !(await sessions.isQuiet(threadId))) return "open";
+  const before = releasable();
+  if (before === undefined) return "open";
+  const landed: ChildLandResult = await landing.land(before);
+  if (landed.kind === "failed") {
+    log.error({ threadId, problem: landed.message }, "a child's work did not land");
+  }
+  if (!(await sessions.isQuiet(threadId))) return "open";
+
+  return records.batch((): Settled => {
+    const child = releasable();
+    // Moved or messaged while git ran: what landed may be the wrong work, or on the wrong branch.
+    // The move's kick, or the end of the turn that message started, settles it again.
+    if (
+      child === undefined ||
+      child.parentId !== before.parentId ||
+      child.messageCount !== before.messageCount
+    ) {
+      return "open";
+    }
+    switch (landed.kind) {
+      case "conflict":
+        return tellConflict(notes, child, landed.files);
+      case "failed":
+        return tellFailure(notes, child, landed.message);
+      case "kept":
+        outbox.post({
+          key: `child-branch:${threadId}`,
+          threadId: child.parentId,
+          text: `[canopy] "${child.title}" (${threadId}) is done. ${landed.note}`,
+        });
+        break;
+      case "landed":
+        // Before `completed`, so cleanup removes the folder.
+        worktrees.markLanded(threadId);
+        break;
+      case "nothing":
+        break;
+      default: {
+        const _exhaustive: never = landed;
+        return _exhaustive;
+      }
+    }
     records.updateThread({ id: threadId, patch: { lifecycle: "completed" } });
-    startReady({ records, outbox, treeId: thread.treeId });
-    return true;
+    startReady({ records, outbox, treeId: child.treeId });
+    return "done";
   });
 }

@@ -1,0 +1,214 @@
+/** Build children on the fake harness and a real repository: their work lands before they are done. */
+import { existsSync } from "node:fs";
+import { rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { pino } from "pino";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ScriptedTurn } from "@/features/harness/port/contract-fixture";
+import { createHarnessRegistry } from "@/features/harness/registry/registry";
+import { MAX_CONFLICT_NOTES } from "../../children/settle";
+import type { ThreadRecord } from "../../records/thread-records";
+import {
+  callTool,
+  createNodeFixture,
+  messagesTo,
+  type NodeFixture,
+} from "../../sessions/__tests__/node-testing";
+import { createWorktreeCleanup } from "../../worktrees/cleanup";
+
+const HELD: ScriptedTurn = { steps: [{ kind: "hold" }], usage: null };
+
+let fx: NodeFixture;
+beforeEach(async () => {
+  fx = await createNodeFixture();
+});
+afterEach(() => fx.close());
+
+/** Proposes build children; `dependsOn` are indexes into the list. */
+const propose = (...children: { title: string; dependsOn?: number[] }[]) =>
+  callTool(fx, {
+    threadId: fx.headId,
+    name: "propose_children",
+    callId: "propose",
+    input: {
+      children: children.map((each) => ({ ...each, brief: `Do ${each.title}.`, mode: "build" })),
+    },
+  });
+
+function child(title: string): ThreadRecord {
+  const found = fx.records
+    .listThreads({ treeId: fx.headId, archived: true })
+    .find((thread) => thread.title === title);
+  if (found === undefined) throw new Error(`no child ${title}`);
+  return found;
+}
+
+function folder(title: string): string {
+  const { worktreePath } = child(title);
+  if (worktreePath === null) throw new Error(`${title} has no worktree`);
+  return worktreePath;
+}
+
+function release(title: string): void {
+  const { sessionId } = child(title);
+  if (sessionId === null) throw new Error(`${title} has no session`);
+  fx.fake.release({ sessionId });
+}
+
+const branchOf = (threadId: string, kind: "edit" | "build" = "edit"): string => {
+  const branch = fx.worktreeRecords.get({ threadId, kind })?.branch;
+  if (branch === undefined || branch === null) throw new Error(`${threadId} has no branch`);
+  return branch;
+};
+const headBranch = () => branchOf(fx.headId, "build");
+const show = (branch: string, file: string) => fx.repo.git("show", `${branch}:${file}`);
+
+const started = (title: string) =>
+  vi.waitFor(() => expect(messagesTo(fx, child(title).id)).toEqual([`Do ${title}.`]));
+const becomes = (title: string, lifecycle: ThreadRecord["lifecycle"]) =>
+  vi.waitFor(() => expect(child(title).lifecycle).toBe(lifecycle), { timeout: 5000 });
+const isTold = (threadId: string, text: string) =>
+  vi.waitFor(() => expect(messagesTo(fx, threadId).join("\n")).toContain(text), { timeout: 5000 });
+
+/** What the child's turn does: writes the files, reports and ends. */
+async function work(title: string, files: Record<string, string>): Promise<void> {
+  await started(title);
+  for (const [file, text] of Object.entries(files))
+    await writeFile(join(folder(title), file), text);
+  await callTool(fx, {
+    threadId: child(title).id,
+    name: "report",
+    callId: `report-${title}`,
+    input: { text: `${title} is written.` },
+  });
+  release(title);
+}
+
+/** Two children that change one line differently; `a` is done and `b` has its first note. */
+async function conflicting(): Promise<void> {
+  await propose({ title: "a" }, { title: "b" });
+  await started("a");
+  await started("b");
+  await work("a", { "README.md": "from a\n" });
+  await becomes("a", "completed");
+  await work("b", { "README.md": "from b\n" });
+  await isTold(child("b").id, "- `README.md`");
+}
+
+const conflictNotes = () =>
+  messagesTo(fx, child("b").id).filter((text) => text.includes("conflicts with the branch"));
+
+describe("a build child that is done", () => {
+  it("lands before the next wave starts, and its folder goes while its branch stays", async () => {
+    const log = pino({ level: "silent" });
+    const registry = createHarnessRegistry([{ harness: fx.fake }]);
+    const { records, worktreeRecords: worktrees } = fx;
+    const now = () => fx.clock.now;
+    const cleanup = createWorktreeCleanup({ records, worktrees, registry, log, now });
+    cleanup.start();
+    fx.fake.script([HELD]);
+    await propose({ title: "a" }, { title: "b", dependsOn: [0] });
+    await started("a");
+    const path = folder("a");
+    await work("a", { "a.txt": "a\n" });
+    await becomes("a", "completed");
+    await started("b");
+
+    expect(show(headBranch(), "a.txt")).toBe("a\n");
+    expect(existsSync(join(folder("b"), "a.txt"))).toBe(true);
+    await vi.waitFor(() => expect(existsSync(path)).toBe(false), { timeout: 5000 });
+    expect(show(branchOf(child("a").id), "a.txt")).toBe("a\n");
+    cleanup.stop();
+  });
+
+  it("stays open with a conflict until it is resolved", async () => {
+    fx.fake.script([HELD, HELD]);
+    await conflicting();
+    expect(child("b").lifecycle).toBe("active");
+    expect(show(headBranch(), "README.md")).toBe("from a\n");
+
+    await writeFile(join(folder("b"), "README.md"), "from a and b\n");
+    fx.nodes.scheduler.kick(fx.headId);
+    await becomes("b", "completed");
+    expect(show(headBranch(), "README.md")).toBe("from a and b\n");
+  });
+
+  it("tells the parent once after the last conflict note, also across a restart", async () => {
+    fx.fake.script([HELD, HELD]);
+    await conflicting();
+    await isTold(fx.headId, `did not resolve that after ${MAX_CONFLICT_NOTES} notes`);
+    expect(conflictNotes()).toHaveLength(MAX_CONFLICT_NOTES);
+
+    await fx.nodes.stop();
+    const after = await fx.restart();
+    const quiet = vi.spyOn(after.nodes.sessions, "isQuiet");
+    after.nodes.start();
+    await vi.waitFor(() => expect(quiet.mock.calls.length).toBeGreaterThanOrEqual(2));
+    await after.nodes.stop();
+    expect(conflictNotes()).toHaveLength(MAX_CONFLICT_NOTES);
+    const told = messagesTo(fx, fx.headId).filter((text) => text.includes("did not resolve"));
+    expect(told).toHaveLength(1);
+    expect(child("b").lifecycle).toBe("active");
+  });
+
+  it("keeps its work on its branch when the parent's folder has uncommitted changes", async () => {
+    fx.fake.script([HELD]);
+    await propose({ title: "a" });
+    await started("a");
+    const head = await fx.worktrees.ensure({ threadId: fx.headId, kind: "build" });
+    if (head.kind === "failed") throw new Error(head.message);
+    await writeFile(join(head.path, "README.md"), "the head is at work\n");
+    await work("a", { "a.txt": "a\n" });
+    await becomes("a", "completed");
+
+    expect(fx.repo.git("rev-parse", headBranch()).trim()).toBe(fx.baseSha);
+    await isTold(fx.headId, `git merge ${branchOf(child("a").id)}`);
+  });
+
+  it("stays open when git fails, tells the parent once, and lands on a later kick", async () => {
+    fx.fake.script([HELD]);
+    await propose({ title: "a" });
+    await started("a");
+    const gitDir = fx.repo.git("-C", folder("a"), "rev-parse", "--absolute-git-dir").trim();
+    const lock = join(gitDir, "index.lock");
+    await writeFile(lock, "");
+    await work("a", { "a.txt": "a\n" });
+    await isTold(fx.headId, "git failed while its work landed");
+    expect(child("a").lifecycle).toBe("active");
+
+    await rm(lock);
+    fx.nodes.scheduler.kick(fx.headId);
+    await becomes("a", "completed");
+    expect(show(headBranch(), "a.txt")).toBe("a\n");
+    const told = messagesTo(fx, fx.headId).filter((text) => text.includes("git failed"));
+    expect(told).toHaveLength(1);
+  });
+});
+
+describe("below a head without a worktree", () => {
+  beforeEach(() => {
+    fx.records.updateThread({ id: fx.headId, patch: { mode: "discuss" } });
+  });
+
+  it("leaves the base branch alone and gives a dependent its dependency's files", async () => {
+    fx.fake.script([HELD]);
+    await propose({ title: "a" }, { title: "b", dependsOn: [0] });
+    await work("a", { "a.txt": "a\n" });
+    await becomes("a", "completed");
+    await isTold(fx.headId, `is on branch \`${branchOf(child("a").id)}\``);
+    expect(fx.repo.git("rev-parse", "main").trim()).toBe(fx.baseSha);
+    await started("b");
+    expect(existsSync(join(folder("b"), "a.txt"))).toBe(true);
+  });
+
+  it("does not start a dependent whose dependencies conflict, and names the files", async () => {
+    fx.fake.script([HELD, HELD]);
+    await propose({ title: "a" }, { title: "b" }, { title: "c", dependsOn: [0, 1] });
+    await started("a");
+    await started("b");
+    await work("a", { "README.md": "from a\n" });
+    await work("b", { "README.md": "from b\n" });
+    await isTold(fx.headId, "conflicts with what this node starts from, in: README.md.");
+    expect(child("c")).toMatchObject({ lifecycle: "active", sessionId: null });
+  });
+});

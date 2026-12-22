@@ -1,12 +1,7 @@
 /**
  * The one place that starts or re-attaches a node's harness session, with the prompt and the tools
- * of its role. Tool handlers are closures, so every attach passes them again.
- *
- * Where a session runs:
- * - a build node: its own `edit` worktree, cut from the branch of the nearest ancestor that has
- *   one, else from the tree's base branch;
- * - a head in build mode: its own `build` worktree;
- * - any other node: the folder of the nearest ancestor with a worktree, else the repo path.
+ * of its role. Tool handlers are closures, so every attach passes them again. `node-folders.ts` says
+ * where a session runs.
  */
 import type { HarnessId } from "@pi-canopy/shared/harness";
 import type { ThreadId } from "@pi-canopy/shared/keys";
@@ -17,11 +12,11 @@ import type { CanopyTool, Harness, Unsubscribe } from "@/features/harness/port/h
 import type { SessionId } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
-import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import type { ThreadRecords } from "../records/thread-records";
 import { systemPromptFor } from "../roles/prompts";
 import type { ThreadRole } from "../roles/roles";
-import type { WorktreeKind } from "../worktrees/worktree-records";
 import type { Worktrees } from "../worktrees/worktrees";
+import { type NodeFolders, ownWorktree } from "./node-folders";
 
 export type SessionFailure = {
   readonly kind: "no_thread" | "harness_unavailable" | "session_gone" | "worktree_failed";
@@ -64,24 +59,18 @@ export interface NodeSessions {
   stop(): void;
 }
 
-/** The worktree a node owns; null when it works in an ancestor's folder or the repo. */
-function ownWorktree(
-  thread: Pick<ThreadRecord, "parentId" | "role" | "mode">,
-): WorktreeKind | null {
-  if (thread.parentId === null) return thread.mode === "build" ? "build" : null;
-  return thread.role === "build" ? "edit" : null;
-}
-
 export function createNodeSessions({
   records,
   registry,
   worktrees,
+  folders,
   toolsFor,
   onEvent,
 }: {
   records: ThreadRecords;
   registry: HarnessRegistry;
   worktrees: Pick<Worktrees, "ensure">;
+  folders: Pick<NodeFolders, "folderOf">;
   toolsFor: (node: {
     readonly threadId: ThreadId;
     readonly role: ThreadRole;
@@ -138,46 +127,6 @@ export function createNodeSessions({
     return ok(session);
   }
 
-  /** The thread's ancestors, its parent first. */
-  function ancestors(thread: ThreadRecord): ThreadRecord[] {
-    const found: ThreadRecord[] = [];
-    let at = thread.parentId === null ? undefined : records.getThread(thread.parentId);
-    while (at !== undefined) {
-      found.push(at);
-      at = at.parentId === null ? undefined : records.getThread(at.parentId);
-    }
-    return found;
-  }
-
-  /** The folder the node works in, created when it owns one and it is missing. */
-  async function folderOf(
-    thread: ThreadRecord,
-    repo: Repo,
-  ): Promise<Result<string, SessionFailure>> {
-    const own = ownWorktree(thread);
-    // A folder still on record is there: Close and cleanup clear the path when they remove one.
-    if (own !== null && thread.worktreePath !== null) return ok(thread.worktreePath);
-    let above: { readonly path: string; readonly branch: string | null } | undefined;
-    for (const ancestor of ancestors(thread)) {
-      const kind = ownWorktree(ancestor);
-      if (kind === null) continue;
-      const folder = await worktrees.ensure({ threadId: ancestor.id, kind });
-      if (folder.kind === "failed")
-        return err({ kind: "worktree_failed", message: folder.message });
-      above = folder;
-      break;
-    }
-    if (own === null) return ok(above?.path ?? repo.path);
-    const folder = await worktrees.ensure({
-      threadId: thread.id,
-      kind: own,
-      base: above?.branch ?? undefined,
-    });
-    return folder.kind === "failed"
-      ? err({ kind: "worktree_failed", message: folder.message })
-      : ok(folder.path);
-  }
-
   async function ensure(threadId: ThreadId): Promise<Result<NodeSession, SessionFailure>> {
     const thread = records.getThread(threadId);
     const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
@@ -186,8 +135,8 @@ export function createNodeSessions({
     }
     const harness = harnessOf(tree.harness);
     if (!harness.ok) return harness;
-    const cwd = await folderOf(thread, tree.repo);
-    if (!cwd.ok) return cwd;
+    const cwd = await folders.folderOf(thread, tree.repo);
+    if (!cwd.ok) return err({ kind: "worktree_failed", message: cwd.error });
     const who = { threadId, role: thread.role, isHead: thread.parentId === null };
 
     if (thread.sessionId !== null) {

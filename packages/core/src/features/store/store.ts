@@ -188,6 +188,23 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("ALTER TABLE threads ADD COLUMN reported_at INTEGER;");
     },
   },
+  {
+    // What canopy told an open child, or its parent about it (CP6e,
+    // `features/trees/children/child-notes.ts`). An id is never reused: it is part of a message key.
+    id: 7,
+    name: "child-notes",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE child_notes (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX child_notes_thread ON child_notes (thread_id, kind);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

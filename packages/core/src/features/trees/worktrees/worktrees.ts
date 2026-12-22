@@ -4,7 +4,8 @@
  *
  * - `scratch`: a detached worktree at the tree's base commit, `<dataDir>/scratch/<root>/<thread>`.
  * - `edit` and `build`: a worktree on its own branch, `<dataDir>/worktrees/<root>/<slug>-<id6>` on
- *   `pi-canopy/<slug>-<id6>`, cut from `base` (default: the tree's base branch).
+ *   `pi-canopy/<slug>-<id6>`, cut from `base` (default: the tree's base branch). The branches of
+ *   the node's done dependencies that `base` lacks are merged in first.
  *
  * `ensure` is idempotent: a second call returns the same folder, and a node whose worktree was
  * removed gets it back on the branch it kept (CL-6).
@@ -14,6 +15,7 @@ import { join, resolve } from "node:path";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
+import { mergeBranches } from "../landing/landing-git";
 import type { ThreadRecords } from "../records/thread-records";
 import { addWorktree, canonicalPath, commitOf } from "./worktree-git";
 import type { WorktreeKind, WorktreeRecord, WorktreeRecords } from "./worktree-records";
@@ -111,6 +113,44 @@ export function createWorktrees({
     return { path: join(root, "worktrees", args.treeId, name), branch: `${BRANCH_PREFIX}${name}` };
   }
 
+  /**
+   * The commit an `edit` worktree starts from: `base` with the work of the node's done
+   * dependencies. That is already there when they landed on `base`, and not below a head without a
+   * branch, or when the folder above had uncommitted changes.
+   */
+  async function withDependencies(args: {
+    readonly threadId: ThreadId;
+    readonly kind: WorktreeKind;
+    readonly repoPath: string;
+    readonly base: string;
+  }): Promise<{ sha: string } | { failed: string }> {
+    const { threadId, kind, repoPath, base } = args;
+    if (kind !== "edit") return { sha: base };
+    const titles = new Map<string, string>();
+    for (const id of records.getThread(threadId)?.dependsOn ?? []) {
+      const dep = records.getThread(id);
+      const branch = worktrees.get({ threadId: id, kind: "edit" })?.branch ?? null;
+      if (dep?.lifecycle === "completed" && branch !== null) titles.set(branch, dep.title);
+    }
+    const merged = await mergeBranches({ repoPath, base, branches: [...titles.keys()] });
+    switch (merged.kind) {
+      case "ok":
+        return { sha: merged.sha };
+      case "failed":
+        return { failed: merged.message };
+      case "conflict":
+        return {
+          failed:
+            `The work of "${titles.get(merged.branch)}" on ${merged.branch} conflicts with what ` +
+            `this node starts from, in: ${merged.files.join(", ")}.`,
+        };
+      default: {
+        const _exhaustive: never = merged;
+        return _exhaustive;
+      }
+    }
+  }
+
   async function create(input: {
     readonly threadId: ThreadId;
     readonly kind: WorktreeKind;
@@ -149,7 +189,14 @@ export function createWorktrees({
           message: `Branch "${baseBranch}" does not exist in ${subject.repo.path}.`,
         };
       }
-      place = { ...located, path: await canonicalPath(located.path), baseSha };
+      const start = await withDependencies({
+        threadId,
+        kind: input.kind,
+        repoPath: subject.repo.path,
+        base: baseSha,
+      });
+      if ("failed" in start) return { kind: "failed", message: start.failed };
+      place = { ...located, path: await canonicalPath(located.path), baseSha: start.sha };
     }
 
     const added = await addWorktree({

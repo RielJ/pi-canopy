@@ -26,6 +26,7 @@ import {
   type UpdateNodeArgs,
   UpdateNodeArgsSchema,
 } from "./child-args";
+import type { ChildNotes } from "./child-notes";
 import { isOpen, stateName } from "./child-state";
 import type { ChildScheduler } from "./scheduler";
 import { type Found, readSubtree, type Subtree } from "./subtree";
@@ -34,6 +35,7 @@ type Deps = {
   readonly records: ThreadRecords;
   readonly outbox: Pick<NodeOutbox, "post">;
   readonly scheduler: ChildScheduler;
+  readonly notes: Pick<ChildNotes, "clear">;
   readonly sessions: Pick<NodeSessions, "stopRun">;
 };
 
@@ -194,6 +196,7 @@ function update(deps: Deps, edit: Edit, args: UpdateNodeArgs, key: string): Tool
     patch: tells ? { ...patch, reportedAt: null } : patch,
   });
   if (tells) {
+    deps.notes.clear(target.id);
     deps.outbox.post({
       key: `node-update:${key}`,
       threadId: target.id,

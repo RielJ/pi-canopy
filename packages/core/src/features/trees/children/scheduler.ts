@@ -1,13 +1,10 @@
 /**
- * Advances a tree: starts the children that are ready, sends the messages that wait and marks the
- * children done that reported and went quiet.
+ * Advances a tree: starts the children that are ready, sends the messages that wait, and lands and
+ * marks done the children that reported and went quiet.
  */
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
-import type { Logger } from "pino";
-import type { ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
-import type { NodeSessions } from "../sessions/node-sessions";
-import { isReported, settleWhenQuiet } from "./settle";
+import { isReported, type SettleDeps, settleWhenQuiet } from "./settle";
 import { startReady } from "./start-ready";
 
 export interface ChildScheduler {
@@ -26,20 +23,15 @@ export interface ChildScheduler {
   stop(): Promise<void>;
 }
 
-export function createChildScheduler({
-  records,
-  outbox,
-  sessions,
-  log,
-}: {
-  records: ThreadRecords;
-  outbox: NodeOutbox;
-  sessions: Pick<NodeSessions, "isQuiet">;
-  log: Logger;
-}): ChildScheduler {
+export function createChildScheduler(
+  deps: SettleDeps & { readonly outbox: NodeOutbox },
+): ChildScheduler {
+  const { records, outbox, log } = deps;
   let unsubscribe: (() => void) | undefined;
   let stopped = false;
   const running = new Set<Promise<void>>();
+  /** The children being settled; `again` when one was asked for meanwhile. */
+  const settling = new Map<ThreadId, { again: boolean }>();
 
   const inBackground = (work: () => Promise<void>): void => {
     // Not in the caller's stack: a harness starts a queued message right after it emits `turnEnded`.
@@ -50,12 +42,32 @@ export function createChildScheduler({
     running.add(task);
   };
 
-  async function settle(threadId: ThreadId): Promise<void> {
-    if (stopped) return;
-    const done = await settleWhenQuiet({ records, outbox, sessions, threadId });
+  async function settleOnce(threadId: ThreadId): Promise<void> {
+    const settled = await settleWhenQuiet(deps, threadId);
     const thread = records.getThread(threadId);
+    if (thread === undefined) return;
     // Its dependents start, and its parent may have waited for nothing else.
-    if (done && thread !== undefined) kick(thread.treeId);
+    if (settled === "done") kick(thread.treeId);
+    if (settled === "told") await outbox.flush(thread.treeId);
+  }
+
+  /** One at a time per child: a landing must not run twice at once. */
+  async function settle(threadId: ThreadId): Promise<void> {
+    const current = settling.get(threadId);
+    if (current !== undefined) {
+      current.again = true;
+      return;
+    }
+    const mine = { again: true };
+    settling.set(threadId, mine);
+    try {
+      while (mine.again && !stopped) {
+        mine.again = false;
+        await settleOnce(threadId);
+      }
+    } finally {
+      settling.delete(threadId);
+    }
   }
 
   function kick(treeId: TreeId): void {

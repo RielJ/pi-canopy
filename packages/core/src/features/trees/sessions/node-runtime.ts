@@ -5,15 +5,18 @@
 import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { Store } from "@/features/store/store";
+import { createChildNotes } from "../children/child-notes";
 import { createEditTools } from "../children/edit-tools";
 import { createListNodesTool } from "../children/list-nodes";
 import { createProposeChildrenTool } from "../children/propose-children";
 import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
+import { createChildLanding } from "../landing/land-child";
 import type { ThreadRecords } from "../records/thread-records";
 import { createToolCalls } from "../tools/tool-calls";
 import { type NodeToolSet, toolNamesFor } from "../tools/tool-list";
 import type { Worktrees } from "../worktrees/worktrees";
+import { createNodeFolders } from "./node-folders";
 import { createNodeOutbox, type NodeOutbox } from "./node-outbox";
 import { createNodeSessions, type NodeSessions } from "./node-sessions";
 
@@ -39,15 +42,17 @@ export function createNodeRuntime({
   /** The server's one `ThreadRecords`. */
   records: ThreadRecords;
   registry: HarnessRegistry;
-  worktrees: Pick<Worktrees, "ensure">;
+  worktrees: Worktrees;
   log: Logger;
   now?: () => number;
 }): NodeRuntime {
   const calls = createToolCalls({ store, records, log, now });
+  const folders = createNodeFolders({ records, worktrees });
   const sessions = createNodeSessions({
     records,
     registry,
     worktrees,
+    folders,
     toolsFor: ({ threadId, ...node }) =>
       toolNamesFor(node).map((name) => calls.bind({ tool: tools[name], threadId })),
     onEvent(threadId, event) {
@@ -57,11 +62,20 @@ export function createNodeRuntime({
     },
   });
   const outbox = createNodeOutbox({ store, records, sessions, log, now });
-  const scheduler = createChildScheduler({ records, outbox, sessions, log });
+  const notes = createChildNotes({ store, outbox, now });
+  const scheduler = createChildScheduler({
+    records,
+    outbox,
+    sessions,
+    landing: createChildLanding({ records, worktrees, folders }),
+    notes,
+    worktrees,
+    log,
+  });
   const tools: NodeToolSet = {
     list_nodes: createListNodesTool({ records }),
     propose_children: createProposeChildrenTool({ records, scheduler }),
-    ...createEditTools({ records, outbox, scheduler, sessions }),
+    ...createEditTools({ records, outbox, scheduler, notes, sessions }),
     report: createReportTool({ records, outbox, scheduler, now }),
   };
   return {
