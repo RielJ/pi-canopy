@@ -1,0 +1,87 @@
+/** The Terminal: a project's tabs, each a plain pi session outside any tree. */
+import type { Capabilities } from "@pi-canopy/shared/harness";
+import type { ProjectId } from "@pi-canopy/shared/keys";
+import { contractRoutes } from "@pi-canopy/shared/routes";
+import type { ApiEnv, ServerFeature } from "@/app/feature";
+import { registerRoute } from "@/app/register-route";
+import type { PiHarness } from "@/features/harness/pi/pi-harness";
+import type { TopicRegistry } from "@/features/sync/topics";
+import { createTabRows } from "./tab-rows";
+import { TerminalTabs } from "./terminal-tabs";
+import { withTerminalThreads } from "./terminal-topic";
+
+export interface TerminalFeature extends ServerFeature {
+  /** Wraps `topics` for the owner of the `thread` topic, so a tab's thread id reaches its tab. */
+  threadTopics(topics: TopicRegistry): TopicRegistry;
+}
+
+export function createTerminalFeature({
+  access,
+  projectCwd,
+  capabilities,
+}: {
+  access: ReturnType<PiHarness["terminalAccess"]>;
+  /** The project's checkout; undefined for an unknown or removed project. */
+  projectCwd: (projectId: ProjectId) => string | undefined;
+  capabilities: () => Capabilities;
+}): TerminalFeature {
+  let opened: TerminalTabs | undefined;
+  const ok = { ok: true as const };
+  return {
+    name: "terminal",
+    threadTopics: (topics) =>
+      withTerminalThreads({
+        topics,
+        capabilities,
+        tabs: () => {
+          if (opened === undefined) throw new Error("the terminal feature has not opened its tabs");
+          return opened;
+        },
+      }),
+    routes({ api, store, log }) {
+      const tabs = new TerminalTabs({
+        rows: createTabRows({ store }),
+        ...access,
+        projectCwd,
+        log,
+        now: Date.now,
+      });
+      opened = tabs;
+
+      registerRoute<typeof contractRoutes.listTerminalTabs, ApiEnv>(
+        api,
+        contractRoutes.listTerminalTabs,
+        async ({ params }) => ({ tabs: await tabs.list(params.id) }),
+      );
+      registerRoute<typeof contractRoutes.createTerminalTab, ApiEnv>(
+        api,
+        contractRoutes.createTerminalTab,
+        ({ params, body }) => tabs.create(params.id, body),
+      );
+      registerRoute<typeof contractRoutes.sendTerminal, ApiEnv>(
+        api,
+        contractRoutes.sendTerminal,
+        async ({ params, body }) => {
+          await tabs.send(params.tabId, body);
+          return ok;
+        },
+      );
+      registerRoute<typeof contractRoutes.abortTerminal, ApiEnv>(
+        api,
+        contractRoutes.abortTerminal,
+        async ({ params }) => {
+          await tabs.abort(params.tabId);
+          return ok;
+        },
+      );
+      registerRoute<typeof contractRoutes.closeTerminalTab, ApiEnv>(
+        api,
+        contractRoutes.closeTerminalTab,
+        async ({ params, body }) => {
+          await tabs.close(params.tabId, body.requestId);
+          return ok;
+        },
+      );
+    },
+  };
+}

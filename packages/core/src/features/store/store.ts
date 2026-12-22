@@ -376,6 +376,34 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Terminal tabs (CP8g, `features/terminal/tab-rows.ts`): plain harness sessions in a project's
+    // checkout, with no thread or tree row. `resumed`: the session file came from History. A closed
+    // tab keeps its row, so its create request never opens a second one.
+    id: 16,
+    name: "terminal_tabs",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE terminal_tabs (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          id TEXT NOT NULL UNIQUE,
+          request_id TEXT NOT NULL UNIQUE,
+          project_id TEXT NOT NULL,
+          cwd TEXT NOT NULL,
+          session_file TEXT,
+          resumed INTEGER NOT NULL CHECK (resumed IN (0, 1)),
+          title TEXT NOT NULL,
+          model_provider TEXT,
+          model_id TEXT,
+          thinking TEXT,
+          created_at INTEGER NOT NULL,
+          last_active_at INTEGER NOT NULL,
+          closed_at INTEGER
+        ) STRICT;
+        CREATE INDEX terminal_tabs_project ON terminal_tabs (project_id, closed_at);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {
