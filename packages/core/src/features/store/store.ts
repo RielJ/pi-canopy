@@ -489,6 +489,15 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // The kind of the new task a tree started on, so a head's later session is told to file it too
+    // (F148, `features/trees/create/task-start-instructions.ts`).
+    id: 22,
+    name: "thread_new_task_kind",
+    up: (db) => {
+      db.exec("ALTER TABLE threads ADD COLUMN new_task_kind TEXT");
+    },
+  },
 ];
 
 export class MigrationError extends Error {

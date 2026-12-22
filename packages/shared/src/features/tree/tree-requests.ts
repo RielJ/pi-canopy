@@ -59,15 +59,19 @@ export type ReopenTreeRequest = z.infer<typeof ReopenTreeRequestSchema>;
 export const ReopenTreeResponseSchema = z.object({ rootId: TreeIdSchema });
 export type ReopenTreeResponse = z.infer<typeof ReopenTreeResponseSchema>;
 
+/** `auto`: the agent picks the kind. */
+export const NewTaskKindSchema = z.union([TaskKindSchema, z.literal("auto")]);
+export type NewTaskKind = z.infer<typeof NewTaskKindSchema>;
+
 /**
  * The task a new root works on.
  * - `existing`: that task. The server puts its title and body ahead of the first message.
- * - `new`: the root's first turn searches the tasks, then takes a match or files one of this kind
- *   (`auto`: the agent picks). Needs a first message.
+ * - `new`: the root's first turn searches the tasks, then takes a match or files one of this kind.
+ *   Needs a first message.
  */
 export const RootTaskRequestSchema = z.discriminatedUnion("from", [
   z.object({ from: z.literal("existing"), taskId: TaskIdSchema }),
-  z.object({ from: z.literal("new"), kind: z.union([TaskKindSchema, z.literal("auto")]) }),
+  z.object({ from: z.literal("new"), kind: NewTaskKindSchema }),
 ]);
 export type RootTaskRequest = z.infer<typeof RootTaskRequestSchema>;
 

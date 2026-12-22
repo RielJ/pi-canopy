@@ -143,6 +143,7 @@ export function createTreeHandler({
     const thinkingLevel = body.settings?.thinkingLevel;
     const mode = project?.mode ?? headMode;
     const headId = randomUUID();
+    const newTaskKind = body.task?.from === "new" ? body.task.kind : null;
     const started = await sessions.startHead({
       id: headId,
       title,
@@ -151,9 +152,7 @@ export function createTreeHandler({
       mode,
       ...(model === undefined ? {} : { model }),
       ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
-      ...(body.task?.from === "new"
-        ? { startInstructions: taskStartInstructions(body.task.kind) }
-        : {}),
+      ...(newTaskKind === null ? {} : { startInstructions: taskStartInstructions(newTaskKind) }),
     });
     if (!started.ok) {
       const { kind, message } = started.error;
@@ -181,6 +180,7 @@ export function createTreeHandler({
           lifecycle: "active",
           worktreePath,
           sessionId,
+          newTaskKind,
           createdAt,
           runSettings: {
             ...(model === undefined ? {} : { model }),

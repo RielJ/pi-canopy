@@ -25,6 +25,7 @@ import {
   type ThreadMode,
   type CloseOutcome,
 } from "@pi-canopy/shared/threads/thread-fields";
+import { type NewTaskKind, NewTaskKindSchema } from "@pi-canopy/shared/tree/tree-requests";
 import { z } from "zod";
 import { type SessionId, SessionIdSchema } from "@/features/harness/port/ids";
 import type { Store } from "@/features/store/store";
@@ -85,6 +86,8 @@ export type ThreadRecord = {
   readonly reportedAt: Ts | null;
   /** The parent's row a user's fork was made at. Null for other nodes and for older forks. */
   readonly forkAnchor: string | null;
+  /** The kind of the new task the tree started on. Null for every other thread. */
+  readonly newTaskKind: NewTaskKind | null;
   readonly createdAt: Ts;
   readonly lastActivityAt: Ts;
 };
@@ -112,6 +115,7 @@ export type NewThread = Pick<
       | "order"
       | "owns"
       | "forkAnchor"
+      | "newTaskKind"
       | "createdAt"
     >
   >;
@@ -282,6 +286,7 @@ const ThreadRowSchema = z.object({
   owns: jsonColumn(z.array(z.string().min(1))),
   reported_at: nullable(z.number()),
   fork_anchor: nullable(z.string()),
+  new_task_kind: nullable(NewTaskKindSchema),
   created_at: z.number(),
   last_activity_at: z.number(),
 });
@@ -319,6 +324,7 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     owns: row.owns,
     reportedAt: row.reported_at,
     forkAnchor: row.fork_anchor,
+    newTaskKind: row.new_task_kind,
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at,
   };
@@ -402,8 +408,8 @@ export function createThreadRecords({
     db.prepare(
       `INSERT INTO threads (id, tree_id, parent_id, kind, title, mode, role, lifecycle, tags,
          run_settings, brief, worktree_path, session_id, child_order, owns, created_at,
-         last_activity_at, title_is_placeholder, fork_anchor)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         last_activity_at, title_is_placeholder, fork_anchor, new_task_kind)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       thread.id,
       thread.treeId,
@@ -424,6 +430,7 @@ export function createThreadRecords({
       createdAt,
       thread.hasPlaceholderTitle === true ? 1 : 0,
       thread.forkAnchor ?? null,
+      thread.newTaskKind ?? null,
     );
     if (thread.dependsOn !== undefined) writeDeps(db, thread.id, thread.dependsOn);
   };

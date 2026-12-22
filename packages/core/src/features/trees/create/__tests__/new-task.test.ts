@@ -144,6 +144,21 @@ describe("a tree from a new task", () => {
     await vi.waitFor(() => expect(sessionOf("child").systemPrompt).not.toContain(MARK));
   });
 
+  it("still tells the head after it moves into its own worktree (F148)", async () => {
+    const headId = await startHead("bug");
+    await replied(headId);
+    const before = records().getThread(headId);
+    expect(before?.mode).toBe("discuss");
+    const res = await app.call("POST", `/threads/${headId}/messages`, {
+      requestId: nextRequestId(),
+      text: "Build it",
+      mode: "build",
+    });
+    expect(res.status).toBe(200);
+    expect(records().getThread(headId)?.sessionId).not.toBe(before?.sessionId);
+    expect(sessionOf(headId).systemPrompt).toContain(taskStartInstructions("bug"));
+  });
+
   it("still tells the head after a server restart", async () => {
     const headId = await startHead("bug");
     await replied(headId);

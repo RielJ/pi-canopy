@@ -14,6 +14,7 @@ import type { CanopyTool, Harness, Unsubscribe } from "@/features/harness/port/h
 import type { AskId, EntryKey, SessionId } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
+import { taskStartInstructions } from "../create/task-start-instructions";
 import type { RunSettings } from "../records/run-settings";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { systemPromptFor } from "../roles/prompts";
@@ -299,6 +300,12 @@ export function createNodeSessions({
     ...thread.runSettings,
   });
 
+  /** What the thread's every session is told about the new task its tree started on (F148). */
+  const startInstructionsOf = (threadId: ThreadId): string | undefined => {
+    const kind = records.getThread(threadId)?.newTaskKind ?? null;
+    return kind === null ? undefined : taskStartInstructions(kind);
+  };
+
   async function ensure(threadId: ThreadId): Promise<Result<NodeSession, SessionFailure>> {
     const thread = records.getThread(threadId);
     const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
@@ -332,6 +339,7 @@ export function createNodeSessions({
       cwd: cwd.value,
       repo: tree.repo,
       settings: settingsOf(thread),
+      startInstructions: startInstructionsOf(threadId),
     });
     if (session.ok) {
       records.updateThread({ id: threadId, patch: { sessionId: session.value.sessionId } });
@@ -375,10 +383,15 @@ export function createNodeSessions({
         return err({ kind: "no_thread", message: `No thread ${source}.` });
       }
       const { extraInstructions } = settingsOf(thread);
+      // Of the thread the copy is for: another thread's fork did not start on the task.
+      const startInstructions = startInstructionsOf(node.threadId);
       const forked = await fork.fork({
         sessionId,
         cwd,
-        systemPrompt: systemPromptFor({ ...node, extraInstructions }),
+        systemPrompt: [
+          systemPromptFor({ ...node, extraInstructions }),
+          ...(startInstructions === undefined ? [] : [startInstructions]),
+        ].join("\n\n"),
         tools: toolsFor(node),
         guard: guardFor({ worktrees, ...node, folder: cwd, repo: tree.repo }),
         ...(at === undefined ? {} : { at }),

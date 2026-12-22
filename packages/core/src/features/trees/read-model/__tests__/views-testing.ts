@@ -25,6 +25,7 @@ export const THREAD: ThreadRecord = {
   owns: [],
   reportedAt: null,
   forkAnchor: null,
+  newTaskKind: null,
   createdAt: 1,
   lastActivityAt: 1,
 };

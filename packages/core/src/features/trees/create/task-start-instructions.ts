@@ -3,9 +3,7 @@
  * match or file the task. It goes in the system prompt, not in the first message, so the chat shows
  * only what the user wrote. The prompt is set once per session, so the text says when it ends.
  */
-import type { RootTaskRequest } from "@pi-canopy/shared/tree/tree-requests";
-
-type NewTaskKind = Extract<RootTaskRequest, { from: "new" }>["kind"];
+import type { NewTaskKind } from "@pi-canopy/shared/tree/tree-requests";
 
 export function taskStartInstructions(kind: NewTaskKind): string {
   const fileWith =
