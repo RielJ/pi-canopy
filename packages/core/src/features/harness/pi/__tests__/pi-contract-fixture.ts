@@ -133,14 +133,19 @@ export function piContractFixture(options?: {
     return harness;
   };
   let current = create();
+  const script = (turns: readonly ScriptedTurn[]) => {
+    const lines = turns.flatMap(repliesOf).map((reply) => `${JSON.stringify(reply)}\n`);
+    appendFileSync(join(scriptDir, "replies.jsonl"), lines.join(""));
+  };
   return {
     root,
     get harness() {
       return current;
     },
-    script(turns) {
-      const lines = turns.flatMap(repliesOf).map((reply) => `${JSON.stringify(reply)}\n`);
-      appendFileSync(join(scriptDir, "replies.jsonl"), lines.join(""));
+    script,
+    holdCompaction() {
+      // pi asks the model for the summary, so the held reply is the compaction.
+      script([{ steps: [{ kind: "hold" }, { kind: "text", text: "the summary" }], usage: null }]);
     },
     release() {
       appendFileSync(join(scriptDir, "release"), "r\n");

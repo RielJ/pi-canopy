@@ -310,6 +310,57 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         const { ended } = await runTurn(session, { requestId: "r2", text: "go on" });
         expect(ended.outcome).toEqual({ kind: "completed" });
       });
+
+      when("compact: activity is compacting until compactionEnded, then idle", async (make) => {
+        const session = await open(make);
+        const { harness, fixture, log, sessionId } = session;
+        const { compact } = grant(harness, "compact");
+        fixture.script([textTurn("one")]);
+        await runTurn(session, { requestId: "r1", text: "hello" });
+        fixture.holdCompaction();
+        const compacting = compact({ sessionId, instructions: "Keep the paths." });
+        await log.waitFor("compactionStarted");
+        expect(await harness.activity({ sessionId })).toEqual({
+          ok: true,
+          value: { kind: "compacting" },
+        });
+        expect(await compact({ sessionId })).toEqual({ ok: false, error: { kind: "busy" } });
+        expect(log.ofType("compactionEnded")).toEqual([]);
+        fixture.release({ sessionId });
+        await log.waitFor("compactionEnded");
+        expect(await harness.activity({ sessionId })).toEqual({
+          ok: true,
+          value: { kind: "idle" },
+        });
+        expect(await compacting).toEqual({ ok: true, value: undefined });
+        expect(log.ofType("compactionStarted")).toHaveLength(1);
+        expect(log.ofType("compactionEnded")).toHaveLength(1);
+      });
+
+      when("compact: abort stops it, and the session takes the next message", async (make) => {
+        const session = await open(make);
+        const { harness, fixture, log, sessionId } = session;
+        const { compact } = grant(harness, "compact");
+        fixture.script([textTurn("one")]);
+        await runTurn(session, { requestId: "r1", text: "hello" });
+        const before = await transcriptOf(harness, sessionId);
+        fixture.holdCompaction();
+        const compacting = compact({ sessionId });
+        await log.waitFor("compactionStarted");
+        expect(await harness.abort({ sessionId })).toEqual({ ok: true, value: undefined });
+        expect(await compacting).toEqual({
+          ok: false,
+          error: { kind: "compact_failed", reason: expect.stringMatching(/\S/) },
+        });
+        expect(log.ofType("compactionEnded")).toHaveLength(1);
+        expect(await harness.activity({ sessionId })).toEqual({
+          ok: true,
+          value: { kind: "idle" },
+        });
+        expect(await transcriptOf(harness, sessionId)).toEqual(before);
+        const { ended } = await runTurn(session, { requestId: "r2", text: "go on" });
+        expect(ended.outcome).toEqual({ kind: "completed" });
+      });
     },
     retry: (when) => {
       when("retry re-runs the last turn, idempotent on its request id", async (make) => {

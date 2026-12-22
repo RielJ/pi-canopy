@@ -138,6 +138,8 @@ interface LiveSession {
   status: SessionStatus;
   /** Between `agent_start` and `agent_settled`. */
   running: boolean;
+  /** Between `compaction_start` and `compaction_end`; pi refuses prompts during a manual one. */
+  compacting: boolean;
   /** Set while the session waits {@link CHILD_GRACE_MS} after its last pi child exited. */
   childGrace: ReturnType<typeof setTimeout> | undefined;
   /** `requestId`s pi already accepted (`canopy.request` entries). */
@@ -304,6 +306,7 @@ export class SessionRegistry {
       tail: new EntryTail(() => sessionManager.getEntries(), loaded, send),
       status: "idle",
       running: false,
+      compacting: false,
       childGrace: undefined,
       markers: new RequestMarkers(sessionManager),
       inFlight: new Map(),
@@ -322,6 +325,10 @@ export class SessionRegistry {
       } else if (event.type === "agent_settled") {
         live.running = false;
         this.refreshStatus(sessionKey);
+      } else if (event.type === "compaction_start") {
+        live.compacting = true;
+      } else if (event.type === "compaction_end") {
+        live.compacting = false;
       }
     });
     this.sessions.set(sessionKey, live);
@@ -506,6 +513,7 @@ export class SessionRegistry {
     return {
       ...live.stream.replay(params.sinceSeq),
       status: live.status,
+      compacting: live.compacting,
       children: this.childList(live.key),
     };
   }

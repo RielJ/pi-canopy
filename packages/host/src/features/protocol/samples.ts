@@ -102,6 +102,7 @@ export const PROTOCOL_SAMPLES = {
       result: {
         events: [{ sessionKey: key, seq: 4, event: { type: "agent_end", messages: [] } }],
         gap: { fromSeq: 1, toSeq: 3 },
+        compacting: true,
         children: [{ pid: 4242 }],
       },
     },

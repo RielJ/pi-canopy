@@ -9,13 +9,15 @@ import type { SessionId } from "@/features/harness/port/ids";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 
-/** Events after which the session's activity (running, idle, background) may differ. */
+/** Events after which the session's activity (running, compacting, background, idle) may differ. */
 export function isActivityEvent(event: HarnessEvent): boolean {
   switch (event.type) {
     case "turnStarted":
     case "turnEnded":
     case "backgroundBusy":
     case "backgroundIdle":
+    case "compactionStarted":
+    case "compactionEnded":
       return true;
     default:
       return false;

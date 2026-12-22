@@ -49,6 +49,8 @@ export interface EventMapperOptions {
   readonly onTurn: (
     turn: { readonly turnId: TurnId; readonly requestId: RequestId } | undefined,
   ) => void;
+  /** pi began or ended a compaction, one it was asked for or its own. */
+  readonly onCompaction?: (change: "started" | "ended") => void;
   readonly warn: (fields: Record<string, unknown>, message: string) => void;
 }
 
@@ -107,6 +109,8 @@ const PiSessionEvent = z.discriminatedUnion("type", [
     errorMessage: z.string(),
   }),
   z.looseObject({ type: z.literal("agent_settled"), aborted: z.boolean().optional() }),
+  z.looseObject({ type: z.literal("compaction_start") }),
+  z.looseObject({ type: z.literal("compaction_end") }),
 ]);
 type PiSessionEvent = z.infer<typeof PiSessionEvent>;
 
@@ -244,6 +248,12 @@ export class PiEventMapper {
       }
       case "agent_settled":
         this.settled(event.aborted === true);
+        return;
+      case "compaction_start":
+        this.options.onCompaction?.("started");
+        return;
+      case "compaction_end":
+        this.options.onCompaction?.("ended");
         return;
       default: {
         const _exhaustive: never = event;

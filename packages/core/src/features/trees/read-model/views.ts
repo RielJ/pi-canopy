@@ -49,6 +49,7 @@ export function threadStatus(args: {
   if (needsYou !== undefined && wait?.isHeld === true) return needsYou;
   switch (activity.kind) {
     case "running":
+    case "compacting":
     case "background":
       return thread.mode === "build" ? { kind: "building" } : { kind: "discussing" };
     case "idle":

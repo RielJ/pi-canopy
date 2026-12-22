@@ -5,6 +5,7 @@ import type {
   ToolCallView,
   UserPart,
 } from "@pi-canopy/shared/transcript/transcript-parts";
+import { createDeferred } from "@/lib/deferred";
 import type {
   ApprovalDecision,
   CapabilityGrants,
@@ -111,11 +112,17 @@ interface RunningTurn {
   done: Promise<void>;
 }
 
+interface Compaction {
+  readonly done: Promise<"saved" | "aborted">;
+  readonly resolve: (outcome: "saved" | "aborted") => void;
+}
+
 interface LiveSession {
   readonly record: FakeSessionRecord;
   tools: readonly CanopyTool[];
   readonly listeners: Set<HarnessEventListener>;
   turn: RunningTurn | null;
+  compaction: Compaction | null;
   readonly followUps: Delivery[];
   readonly background: Map<BackgroundRunId, BackgroundRunRef>;
 }
@@ -147,6 +154,7 @@ export class FakeHarness implements Harness {
   private readonly smallModel: boolean;
   private readonly modelList: Result<HarnessModels, StartFailure>;
   private clock = 1_700_000_000_000;
+  private isNextCompactionHeld = false;
 
   constructor(options: FakeHarnessOptions = {}) {
     this.store = options.store ?? createFakeStore();
@@ -226,8 +234,21 @@ export class FakeHarness implements Harness {
   }
 
   release({ sessionId }: { readonly sessionId: SessionId }): void {
-    const waiting = this.live.get(sessionId)?.turn?.waiting;
+    const live = this.live.get(sessionId);
+    const waiting = live?.turn?.waiting;
     if (waiting?.kind === "hold") waiting.resume();
+    else if (live) this.endCompaction(live, "saved");
+  }
+
+  /** The next `compact` lasts until `release` or an abort. */
+  holdCompaction(): void {
+    this.isNextCompactionHeld = true;
+  }
+
+  /** A compaction the harness starts on its own, also during a turn; it lasts until `release`. */
+  startCompaction({ sessionId }: { readonly sessionId: SessionId }): void {
+    const live = this.live.get(sessionId);
+    if (live && !live.compaction) this.beginCompaction(live);
   }
 
   finishBackground({
@@ -288,6 +309,7 @@ export class FakeHarness implements Harness {
   async deliver(delivery: Delivery): Promise<Result<DeliveryOutcome, typeof UNKNOWN_SESSION>> {
     const live = this.live.get(delivery.sessionId);
     if (!live) return err(UNKNOWN_SESSION);
+    while (live.compaction && !live.turn) await live.compaction.done;
     const { delivered } = live.record;
     if (delivered.has(delivery.requestId)) return ok({ kind: "duplicate" });
     const outcome = await this.apply(live, delivery);
@@ -302,6 +324,7 @@ export class FakeHarness implements Harness {
   }): Promise<Result<void, typeof UNKNOWN_SESSION>> {
     const live = this.live.get(sessionId);
     if (!live) return err(UNKNOWN_SESSION);
+    this.endCompaction(live, "aborted");
     await this.stopTurn(live);
     return ok(undefined);
   }
@@ -314,6 +337,7 @@ export class FakeHarness implements Harness {
     const live = this.live.get(sessionId);
     if (!live) return err(UNKNOWN_SESSION);
     if (live.turn) return ok({ kind: "running", turnId: live.turn.turnId });
+    if (live.compaction) return ok({ kind: "compacting" });
     const [first, ...rest] = live.background.values();
     return ok(first ? { kind: "background", runs: [first, ...rest] } : { kind: "idle" });
   }
@@ -368,17 +392,52 @@ export class FakeHarness implements Harness {
     return started;
   }
 
-  private async compact({ sessionId }: { readonly sessionId: SessionId }) {
+  private async compact({
+    sessionId,
+    instructions,
+  }: {
+    readonly sessionId: SessionId;
+    readonly instructions?: string;
+  }) {
     const live = this.live.get(sessionId);
     if (!live) return err(UNKNOWN_SESSION);
-    if (live.turn) return err(SESSION_BUSY);
-    live.record.entries.push({
-      kind: "notice",
-      key: nextEntryKey(live.record),
-      notice: "compaction",
-      text: "Context compacted.",
-    });
-    return ok(undefined);
+    if (live.turn || live.compaction) return err(SESSION_BUSY);
+    const { done } = this.beginCompaction(live);
+    if (this.isNextCompactionHeld) this.isNextCompactionHeld = false;
+    else this.endCompaction(live, "saved", instructions);
+    if ((await done) === "saved") return ok(undefined);
+    return err({ kind: "compact_failed", reason: "The compaction was stopped." } as const);
+  }
+
+  private beginCompaction(live: LiveSession): Compaction {
+    const { promise: done, resolve } = createDeferred<"saved" | "aborted">();
+    const compaction = { done, resolve };
+    live.compaction = compaction;
+    this.emit(live, { type: "compactionStarted", sessionId: live.record.id });
+    return compaction;
+  }
+
+  private endCompaction(
+    live: LiveSession,
+    outcome: "saved" | "aborted",
+    instructions?: string,
+  ): void {
+    const { compaction } = live;
+    if (!compaction) return;
+    live.compaction = null;
+    if (outcome === "saved") {
+      live.record.entries.push({
+        kind: "notice",
+        key: nextEntryKey(live.record),
+        notice: "compaction",
+        text:
+          instructions === undefined
+            ? "Context compacted."
+            : `Context compacted, keeping: ${instructions}`,
+      });
+    }
+    this.emit(live, { type: "compactionEnded", sessionId: live.record.id });
+    compaction.resolve(outcome);
   }
 
   private async retry({
@@ -415,6 +474,7 @@ export class FakeHarness implements Harness {
       tools,
       listeners: new Set(),
       turn: null,
+      compaction: null,
       followUps: [],
       background: new Map(),
     });

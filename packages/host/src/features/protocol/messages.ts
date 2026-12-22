@@ -318,6 +318,8 @@ export const ServerToHost = {
       gap: z.object({ fromSeq: z.int().positive(), toSeq: z.int().positive() }).optional(),
       /** The session's status now; a server reattaching after a restart starts from it. */
       status: SessionStatus.optional(),
+      /** A compaction runs now: `compaction_end` follows. Absent from hosts of older releases. */
+      compacting: z.boolean().optional(),
       /** The session's live pi children now, like the last `session.children`. */
       children: z.array(PiChild).optional(),
     }),

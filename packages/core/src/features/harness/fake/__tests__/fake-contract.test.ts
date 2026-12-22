@@ -11,6 +11,7 @@ function fakeFixture(off: FakeOff = {}): () => Promise<ContractFixture> {
         return harness;
       },
       script: (turns) => harness.script(turns),
+      holdCompaction: () => harness.holdCompaction(),
       release: (args) => harness.release(args),
       finishBackground: (args) => harness.finishBackground(args),
       restart: async () => {

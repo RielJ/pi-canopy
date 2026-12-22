@@ -76,6 +76,9 @@ export function createCompleteNode(
     if (activity.value.kind === "running") {
       throw conflict("This node's turn is still running. Stop it first, or wait until it ends.");
     }
+    if (activity.value.kind === "compacting") {
+      throw conflict("This node's conversation is being compacted. Stop that first, or wait.");
+    }
     if (activity.value.kind === "background") {
       throw conflict("This node's background work is still running. Stop it first, or wait.");
     }

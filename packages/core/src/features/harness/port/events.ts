@@ -145,6 +145,16 @@ export type HarnessEvent =
       readonly runId: BackgroundRunId;
     }
   | {
+      /** The harness summarizes the session's history: `compact`, or on its own when it is full. */
+      readonly type: "compactionStarted";
+      readonly sessionId: SessionId;
+    }
+  | {
+      /** The compaction is over, however it ended: saved, failed, aborted or lost with its host. */
+      readonly type: "compactionEnded";
+      readonly sessionId: SessionId;
+    }
+  | {
       readonly type: "turnEnded";
       readonly sessionId: SessionId;
       readonly turnId: TurnId;
@@ -155,7 +165,7 @@ export type HarnessEventType = HarnessEvent["type"];
 
 export type HarnessEventListener = (event: HarnessEvent) => void;
 
-/** The turn an event belongs to; `null` for session-level background events. */
+/** The turn an event belongs to; `null` for session-level background and compaction events. */
 export function eventTurnId(event: HarnessEvent): TurnId | null {
   switch (event.type) {
     case "turnStarted":
@@ -175,6 +185,8 @@ export function eventTurnId(event: HarnessEvent): TurnId | null {
       return event.turnId;
     case "backgroundBusy":
     case "backgroundIdle":
+    case "compactionStarted":
+    case "compactionEnded":
       return null;
     default: {
       const _exhaustive: never = event;

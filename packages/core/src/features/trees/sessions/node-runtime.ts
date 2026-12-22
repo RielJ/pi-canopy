@@ -108,6 +108,8 @@ export function createNodeRuntime({
         worktrees.touch(threadId);
         scheduler.wentQuiet(threadId);
       }
+      // No `touch`: a compaction writes nothing to the folder, so what changed there is a person's.
+      if (event.type === "compactionEnded") scheduler.wentQuiet(threadId);
     },
   });
   const owns = createOwnsCheck({ store, records, worktrees, sessions, log, now });

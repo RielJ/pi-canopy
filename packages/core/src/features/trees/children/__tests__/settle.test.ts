@@ -94,6 +94,25 @@ describe("report", () => {
     await vi.waitFor(() => expect(messagesTo(fx, child("b").id)).toEqual(["Do b."]));
   });
 
+  it("settles a child whose turn ended during a compaction once that ends", async () => {
+    fx.fake.script([turn(report("Did a."), HOLD)]);
+    await propose([talk("a")]);
+    await vi.waitFor(() => expect(child("a").reportedAt).not.toBeNull());
+    const sessionId = sessionOf("a");
+    fx.fake.startCompaction({ sessionId });
+    fx.fake.release({ sessionId });
+    await vi.waitFor(async () =>
+      expect(await fx.fake.activity({ sessionId })).toMatchObject({
+        value: { kind: "compacting" },
+      }),
+    );
+    await pause();
+    expect(state("a")).toBe("active");
+
+    fx.fake.release({ sessionId });
+    await becomes("a", "completed");
+  });
+
   it("leaves a child that ends its turn without a report open", async () => {
     fx.fake.script([turn({ kind: "text", text: "Hm." })]);
     await propose([talk("a")]);

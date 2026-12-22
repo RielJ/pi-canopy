@@ -230,7 +230,9 @@ export class LiveStream {
       case "askRequested":
       case "backgroundBusy":
       case "backgroundIdle":
-        // Cards, asks and background runs are not rows: other features carry them.
+      case "compactionStarted":
+      case "compactionEnded":
+        // Cards, asks, background runs and compactions are not rows: other features carry them.
         return;
       default: {
         const _exhaustive: never = event;

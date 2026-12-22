@@ -50,7 +50,9 @@ export interface ContractFixture {
   readonly harness: Harness;
   /** Appends turns the harness's model plays, in order, across sessions. */
   script(turns: readonly ScriptedTurn[]): void;
-  /** Lets a turn held on a `hold` step continue. */
+  /** With `compact`: the next compaction waits for `release`. Script it in order with the turns. */
+  holdCompaction(): void;
+  /** Lets a turn held on a `hold` step, or a held compaction, continue. */
   release(args: { readonly sessionId: SessionId }): void;
   /** Ends a background run started by a `background` step. */
   finishBackground(args: { readonly sessionId: SessionId; readonly runId: string }): void;

@@ -69,6 +69,7 @@ import { checkInstalled, checkLoggedIn } from "./health";
 import { HostClient } from "./hosts/host-client";
 import { HostManager, type HostLostReason } from "./hosts/host-manager";
 import { SessionRouter } from "./hosts/session-router";
+import { createDeferred, type Deferred } from "@/lib/deferred";
 import { createKeyedLock } from "@/lib/keyed-lock";
 import { runOneShot } from "./models/one-shot";
 import { listPiModels } from "./models/pi-model-list";
@@ -116,9 +117,17 @@ interface LiveSession {
   readonly busyRuns: Set<string>;
   /** Background changes apply one at a time. */
   backgroundSync: Promise<void>;
-  /** The running compaction; never rejects. pi refuses a prompt while it runs. */
-  compacting: Promise<Result<void, CompactFailure>> | undefined;
+  /** The running compaction. pi refuses a prompt during one it was asked for. */
+  compaction: Compaction | undefined;
+  /** Compactions pi ended, so a reattach can tell one that ended before its snapshot was read. */
+  compactionsEnded: number;
   open: { readonly host: HostClient; readonly unregister: () => void } | undefined;
+}
+
+interface Compaction {
+  /** pi can stop it from here on; also resolved when it ends. */
+  readonly started: Deferred<void>;
+  readonly ended: Deferred<void>;
 }
 
 /** The turn a running pi run carries, saved beside the prompt so a restart keeps its id (F52). */
@@ -288,7 +297,6 @@ export class PiHarness implements Harness {
   }
 
   async deliver(delivery: Delivery): Promise<Result<DeliveryOutcome, UnknownSession>> {
-    await this.known(delivery.sessionId)?.compacting;
     const live = await this.ensureOpen(delivery.sessionId);
     if (live?.open === undefined) return err(UNKNOWN_SESSION);
     const connection = live.open.host.connection;
@@ -297,8 +305,11 @@ export class PiHarness implements Harness {
       requestId: delivery.requestId,
     });
     if (found) return ok({ kind: "duplicate" });
-    // A compaction began since the wait above.
-    if (live.compacting !== undefined) return this.deliver(delivery);
+    // The compaction a restart left running too: `ensureOpen` took it back from the host.
+    if (live.compaction !== undefined && live.mapper?.turnId === undefined) {
+      await live.compaction.ended.promise;
+      return this.deliver(delivery);
+    }
     const message = toMessage(delivery);
     const { mapper } = live;
     if (mapper === undefined) return err(UNKNOWN_SESSION);
@@ -310,7 +321,7 @@ export class PiHarness implements Harness {
         text: message.text,
         whenBusy: delivery.whenBusy,
       });
-      await connection.request("session.prompt", { ...message, whenBusy: delivery.whenBusy });
+      await this.prompt(live, { ...message, whenBusy: delivery.whenBusy });
       return ok(
         delivery.whenBusy === "steer" ? { kind: "steered", turnId: running } : { kind: "queued" },
       );
@@ -319,7 +330,7 @@ export class PiHarness implements Harness {
     const turnId = TurnIdSchema.parse(`turn-${randomUUID()}`);
     mapper.begin({ turnId, requestId: delivery.requestId, text: message.text });
     try {
-      await connection.request("session.prompt", message);
+      await this.prompt(live, message);
     } catch (error) {
       mapper.failStart(messageOf(error));
       throw error;
@@ -343,8 +354,16 @@ export class PiHarness implements Harness {
   async abort(args: { readonly sessionId: SessionId }): Promise<Result<void, UnknownSession>> {
     const live = await this.ensureOpen(args.sessionId);
     if (live?.open === undefined) return err(UNKNOWN_SESSION);
-    if (live.mapper?.turnId === undefined) return ok(undefined);
-    await this.stopRun(live, live.open.host.connection);
+    const { connection } = live.open.host;
+    if (live.mapper?.turnId !== undefined) await this.stopRun(live, connection);
+    const { compaction } = live;
+    if (compaction === undefined) return ok(undefined);
+    // Before pi says it started, there is nothing in pi to stop yet.
+    await compaction.started.promise;
+    if (live.compaction === compaction) {
+      await connection.request("session.abort", { sessionKey: live.ref.key });
+      await compaction.ended.promise;
+    }
     return ok(undefined);
   }
 
@@ -355,6 +374,7 @@ export class PiHarness implements Harness {
     if (live === undefined) return err(UNKNOWN_SESSION);
     const turnId = live.mapper?.turnId;
     if (turnId !== undefined) return ok({ kind: "running", turnId });
+    if (live.compaction !== undefined) return ok({ kind: "compacting" });
     const runs = (await this.background.liveRuns(live.ref.key)).map((run) => ({
       runId: BackgroundRunIdSchema.parse(run.runId),
       kind: run.kind,
@@ -405,16 +425,14 @@ export class PiHarness implements Harness {
 
   /** Closes every session's socket; hosts keep the sessions for the next start (a restart). */
   detach(): void {
-    for (const live of this.sessions.values()) live.open?.unregister();
-    this.sessions.clear();
+    this.dropSessions();
     this.background.dispose();
     this.manager.detach();
   }
 
   /** Stops every host: uninstall, tests. */
   async shutdown(): Promise<void> {
-    for (const live of this.sessions.values()) live.open?.unregister();
-    this.sessions.clear();
+    this.dropSessions();
     this.background.dispose();
     await this.manager.shutdownAll({ graceful: false });
   }
@@ -428,6 +446,17 @@ export class PiHarness implements Harness {
   }
 
   // Sessions.
+
+  private dropSessions(): void {
+    for (const live of this.sessions.values()) {
+      live.open?.unregister();
+      // Nothing reports its end from here on; a delivery that waits for it must not hang a stop.
+      live.compaction?.started.resolve();
+      live.compaction?.ended.resolve();
+      live.compaction = undefined;
+    }
+    this.sessions.clear();
+  }
 
   private piAi(): Pick<Models, "getAvailable" | "getModel" | "completeSimple"> {
     this.piModels ??=
@@ -467,10 +496,15 @@ export class PiHarness implements Harness {
       }
       const saved = await readSessionFile(live.ref.file);
       live.open = { host: holder, unregister: this.register(live, saved.entries) };
+      const { compactionsEnded } = live;
       const now = await holder.connection.request("session.replay", {
         sessionKey: live.ref.key,
         sinceSeq: Number.MAX_SAFE_INTEGER,
       });
+      // Its end can arrive before this answer is read.
+      if (now.compacting === true && live.compactionsEnded === compactionsEnded) {
+        this.beginCompaction(live).started.resolve();
+      }
       // The run folders of a child that outlived the server are noted again.
       if (now.children !== undefined) await this.background.children(live.ref.key, now.children);
       if (now.status !== undefined && now.status !== "closed") {
@@ -557,6 +591,14 @@ export class PiHarness implements Harness {
         this.persistTurn(live.ref.key, turn);
         for (const wake of live.statusWaiters) wake();
       },
+      onCompaction: (change) => {
+        if (change === "started") {
+          this.beginCompaction(live).started.resolve();
+        } else {
+          live.compactionsEnded += 1;
+          this.endCompaction(live);
+        }
+      },
       warn: (fields, message) => this.options.log.warn({ key: live.ref.key, ...fields }, message),
     });
     live.mapper = mapper;
@@ -584,6 +626,42 @@ export class PiHarness implements Harness {
     live.mapper?.failStart(`The pi host went away (${reason}).`);
     live.mapper = undefined;
     this.setStatus(live, "closed");
+    this.endCompaction(live);
+  }
+
+  /** The running compaction, or a new one: canopy's request and pi's event both report it. */
+  private beginCompaction(live: LiveSession): Compaction {
+    if (live.compaction !== undefined) return live.compaction;
+    const compaction = {
+      started: createDeferred<void>(),
+      ended: createDeferred<void>(),
+    };
+    live.compaction = compaction;
+    const sessionId = encodeSessionId(live.ref);
+    for (const listener of live.listeners) listener({ type: "compactionStarted", sessionId });
+    return compaction;
+  }
+
+  private endCompaction(live: LiveSession): void {
+    const { compaction } = live;
+    if (compaction === undefined) return;
+    live.compaction = undefined;
+    const sessionId = encodeSessionId(live.ref);
+    for (const listener of live.listeners) listener({ type: "compactionEnded", sessionId });
+    compaction.started.resolve();
+    compaction.ended.resolve();
+  }
+
+  /** Sends the prompt; one pi refuses because a compaction just began is sent again after it. */
+  private async prompt(live: LiveSession, message: HostRequest<"session.prompt">): Promise<void> {
+    if (live.open === undefined) throw new Error("The pi host went away.");
+    try {
+      await live.open.host.connection.request("session.prompt", message);
+    } catch (error) {
+      if (live.compaction === undefined) throw error;
+      await live.compaction.ended.promise;
+      await this.prompt(live, message);
+    }
   }
 
   /** Aborts the running pi run and waits until its turn ended. */
@@ -630,26 +708,29 @@ export class PiHarness implements Harness {
 
   private async compact(args: {
     readonly sessionId: SessionId;
+    readonly instructions?: string;
   }): Promise<Result<void, CompactFailure>> {
     const live = await this.ensureOpen(args.sessionId);
     if (live?.open === undefined) return err(UNKNOWN_SESSION);
     // pi would stop the running turn, or the running compaction, to compact.
-    if (live.mapper?.turnId !== undefined || live.compacting !== undefined) {
+    if (live.mapper?.turnId !== undefined || live.compaction !== undefined) {
       return err(SESSION_BUSY);
     }
-    live.compacting = live.open.host.connection
-      .request("session.compact", { sessionKey: live.ref.key, requestId: randomUUID() })
-      .then(
-        () => ok(undefined),
-        (error: unknown) => {
-          this.options.log.warn({ err: error, sessionKey: live.ref.key }, "pi did not compact");
-          return err({ kind: "compact_failed", reason: messageOf(error) } as const);
-        },
-      )
-      .finally(() => {
-        live.compacting = undefined;
+    // From here, not from pi's event: a message sent right after must wait too.
+    const compaction = this.beginCompaction(live);
+    try {
+      await live.open.host.connection.request("session.compact", {
+        sessionKey: live.ref.key,
+        requestId: randomUUID(),
+        ...(args.instructions === undefined ? {} : { instructions: args.instructions }),
       });
-    return live.compacting;
+      return ok(undefined);
+    } catch (error) {
+      this.options.log.warn({ err: error, sessionKey: live.ref.key }, "pi did not compact");
+      return err({ kind: "compact_failed", reason: messageOf(error) });
+    } finally {
+      if (live.compaction === compaction) this.endCompaction(live);
+    }
   }
 
   private async settingsView(): Promise<HarnessSettingsView> {
@@ -747,7 +828,8 @@ function newLive(args: Pick<LiveSession, "ref" | "systemPrompt" | "tools">): Liv
     mapper: undefined,
     busyRuns: new Set(),
     backgroundSync: Promise.resolve(),
-    compacting: undefined,
+    compaction: undefined,
+    compactionsEnded: 0,
     open: undefined,
   };
 }

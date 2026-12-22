@@ -120,6 +120,16 @@ describe("complete", () => {
     expect(errorOf(refused.json).message).toContain("background work");
   });
 
+  it("refuses while the conversation is compacted", async () => {
+    fx = await createBuildFixture();
+    await idle("a");
+    fx.fake.startCompaction({ sessionId: fx.session("a").sessionId });
+    const refused = await post("a", "complete");
+    expect(refused.status).toBe(409);
+    expect(errorOf(refused.json).message).toContain("compacted");
+    expect(fx.thread("a").lifecycle).toBe("active");
+  });
+
   it("names the files of a conflict, and the child is done once it resolved them", async () => {
     fx = await createBuildFixture();
     const { path } = await idle("a");

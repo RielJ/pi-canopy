@@ -82,9 +82,16 @@ export interface OptionalMethods {
       readonly level: ThinkingLevel;
     }): Promise<Result<void, UnknownSession>>;
   };
-  /** Resolves once the summary is saved. A delivery made meanwhile waits for it. */
+  /**
+   * Resolves once the summary is saved. A delivery made meanwhile waits for it; `abort` stops it,
+   * and it then resolves as `compact_failed`.
+   */
   compact: {
-    compact(args: { readonly sessionId: SessionId }): Promise<Result<void, CompactFailure>>;
+    compact(args: {
+      readonly sessionId: SessionId;
+      /** What the summary must keep, in the user's words. */
+      readonly instructions?: string;
+    }): Promise<Result<void, CompactFailure>>;
   };
   /** Re-runs the last turn. Idempotent on `requestId`, like delivery. */
   retry: {

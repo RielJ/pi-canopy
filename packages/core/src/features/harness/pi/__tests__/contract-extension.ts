@@ -158,6 +158,7 @@ const extension: ExtensionFactory = (pi) => {
         join(dir(), "prompts"),
         `${JSON.stringify(getCurrentSystemPrompt(context.messages))}\n`,
       );
+      writeFileSync(join(dir(), "last-request"), JSON.stringify(context.messages.at(-1)));
       const reply = nextReply();
       // pi needs `usage` on every reply; all zeros is how it reads "none reported" (US-2).
       const usage = reply.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };

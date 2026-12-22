@@ -102,6 +102,8 @@ export interface BackgroundRunRef {
 export type SessionActivity =
   | { readonly kind: "idle" }
   | { readonly kind: "running"; readonly turnId: TurnId }
+  /** No turn runs and the history is being summarized, until `compactionEnded`. */
+  | { readonly kind: "compacting" }
   | {
       readonly kind: "background";
       readonly runs: readonly [BackgroundRunRef, ...BackgroundRunRef[]];
