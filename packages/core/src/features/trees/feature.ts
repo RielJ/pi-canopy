@@ -22,8 +22,10 @@ import { createDropNode, createDropNodes } from "./finish/drop-nodes";
 import { registerFinishRoutes } from "./finish/finish-routes";
 import { createSummaryOf } from "./finish/node-summary";
 import { createReopenNode } from "./finish/reopen-node";
+import { createAddBranch } from "./forks/add-branch";
 import { createForkGroups } from "./forks/fork-groups";
 import { createForkThread } from "./forks/fork-thread";
+import { createSideQuests } from "./forks/side-quest";
 import { registerMessageRoutes } from "./messages/message-routes";
 import { createNodeMessages } from "./messages/send-message";
 import { registerNeedsYouRoutes } from "./needs-you/needs-you-routes";
@@ -175,6 +177,16 @@ export function createTreesFeature({
         worktrees: lifecycle.worktrees,
         now,
       });
+      const addBranch = createAddBranch({ records, replays, scheduler: nodes.scheduler, now });
+      const sideQuests = createSideQuests({
+        records,
+        replays,
+        registry,
+        readTranscript,
+        signal: closing.signal,
+        log,
+        now,
+      });
       const createTree = createTreeHandler({
         records,
         readModel,
@@ -251,6 +263,16 @@ export function createTreesFeature({
         contractRoutes.fork,
         ({ params, body }) => forkThread({ threadId: params.id, body }),
       );
+      registerRoute<typeof contractRoutes.sideQuest, ApiEnv>(
+        api,
+        contractRoutes.sideQuest,
+        ({ params, body }) => sideQuests.create({ threadId: params.id, body }),
+      );
+      registerRoute<typeof contractRoutes.addBranch, ApiEnv>(
+        api,
+        contractRoutes.addBranch,
+        ({ params, body }) => addBranch({ threadId: params.id, body }),
+      );
       registerRoute<typeof contractRoutes.listChats, ApiEnv>(
         api,
         contractRoutes.listChats,
@@ -295,6 +317,7 @@ export function createTreesFeature({
       );
       await lifecycle.start();
       nodes.start();
+      sideQuests.start();
     },
     async close() {
       closing.abort();
