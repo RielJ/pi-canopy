@@ -136,6 +136,29 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Node roles and canopy tool calls (CP6d, `features/trees/roles`, `features/trees/tools`). A
+    // `tool_calls` row answers a replayed call. Harness call ids are unique within one session, so
+    // the node is part of the key.
+    id: 4,
+    name: "roles-and-tool-calls",
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE threads ADD COLUMN role TEXT NOT NULL DEFAULT 'build';
+        UPDATE threads SET role = CASE WHEN parent_id IS NULL THEN 'lead' ELSE mode END;
+        CREATE TABLE tool_calls (
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          call_id TEXT NOT NULL,
+          tool TEXT NOT NULL,
+          state TEXT NOT NULL,
+          result_kind TEXT,
+          result_text TEXT,
+          started_at INTEGER NOT NULL,
+          PRIMARY KEY (thread_id, call_id)
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

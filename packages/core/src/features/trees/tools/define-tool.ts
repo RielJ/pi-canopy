@@ -1,0 +1,60 @@
+/**
+ * Canopy's tools, each defined once (CT-1, CT-3). A tool's argument type stays inside
+ * {@link defineNodeTool}: the erased {@link NodeTool} parses the model's input with the tool's own
+ * schema before `execute` sees it.
+ */
+import { type JsonObject, JsonObjectSchema } from "@pi-canopy/shared/json";
+import type { ThreadId } from "@pi-canopy/shared/keys";
+import { z } from "zod";
+import type { CanopyToolResult } from "@/features/harness/port/harness";
+
+export type NodeToolCall = {
+  /** The node that calls. */
+  readonly threadId: ThreadId;
+  /** Unique across nodes and the same on a replay: keys the messages the call sends. */
+  readonly key: string;
+};
+
+export type ToolOutcome = {
+  readonly result: CanopyToolResult;
+  /** Effects outside the store, run once after the call's writes committed. */
+  readonly afterCommit?: () => Promise<void>;
+};
+
+export type PreparedCall =
+  | { readonly kind: "invalid"; readonly message: string }
+  | { readonly kind: "ready"; readonly run: (call: NodeToolCall) => ToolOutcome };
+
+export interface NodeTool {
+  readonly name: string;
+  readonly description: string;
+  /** JSON Schema of the input, without `$schema`. */
+  readonly parameters: JsonObject;
+  prepare(input: JsonObject): PreparedCall;
+}
+
+export const toolText = (text: string): ToolOutcome => ({ result: { kind: "ok", text } });
+export const toolError = (text: string): ToolOutcome => ({ result: { kind: "error", text } });
+
+export function defineNodeTool<S extends z.ZodType>(spec: {
+  readonly name: string;
+  readonly description: string;
+  readonly args: S;
+  /**
+   * Runs inside the transaction that also stores the call's result, so it is synchronous. Records
+   * are written through the trees feature's `ThreadRecords`.
+   */
+  readonly execute: (args: z.output<S>, call: NodeToolCall) => ToolOutcome;
+}): NodeTool {
+  const { $schema: _dropped, ...parameters } = z.toJSONSchema(spec.args, { io: "input" });
+  return {
+    name: spec.name,
+    description: spec.description,
+    parameters: JsonObjectSchema.parse(parameters),
+    prepare(input) {
+      const args = spec.args.safeParse(input);
+      if (!args.success) return { kind: "invalid", message: z.prettifyError(args.error) };
+      return { kind: "ready", run: (call) => spec.execute(args.data, call) };
+    },
+  };
+}

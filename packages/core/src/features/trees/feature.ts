@@ -23,6 +23,7 @@ import {
 } from "./close/lifecycle";
 import type { ReadModel } from "./read-model/read-model";
 import { createThreadRecords, type ThreadRecords } from "./records/thread-records";
+import { createNodeRuntime, type NodeRuntime } from "./sessions/node-runtime";
 import { registerGraphTopic } from "./sync/graph-topic";
 import { registerThreadTopic } from "./sync/thread-topic";
 
@@ -34,6 +35,8 @@ export interface TreesParts {
   readonly records: ThreadRecords;
   readModel: ReadModel;
   lifecycle: TreeLifecycle;
+  /** Starts and attaches node sessions with their role's prompt and tools. */
+  nodes: NodeRuntime;
 }
 
 export interface TreesFeature extends ServerFeature {
@@ -90,15 +93,22 @@ export function createTreesFeature({
         now,
         ...(retryMs === undefined ? {} : { retryMs }),
       });
-      wired = { records, readModel, lifecycle };
-      const createTree = createTreeHandler({
+      const nodes = createNodeRuntime({
+        store,
         records,
         registry,
+        worktrees: lifecycle.worktrees,
+        log,
+        now,
+      });
+      wired = { records, readModel, lifecycle, nodes };
+      const createTree = createTreeHandler({
+        records,
         readModel,
         replays: createRequestReplays({ store }),
         resolveRepo,
         harness,
-        worktrees: lifecycle.worktrees,
+        sessions: nodes.sessions,
       });
       registerLifecycleRoutes({ api, lifecycle });
 
@@ -156,6 +166,7 @@ export function createTreesFeature({
     },
     async close() {
       wired?.lifecycle.stop();
+      wired?.nodes.stop();
       await registry.shutdown();
     },
   };

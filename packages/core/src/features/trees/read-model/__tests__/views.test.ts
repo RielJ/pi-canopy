@@ -11,6 +11,7 @@ const thread: ThreadRecord = {
   kind: "head",
   title: "Head",
   mode: "discuss",
+  role: "lead",
   lifecycle: "active",
   archived: false,
   tags: [],

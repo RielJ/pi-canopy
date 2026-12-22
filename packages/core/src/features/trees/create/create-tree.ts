@@ -14,18 +14,14 @@ import {
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import { ApiRouteError } from "@/app/errors";
 import { RequestIdSchema } from "@/features/harness/port/ids";
-import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ReadModel } from "../read-model/read-model";
 import type { ThreadRecords } from "../records/thread-records";
-import type { Worktrees } from "../worktrees/worktrees";
+import type { NodeSessions } from "../sessions/node-sessions";
 import type { RequestReplays } from "./request-replays";
 import type { ResolveRepo } from "./resolve-repo";
 
 /** The replay key's route part. */
 export const CREATE_TREE_ROUTE = "POST /roots";
-
-/** Placeholder until prompts are ported; the head's system prompt belongs to a later slice. */
-const HEAD_SYSTEM_PROMPT = "You are the head of a pi-canopy tree.";
 
 const UNTITLED = "Untitled";
 
@@ -52,24 +48,21 @@ export type CreateTree = (body: CreateRootRequest) => Promise<CreateTreeResponse
 
 export function createTreeHandler({
   records,
-  registry,
   readModel,
   replays,
   resolveRepo,
   harness: harnessId,
-  worktrees,
+  sessions,
   headMode = "discuss",
   now = Date.now,
 }: {
   records: ThreadRecords;
-  registry: HarnessRegistry;
   readModel: ReadModel;
   replays: RequestReplays;
   resolveRepo: ResolveRepo;
   /** The harness a new tree runs on when the request names none. */
   harness: HarnessId;
-  /** Needed when `headMode` is `build`. */
-  worktrees?: Pick<Worktrees, "ensure">;
+  sessions: Pick<NodeSessions, "startHead">;
   /** The head's mode. A `build` head's session cwd is its worktree. Default `discuss`. */
   headMode?: ThreadMode;
   now?: () => number;
@@ -87,43 +80,23 @@ export function createTreeHandler({
       throw new ApiRouteError({ status: 400, code: "repo_invalid", message: resolved.message });
     }
     const treeHarness = body.harness ?? harnessId;
-    const harness = registry.get(treeHarness);
-    if (!harness.ok) {
-      throw new ApiRouteError({
-        status: 503,
-        code: "harness_unavailable",
-        message: `The ${treeHarness} harness is not registered on this server.`,
-      });
-    }
     const model = body.settings?.model;
     const headId = randomUUID();
-    let cwd = resolved.repo.path;
-    if (headMode === "build") {
-      if (worktrees === undefined) throw new Error("a build head needs worktrees");
-      const folder = await worktrees.ensure({
-        threadId: headId,
-        kind: "build",
-        context: { treeId: headId, title: titleFrom(body), repo: resolved.repo },
-      });
-      if (folder.kind === "failed") {
-        throw new ApiRouteError({ status: 500, code: "internal", message: folder.message });
-      }
-      cwd = folder.path;
-    }
-    const started = await harness.value.start({
-      cwd,
-      systemPrompt: HEAD_SYSTEM_PROMPT,
-      tools: [],
+    const started = await sessions.startHead({
+      id: headId,
+      title: titleFrom(body),
+      harness: treeHarness,
+      repo: resolved.repo,
+      mode: headMode,
       ...(model === undefined ? {} : { model }),
     });
     if (!started.ok) {
-      throw new ApiRouteError({
-        status: 503,
-        code: "harness_unavailable",
-        message: `${started.error.reason} ${started.error.fixHint}`,
-      });
+      const { kind, message } = started.error;
+      throw kind === "harness_unavailable"
+        ? new ApiRouteError({ status: 503, code: kind, message })
+        : new ApiRouteError({ status: 500, code: "internal", message });
     }
-    const sessionId = started.value;
+    const { sessionId, harness, worktreePath } = started.value;
     const parts = firstMessageParts(body);
     const createdAt = now();
     const { tree } = records.createTree({
@@ -139,7 +112,7 @@ export function createTreeHandler({
         title: titleFrom(body),
         mode: headMode,
         lifecycle: "active",
-        ...(headMode === "build" ? { worktreePath: cwd } : {}),
+        worktreePath,
         sessionId,
         createdAt,
         runSettings: {
@@ -151,7 +124,7 @@ export function createTreeHandler({
       },
     });
     if (parts !== undefined) {
-      const delivered = await harness.value.deliver({
+      const delivered = await harness.deliver({
         sessionId,
         requestId: RequestIdSchema.parse(`${CREATE_TREE_ROUTE}:${body.requestId}`),
         parts,

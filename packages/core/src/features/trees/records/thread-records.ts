@@ -27,6 +27,7 @@ import {
 import { z } from "zod";
 import { type SessionId, SessionIdSchema } from "@/features/harness/port/ids";
 import type { Store } from "@/features/store/store";
+import { defaultRole, type ThreadRole, ThreadRoleSchema } from "../roles/roles";
 import { type RunSettings, RunSettingsSchema } from "./run-settings";
 
 export type ClosedTree = {
@@ -53,6 +54,8 @@ export type ThreadRecord = {
   readonly kind: ThreadKind;
   readonly title: string;
   readonly mode: ThreadMode;
+  /** Decides the node's tools and system prompt. */
+  readonly role: ThreadRole;
   readonly lifecycle: ThreadLifecycle;
   readonly archived: boolean;
   readonly tags: readonly Tag[];
@@ -68,7 +71,10 @@ export type ThreadRecord = {
   readonly lastActivityAt: Ts;
 };
 
-/** A new thread. The tree's head thread has the tree's id and no parent. */
+/**
+ * A new thread. The tree's head thread has the tree's id and no parent. Without a `role` it gets
+ * `defaultRole`.
+ */
 export type NewThread = Pick<
   ThreadRecord,
   "id" | "treeId" | "parentId" | "kind" | "title" | "mode"
@@ -76,6 +82,7 @@ export type NewThread = Pick<
   Partial<
     Pick<
       ThreadRecord,
+      | "role"
       | "lifecycle"
       | "tags"
       | "runSettings"
@@ -144,6 +151,11 @@ export interface ThreadRecords {
     readonly id: ThreadId;
     readonly patch: ThreadPatch;
   }): ThreadRecord | undefined;
+  /**
+   * Runs `fn` in one store transaction. Changes written inside reach the listeners after it
+   * commits, and never when it rolls back. A batch inside a batch joins the outer one.
+   */
+  batch<T>(fn: () => T): T;
   /** Every write after this call reaches `listener`, after its transaction commits. */
   onChange(listener: RecordChangeListener): () => void;
 }
@@ -199,6 +211,7 @@ const ThreadRowSchema = z.object({
   kind: ThreadKindSchema,
   title: z.string(),
   mode: ThreadModeSchema,
+  role: ThreadRoleSchema,
   lifecycle: ThreadLifecycleSchema,
   archived: z.union([z.literal(0), z.literal(1)]),
   tags: jsonColumn(TagListSchema),
@@ -226,6 +239,7 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     kind: row.kind,
     title: row.title,
     mode: row.mode,
+    role: row.role,
     lifecycle: row.lifecycle,
     archived: row.archived === 1,
     tags: row.tags,
@@ -279,7 +293,13 @@ export function createThreadRecords({
 }): ThreadRecords {
   const { db } = store;
   const listeners = new Set<RecordChangeListener>();
+  /** Changes of the open batch, sent once it commits; undefined outside one. */
+  let held: RecordChange[] | undefined;
   const emit = (changes: readonly RecordChange[]): void => {
+    if (held !== undefined) {
+      held.push(...changes);
+      return;
+    }
     for (const change of changes) for (const listener of listeners) listener(change);
   };
 
@@ -300,9 +320,9 @@ export function createThreadRecords({
   const insertThread = (thread: NewThread): void => {
     const createdAt = thread.createdAt ?? now();
     db.prepare(
-      `INSERT INTO threads (id, tree_id, parent_id, kind, title, mode, lifecycle, tags,
+      `INSERT INTO threads (id, tree_id, parent_id, kind, title, mode, role, lifecycle, tags,
          run_settings, brief, worktree_path, session_id, created_at, last_activity_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       thread.id,
       thread.treeId,
@@ -310,6 +330,7 @@ export function createThreadRecords({
       thread.kind,
       thread.title,
       thread.mode,
+      thread.role ?? defaultRole(thread),
       thread.lifecycle ?? "active",
       JSON.stringify(thread.tags ?? []),
       JSON.stringify(thread.runSettings ?? {}),
@@ -438,6 +459,20 @@ export function createThreadRecords({
       });
       if (updated !== undefined) emit([{ kind: "thread", id }]);
       return updated;
+    },
+
+    batch(fn) {
+      if (held !== undefined) return fn();
+      const changes: RecordChange[] = [];
+      held = changes;
+      let result;
+      try {
+        result = store.transaction(fn);
+      } finally {
+        held = undefined;
+      }
+      emit(changes);
+      return result;
     },
 
     onChange(listener) {

@@ -1,10 +1,12 @@
 /** `createTreeHandler` with a build head: the head's session runs in its worktree. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RequestIdSchema } from "@pi-canopy/shared/route";
+import { pino } from "pino";
 import { createRequestReplays } from "../../create/request-replays";
 import { createTreeHandler } from "../../create/create-tree";
 import { resolveRepo } from "../../create/resolve-repo";
 import { createReadModel } from "../../read-model/read-model";
+import { createNodeRuntime } from "../../sessions/node-runtime";
 import { FakeHarness } from "@/features/harness/fake/fake-harness";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createWorktreeFixture, type WorktreeFixture } from "./worktree-testing";
@@ -23,12 +25,17 @@ async function handler(headMode: "discuss" | "build") {
     fake,
     createTree: createTreeHandler({
       records: fx.records,
-      registry,
       readModel: createReadModel({ records: fx.records, registry }),
       replays: createRequestReplays({ store: fx.store }),
       resolveRepo,
       harness: "pi",
-      worktrees: fx.worktrees,
+      sessions: createNodeRuntime({
+        store: fx.store,
+        records: fx.records,
+        registry,
+        worktrees: fx.worktrees,
+        log: pino({ level: "silent" }),
+      }).sessions,
       headMode,
     }),
   };
