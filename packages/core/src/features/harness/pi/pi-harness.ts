@@ -247,16 +247,14 @@ export class PiHarness implements Harness {
   private readonly background: BackgroundRuns;
   private readonly agentDir: string;
   private readonly turnWrites = new Map<string, Promise<void>>();
+  /** The user's own models: no project's. */
   private readonly hostModels: HostModelList;
+  /** The same for each project folder asked for, with what the project adds. */
+  private readonly folderModels = new Map<string, HostModelList>();
 
   constructor(private readonly options: PiHarnessOptions) {
     this.agentDir = options.agentDir ?? defaultAgentDir(options.env);
-    this.hostModels = new HostModelList({
-      read: () => this.readHostModels(),
-      inputs: async () =>
-        `${JSON.stringify(this.denyInAgentDir())}\n${await agentDirStamp(this.agentDir)}`,
-      log: options.log,
-    });
+    this.hostModels = this.modelListIn(this.agentDir);
     this.background = new BackgroundRuns({ dataDir: options.dataDir, log: options.log });
     this.background.onBadgesChange((key) => this.backgroundChanged(key));
     this.router = new SessionRouter({ log: options.log, background: this.background });
@@ -281,7 +279,7 @@ export class PiHarness implements Harness {
       agentDir: this.agentDir,
       listedByHost: () => this.listedByHost(),
     });
-    if (loggedOut !== undefined) return loggedOut;
+    if (loggedOut !== undefined && !(await this.aProjectHasModels())) return loggedOut;
     try {
       const hosts = await this.hosts();
       await hosts.acquire("tree", HEALTH_PROBE_KEY);
@@ -297,29 +295,56 @@ export class PiHarness implements Harness {
     }
   }
 
-  async models(): Promise<Result<HarnessModels, StartFailure>> {
-    const listed = await this.listedByHost();
+  async models({ folder }: { readonly folder?: string } = {}): Promise<
+    Result<HarnessModels, StartFailure>
+  > {
+    const listed = await this.listedByHost(folder);
     if (listed !== undefined) return ok(await withPiDefault(listed.models, this.agentDir));
     return listPiModels({ models: await this.piAi(), agentDir: this.agentDir });
   }
 
   /** Undefined when no host answered yet, and in a test that brings its own models. */
-  private async listedByHost() {
-    return this.options.models === undefined ? this.hostModels.get() : undefined;
+  private async listedByHost(folder?: string) {
+    if (this.options.models !== undefined) return undefined;
+    if (folder === undefined) return this.hostModels.get();
+    let list = this.folderModels.get(folder);
+    if (list === undefined) {
+      list = this.modelListIn(folder);
+      this.folderModels.set(folder, list);
+    }
+    return list.get();
+  }
+
+  /** Whether a project folder asked for before has models, so its extension holds the login. */
+  private async aProjectHasModels(): Promise<boolean> {
+    const lists = await Promise.all([...this.folderModels.values()].map((list) => list.get()));
+    return lists.some((listed) => listed !== undefined && listed.models.length > 0);
+  }
+
+  private modelListIn(folder: string): HostModelList {
+    return new HostModelList({
+      read: () => this.readHostModels(folder),
+      inputs: async () => {
+        const stamps = [await agentDirStamp(this.agentDir)];
+        if (folder !== this.agentDir) stamps.push(await agentDirStamp(join(folder, ".pi")));
+        return [JSON.stringify(this.denyIn(folder)), ...stamps].join("\n");
+      },
+      log: this.options.log,
+    });
   }
 
   /**
-   * The port's model list belongs to no project, so this reads it in pi's agent dir: the user's own
-   * extensions and packages load, and no project's. A host from before `models.forFolder` rejects.
+   * The models of a session in `folder`. In pi's agent dir only the user's own extensions and
+   * packages load, and no project's. A host from before `models.forFolder` rejects.
    */
-  private async readHostModels() {
+  private async readHostModels(folder: string) {
     const slot = `pi-model-list-${randomUUID()}`;
     const hosts = await this.hosts();
     const { connection } = await hosts.acquire("tree", slot);
     try {
       const { models, warnings } = await connection.request("models.forFolder", {
-        cwd: this.agentDir,
-        deny: this.denyInAgentDir(),
+        cwd: folder,
+        deny: this.denyIn(folder),
       });
       for (const warning of warnings) this.options.log.warn({ warning }, "pi model list warning");
       return models.map(hostModelOption);
@@ -328,8 +353,8 @@ export class PiHarness implements Harness {
     }
   }
 
-  private denyInAgentDir(): DenyEntry[] {
-    return this.denyWith(this.options.switches?.(this.agentDir).extensions);
+  private denyIn(folder: string): DenyEntry[] {
+    return this.denyWith(this.options.switches?.(folder).extensions);
   }
 
   /** The extensions a session leaves out: the deny list, and those switched off. */

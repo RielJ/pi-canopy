@@ -6,7 +6,7 @@ import {
 } from "@pi-canopy/shared/settings/harness-settings";
 import { ModelsViewSchema } from "@pi-canopy/shared/settings/models";
 import type { DenyEntry } from "@pi-canopy/shared/settings/pi-panel";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FAKE_MODELS, type FakeHarnessOptions } from "@/features/harness/fake/fake-harness";
 import { bootProjects, type ProjectsTestServer } from "@/features/projects/testing";
 import { removeDir, tempDir } from "@/lib/git/testing/temp-repo";
@@ -74,6 +74,25 @@ describe("GET /models", () => {
       harness: "pi",
       models: FAKE_MODELS,
       defaultModel: { provider: "fake", id: "large" },
+    });
+  });
+
+  it("asks for the project's folder when the request names one", async () => {
+    await boot();
+    app.settings.settings().insertProject({
+      id: "p1",
+      name: "Ship",
+      path: dir,
+      baseBranch: "main",
+      createdAt: 1,
+      lastUsedAt: 1,
+    });
+    const models = vi.spyOn(app.fake, "models");
+    expect((await app.call("GET", "/models?harness=pi&projectId=p1")).status).toBe(200);
+    expect(models).toHaveBeenCalledExactlyOnceWith({ folder: dir });
+    expect(errorOf(await app.call("GET", "/models?harness=pi&projectId=nope"))).toMatchObject({
+      status: 404,
+      code: "not_found",
     });
   });
 

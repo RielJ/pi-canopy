@@ -146,8 +146,11 @@ export interface Harness {
   readonly capabilities: CapabilityGrants;
 
   health(): Promise<HealthReport>;
-  /** For the model pickers. Read each time, so a login shows without a restart. */
-  models(): Promise<Result<HarnessModels, StartFailure>>;
+  /**
+   * For the model pickers. Read each time, so a login shows without a restart. With `folder`, the
+   * models a session in that project folder could use: what the project itself adds is listed too.
+   */
+  models(args?: { readonly folder?: string }): Promise<Result<HarnessModels, StartFailure>>;
 
   /** A new node session. Its id is what core persists to `attach` later. */
   start(request: StartRequest): Promise<Result<SessionId, StartFailure>>;

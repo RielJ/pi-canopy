@@ -1,16 +1,21 @@
 import { z } from "zod";
 import { HarnessIdSchema } from "../harness";
+import { ProjectIdSchema } from "../keys";
 import type { ContractRoute } from "../route";
 import { ListHarnessesResponseSchema, SetSmallModelRequestSchema } from "./harness-settings";
 import { ModelsViewSchema } from "./models";
 import { SetDenyListRequestSchema } from "./pi-panel";
 
-export const ModelsQuerySchema = z.object({ harness: HarnessIdSchema });
+export const ModelsQuerySchema = z.object({
+  harness: HarnessIdSchema,
+  /** Adds the models the project's own extensions bring. */
+  projectId: ProjectIdSchema.optional(),
+});
 export type ModelsQuery = z.infer<typeof ModelsQuerySchema>;
 
 export const HarnessParamsSchema = z.object({ harness: HarnessIdSchema });
 
-/** Models and harnesses (`?harness=` picks whose models). */
+/** Models and harnesses (`?harness=` picks whose models, `projectId=` for which project). */
 export const modelRoutes = {
   listModels: {
     method: "GET",

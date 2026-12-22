@@ -155,6 +155,26 @@ it(
   HOST_TIMEOUT,
 );
 
+it(
+  "lists a project extension's models for its folder only, and counts its login",
+  async () => {
+    const { cwd, harness } = fixture();
+    mkdirSync(join(cwd, ".pi", "extensions"), { recursive: true });
+    writeFileSync(join(cwd, ".pi", "extensions", "acme.ts"), ACME);
+    expect(await harness.health()).toMatchObject({ kind: "unavailable" });
+
+    const idsOf = async (args?: { folder: string }) => {
+      const listed = await harness.models(args);
+      if (!listed.ok) throw new Error(listed.error.reason);
+      return listed.value.models.map(({ provider, id }) => `${provider}/${id}`);
+    };
+    expect(await idsOf({ folder: cwd })).toEqual(["acme/m1"]);
+    expect(await idsOf()).toEqual([]);
+    expect(await harness.health()).toEqual({ kind: "available" });
+  },
+  HOST_TIMEOUT,
+);
+
 it("lists pi's own models when no host starts", async () => {
   const { dataDir, extension, providers } = fixture({ ANTHROPIC_API_KEY: "test" });
   extension("acme", ACME);

@@ -4,6 +4,7 @@
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import type { HarnessId } from "@pi-canopy/shared/harness";
+import type { ProjectId } from "@pi-canopy/shared/keys";
 import type {
   HarnessEntry,
   ListHarnessesResponse,
@@ -35,8 +36,8 @@ export function createHarnessSettingsFeature({
     throw new ApiRouteError({ status: 404, code: "not_found", message: `No harness ${id}` });
   };
 
-  const modelsOf = async (id: string): Promise<HarnessModels> => {
-    const listed = await harness(id).models();
+  const modelsOf = async (id: string, folder?: string): Promise<HarnessModels> => {
+    const listed = await harness(id).models(folder === undefined ? {} : { folder });
     if (listed.ok) return listed.value;
     throw new ApiRouteError({
       status: 503,
@@ -78,6 +79,25 @@ export function createHarnessSettingsFeature({
     routes({ api, log }) {
       const settings = settingsFeature.settings();
 
+      const folderOf = (projectId: ProjectId): string => {
+        const project = settings.getProject(projectId);
+        if (project !== undefined && project.removedAt === undefined) return project.path;
+        throw new ApiRouteError({
+          status: 404,
+          code: "not_found",
+          message: `No project ${projectId}`,
+        });
+      };
+
+      /** A project's own extension can hold the only login, which the check at boot did not see. */
+      const recheckOffline = async (id: HarnessId): Promise<void> => {
+        const last = registry.lastHealth(id);
+        if (!last.ok || last.value.kind !== "unavailable") return;
+        await registry.checkHealth(id).catch((error: unknown) => {
+          log.warn({ err: error, harness: id }, "harness health check failed");
+        });
+      };
+
       const list = async (): Promise<ListHarnessesResponse> => ({
         harnesses: await Promise.all(registry.ids().map((id) => entryOf(id, log))),
       });
@@ -86,7 +106,9 @@ export function createHarnessSettingsFeature({
         api,
         contractRoutes.listModels,
         async ({ query }) => {
-          const { models, defaultModel } = await modelsOf(query.harness);
+          const folder = query.projectId === undefined ? undefined : folderOf(query.projectId);
+          const { models, defaultModel } = await modelsOf(query.harness, folder);
+          if (folder !== undefined && models.length > 0) await recheckOffline(query.harness);
           return { harness: query.harness, models: [...models], defaultModel };
         },
       );
