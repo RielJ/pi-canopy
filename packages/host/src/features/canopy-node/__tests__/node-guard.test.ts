@@ -204,6 +204,20 @@ describe("checkToolCall", () => {
       }
     });
 
+    it("refuses a protected path inside a root that holds it, and allows the rest", async () => {
+      const atHome = { root: base, readable: [] };
+      for (const [toolName, input] of [
+        ["read", { path: auth }],
+        ["bash", { command: `cat ${auth}` }],
+        ["write", { path: join(data, "canopy.sqlite") }],
+      ] as const) {
+        expect((await checkOwn(toolName, input, atHome)).kind).toBe("blocked");
+      }
+      expect(await checkOwn("read", { path: join(docs, "a.md") }, atHome)).toEqual({
+        kind: "allowed",
+      });
+    });
+
     it("still asks for a path outside that is not protected", async () => {
       expect((await checkOwn("write", { path: join(outside, "x") })).kind).toBe("ask");
     });

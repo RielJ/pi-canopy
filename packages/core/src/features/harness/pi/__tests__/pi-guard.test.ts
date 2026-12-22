@@ -154,7 +154,7 @@ it("reads a project skill without asking, and asks for the rest of pi's agent fo
   expect(read.map((event) => event.call.result?.text)).toEqual(["a skill", "a skill"]);
 });
 
-it("refuses canopy's folders and pi's credentials without asking, but not the node's own worktree", async () => {
+it("refuses canopy's folders and pi's credentials without asking, but not the node's own worktree or pi's docs", async () => {
   const own = (cwd: string) => join(cwd, "..", "data", "worktrees", "t1", "own");
   const { fixture, harness, cwd, log, run } = await open((folder) => writesIn(own(folder)));
   const worktree = own(cwd);
@@ -163,12 +163,16 @@ it("refuses canopy's folders and pi's credentials without asking, but not the no
   writeFileSync(auth, "{}");
   const inData = join(fixture.root, "data", "stolen.txt");
   const mine = join(worktree, "a.txt");
+  const docs = join(fixture.root, "data", "pi-runtime", "1.0.0", "docs");
+  mkdirSync(docs, { recursive: true });
+  writeFileSync(join(docs, "sdk.md"), "pi's docs");
   await run(harness, [
     ["bash", { command: `cat ${auth}` }],
     ["read", { path: auth }],
     ["write", { path: inData, content: "x" }],
     ["write", { path: mine, content: "mine" }],
     ["bash", { command: `cat ${mine}` }],
+    ["read", { path: join(docs, "sdk.md") }],
   ]);
   await log.waitFor("turnEnded");
   expect(log.ofType("approvalRequested")).toEqual([]);
@@ -179,7 +183,9 @@ it("refuses canopy's folders and pi's credentials without asking, but not the no
     expect(ended[index]?.result?.text).toContain(`${path} is protected`);
   }
   expect(ended.slice(3).map((call) => call.status)).not.toContain("error");
-  expect(ended[4]?.result?.text).toContain("mine");
+  // The calls run side by side, so `cat` can end after the last read.
+  const texts = ended.slice(3).map((call) => call.result?.text.trim());
+  expect(texts).toEqual(expect.arrayContaining(["mine", "pi's docs"]));
   expect(existsSync(inData)).toBe(false);
 });
 

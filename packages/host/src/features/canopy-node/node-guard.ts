@@ -7,7 +7,8 @@
  *   Paths resolve the way pi's tools read them: a leading `@` dropped, `~` is the home folder,
  *   `file://` URLs are paths, the rest resolve against the session's cwd. Symlinks are followed
  *   through the deepest part that exists, so a link inside the worktree that points out is caught.
- * - A path in `policy.protected` is refused for every tool, before any other rule. So is a command
+ * - A path in `policy.protected` is refused for every tool, before any other rule, also inside
+ *   `root` (a project at `~`) unless `root` itself lies in that protected folder. So is a command
  *   that names one by an absolute or `~/` path; that scan is best effort (no variables, no globs).
  * - A tool in `readTools` may read inside `root` and the `readable` folders; elsewhere it asks.
  * - Any other tool with a path writes: refused when `writes` is false, refused for the worktree's
@@ -148,8 +149,12 @@ async function protectedReason(args: {
   const granted = policy.readable.filter(
     (folder) => !inside(resolve(policy.root), resolve(folder)) && !inside(root, resolve(folder)),
   );
-  const allowed = [root, ...(await Promise.all(granted.map(realFolder)))];
-  const refused = await Promise.all(policy.protected.map(realFolder));
+  const allowed = await Promise.all(granted.map(realFolder));
+  const refused = (await Promise.all(policy.protected.map(realFolder))).map((folder) => ({
+    folder,
+    // A worktree under canopy's data folder is the node's own; `auth.json` in a project at `~` is not.
+    allowed: inside(folder, root) ? [...allowed, root] : allowed,
+  }));
 
   const named = [...args.paths.map((path) => [path]), ...args.commands.flatMap(commandPaths)];
   const seen = new Set<string>();
@@ -163,8 +168,13 @@ async function protectedReason(args: {
         return { path, real: await realTarget(path) };
       }),
     );
-    if (targets.some(({ real }) => allowed.some((folder) => inside(folder, real)))) continue;
-    const hit = targets.find(({ real }) => refused.some((folder) => inside(folder, real)));
+    const hit = targets.find(({ real }) =>
+      refused.some(
+        (secret) =>
+          inside(secret.folder, real) &&
+          !targets.some((target) => secret.allowed.some((folder) => inside(folder, target.real))),
+      ),
+    );
     if (hit !== undefined) {
       return `${hit.path} is protected: no node may touch canopy's own files or the user's credentials`;
     }

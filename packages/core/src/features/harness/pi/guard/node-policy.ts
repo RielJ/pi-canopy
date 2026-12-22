@@ -11,6 +11,7 @@ export function nodePolicy({
   agentDir,
   homeDir,
   protectedPaths,
+  runtimeDir,
 }: {
   readonly guard: SessionGuard;
   /** The session's own folder, where pi looks for the project's skills. */
@@ -19,16 +20,19 @@ export function nodePolicy({
   readonly homeDir: string;
   /** Canopy's own folders; pi's credentials are added here. */
   readonly protectedPaths: readonly string[];
+  /** The pi releases hosts run from; pi's system prompt points the model at the docs in one. */
+  readonly runtimeDir: string;
 }): NodePolicy {
   return {
     root: guard.folder,
     writes: guard.writes,
-    // Only the skill folders: the agent folder itself holds credentials.
+    // Of the agent folder only the skills: the folder itself holds credentials.
     readable: [
       join(agentDir, "skills"),
       join(homeDir, ".agents", "skills"),
       join(cwd, ".agents", "skills"),
       join(cwd, ".pi", "skills"),
+      runtimeDir,
     ],
     protected: [...protectedPaths, join(agentDir, "auth.json")],
     ...(guard.git === undefined

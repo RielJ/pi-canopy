@@ -90,6 +90,7 @@ import { nodePolicy } from "./guard/node-policy";
 import { checkInstalled, checkLoggedIn } from "./health";
 import { HostClient } from "./hosts/host-client";
 import { HostManager, type HostLostReason } from "./hosts/host-manager";
+import { snapshotsDir } from "./hosts/release-snapshot";
 import { SessionRouter } from "./hosts/session-router";
 import { createDeferred, type Deferred } from "@/lib/deferred";
 import { createKeyedLock } from "@/lib/keyed-lock";
@@ -740,6 +741,7 @@ export class PiHarness implements Harness {
       agentDir: this.agentDir,
       homeDir: (this.options.env ?? process.env)["HOME"] ?? homedir(),
       protectedPaths: this.options.protectedPaths ?? [],
+      runtimeDir: snapshotsDir(this.options.dataDir),
     });
   }
 
