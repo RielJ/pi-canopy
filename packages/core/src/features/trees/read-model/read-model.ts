@@ -20,6 +20,7 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { treeHarnessView } from "@/features/harness/registry/tree-harness";
 import type { NodeWaits } from "../cards/node-waits";
 import { openBelow } from "../children/settle";
+import { type LaunchedTree, driverState } from "../grow/driver-state";
 import type { NeedsYou } from "../needs-you/needs-you";
 import { firstLine, nextRows } from "../next/next-rows";
 import type { PullRecords } from "../pulls/pull-records";
@@ -203,6 +204,16 @@ export function createReadModel({
       threads: records.listThreads({ treeId: tree.id, archived: true }),
     });
 
+  const launchedTrees = (driverId: ThreadId): Promise<LaunchedTree[]> =>
+    Promise.all(
+      records.listTrees({ driverId }).map(async (tree) => ({
+        tree,
+        nodes: (await summaries(records.listThreads({ treeId: tree.id }))).map(
+          ({ summary }) => summary,
+        ),
+      })),
+    );
+
   return {
     treeHarness,
 
@@ -242,6 +253,9 @@ export function createReadModel({
         ...built,
         harness: treeHarness(built.tree),
         pulledFrom: pulls?.pulledFrom(id) ?? [],
+        ...(thread.role === "driver"
+          ? { grow: { driver: driverState(await launchedTrees(id)) } }
+          : {}),
       });
     },
 

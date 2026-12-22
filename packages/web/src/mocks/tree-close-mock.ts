@@ -185,7 +185,11 @@ export function createTreeCloseMock({
         driver:
           driver?.driver === undefined
             ? null
-            : { id: driver.id, archived: driver.archived, autoWake: driver.driver.autoWake },
+            : {
+                id: driver.id,
+                archived: driver.archived,
+                autoWake: driver.driver.autoWake ?? true,
+              },
         task:
           taskId === undefined || taskBefore === undefined
             ? null

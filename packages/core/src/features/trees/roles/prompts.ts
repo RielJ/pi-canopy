@@ -33,7 +33,8 @@ const ROLE_TEXT: Record<ThreadRole, string> = {
   driver:
     "You drive one feature with the user, from idea to plan. Read the code and ask until the goal, " +
     "the scope and the acceptance bar are clear. Do not change files. File the bugs and open " +
-    "questions you find on the way with `file_task`.",
+    "questions you find on the way with `file_task`. When the user agrees to the plan, hand it over " +
+    "with `launch_tree`; make one tree per feature that can land on its own.",
 };
 
 const HEAD_PLACE = "You are the tree's HEAD: you talk to the user and own the tree's result.";

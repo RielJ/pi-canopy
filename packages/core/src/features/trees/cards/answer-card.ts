@@ -14,6 +14,7 @@ import type { HarnessEvent } from "@/features/harness/port/events";
 import type { NodeRemoval } from "../children/remove-node";
 import { isWithin } from "../children/subtree";
 import { canopyNote, cardAnswersText } from "../messages/node-texts";
+import type { TreeLaunch, WriteLaunch } from "../grow/launch-tree";
 import type { ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { HeldAnswer, NodeSessions } from "../sessions/node-sessions";
@@ -117,6 +118,7 @@ export function createCardAnswers({
   outbox,
   sessions,
   removal,
+  launch,
   advance,
   log,
 }: {
@@ -125,6 +127,7 @@ export function createCardAnswers({
   outbox: Pick<NodeOutbox, "post">;
   sessions: Pick<NodeSessions, "answerHeld">;
   removal: Pick<NodeRemoval, "answered">;
+  launch: Pick<TreeLaunch, "prepare" | "declined">;
   /** The node waits for one thing less. */
   advance: (node: { readonly threadId: ThreadId; readonly treeId: TreeId }) => void;
   log: Logger;
@@ -166,11 +169,12 @@ export function createCardAnswers({
 
   /**
    * Does what the answer asks for and tells the node. For use inside a batch; run what it returns
-   * once that committed.
+   * once that committed. `launchTree` is what `prepareLaunch` returned.
    */
   function apply(
     { threadId, card, purpose }: StoredCard,
     answer: CardAnswer,
+    launchTree: WriteLaunch | undefined,
   ): (() => Promise<void>) | undefined {
     switch (purpose.kind) {
       case "askUser":
@@ -184,6 +188,14 @@ export function createCardAnswers({
           isYes: answer.kind === "confirm" && answer.value,
           key: `card-answer:${card.id}`,
         });
+      case "launchTree":
+        if (launchTree !== undefined) return launchTree();
+        launch.declined({
+          driverId: threadId,
+          title: purpose.title,
+          key: `card-answer:${card.id}`,
+        });
+        return undefined;
       case "harnessAsk":
         outbox.post({
           key: `card-answer:${card.id}`,
@@ -211,6 +223,18 @@ export function createCardAnswers({
         return _exhaustive;
       }
     }
+  }
+
+  /** What a yes to a launch writes; undefined for any other answer. */
+  async function prepareLaunch(
+    { threadId, card, purpose }: StoredCard,
+    answer: CardAnswer,
+  ): Promise<WriteLaunch | undefined> {
+    if (purpose.kind !== "launchTree" || answer.kind !== "confirm" || !answer.value) {
+      return undefined;
+    }
+    const { title, brief } = purpose;
+    return launch.prepare({ driverId: threadId, title, brief, key: `card-answer:${card.id}` });
   }
 
   /** `now` when the harness still held the call and took the answer. */
@@ -255,12 +279,13 @@ export function createCardAnswers({
     const problem = misfit(found.card, answer);
     if (problem !== undefined) throw badRequest(problem);
     const { threadId, treeId } = found;
+    const launchTree = await prepareLaunch(found, answer);
     const delivery = await handOver(found, answer);
     // The node can be removed while the harness takes the answer.
     if (cards.get(cardId)?.state.kind !== "open") throw conflict("This question was withdrawn.");
     const afterCommit = records.batch(() => {
       cards.answer({ id: cardId, answer, delivery, from: from ?? threadId });
-      return delivery === "queued" ? apply(found, answer) : undefined;
+      return delivery === "queued" ? apply(found, answer, launchTree) : undefined;
     });
     advance({ threadId, treeId });
     try {

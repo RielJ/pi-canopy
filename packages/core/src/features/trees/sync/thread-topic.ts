@@ -32,7 +32,7 @@ import type { ForkGroups } from "../forks/fork-groups";
 import type { SentMessages } from "../messages/sent-messages";
 import type { ReadModel } from "../read-model/read-model";
 import { rowsPage, withEarlier } from "../read-model/rows";
-import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import type { RecordChange, ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { BackgroundSources } from "../sessions/background-sources";
 import { createActivityWatch } from "./activity-watch";
 import { subscribeMember } from "./member-topic";
@@ -143,6 +143,28 @@ async function subscribeThread(args: {
     send({ type: "thread.forks", id, groups });
   });
 
+  /** A driver's header counts the nodes of the trees it launched. */
+  const driverActivity = createActivityWatch({
+    records,
+    registry,
+    onActivity: () => refreshDriver(),
+  });
+  const watchLaunched = (): void => {
+    if (first.role !== "driver") return;
+    for (const tree of records.listTrees({ driverId: id })) driverActivity.watchTree(tree.id);
+  };
+  const refreshDriver = coalesced(serial, async () => {
+    watchLaunched();
+    await pushState();
+  });
+  /** Also for a tree or thread that is gone: it can have been in a launched tree. */
+  const isLaunched = (change: RecordChange): boolean => {
+    if (first.role !== "driver") return false;
+    const treeId = change.kind === "tree" ? change.id : records.getThread(change.id)?.treeId;
+    const tree = treeId === undefined ? undefined : records.getTree(treeId);
+    return tree === undefined || tree.driverId === id;
+  };
+
   /** Sends the header, composer and cards when they differ from what this subscriber has. */
   const pushState = async (): Promise<void> => {
     const [header, composer] = await Promise.all([readModel.header(id), readModel.composer(id)]);
@@ -245,11 +267,13 @@ async function subscribeThread(args: {
     closed = true;
     stopChanges();
     forkActivity.close();
+    driverActivity.close();
     session?.unsubscribe();
     stream?.dispose();
   };
 
   const stopChanges = records.onChange((change) => {
+    if (isLaunched(change)) refreshDriver();
     if (change.kind === "tree" && change.id !== first.treeId) return;
     if (change.kind === "thread" && change.id !== id) {
       // It can be below this one, or have moved there.
@@ -287,6 +311,7 @@ async function subscribeThread(args: {
   try {
     const connected = await connect(first);
     forkActivity.watchTree(first.treeId);
+    watchLaunched();
     await sendSnapshot(connected);
     pushNeedsYou();
     if (connected !== null) startStream(connected);

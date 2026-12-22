@@ -109,8 +109,8 @@ export type DriverTree = z.infer<typeof DriverTreeSchema>;
 export const DriverStateSchema = z.object({
   /** The feature root its first launch created. Absent before it. */
   featureRootId: z.string().min(1).optional(),
-  /** Wakes on feature-root node events. */
-  autoWake: z.boolean(),
+  /** Wakes on feature-root node events. Absent: this server does not wake drivers. */
+  autoWake: z.boolean().optional(),
   /** Present once the feature root exists. */
   progress: DriverProgressSchema.optional(),
   featureStatus: FeatureStatusSchema.optional(),

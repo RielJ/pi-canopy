@@ -14,6 +14,7 @@ export type NodeToolName =
   | "move_node"
   | "update_node"
   | "start_editing"
+  | "launch_tree"
   | AskUserToolName
   | "ask"
   | "reply"
@@ -45,7 +46,7 @@ const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {
   build: ["list_nodes", "report"],
   discuss: ["list_nodes", "start_editing", "report"],
   // It answers to the user, and the other nodes of its tree are other features.
-  driver: [],
+  driver: ["launch_tree"],
 };
 
 /** The tree's head has no parent, so it gets no `report`. */

@@ -36,6 +36,7 @@ describe("treeNode", () => {
     harness: "pi",
     projectId: null,
     system: null,
+    driverId: null,
     repo: { path: "/repo", baseBranch: "main", baseSha: "abc" },
     title: "Head",
     closed: null,

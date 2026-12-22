@@ -24,6 +24,7 @@ import { createProposeChildrenTool } from "../children/propose-children";
 import { createNodeRemoval } from "../children/remove-node";
 import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
+import { createTreeLaunch } from "../grow/launch-tree";
 import { createEditing, type Editing } from "../editing/start-editing";
 import { type ChildLanding, createChildLanding } from "../landing/land-child";
 import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
@@ -192,16 +193,18 @@ export function createNodeRuntime({
     sessions,
     onDropped: endWaits,
   });
+  const kick = (treeId: TreeId): void => scheduler.kick(treeId);
+  const launch = createTreeLaunch({ records, cards, outbox, kick, now });
   const answers = createCardAnswers({
     records,
     cards,
     outbox,
     sessions,
     removal,
+    launch,
     advance,
     log,
   });
-  const kick = (treeId: TreeId): void => scheduler.kick(treeId);
   const harnessCards = createHarnessCards({
     cards,
     answers,
@@ -216,6 +219,7 @@ export function createNodeRuntime({
     remove_node: removal.tool,
     ...createEditTools({ records, outbox, scheduler, notes }),
     start_editing: editing.tool,
+    launch_tree: launch.tool,
     report: createReportTool({ records, outbox, scheduler, now }),
     ...createAskUserTools({ records, cards, kick }),
     ...createAskTools({ records, asks, kick }),

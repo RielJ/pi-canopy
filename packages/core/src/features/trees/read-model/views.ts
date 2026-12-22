@@ -6,6 +6,7 @@ import type {
   BackgroundRun,
   BackgroundRunBadge,
 } from "@pi-canopy/shared/background-runs/background-runs";
+import type { GrowView } from "@pi-canopy/shared/grow/grow";
 import type { TreeHarness } from "@pi-canopy/shared/harness";
 import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import type { ComposerState, WhenBusy } from "@pi-canopy/shared/transcript/composer";
@@ -152,15 +153,18 @@ export function chatRow(args: {
   };
 }
 
-/** Not built yet: `archivedAncestor`, gate, chain, grow. */
+/** Not built yet: `archivedAncestor`, gate, chain. */
 export function threadHeader(args: {
   readonly summary: ThreadSummary;
   readonly thread: ThreadRecord;
   readonly tree: TreeRecord;
   readonly harness: TreeHarness;
   readonly pulledFrom: readonly ThreadRecord["id"][];
+  /** On a driver only. */
+  readonly grow?: GrowView | undefined;
 }): ThreadHeader {
-  const { summary, thread, tree, harness, pulledFrom } = args;
+  const { summary, thread, tree, harness, pulledFrom, grow } = args;
+  const driverRootId = grow?.driver.featureRootId;
   return {
     ...summary,
     tree: harness,
@@ -169,6 +173,8 @@ export function threadHeader(args: {
     suggestedTags: [...thread.suggestedTags],
     pulledFrom: [...pulledFrom],
     dependsOn: [...thread.dependsOn],
+    ...(driverRootId === undefined ? {} : { driverRootId }),
+    ...(grow === undefined ? {} : { grow }),
     ...withClosed(tree),
   };
 }

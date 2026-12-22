@@ -49,6 +49,8 @@ export type TreeRecord = {
   readonly projectId: ProjectId | null;
   /** Made by canopy: `improve` holds the project's Grow drivers. Null for a user's tree. */
   readonly system: TreeSystem | null;
+  /** The Grow driver that launched it, a thread of the Improve tree. It can be deleted since. */
+  readonly driverId: ThreadId | null;
   readonly repo: Repo;
   readonly title: string;
   readonly createdAt: Ts;
@@ -126,7 +128,7 @@ export type NewThread = Pick<
   >;
 
 export type NewTree = Pick<TreeRecord, "harness" | "projectId" | "repo" | "title"> &
-  Partial<Pick<TreeRecord, "createdAt" | "system">>;
+  Partial<Pick<TreeRecord, "createdAt" | "system" | "driverId">>;
 
 /** Fields a tree write may change. `harness` is not one of them. */
 export type TreePatch = Partial<Pick<TreeRecord, "title" | "projectId" | "closed">>;
@@ -197,7 +199,7 @@ export interface ThreadRecords {
   }): { readonly tree: TreeRecord; readonly head: ThreadRecord };
   createThread(thread: NewThread): ThreadRecord;
   getTree(id: TreeId): TreeRecord | undefined;
-  listTrees(args?: { readonly projectId?: ProjectId }): TreeRecord[];
+  listTrees(args?: { readonly projectId?: ProjectId; readonly driverId?: ThreadId }): TreeRecord[];
   getThread(id: ThreadId): ThreadRecord | undefined;
   listThreads(query?: ThreadQuery): ThreadRecord[];
   /** `undefined` when the tree does not exist. */
@@ -246,6 +248,7 @@ const TreeRowSchema = z
     harness: HarnessIdSchema,
     project_id: nullable(z.string().min(1)),
     system: nullable(TreeSystemSchema),
+    driver_id: nullable(z.string().min(1)),
     repo_path: z.string(),
     base_branch: z.string(),
     base_sha: z.string(),
@@ -260,6 +263,7 @@ const TreeRowSchema = z
     harness: row.harness,
     projectId: row.project_id,
     system: row.system,
+    driverId: row.driver_id,
     repo: { path: row.repo_path, baseBranch: row.base_branch, baseSha: row.base_sha },
     title: row.title,
     createdAt: row.created_at,
@@ -448,7 +452,7 @@ export function createThreadRecords({
       const result = store.transaction(() => {
         db.prepare(
           `INSERT INTO trees (id, harness, project_id, repo_path, base_branch, base_sha, title,
-             created_at, system) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             created_at, system, driver_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           head.id,
           tree.harness,
@@ -459,6 +463,7 @@ export function createThreadRecords({
           tree.title,
           createdAt,
           tree.system ?? null,
+          tree.driverId ?? null,
         );
         insertThread({
           createdAt,
@@ -490,14 +495,22 @@ export function createThreadRecords({
     getTree,
     getThread,
 
-    listTrees({ projectId } = {}) {
-      const rows =
-        projectId === undefined
-          ? db.prepare("SELECT * FROM trees ORDER BY created_at, id").all()
-          : db
-              .prepare("SELECT * FROM trees WHERE project_id = ? ORDER BY created_at, id")
-              .all(projectId);
-      return rows.map((row) => TreeRowSchema.parse(row));
+    listTrees({ projectId, driverId } = {}) {
+      const where: string[] = [];
+      const params: SQLInputValue[] = [];
+      if (projectId !== undefined) {
+        where.push("project_id = ?");
+        params.push(projectId);
+      }
+      if (driverId !== undefined) {
+        where.push("driver_id = ?");
+        params.push(driverId);
+      }
+      const filter = where.length === 0 ? "" : `WHERE ${where.join(" AND ")}`;
+      return db
+        .prepare(`SELECT * FROM trees ${filter} ORDER BY created_at, id`)
+        .all(...params)
+        .map((row) => TreeRowSchema.parse(row));
     },
 
     listThreads({ treeId, projectId, archived = false } = {}) {

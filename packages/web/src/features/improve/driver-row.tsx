@@ -108,7 +108,7 @@ function DriverMeta({
   progress: DriverProgress | undefined;
   featureRootId: string | undefined;
   featureStatus: FeatureStatus | undefined;
-  autoWake: boolean;
+  autoWake: boolean | undefined;
 }) {
   return (
     <>
@@ -143,7 +143,7 @@ function DriverMeta({
           HEAD chat
         </Link>
       )}
-      {autoWake ? null : (
+      {autoWake !== false ? null : (
         <span className="flex items-center gap-1">
           <PauseIcon aria-hidden className="size-3.5 shrink-0" />
           Auto-wake paused

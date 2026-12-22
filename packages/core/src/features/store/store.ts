@@ -509,6 +509,17 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // The Grow driver that launched the tree (`features/trees/grow/launch-tree.ts`).
+    id: 24,
+    name: "tree_driver",
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE trees ADD COLUMN driver_id TEXT;
+        CREATE INDEX trees_driver ON trees (driver_id) WHERE driver_id IS NOT NULL;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {
