@@ -9,7 +9,7 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "test": "bun --bun vitest run",
-    "canopy": "bun run --cwd packages/server start",
+    "canopy": "bun run --cwd packages/core src/app/main.ts",
     "bench": "bun --bun vitest run --config vitest.bench.config.ts .bench.test",
     "folder-size": "bun scripts/check-folder-size.ts",
     "no-barrels": "bun scripts/check-no-barrels.ts",
