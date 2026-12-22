@@ -39,6 +39,7 @@ describe("thread records", () => {
       id: "t-root",
       harness: "pi",
       projectId: null,
+      system: null,
       repo: REPO,
       title: "Root",
       createdAt: 1_000,
