@@ -37,11 +37,25 @@ export type SettleDeps = {
 /** `told`: the child stays open and a message waits in the outbox. */
 export type Settled = "done" | "told" | "open";
 
-type Child = ThreadRecord & { readonly parentId: ThreadId };
+export type Child = ThreadRecord & { readonly parentId: ThreadId };
 
-/** A child that reported and is not done yet. */
-export const isReported = (thread: ThreadRecord): thread is Child =>
-  thread.parentId !== null && thread.lifecycle === "active" && thread.reportedAt !== null;
+/** A child that started and is not done yet. */
+export const isStarted = (thread: ThreadRecord): thread is Child =>
+  thread.parentId !== null && thread.lifecycle === "active";
+
+/** The started child when nothing in canopy's records holds it: only its session can be busy. */
+export function unheldChild(
+  { records, outbox }: Pick<SettleDeps, "records" | "outbox">,
+  threadId: ThreadId,
+): Child | undefined {
+  const thread = records.getThread(threadId);
+  if (thread === undefined || !isStarted(thread) || outbox.isPending(threadId)) return undefined;
+  if (records.getTree(thread.treeId)?.closed !== null) return undefined;
+  const holdsIt = records
+    .listThreads({ treeId: thread.treeId, archived: true })
+    .some((other) => other.parentId === threadId && isOpen(other));
+  return holdsIt ? undefined : thread;
+}
 
 /** Tells the child about its conflict, or its parent once the child had enough notes. */
 function tellConflict(notes: ChildNotes, child: Child, files: readonly string[]): Settled {
@@ -91,15 +105,9 @@ function tellFailure(notes: ChildNotes, child: Child, message: string): Settled 
 /** Lands the child and marks it done when it reported and is quiet. One call at a time per child. */
 export async function settleWhenQuiet(deps: SettleDeps, threadId: ThreadId): Promise<Settled> {
   const { records, outbox, sessions, landing, notes, worktrees, log } = deps;
-  /** The child when nothing in canopy's records holds it. */
   const releasable = (): Child | undefined => {
-    const thread = records.getThread(threadId);
-    if (thread === undefined || !isReported(thread) || outbox.isPending(threadId)) return undefined;
-    if (records.getTree(thread.treeId)?.closed !== null) return undefined;
-    const holdsIt = records
-      .listThreads({ treeId: thread.treeId, archived: true })
-      .some((other) => other.parentId === threadId && isOpen(other));
-    return holdsIt ? undefined : thread;
+    const child = unheldChild(deps, threadId);
+    return child?.reportedAt == null ? undefined : child;
   };
   if (releasable() === undefined || !(await sessions.isQuiet(threadId))) return "open";
   const before = releasable();

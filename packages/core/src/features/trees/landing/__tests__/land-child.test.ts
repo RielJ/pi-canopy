@@ -64,7 +64,7 @@ const headBranch = () => branchOf(fx.headId, "build");
 const show = (branch: string, file: string) => fx.repo.git("show", `${branch}:${file}`);
 
 const started = (title: string) =>
-  vi.waitFor(() => expect(messagesTo(fx, child(title).id)).toEqual([`Do ${title}.`]));
+  vi.waitFor(() => expect(messagesTo(fx, child(title).id)[0]).toBe(`Do ${title}.`));
 const becomes = (title: string, lifecycle: ThreadRecord["lifecycle"]) =>
   vi.waitFor(() => expect(child(title).lifecycle).toBe(lifecycle), { timeout: 5000 });
 const isTold = (threadId: string, text: string) =>

@@ -1,6 +1,7 @@
 /**
- * What canopy told a child, or its parent about it, while the child is open. The count limits how
- * often canopy repeats itself, so it is on record: a restart does not start it over.
+ * What canopy told a child, or its parent about it, while the child is open, and whether the user
+ * stopped its last turn. The counts limit how often canopy repeats itself, so they are on record: a
+ * restart does not start them over.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { Store } from "@/features/store/store";
@@ -12,10 +13,16 @@ export type NoteKind =
   /** To the parent: the child does not resolve its conflict. */
   | "conflict_told"
   /** To the parent: git failed while the child landed. */
-  | "failure_told";
+  | "failure_told"
+  /** To the child: it stopped without a report. */
+  | "reminded"
+  /** To the parent: the child stopped without a report again. */
+  | "silence_told";
 
 export interface ChildNotes {
-  count(threadId: ThreadId, kind: NoteKind): number;
+  count(threadId: ThreadId, kind: NoteKind | "aborted"): number;
+  /** Records whether the child's last turn was stopped. Sends nothing. */
+  setAborted(threadId: ThreadId, aborted: boolean): void;
   /** Posts the text to `to` and counts it as a note about `threadId`, both or neither. */
   send(note: {
     readonly threadId: ThreadId;
@@ -37,6 +44,10 @@ export function createChildNotes({
   now?: () => number;
 }): ChildNotes {
   const { db } = store;
+  const insert = (threadId: ThreadId, kind: NoteKind | "aborted"): number | bigint =>
+    db
+      .prepare("INSERT INTO child_notes (thread_id, kind, created_at) VALUES (?, ?, ?)")
+      .run(threadId, kind, now()).lastInsertRowid;
   return {
     count: (threadId, kind) =>
       Number(
@@ -46,10 +57,15 @@ export function createChildNotes({
       ),
     send({ threadId, kind, to, text }) {
       store.transaction(() => {
-        const { lastInsertRowid } = db
-          .prepare("INSERT INTO child_notes (thread_id, kind, created_at) VALUES (?, ?, ?)")
-          .run(threadId, kind, now());
-        outbox.post({ key: `child-note:${lastInsertRowid}`, threadId: to, text });
+        outbox.post({ key: `child-note:${insert(threadId, kind)}`, threadId: to, text });
+      });
+    },
+    setAborted(threadId, aborted) {
+      store.transaction(() => {
+        db.prepare("DELETE FROM child_notes WHERE thread_id = ? AND kind = 'aborted'").run(
+          threadId,
+        );
+        if (aborted) insert(threadId, "aborted");
       });
     },
     clear(threadId) {

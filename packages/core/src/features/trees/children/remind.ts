@@ -1,0 +1,53 @@
+/**
+ * A build or lead child that goes quiet without a report would hold its place in the wave forever.
+ * Canopy reminds it once, and tells its parent once when it goes quiet again. A discuss child, and
+ * one whose turn the user stopped, may be waiting for the user, so neither is reminded.
+ */
+import type { ThreadId } from "@pi-canopy/shared/keys";
+import { type Child, type SettleDeps, type Settled, unheldChild } from "./settle";
+
+export async function remindWhenQuiet(
+  deps: Pick<SettleDeps, "records" | "outbox" | "sessions" | "notes">,
+  threadId: ThreadId,
+): Promise<Settled> {
+  const { records, sessions, notes } = deps;
+  /** The child when it should have reported and canopy has not yet told its parent so. */
+  const silent = (): Child | undefined => {
+    const child = unheldChild(deps, threadId);
+    if (child === undefined || child.reportedAt !== null || child.role === "discuss") {
+      return undefined;
+    }
+    // Without a session its brief has not reached it.
+    if (child.sessionId === null || notes.count(threadId, "aborted") > 0) return undefined;
+    return notes.count(threadId, "silence_told") > 0 ? undefined : child;
+  };
+  const before = silent();
+  if (before === undefined || !(await sessions.isQuiet(threadId))) return "open";
+
+  return records.batch((): Settled => {
+    // The records can change while the harness answers.
+    const child = silent();
+    if (child === undefined || child.messageCount !== before.messageCount) return "open";
+    if (notes.count(threadId, "reminded") === 0) {
+      notes.send({
+        threadId,
+        kind: "reminded",
+        to: threadId,
+        text:
+          "[canopy] Your turn ended without a report. If your brief is not done, finish it. Then " +
+          "call `report`, also when you cannot go on: your parent waits for it.",
+      });
+      return "told";
+    }
+    notes.send({
+      threadId,
+      kind: "silence_told",
+      to: child.parentId,
+      text:
+        `[canopy] "${child.title}" (${threadId}) stopped without a report, also after a reminder. ` +
+        "It stays open, and what depends on it waits. Change its brief with update_node, or give " +
+        "up on it with remove_node.",
+    });
+    return "told";
+  });
+}

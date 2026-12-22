@@ -1,10 +1,12 @@
 /**
- * Advances a tree: starts the children that are ready, sends the messages that wait, and lands and
- * marks done the children that reported and went quiet.
+ * Advances a tree: starts the children that are ready, sends the messages that wait, lands and marks
+ * done the children that reported and went quiet, and reminds the ones that did not report.
  */
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { NodeOutbox } from "../sessions/node-outbox";
-import { isReported, type SettleDeps, settleWhenQuiet } from "./settle";
+import type { NodeSessions } from "../sessions/node-sessions";
+import { remindWhenQuiet } from "./remind";
+import { isStarted, type SettleDeps, settleWhenQuiet } from "./settle";
 import { startReady } from "./start-ready";
 
 export interface ChildScheduler {
@@ -15,18 +17,24 @@ export interface ChildScheduler {
   startReady(treeId: TreeId): ThreadId[];
   /** Advances the tree without waiting for it. */
   kick(treeId: TreeId): void;
-  /** The node's turn or background work ended: it may be done now. */
+  /** The node's turn or background work ended: it may be done now, or need a reminder. */
   wentQuiet(threadId: ThreadId): void;
-  /** Kicks every open tree, for what a stopped server left behind, and each tree that reopens. */
+  /**
+   * Kicks every open tree, for what a stopped server left behind, and each tree that reopens.
+   * Children that have not reported are attached again, so a turn that still runs is heard.
+   */
   start(): void;
   /** Resolves when the work on its way has settled. */
   stop(): Promise<void>;
 }
 
 export function createChildScheduler(
-  deps: SettleDeps & { readonly outbox: NodeOutbox },
+  deps: SettleDeps & {
+    readonly outbox: NodeOutbox;
+    readonly sessions: Pick<NodeSessions, "ensureSession" | "isQuiet">;
+  },
 ): ChildScheduler {
-  const { records, outbox, log } = deps;
+  const { records, outbox, sessions, log } = deps;
   let unsubscribe: (() => void) | undefined;
   let stopped = false;
   const running = new Set<Promise<void>>();
@@ -43,9 +51,12 @@ export function createChildScheduler(
   };
 
   async function settleOnce(threadId: ThreadId): Promise<void> {
-    const settled = await settleWhenQuiet(deps, threadId);
     const thread = records.getThread(threadId);
     if (thread === undefined) return;
+    const settled =
+      thread.reportedAt === null
+        ? await remindWhenQuiet(deps, threadId)
+        : await settleWhenQuiet(deps, threadId);
     // Its dependents start, and its parent may have waited for nothing else.
     if (settled === "done") kick(thread.treeId);
     if (settled === "told") await outbox.flush(thread.treeId);
@@ -75,9 +86,23 @@ export function createChildScheduler(
     records.batch(() => startReady({ records, outbox, treeId }));
     inBackground(async () => {
       await outbox.flush(treeId);
-      const reported = records.listThreads({ treeId, archived: true }).filter(isReported);
-      for (const { id } of reported) await settle(id);
+      for (const { id } of startedIn(treeId)) await settle(id);
     });
+  }
+
+  const startedIn = (treeId: TreeId) =>
+    records.listThreads({ treeId, archived: true }).filter(isStarted);
+
+  async function reattach(treeId: TreeId): Promise<void> {
+    for (const { id, sessionId, reportedAt } of startedIn(treeId)) {
+      if (stopped) return;
+      // Without a session it is not started; the outbox does that with its brief.
+      if (sessionId === null || reportedAt !== null) continue;
+      const session = await sessions.ensureSession(id);
+      if (!session.ok) {
+        log.warn({ threadId: id, problem: session.error.message }, "a child did not reattach");
+      }
+    }
   }
 
   return {
@@ -88,7 +113,10 @@ export function createChildScheduler(
       unsubscribe ??= records.onChange((change) => {
         if (change.kind === "tree") kick(change.id);
       });
-      for (const tree of records.listTrees()) kick(tree.id);
+      for (const tree of records.listTrees()) {
+        if (tree.closed === null) inBackground(() => reattach(tree.id));
+        kick(tree.id);
+      }
     },
     async stop() {
       stopped = true;

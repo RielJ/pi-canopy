@@ -56,6 +56,13 @@ export function createNodeRuntime({
     toolsFor: ({ threadId, ...node }) =>
       toolNamesFor(node).map((name) => calls.bind({ tool: tools[name], threadId })),
     onEvent(threadId, event) {
+      // A head has no parent that waits for its report.
+      if (records.getThread(threadId)?.parentId != null) {
+        if (event.type === "turnStarted") notes.setAborted(threadId, false);
+        if (event.type === "turnEnded") {
+          notes.setAborted(threadId, event.outcome.kind === "aborted");
+        }
+      }
       if (event.type === "turnEnded" || event.type === "backgroundIdle") {
         scheduler.wentQuiet(threadId);
       }
