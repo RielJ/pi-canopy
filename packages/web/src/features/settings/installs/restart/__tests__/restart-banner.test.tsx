@@ -61,7 +61,7 @@ describe("restart banner (W7, FR-29)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Restart" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(
-      await within(dialog).findByText("2 runs will pause and resume after the restart."),
+      await within(dialog).findByText("2 runs keep going during the restart."),
     ).toBeInTheDocument();
     const threads = within(dialog).getByRole("list", { name: "Running threads" });
     expect(

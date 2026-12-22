@@ -34,7 +34,7 @@ export function RestartBanner({ projectId }: { projectId: string }) {
       <Alert className="mt-2 mb-4">
         <AlertTitle>Restart to load new tools</AlertTitle>
         <AlertDescription>
-          The server loads extension tools when it starts. Running threads pause and resume.
+          The server loads extension tools when it starts. Running threads keep going.
         </AlertDescription>
         <AlertAction>
           <Button type="button" size="sm" className="h-11 md:h-7" onClick={() => setOpen(true)}>
@@ -52,8 +52,8 @@ export function RestartBanner({ projectId }: { projectId: string }) {
 function runsLine(count: number) {
   if (count === 0) return "No runs are in progress.";
   return count === 1
-    ? "1 run will pause and resume after the restart."
-    : `${count} runs will pause and resume after the restart.`;
+    ? "1 run keeps going during the restart."
+    : `${count} runs keep going during the restart.`;
 }
 
 function RestartDialogBody({ onDone }: { onDone: () => void }) {
