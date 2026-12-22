@@ -56,27 +56,21 @@ export class LoadQueue {
   }
 }
 
-export async function createPiSession(
+/**
+ * Loads the extensions a session in `cwd` gets, minus the denied ones, and registers the providers
+ * they add on the factory's model runtime.
+ */
+export async function loadExtensions(
   factory: SessionFactoryOptions & { loads: LoadQueue },
   request: {
     cwd: string;
-    sessionManager: SessionManager;
     deny: readonly DenyEntry[];
-    /** Absent: every skill as pi loads it. */
     skills?: SkillModes;
-    model?: ModelRef;
-    thinking?: ThinkingLevel;
-    activeTools?: string[];
-    /** The session's `ctx.ui`; without one, `ctx.hasUI` is false. */
-    uiContext?: ExtensionUIContext;
-    /** Loaded after the user's extensions and the factory's (a node's `canopy-node`). */
     extensions?: readonly InlineExtension[];
-    /** Tools pi registers next to its own (a node's canopy proxy tools). */
-    customTools?: ToolDefinition[];
   },
-): Promise<OpenedSession> {
+) {
   const { sdk, agentDir, modelRuntime } = factory;
-  const { cwd, sessionManager, skills } = request;
+  const { cwd, skills } = request;
   const { settingsManager, denied } = await loadSessionSettings({
     sdk,
     agentDir,
@@ -102,6 +96,34 @@ export async function createPiSession(
   // (`createAgentSessionServices`), so a settings default on an extension's provider resolves.
   // Without this, that model is found only at bindExtensions, after the pick, with no auth.
   warnings.push(...registerPendingProviders(modelRuntime, extensions.runtime));
+  return { settingsManager, resourceLoader, denied, warnings };
+}
+
+export async function createPiSession(
+  factory: SessionFactoryOptions & { loads: LoadQueue },
+  request: {
+    cwd: string;
+    sessionManager: SessionManager;
+    deny: readonly DenyEntry[];
+    /** Absent: every skill as pi loads it. */
+    skills?: SkillModes;
+    model?: ModelRef;
+    thinking?: ThinkingLevel;
+    activeTools?: string[];
+    /** The session's `ctx.ui`; without one, `ctx.hasUI` is false. */
+    uiContext?: ExtensionUIContext;
+    /** Loaded after the user's extensions and the factory's (a node's `canopy-node`). */
+    extensions?: readonly InlineExtension[];
+    /** Tools pi registers next to its own (a node's canopy proxy tools). */
+    customTools?: ToolDefinition[];
+  },
+): Promise<OpenedSession> {
+  const { sdk, agentDir, modelRuntime } = factory;
+  const { cwd, sessionManager } = request;
+  const { settingsManager, resourceLoader, denied, warnings } = await loadExtensions(
+    factory,
+    request,
+  );
 
   const { session } = await sdk.createAgentSession({
     cwd,

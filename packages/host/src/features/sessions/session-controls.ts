@@ -3,7 +3,6 @@
  * the model and thinking pickers. Each reads or calls the session the way pi's RPC mode does, so a
  * tab and `pi --mode rpc` agree.
  */
-import { getSupportedThinkingLevels, type Api, type Model } from "@earendil-works/pi-ai";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { ProtocolError } from "@/features/protocol/connection";
 import {
@@ -13,6 +12,7 @@ import {
   type ServerToHost,
   type ThinkingLevel,
 } from "@/features/protocol/messages";
+import { describeModel } from "./describe-model";
 import { defaultSettings } from "./opening/default-settings";
 
 /** Reads pi's defaults for a session's folder; `defaultSettings` with the host's options. */
@@ -62,19 +62,6 @@ export async function listModels(session: AgentSession): Promise<Result<"models.
   return {
     models: models.map((model) => describeModel(model)),
     current: currentSettings(session),
-  };
-}
-
-function describeModel(model: Model<Api>): Result<"models.list">["models"][number] {
-  return {
-    provider: model.provider,
-    modelId: model.id,
-    ...(model.name && model.name !== model.id ? { name: model.name } : {}),
-    reasoning: model.reasoning,
-    ...(Number.isInteger(model.contextWindow) && model.contextWindow > 0
-      ? { contextWindow: model.contextWindow }
-      : {}),
-    thinkingLevels: getSupportedThinkingLevels(model),
   };
 }
 

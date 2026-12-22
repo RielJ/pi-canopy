@@ -135,6 +135,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     conn.onRequest("session.replay", (params) => registry.replay(params));
     conn.onRequest("session.commands", (params) => registry.commands(params));
     conn.onRequest("models.list", (params) => registry.models(params));
+    conn.onRequest("models.forFolder", (params) => registry.modelsForFolder(params));
     conn.onRequest("sessions.list", (params) => registry.listSessions(params));
     conn.onRequest("session.setModel", (params) => registry.setModel(params));
     conn.onRequest("session.setPolicy", (params) => registry.setPolicy(params));

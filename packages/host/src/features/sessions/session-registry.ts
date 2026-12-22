@@ -46,6 +46,7 @@ import {
   LoadQueue,
   type OpenedSession,
 } from "./opening/open-session";
+import { listFolderModels } from "./opening/folder-models";
 import { listSessions, type SessionListDeps, terminalPiFor } from "./listing/session-list";
 import { RequestMarkers } from "./requests";
 import { ChildTracker } from "./child-tracker";
@@ -516,6 +517,18 @@ export class SessionRegistry {
 
   models(params: Params<"models.list">): Promise<Result<"models.list">> {
     return controls.listModels(this.require(params.sessionKey).opened.session);
+  }
+
+  /** The models a new session in a folder could use; opens no session here. */
+  modelsForFolder(params: Params<"models.forFolder">): Promise<Result<"models.forFolder">> {
+    return listFolderModels(
+      {
+        ...this.options,
+        extensionFactories: this.options.extensionFactories ?? [],
+        loads: this.loads,
+      },
+      { cwd: params.cwd, deny: params.deny ?? this.denyList("node") },
+    );
   }
 
   async setModel(params: Params<"session.setModel">): Promise<Result<"session.setModel">> {

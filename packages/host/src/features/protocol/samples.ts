@@ -147,6 +147,13 @@ export const PROTOCOL_SAMPLES = {
         },
       },
     },
+    "models.forFolder": {
+      params: { cwd: "/repo", deny: [{ name: "guard", reason: "off" }] },
+      result: {
+        models: [{ provider: "acme", modelId: "a1", reasoning: false, thinkingLevels: ["off"] }],
+        warnings: [],
+      },
+    },
     "host.drain": { params: {}, result: ok },
     "host.shutdown": { params: { graceful: true }, result: ok },
   },

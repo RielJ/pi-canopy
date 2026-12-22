@@ -60,6 +60,14 @@ export type SessionHolder = z.infer<typeof SessionHolder>;
 export const ModelRef = z.object({ provider: z.string().min(1), modelId: z.string().min(1) });
 export type ModelRef = z.infer<typeof ModelRef>;
 
+/** A model in a model list. `thinkingLevels` is what it supports, `["off"]` without reasoning. */
+const ListedModel = ModelRef.extend({
+  name: z.string().optional(),
+  reasoning: z.boolean().default(false),
+  contextWindow: z.int().positive().optional(),
+  thinkingLevels: z.array(ThinkingLevel).min(1),
+});
+
 export const ImageInput = z.object({
   mimeType: z.string().regex(/^image\//),
   data: z.string().min(1),
@@ -402,17 +410,19 @@ export const ServerToHost = {
   "models.list": request(
     z.object({ sessionKey: SessionKey }),
     z.object({
-      models: z.array(
-        ModelRef.extend({
-          name: z.string().optional(),
-          reasoning: z.boolean().default(false),
-          contextWindow: z.int().positive().optional(),
-          thinkingLevels: z.array(ThinkingLevel).min(1),
-        }),
-      ),
+      models: z.array(ListedModel),
       /** The session's model and level now. */
       current: z.object({ model: ModelRef.optional(), thinking: ThinkingLevel }),
     }),
+  ),
+  /**
+   * The models with auth a new session in `cwd` could use, with no session open: the host loads the
+   * folder's extensions minus `deny` (default: its node list), and unloads them again. A host from
+   * before this request answers `MethodNotFound`.
+   */
+  "models.forFolder": request(
+    z.object({ cwd: z.string().min(1), deny: z.array(DenyEntrySchema).optional() }),
+    z.object({ models: z.array(ListedModel), warnings: z.array(z.string()).default([]) }),
   ),
   "host.drain": request(Empty, Ok),
   "host.shutdown": request(z.object({ graceful: z.boolean() }), Ok),
