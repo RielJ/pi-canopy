@@ -419,6 +419,14 @@ export class PiHarness implements Harness {
     await this.manager.shutdownAll({ graceful: false });
   }
 
+  /**
+   * The hosts and the router, for `features/terminal`: its tabs are plain sessions on the
+   * `interactive` host, and only one manager may own the hosts of a data folder.
+   */
+  terminalAccess(): { readonly router: SessionRouter; readonly hosts: () => Promise<HostManager> } {
+    return { router: this.router, hosts: () => this.hosts() };
+  }
+
   // Sessions.
 
   private piAi(): Pick<Models, "getAvailable" | "getModel" | "completeSimple"> {

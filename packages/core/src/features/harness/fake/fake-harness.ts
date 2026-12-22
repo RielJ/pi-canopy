@@ -177,13 +177,7 @@ export class FakeHarness implements Harness {
       }),
       compact: grant("compact", { compact: (args) => this.compact(args) }),
       retry: grant("retry", { retry: (args) => this.retry(args) }),
-      terminal: grant("terminal", {
-        terminalCommand: async ({ sessionId }) => {
-          const live = this.live.get(sessionId);
-          if (!live) return err(UNKNOWN_SESSION);
-          return ok({ argv: ["fake-harness", "--session", sessionId], cwd: live.record.cwd });
-        },
-      }),
+      terminal: grant("terminal", {}),
       backgroundWork: grant("backgroundWork", {}),
       usage: grant("usage", {}),
       setupSteps: grant("setupSteps", {

@@ -335,17 +335,8 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         expect(session.log.ofType("turnStarted")).toHaveLength(2);
       });
     },
-    terminal: (when) => {
-      when("terminal names a command for the session", async (make) => {
-        const session = await open(make);
-        const command = await grant(session.harness, "terminal").terminalCommand({
-          sessionId: session.sessionId,
-        });
-        if (!command.ok) throw new Error("no terminal command");
-        expect(command.value.argv[0]).not.toBe("");
-        expect(command.value.cwd).not.toBe("");
-      });
-    },
+    /** Only a flag: the Terminal has its own tests. */
+    terminal: () => {},
     backgroundWork: (when) => {
       when(
         "backgroundWork keeps the session busy until the run goes idle (AC-H6)",

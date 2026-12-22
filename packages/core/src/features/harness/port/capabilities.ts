@@ -58,8 +58,9 @@ export type HarnessSetupStep = Extract<SetupStep, { owner: "harness" }>;
 type SignalOnly = Readonly<Record<never, never>>;
 
 /**
- * What each optional capability lets core call. Signal-only capabilities (`backgroundWork`, `usage`)
- * have no method: with the flag on the adapter emits their events, with it off it never does.
+ * What each optional capability lets core call. Signal-only capabilities have no
+ * method: with `backgroundWork` or `usage` on the adapter emits their events, with it off it never
+ * does; `terminal` tells the web to show the Terminal page.
  */
 export interface OptionalMethods {
   /**
@@ -92,17 +93,8 @@ export interface OptionalMethods {
       readonly requestId: RequestId;
     }): Promise<Result<{ readonly turnId: TurnId }, RetryFailure>>;
   };
-  /** The command that opens the harness's own UI on this session. */
-  terminal: {
-    terminalCommand(args: {
-      readonly sessionId: SessionId;
-    }): Promise<
-      Result<
-        { readonly argv: readonly [string, ...string[]]; readonly cwd: string },
-        UnknownSession
-      >
-    >;
-  };
+  /** `features/terminal` can open plain sessions of this harness, outside any tree. */
+  terminal: SignalOnly;
   backgroundWork: SignalOnly;
   usage: SignalOnly;
   setupSteps: {
