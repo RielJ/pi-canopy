@@ -35,6 +35,7 @@ import {
 import type { ReadModel } from "./read-model/read-model";
 import { createThreadRecords, type ThreadRecords } from "./records/thread-records";
 import { createNodeRuntime, type NodeRuntime } from "./sessions/node-runtime";
+import { registerSidePanelRoutes } from "./side-panel/side-panel-routes";
 import { registerGraphTopic } from "./sync/graph-topic";
 import { registerThreadTopic } from "./sync/thread-topic";
 import { createDeleteThread } from "./thread-edits/delete-thread";
@@ -159,6 +160,13 @@ export function createTreesFeature({
         reopenNode: createReopenNode({ records, ...nodes, cleanup }),
       });
       registerThreadEditRoutes({ api, once, patchThread, deleteThread, readModel });
+      registerSidePanelRoutes({
+        api,
+        records,
+        registry,
+        worktrees,
+        protectedPaths: [paths.configDir, paths.dataDir],
+      });
 
       registerRoute<typeof contractRoutes.listTrees, ApiEnv>(
         api,
