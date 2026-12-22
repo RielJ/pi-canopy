@@ -43,8 +43,8 @@ export interface LiveStreamOptions {
   readonly schedule?: Schedule;
   /**
    * Wall clock in ms. Given: the turn's last reply carries `durationMs`, from the `turnStarted` the
-   * stream saw to the moment the reply became the turn's end (F50). Absent: no `durationMs`, like
-   * rows rebuilt from a saved transcript, which has no turn timing.
+   * stream saw to the moment the reply became the turn's end (F50). A message that arrives in the
+   * turn starts the count again, as in a saved transcript. Absent: the entry's own `elapsedMs`.
    */
   readonly clock?: () => number;
   /**
@@ -183,6 +183,7 @@ export class LiveStream {
         return;
       case "userMessage":
         this.finishLastReply(null);
+        if (this.turnStartedAt !== null) this.turnStartedAt = this.clock?.() ?? null;
         this.rows({
           upsert: userRowsFrom({
             entry: event.entry,

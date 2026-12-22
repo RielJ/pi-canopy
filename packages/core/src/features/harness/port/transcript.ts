@@ -23,6 +23,11 @@ export type TranscriptEntry =
       readonly key: EntryKey;
       readonly at?: number;
       readonly parts: readonly AssistantPart[];
+      /**
+       * From the start of the reply's turn to the moment the harness saved the reply, in ms. Shown on
+       * a turn's last reply (F50). Absent: the harness did not say.
+       */
+      readonly elapsedMs?: number;
       /** How the reply ended. Absent: `done`. */
       readonly end?: ReplyEnd;
       /** The model request's error text, with `end: "error"`. */

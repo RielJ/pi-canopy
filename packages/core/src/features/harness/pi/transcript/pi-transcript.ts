@@ -100,10 +100,13 @@ function key(id: string) {
   return EntryKeySchema.parse(id);
 }
 
-function timeOf(entry: Entry, stamped: number | undefined): number | undefined {
-  if (stamped !== undefined) return stamped;
+function savedAt(entry: Entry): number | undefined {
   const parsed = Date.parse(entry.timestamp);
   return Number.isNaN(parsed) ? undefined : parsed;
+}
+
+function timeOf(entry: Entry, stamped: number | undefined): number | undefined {
+  return stamped ?? savedAt(entry);
 }
 
 function textOf(blocks: readonly Block[]): string {
@@ -322,6 +325,13 @@ export function transcriptFromEntries(args: {
   /** The replies since the last non-assistant entry; their usage follows the last one. */
   let run: z.infer<typeof AssistantMessage>[] = [];
   let runKey = "";
+  /**
+   * When the turn's first message was saved (F50). Saved, not stamped: pi stamps a queued message
+   * when the user sends it, and a reply when it starts.
+   */
+  let turnStart: number | undefined;
+  /** The last reply asked for no tool, so what comes next starts a turn. */
+  let turnOver = true;
 
   const closeRun = () => {
     const usage = sumUsage(run);
@@ -338,11 +348,16 @@ export function transcriptFromEntries(args: {
         const reply = assistant.data;
         const ended = endOf(reply.stopReason);
         const at = timeOf(entry, reply.timestamp);
+        const end = savedAt(entry);
+        const elapsedMs =
+          end === undefined || turnStart === undefined ? undefined : Math.max(0, end - turnStart);
+        turnOver = reply.stopReason !== "toolUse";
         out.push({
           kind: "assistant",
           key: key(entry.id),
           ...(at === undefined ? {} : { at }),
           parts: assistantParts({ content: reply.content, cwd: args.cwd, outcomes }),
+          ...(elapsedMs === undefined ? {} : { elapsedMs }),
           ...(ended === undefined ? {} : { end: ended }),
           ...(ended === "error"
             ? { error: reply.errorMessage ?? "The model request failed." }
@@ -356,6 +371,8 @@ export function transcriptFromEntries(args: {
       if (run.length > 0) closeRun();
       const user = UserMessage.safeParse(raw);
       if (user.success) {
+        turnStart = savedAt(entry);
+        turnOver = false;
         const at = timeOf(entry, user.data.timestamp);
         out.push({
           kind: "user",
@@ -390,6 +407,10 @@ export function transcriptFromEntries(args: {
         text: "The conversation came back from a branch; its summary is in context.",
       });
     } else if (entry.type === "custom_message") {
+      if (turnOver) {
+        turnStart = savedAt(entry);
+        turnOver = false;
+      }
       const custom = CustomMessageEntry.safeParse(entry);
       if (!custom.success || custom.data.display !== true) continue;
       const text =

@@ -129,6 +129,27 @@ describe("transcriptFromEntries", () => {
     expect(out.map((e) => e.kind)).toEqual(["user", "assistant", "usage", "user", "assistant"]);
   });
 
+  it("times each reply from the message that started its turn (F50)", () => {
+    reset();
+    const at = (second: number) => new Date(second * 1_000).toISOString();
+    const say = (id: string, second: number, message: object) =>
+      entry(id, "message", { message }, at(second));
+    const reply = (stopReason: string) => ({ role: "assistant", content: [], stopReason });
+    const entries = [
+      // Queued long before the turn that took it: the time it was saved counts.
+      say("u1", 10, { role: "user", content: "go", timestamp: 1_000 }),
+      say("a1", 12, reply("toolUse")),
+      entry("m1", "custom_message", { customType: "x", content: "in the turn" }, at(13)),
+      say("a2", 15, reply("stop")),
+      entry("m2", "custom_message", { customType: "x", content: "starts a turn" }, at(60)),
+      say("a3", 61, reply("stop")),
+    ];
+    const elapsed = transcriptFromEntries({ entries, cwd: "/repo" }).flatMap((e) =>
+      e.kind === "assistant" ? [e.elapsedMs] : [],
+    );
+    expect(elapsed).toEqual([2_000, 5_000, 1_000]);
+  });
+
   it("maps stop reasons to end and error", () => {
     reset();
     const entries = [

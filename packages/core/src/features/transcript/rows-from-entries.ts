@@ -21,10 +21,10 @@ export function assistantRowFrom(args: {
   readonly capabilities: Capabilities;
   readonly turnEnd: boolean;
   readonly usage: UsageView | null;
-  /** The turn's wall time, which only the live stream knows (F50). Absent: not shown. */
+  /** The turn's wall time as the live stream measured it. Absent: the entry's own (F50). */
   readonly durationMs?: number;
 }): AssistantRow {
-  const { entry, seq, capabilities, turnEnd, usage, durationMs } = args;
+  const { entry, seq, capabilities, turnEnd, usage, durationMs = entry.elapsedMs } = args;
   return {
     kind: "assistant",
     key: entry.key,
