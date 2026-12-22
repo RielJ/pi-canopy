@@ -25,13 +25,14 @@ import { createEditing, type Editing } from "../editing/start-editing";
 import { type ChildLanding, createChildLanding } from "../landing/land-child";
 import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
 import { createOwnsCheck, type OwnsCheck } from "../owns/owns-check";
+import { lastTurnAfter } from "../records/last-turn";
 import type { ThreadRecords } from "../records/thread-records";
 import { createSuggestTagsTool } from "../tags/suggest-tags";
 import { createToolCalls } from "../tools/tool-calls";
 import { type NodeToolSet, toolNamesFor } from "../tools/tool-list";
 import type { Worktrees } from "../worktrees/worktrees";
 import { createNodeFolders, type NodeFolders } from "./node-folders";
-import { createNodeOutbox, type NodeOutbox } from "./node-outbox";
+import { createNodeOutbox, isFromUser, type NodeOutbox } from "./node-outbox";
 import { createNodeSessions, type NodeSessions } from "./node-sessions";
 
 export interface NodeRuntime {
@@ -97,6 +98,8 @@ export function createNodeRuntime({
       if (thread === undefined) return;
       // First: a card its harness stopped waiting for must not keep the node parked below.
       harnessCards.onEvent(threadId, event);
+      const lastTurn = lastTurnAfter(thread.lastTurn, event, { isFromUser, now });
+      if (lastTurn !== thread.lastTurn) records.updateThread({ id: threadId, patch: { lastTurn } });
       if (event.type === "turnStarted") notes.setAborted(threadId, false);
       if (event.type === "turnEnded") {
         // Close stops the turns of a tree it already marked closed. That is not the user's Stop, so

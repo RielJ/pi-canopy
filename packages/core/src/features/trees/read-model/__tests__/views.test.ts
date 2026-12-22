@@ -3,33 +3,7 @@ import type { SessionActivity } from "@/features/harness/port/harness";
 import { TurnIdSchema } from "@/features/harness/port/ids";
 import type { ThreadRecord, TreeRecord } from "../../records/thread-records";
 import { threadStatus, threadSummary, treeNode } from "../views";
-
-const thread: ThreadRecord = {
-  id: "t1",
-  treeId: "t1",
-  parentId: null,
-  kind: "head",
-  title: "Head",
-  hasPlaceholderTitle: false,
-  mode: "discuss",
-  role: "lead",
-  lifecycle: "active",
-  archived: false,
-  tags: [],
-  suggestedTags: [],
-  dismissedTags: [],
-  runSettings: {},
-  brief: null,
-  worktreePath: null,
-  sessionId: null,
-  messageCount: 0,
-  dependsOn: [],
-  order: 0,
-  owns: [],
-  reportedAt: null,
-  createdAt: 1,
-  lastActivityAt: 1,
-};
+import { THREAD as thread } from "./views-testing";
 
 const idle: SessionActivity = { kind: "idle" };
 const running: SessionActivity = { kind: "running", turnId: TurnIdSchema.parse("turn-1") };

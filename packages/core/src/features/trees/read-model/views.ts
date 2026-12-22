@@ -13,23 +13,26 @@ import type { ClosedTreeView, ThreadSummary } from "@pi-canopy/shared/threads/th
 import type { SessionActivity } from "@/features/harness/port/harness";
 import type { NodeWait, WaitBadges } from "../cards/node-waits";
 import type { ThreadRecord, TreeRecord } from "../records/thread-records";
+import type { TurnResult } from "./users-move";
 
 const SHORT_SHA_LENGTH = 7;
 
 /**
  * A thread's status from its record and its session's activity. Built here: `archived`, `dropped`,
  * `done` (records), `discussing` / `building` (a running or background session, by mode),
- * `waiting_on_node` / `waiting_on_parent` / `needs_you` (an open ask or card), else `idle`. The
- * other kinds in `THREAD_STATUS_PRECEDENCE` (queued, waiting, merged, failed, …) are added by the
- * features that own them, each in its precedence slot.
+ * `waiting_on_node` / `waiting_on_parent`, `failed` (its last turn), `needs_you` (an open ask or
+ * card, else a finished turn), else `idle`. The other kinds in `THREAD_STATUS_PRECEDENCE` (queued,
+ * waiting, merged, …) are added by the features that own them, each in its precedence slot.
  */
 export function threadStatus(args: {
   readonly thread: ThreadRecord;
   readonly activity: SessionActivity;
   /** What the node waits on, when it is parked. */
   readonly wait?: NodeWait | undefined;
+  /** What its last turn left for the user. */
+  readonly turn?: TurnResult | undefined;
 }): ThreadStatus {
-  const { thread, activity, wait } = args;
+  const { thread, activity, wait, turn } = args;
   if (thread.archived) return { kind: "archived" };
   if (thread.lifecycle === "dropped") return { kind: "dropped" };
   if (thread.lifecycle === "completed") return { kind: "done" };
@@ -53,7 +56,9 @@ export function threadStatus(args: {
     case "background":
       return thread.mode === "build" ? { kind: "building" } : { kind: "discussing" };
     case "idle":
-      return needsYou ?? { kind: "idle" };
+      if (turn?.kind === "failed") return turn;
+      if (needsYou !== undefined) return needsYou;
+      return turn === undefined ? { kind: "idle" } : { kind: "needs_you", cause: "turn_finished" };
     default: {
       const _exhaustive: never = activity;
       return _exhaustive;

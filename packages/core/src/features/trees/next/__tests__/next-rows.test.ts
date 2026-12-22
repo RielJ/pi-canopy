@@ -4,6 +4,7 @@ import { type ServerMessage, ServerMessageSchema } from "@pi-canopy/shared/sync/
 import { pino } from "pino";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ScriptedTurn } from "@/features/harness/port/contract-fixture";
+import { RequestIdSchema } from "@/features/harness/port/ids";
 import { createTopicRegistry, type TopicRegistry } from "@/features/sync/topics";
 import { createReadModel } from "../../read-model/read-model";
 import {
@@ -125,4 +126,71 @@ it("hides a thread below an archived one, and other projects' threads", async ()
   await vi.waitFor(() => expect(next.ids()).toEqual([]));
   next.stop();
   other.stop();
+});
+
+const says = (text: string): ScriptedTurn => ({ steps: [{ kind: "text", text }], usage: null });
+
+async function userSays(threadId: string, text: string) {
+  const sent = await fx.nodes.outbox.deliver(threadId, {
+    requestId: RequestIdSchema.parse(`r${(calls += 1)}`),
+    parts: [{ type: "text", markdown: text }],
+    whenBusy: "steer",
+  });
+  if (!sent.ok) throw new Error(sent.error.message);
+}
+
+const turnOf = (threadId: string) => fx.records.getThread(threadId)?.lastTurn;
+
+it("shows a finished turn with its answer until the next one starts, also after a restart", async () => {
+  const next = await subscribe();
+  fx.fake.script([says("\n  Use port 80.\nIt is free."), HELD]);
+  await userSays(fx.headId, "Which port?");
+  await vi.waitFor(() =>
+    expect(next.sent.at(-1)?.rows).toMatchObject([
+      { group: "needs-you", threadId: fx.headId, meta: "Use port 80." },
+    ]),
+  );
+  expect(fx.nodes.waits.isParked(fx.headId)).toBe(false);
+
+  const { registry, nodes } = await fx.restart();
+  // The fake reads the transcript of an attached session only.
+  await nodes.sessions.ensureSession(fx.headId);
+  const rows = await createReadModel({ ...fx, registry }).nextRows({});
+  expect(rows).toMatchObject([{ threadId: fx.headId, meta: "Use port 80." }]);
+
+  await userSays(fx.headId, "And the name?");
+  await vi.waitFor(() => expect(next.ids()).toEqual([]));
+  await fx.nodes.sessions.stopRun(fx.headId);
+  await vi.waitFor(() => expect(turnOf(fx.headId)?.state.kind).toBe("aborted"));
+  expect(await createReadModel(fx).nextRows({})).toEqual([]);
+  next.stop();
+});
+
+it("does not show a lead's turn that a node's message started", async () => {
+  fx.fake.script([says("Noted.")]);
+  fx.nodes.outbox.post({ key: "report:x", threadId: fx.headId, text: "Done" });
+  fx.nodes.scheduler.kick(fx.headId);
+  await vi.waitFor(() => expect(turnOf(fx.headId)?.state.kind).toBe("completed"));
+  expect(await createReadModel(fx).nextRows({})).toEqual([]);
+});
+
+it("shows the question, not the finished turn, while a card is open", async () => {
+  await userSays(fx.headId, "Hi");
+  await vi.waitFor(() => expect(turnOf(fx.headId)?.state.kind).toBe("completed"));
+  await call(fx.headId, "ask_user", { question: "Which name?" });
+  const rows = await createReadModel({ ...fx, waits: fx.nodes.waits }).nextRows({});
+  expect(rows).toMatchObject([{ group: "needs-you", meta: "Which name?" }]);
+});
+
+it("puts a failed turn in its own group, with the first line of the reason", async () => {
+  const at = { by: "user", state: { kind: "failed", message: "Overloaded\nretry" } } as const;
+  fx.records.updateThread({ id: fx.headId, patch: { lastTurn: at } });
+  const readModel = createReadModel(fx);
+  expect(await readModel.nextRows({})).toMatchObject([{ group: "failed", meta: "Overloaded" }]);
+
+  fx.records.updateTree({
+    id: fx.headId,
+    patch: { closed: { outcome: "done", reason: null, at: 1 } },
+  });
+  expect(await readModel.nextRows({})).toEqual([]);
 });

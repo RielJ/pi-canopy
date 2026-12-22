@@ -418,6 +418,14 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // How a node's last turn ended (F134, `features/trees/records/last-turn.ts`), as JSON.
+    id: 18,
+    name: "thread_last_turn",
+    up: (db) => {
+      db.exec("ALTER TABLE threads ADD COLUMN last_turn TEXT");
+    },
+  },
 ];
 
 export class MigrationError extends Error {

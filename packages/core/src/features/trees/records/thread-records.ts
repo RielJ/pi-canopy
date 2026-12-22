@@ -28,6 +28,7 @@ import {
 import { z } from "zod";
 import { type SessionId, SessionIdSchema } from "@/features/harness/port/ids";
 import type { Store } from "@/features/store/store";
+import { type LastTurn, LastTurnSchema } from "./last-turn";
 import { defaultRole, type ThreadRole, ThreadRoleSchema } from "../roles/roles";
 import { type RunSettings, RunSettingsSchema } from "./run-settings";
 
@@ -72,6 +73,8 @@ export type ThreadRecord = {
   /** The harness's session for this node; `null` until `harness.start` returned one. */
   readonly sessionId: SessionId | null;
   readonly messageCount: number;
+  /** Null until its first turn starts. */
+  readonly lastTurn: LastTurn | null;
   /** In order. Threads of the same tree. */
   readonly dependsOn: readonly ThreadId[];
   /** Children start in this order, unique in the tree. 0 for a thread nobody proposed. */
@@ -134,6 +137,7 @@ export type ThreadPatch = Partial<
     | "worktreePath"
     | "sessionId"
     | "messageCount"
+    | "lastTurn"
     | "dependsOn"
     | "owns"
     | "reportedAt"
@@ -252,6 +256,7 @@ const ThreadRowSchema = z.object({
   worktree_path: nullable(z.string()),
   session_id: nullable(SessionIdSchema),
   message_count: z.number().int().min(0),
+  last_turn: nullable(jsonColumn(LastTurnSchema)),
   child_order: z.number().int().min(0),
   owns: jsonColumn(z.array(z.string().min(1))),
   reported_at: nullable(z.number()),
@@ -286,6 +291,7 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     worktreePath: row.worktree_path,
     sessionId: row.session_id,
     messageCount: row.message_count,
+    lastTurn: row.last_turn,
     dependsOn: deps,
     order: row.child_order,
     owns: row.owns,
@@ -319,6 +325,7 @@ const THREAD_COLUMNS = [
   ["worktreePath", "worktree_path"],
   ["sessionId", "session_id"],
   ["messageCount", "message_count"],
+  ["lastTurn", "last_turn"],
   ["owns", "owns"],
   ["reportedAt", "reported_at"],
   ["lastActivityAt", "last_activity_at"],

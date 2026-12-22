@@ -17,10 +17,12 @@ import type { SessionActivity } from "@/features/harness/port/harness";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { treeHarnessView } from "@/features/harness/registry/tree-harness";
 import type { NodeWaits } from "../cards/node-waits";
+import { openBelow } from "../children/settle";
 import type { NeedsYou } from "../needs-you/needs-you";
-import { nextRows } from "../next/next-rows";
+import { firstLine, nextRows } from "../next/next-rows";
 import type { PullRecords } from "../pulls/pull-records";
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
+import { lastReplyText, turnResult } from "./users-move";
 import {
   chatRow,
   composerState,
@@ -90,6 +92,23 @@ export function createReadModel({
     return activity.ok ? activity.value : IDLE;
   };
 
+  /** The last answer of each finished turn. The rows are built often, and a transcript is long. */
+  const answers = new Map<ThreadId, { readonly endedAt: number; readonly text: string }>();
+
+  /** What the node said last, for a node whose turn finished. */
+  const replyOf = async (thread: ThreadRecord, tree: TreeRecord): Promise<string> => {
+    const state = thread.lastTurn?.state;
+    const harness = registry.get(tree.harness);
+    if (state?.kind !== "completed" || thread.sessionId === null || !harness.ok) return "";
+    const known = answers.get(thread.id);
+    if (known?.endedAt === state.endedAt) return known.text;
+    const entries = await harness.value.transcript({ sessionId: thread.sessionId });
+    if (!entries.ok) return "";
+    const text = firstLine(lastReplyText(entries.value));
+    answers.set(thread.id, { endedAt: state.endedAt, text });
+    return text;
+  };
+
   /** Short ids are unique over every thread, so they are computed over all of them. */
   const shortIdOf = (): ((id: ThreadId) => string) => {
     const ids = shortIds(records.listThreads({ archived: true }).map((thread) => thread.id));
@@ -110,7 +129,15 @@ export function createReadModel({
         const tree = treeOf(thread.treeId);
         if (tree === undefined) return undefined;
         const activity = await activityOf(thread, tree);
-        const status = threadStatus({ thread, activity, wait: waits?.waitOf(thread.id) });
+        const status = threadStatus({
+          thread,
+          activity,
+          wait: waits?.waitOf(thread.id),
+          turn:
+            tree.closed === null
+              ? turnResult(thread, () => openBelow(records, thread).length > 0)
+              : undefined,
+        });
         return {
           thread,
           tree,
@@ -185,9 +212,17 @@ export function createReadModel({
       const built = await summaries(
         records.listThreads({ treeId: rootId, projectId, archived: true }),
       );
+      const replies = new Map<ThreadId, string>();
+      await Promise.all(
+        built.map(async ({ thread, tree, summary: { status } }) => {
+          if (status.kind !== "needs_you" || status.cause !== "turn_finished") return;
+          replies.set(thread.id, await replyOf(thread, tree));
+        }),
+      );
       return nextRows({
         summaries: built.map(({ summary }) => summary),
         cardsOf: (id) => waits?.cardsOf(id) ?? [],
+        replyOf: (id) => replies.get(id) ?? "",
       });
     },
 

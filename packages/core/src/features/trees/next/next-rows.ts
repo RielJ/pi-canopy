@@ -1,9 +1,9 @@
 /**
- * The Your-turn rows (`next.rows`): a row per thread whose status is `needs_you`, oldest activity
- * first within a group. A thread below an archived one gets no row.
+ * The Your-turn rows (`next.rows`): a row per thread whose status is `needs_you` or `failed`, oldest
+ * activity first within a group. A thread below an archived one gets no row.
  *
- * Only the `needs-you` group is built. Core has no source for `failed` (a failed turn is not
- * recorded), `behind-dep` (nor is a dependency that moved), `plan` (proposed children start without
+ * Only these two groups are built. Core has no source for `behind-dep` (a dependency that moved is
+ * not recorded), `plan` (proposed children start without
  * a review), `ready` (a ready child starts by itself) and `replaced` (no node replaces another).
  */
 import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
@@ -14,7 +14,7 @@ import type { ThreadSummary } from "@pi-canopy/shared/threads/thread-summary";
 const MAX_META_LENGTH = 200;
 
 /** The first non-blank line, trimmed and capped. */
-function firstLine(text: string): string {
+export function firstLine(text: string): string {
   const line =
     text
       .split("\n")
@@ -44,30 +44,38 @@ function cardMeta(card: DecisionCard): string {
 export function nextRows({
   summaries,
   cardsOf,
+  replyOf,
 }: {
   /** Every thread in scope, archived ones included. */
   readonly summaries: readonly ThreadSummary[];
   /** The thread's open cards, oldest first. */
   readonly cardsOf: (id: ThreadId) => readonly DecisionCard[];
+  /** The first line of what the thread said last, when its turn finished. */
+  readonly replyOf: (id: ThreadId) => string;
 }): NextRow[] {
   const byId = new Map(summaries.map((summary) => [summary.id, summary]));
   const isBelowArchived = ({ parentId }: ThreadSummary): boolean => {
     const parent = parentId === null ? undefined : byId.get(parentId);
     return parent !== undefined && (parent.archived || isBelowArchived(parent));
   };
+  /** The group and the meta line; undefined for a thread that is nobody's turn. */
+  const placeOf = ({ id, status }: ThreadSummary) => {
+    if (status.kind === "failed") {
+      return { group: "failed", meta: firstLine(status.reason) } as const;
+    }
+    if (status.kind !== "needs_you") return undefined;
+    if (status.cause === "turn_finished") {
+      return { group: "needs-you", meta: replyOf(id) } as const;
+    }
+    const [card] = cardsOf(id);
+    return { group: "needs-you", meta: card === undefined ? "" : cardMeta(card) } as const;
+  };
   return summaries
-    .filter((summary) => summary.status.kind === "needs_you" && !isBelowArchived(summary))
-    .map((summary): NextRow => {
-      const [card] = cardsOf(summary.id);
-      return {
-        group: "needs-you",
-        threadId: summary.id,
-        shortId: summary.shortId,
-        rootId: summary.rootId,
-        title: summary.title,
-        lastActivityAt: summary.lastActivityAt,
-        meta: card === undefined ? "" : cardMeta(card),
-      };
+    .flatMap((summary): NextRow[] => {
+      const place = placeOf(summary);
+      if (place === undefined || isBelowArchived(summary)) return [];
+      const { id: threadId, shortId, rootId, title, lastActivityAt } = summary;
+      return [{ ...place, threadId, shortId, rootId, title, lastActivityAt }];
     })
     .toSorted(
       (a, b) =>

@@ -31,6 +31,16 @@ type OutboxRow = z.infer<typeof OutboxRowSchema>;
 const RIDER_PREFIX = "rider:";
 const IS_RIDER = `substr(node_outbox.key, 1, ${RIDER_PREFIX.length}) = '${RIDER_PREFIX}'`;
 
+/** Before the key in the request id of a stored message. */
+const REQUEST_PREFIX = "node-outbox:";
+/** Stored messages that carry the user's answer to a card of the node. */
+const USER_ANSWERS = [`${REQUEST_PREFIX}ask-user:`, `${REQUEST_PREFIX}card-answer:`];
+
+/** Whether the user wrote the message a harness got under this id: typed it, or answered a card. */
+export const isFromUser = (requestId: string): boolean =>
+  !requestId.startsWith(REQUEST_PREFIX) ||
+  USER_ANSWERS.some((prefix) => requestId.startsWith(prefix));
+
 export type NodeMessage = Pick<Delivery, "requestId" | "parts" | "whenBusy">;
 
 /** `dropped`: the node was removed meanwhile, so the message was not sent. */
@@ -193,7 +203,7 @@ export function createNodeOutbox({
     handOver(
       row.thread_id,
       {
-        requestId: RequestIdSchema.parse(`node-outbox:${row.key}`),
+        requestId: RequestIdSchema.parse(`${REQUEST_PREFIX}${row.key}`),
         parts: [{ type: "text", markdown: row.text }],
         whenBusy: "followUp",
       },
