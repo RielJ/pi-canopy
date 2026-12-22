@@ -17,7 +17,7 @@ import { RequestIdSchema } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { Store } from "@/features/store/store";
 import type { ThreadRecords } from "../records/thread-records";
-import type { OwnsCheck } from "../owns/owns-check";
+import type { OwnsCheck, Rider } from "../owns/owns-check";
 import type { NodeSessions, SessionFailure } from "./node-sessions";
 
 const OutboxRowSchema = z.object({
@@ -27,6 +27,10 @@ const OutboxRowSchema = z.object({
 });
 type OutboxRow = z.infer<typeof OutboxRowSchema>;
 
+/** Keys of texts that wait for another message to go with. No other key starts with this. */
+const RIDER_PREFIX = "rider:";
+const IS_RIDER = `substr(node_outbox.key, 1, ${RIDER_PREFIX.length}) = '${RIDER_PREFIX}'`;
+
 export type NodeMessage = Pick<Delivery, "requestId" | "parts" | "whenBusy">;
 
 /** `dropped`: the node was removed meanwhile, so the message was not sent. */
@@ -35,6 +39,15 @@ export type Delivered = "delivered" | "duplicate" | "dropped";
 export interface NodeOutbox {
   /** Adds a message. A key that is already waiting is left as it is. */
   post(message: { readonly key: string; readonly threadId: ThreadId; readonly text: string }): void;
+  /**
+   * Adds a text that starts no turn: it goes before the node's next message, whoever sends that.
+   * It does not count as pending.
+   */
+  postRider(rider: {
+    readonly key: string;
+    readonly threadId: ThreadId;
+    readonly text: string;
+  }): void;
   /**
    * Sends one message now, after the ones that already wait for the node. Call it inside `between`,
    * so it cannot land in a session the node is moving out of.
@@ -94,10 +107,33 @@ export function createNodeOutbox({
       .prepare(
         `SELECT node_outbox.key, thread_id, text FROM node_outbox
            JOIN threads ON threads.id = thread_id
-           WHERE threads.tree_id = ? AND threads.archived = 0 ORDER BY node_outbox.rowid`,
+           WHERE threads.tree_id = ? AND threads.archived = 0 AND NOT ${IS_RIDER}
+           ORDER BY node_outbox.rowid`,
       )
       .all(treeId)
       .map((row) => OutboxRowSchema.parse(row));
+
+  /** What was posted to go with the node's next message, and what others put before it. */
+  function ridersFor(threadId: ThreadId): Rider | undefined {
+    const rows = db
+      .prepare(
+        `SELECT key, thread_id, text FROM node_outbox
+           WHERE thread_id = ? AND ${IS_RIDER} ORDER BY rowid`,
+      )
+      .all(threadId)
+      .map((row) => OutboxRowSchema.parse(row));
+    const other = riderFor(threadId);
+    if (rows.length === 0) return other;
+    return {
+      text: [...rows.map(({ text }) => text), ...(other === undefined ? [] : [other.text])].join(
+        "\n\n",
+      ),
+      delivered() {
+        rows.forEach(discard);
+        other?.delivered();
+      },
+    };
+  }
 
   /** The message with what goes before it. */
   function withRider(text: string | undefined, parts: readonly UserPart[]): readonly UserPart[] {
@@ -126,7 +162,7 @@ export function createNodeOutbox({
       return ok("dropped");
     }
     const { sessionId, harness } = session.value;
-    const rider = riderFor(threadId);
+    const rider = ridersFor(threadId);
     const delivered = await harness.deliver({
       ...message,
       sessionId,
@@ -230,11 +266,13 @@ export function createNodeOutbox({
 
   return {
     post,
+    postRider: (rider) => post({ ...rider, key: `${RIDER_PREFIX}${rider.key}` }),
     deliver,
     isPending: (threadId) =>
       delivering.has(threadId) ||
-      db.prepare("SELECT 1 FROM node_outbox WHERE thread_id = ? LIMIT 1").get(threadId) !==
-        undefined,
+      db
+        .prepare(`SELECT 1 FROM node_outbox WHERE thread_id = ? AND NOT ${IS_RIDER} LIMIT 1`)
+        .get(threadId) !== undefined,
     between,
     flush: (treeId) =>
       between(treeId, () => drain(treeId)).catch((error: unknown) =>

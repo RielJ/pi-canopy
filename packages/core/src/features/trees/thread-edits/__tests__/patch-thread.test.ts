@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { ThreadResponseSchema } from "@pi-canopy/shared/threads/thread-routes";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  createBuildFixture,
   createRouteFixture,
   errorOf,
   eventually,
@@ -103,9 +104,9 @@ describe("mode", () => {
     expect(fx.thread("a").worktreePath).not.toBeNull();
   });
 
-  it("refuses to change the head's", async () => {
-    fx = await createRouteFixture();
-    expect((await patch(fx.headId, { mode: "build" })).status).toBe(409);
+  it("refuses to take a build head back to discuss", async () => {
+    fx = await createBuildFixture();
+    expect((await patch(fx.headId, { mode: "discuss" })).status).toBe(409);
   });
 });
 

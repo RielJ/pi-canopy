@@ -10,18 +10,27 @@
  *
  * From then on it lands and is reminded like any build child. The move stays on record until its
  * last step commits, so a server that stopped in between does it at the next start.
+ *
+ * The user moves a node with {@link Editing.moveNow}, the head too, which stays a lead. That starts
+ * no turn: the note about the new folder goes before the node's next message.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { Logger } from "pino";
 import { z } from "zod";
+import type { SessionId } from "@/features/harness/port/ids";
+import { err, ok, type Result } from "@/features/harness/port/result";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { Store } from "@/features/store/store";
 import type { ChildNotes } from "../children/child-notes";
 import { type Child, isStarted } from "../children/settle";
-import type { ThreadRecords } from "../records/thread-records";
+import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeFolders } from "../sessions/node-folders";
 import type { NodeOutbox } from "../sessions/node-outbox";
-import type { NodeSessions } from "../sessions/node-sessions";
+import {
+  type ForkSessionFailure,
+  type NodeSessions,
+  SESSION_BUSY,
+} from "../sessions/node-sessions";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
 import type { EnsureWorktreeResult, Worktrees } from "../worktrees/worktrees";
 
@@ -32,10 +41,18 @@ import type { EnsureWorktreeResult, Worktrees } from "../worktrees/worktrees";
  */
 export type MoveResult = "none" | "waiting" | "told";
 
-/** `not_discuss`: only an open discuss node below the head moves. */
+/** `not_discuss`: only an open discuss node moves. */
 export type MoveRefusal =
   | { readonly kind: "not_discuss" }
   | { readonly kind: "unsupported"; readonly reason: string };
+
+/** `session_busy`: a turn or background work runs. */
+export type MoveFailure =
+  | MoveRefusal
+  | {
+      readonly kind: Exclude<ForkSessionFailure["kind"], "unsupported">;
+      readonly message: string;
+    };
 
 export interface Editing {
   readonly tool: NodeTool;
@@ -45,6 +62,11 @@ export interface Editing {
   request(threadId: ThreadId): void;
   /** Call it when the node may be quiet, before deciding that it is done. */
   moveIfPending(threadId: ThreadId): Promise<MoveResult>;
+  /**
+   * Moves a quiet node now, without starting a turn. One that fails stays a discuss node. Call it
+   * inside the outbox's `between`.
+   */
+  moveNow(threadId: ThreadId): Promise<Result<void, MoveFailure>>;
 }
 
 export function createEditing({
@@ -64,8 +86,8 @@ export function createEditing({
   registry: HarnessRegistry;
   worktrees: Pick<Worktrees, "ensure">;
   folders: Pick<NodeFolders, "above">;
-  sessions: Pick<NodeSessions, "forkSession" | "isQuiet">;
-  outbox: Pick<NodeOutbox, "post" | "between">;
+  sessions: Pick<NodeSessions, "ensureSession" | "forkSession" | "isQuiet">;
+  outbox: Pick<NodeOutbox, "post" | "postRider" | "between">;
   notes: Pick<ChildNotes, "count">;
   log: Logger;
   now?: () => number;
@@ -83,11 +105,12 @@ export function createEditing({
   };
 
   /** The node's own worktree. Cutting it again finds the one already cut. */
-  async function cut(node: Child): Promise<EnsureWorktreeResult> {
+  async function cut(node: ThreadRecord): Promise<EnsureWorktreeResult> {
     const above = await folders.above(node);
     if (!above.ok) return { kind: "failed", message: above.error };
     const base = above.value?.branch ?? undefined;
-    return worktrees.ensure({ threadId: node.id, kind: "edit", base });
+    const kind = node.parentId === null ? "build" : "edit";
+    return worktrees.ensure({ threadId: node.id, kind, base });
   }
 
   const startedNode = (threadId: ThreadId): Child | undefined => {
@@ -96,9 +119,20 @@ export function createEditing({
     return records.getTree(thread.treeId)?.closed === null ? thread : undefined;
   };
 
+  /** The open discuss node, the head too. */
+  const movable = (threadId: ThreadId): ThreadRecord | undefined => {
+    const thread = records.getThread(threadId);
+    if (thread?.parentId !== null) {
+      const child = startedNode(threadId);
+      return child?.role === "discuss" ? child : undefined;
+    }
+    const isOpen = records.getTree(thread.treeId)?.closed === null;
+    return isOpen && thread.mode === "discuss" ? thread : undefined;
+  };
+
   function refusal(threadId: ThreadId): MoveRefusal | undefined {
-    const node = startedNode(threadId);
-    if (node?.role !== "discuss") return { kind: "not_discuss" };
+    const node = movable(threadId);
+    if (node === undefined) return { kind: "not_discuss" };
     const tree = records.getTree(node.treeId);
     const capabilities = tree === undefined ? undefined : registry.capabilities(tree.harness);
     return capabilities?.ok === true && !capabilities.value.fork.on
@@ -128,6 +162,73 @@ export function createEditing({
     });
   }
 
+  /** Puts the node on its new session, with what tells it about its folder. False: it is gone. */
+  function settleIn(node: ThreadRecord, sessionId: SessionId | null, tell: () => void): boolean {
+    return records.batch(() => {
+      // Removed, or its tree closed, while the harness copied the session.
+      if (movable(node.id) === undefined) return false;
+      records.updateThread({
+        id: node.id,
+        patch: { mode: "build", sessionId, ...(node.parentId === null ? {} : { role: "build" }) },
+      });
+      forget(node.id);
+      tell();
+      return true;
+    });
+  }
+
+  async function moveNow(threadId: ThreadId): Promise<Result<void, MoveFailure>> {
+    const refused = refusal(threadId);
+    if (refused !== undefined) return err(refused);
+    const node = movable(threadId);
+    if (node === undefined) return err({ kind: "not_discuss" });
+    const isHead = node.parentId === null;
+    if (node.sessionId !== null) {
+      // Before a worktree is cut. A harness that cannot be asked is not a busy node.
+      const session = await sessions.ensureSession(threadId);
+      if (!session.ok) return session;
+      const { harness, sessionId } = session.value;
+      const activity = await harness.activity({ sessionId });
+      if (!activity.ok) {
+        return err({
+          kind: "session_gone",
+          message: "The harness does not know this node's session.",
+        });
+      }
+      if (activity.value.kind !== "idle") {
+        return err({ kind: "session_busy", message: SESSION_BUSY.message });
+      }
+    }
+    const folder = await cut(node);
+    if (folder.kind === "failed") return err({ kind: "worktree_failed", message: folder.message });
+    if (node.sessionId === null) {
+      // It has said nothing yet: its first session starts in the worktree.
+      return settleIn(node, null, () => {}) ? ok(undefined) : err({ kind: "not_discuss" });
+    }
+    const forked = await sessions.forkSession({
+      source: threadId,
+      node: { threadId, role: isHead ? node.role : "build", isHead },
+      cwd: folder.path,
+    });
+    if (!forked.ok) {
+      const { kind, message } = forked.error;
+      return err(kind === "unsupported" ? { kind, reason: message } : { kind, message });
+    }
+    const { sessionId } = forked.value;
+    const isMoved = settleIn(node, sessionId, () =>
+      outbox.postRider({
+        key: `moved:${threadId}:${sessionId}`,
+        threadId,
+        text:
+          `[canopy] You are now in your own worktree \`${folder.path}\`, on branch ` +
+          `\`${folder.branch}\`. You can change files here, and only here. Commit your changes on ` +
+          "your branch. Uncommitted files of the folder you worked in before are not here." +
+          (isHead ? "" : " Call `report` when you are done."),
+      }),
+    );
+    return isMoved ? ok(undefined) : err({ kind: "not_discuss" });
+  }
+
   async function move(threadId: ThreadId): Promise<MoveResult> {
     const asked = requestedAt(threadId);
     if (asked === undefined) return "none";
@@ -148,11 +249,7 @@ export function createEditing({
       return giveUp(threadId, asked, forked.error.message);
     }
     const { sessionId } = forked.value;
-    return records.batch((): MoveResult => {
-      // Removed, or its tree closed, while the harness copied the session.
-      if (startedNode(threadId) === undefined) return "none";
-      records.updateThread({ id: threadId, patch: { role: "build", mode: "build", sessionId } });
-      forget(threadId);
+    const isMoved = settleIn(node, sessionId, () =>
       outbox.post({
         key: `moved:${threadId}:${sessionId}`,
         threadId,
@@ -160,9 +257,9 @@ export function createEditing({
           `[canopy] You are now in your own worktree \`${folder.path}\`, on branch ` +
           `\`${folder.branch}\`. You can change files here, and only here. Go on with the change ` +
           "you started, and commit it on your branch. Call `report` when you are done.",
-      });
-      return "told";
-    });
+      }),
+    );
+    return isMoved ? "told" : "none";
   }
 
   return {
@@ -204,6 +301,7 @@ export function createEditing({
     }),
     refusal,
     request,
+    moveNow,
     async moveIfPending(threadId) {
       const thread = records.getThread(threadId);
       if (thread === undefined || requestedAt(threadId) === undefined) return "none";

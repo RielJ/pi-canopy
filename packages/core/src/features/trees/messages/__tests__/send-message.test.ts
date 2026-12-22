@@ -126,7 +126,7 @@ describe("send a message", () => {
     expect(fx.messages("a")).toEqual(["Hi"]);
   });
 
-  it("refuses a dropped, an archived and a closed node, another mode and an unknown id", async () => {
+  it("refuses a dropped, an archived and a closed node, and an unknown id", async () => {
     fx = await createRouteFixture();
     fx.child("dropped", { lifecycle: "dropped" });
     fx.child("archived", { lifecycle: "active" });
@@ -134,11 +134,6 @@ describe("send a message", () => {
     expect((await send("dropped", { text: "x" })).status).toBe(409);
     const archived = await send("archived", { text: "x" });
     expect(errorOf(archived.json).message).toContain("Unarchive");
-    const mode = await send(fx.headId, { text: "x", mode: "build" });
-    expect([mode.status, errorOf(mode.json).message]).toEqual([
-      400,
-      "Sending a message in another mode is not supported yet.",
-    ]);
     expect((await send("nope", { text: "x" })).status).toBe(404);
     fx.records.updateTree({
       id: fx.headId,

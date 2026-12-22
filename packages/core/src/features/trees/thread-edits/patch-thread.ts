@@ -5,7 +5,8 @@
  * - `dependsOn` only gates the start, so only a draft takes it, and only between siblings, as for
  *   the lead's own tools (`children/edit-tools.ts`).
  * - A draft takes any mode. A started discuss child goes to build by moving into a worktree of its
- *   own when its turn ends (`editing/start-editing.ts`), and shows the new mode from then on.
+ *   own when its turn ends (`editing/start-editing.ts`), and shows the new mode from then on. The
+ *   head moves during the request, so it must be idle, and hears of it with its next message.
  * - A new model or thinking level is saved, then tried on the session the node has. One the harness
  *   refuses stays saved and is applied again before the next turn, which fails with the reason when
  *   it is refused again (`sessions/node-sessions.ts`). Extra instructions are part of the system
@@ -18,11 +19,12 @@ import type {
   RunSettingsPatch,
 } from "@pi-canopy/shared/threads/thread-requests";
 import type { Logger } from "pino";
-import { ApiRouteError, unsupported } from "@/app/errors";
+import { ApiRouteError } from "@/app/errors";
 import { badRequest, conflict, notFound } from "../cards/answer-card";
 import { siblingDeps } from "../children/edit-tools";
 import type { ChildScheduler } from "../children/scheduler";
 import { readSubtree } from "../children/subtree";
+import { moveError } from "../editing/move-error";
 import type { Editing } from "../editing/start-editing";
 import { type RunSettings, RunSettingsSchema } from "../records/run-settings";
 import type { ThreadPatch, ThreadRecord, ThreadRecords } from "../records/thread-records";
@@ -60,7 +62,7 @@ export function createPatchThread({
   outbox: Pick<NodeOutbox, "between">;
   sessions: Pick<NodeSessions, "applySettings" | "stopRun">;
   scheduler: Pick<ChildScheduler, "kick" | "wentQuiet">;
-  editing: Pick<Editing, "refusal" | "request">;
+  editing: Pick<Editing, "moveNow" | "refusal" | "request">;
   cleanup: Pick<WorktreeCleanup, "whileIdle">;
   log: Logger;
 }): PatchThread {
@@ -87,17 +89,12 @@ export function createPatchThread({
   /** Whether the new mode needs a move. Throws when the node cannot take it. */
   function needsMove(thread: ThreadRecord, mode: ThreadRecord["mode"]): boolean {
     if (mode === thread.mode || thread.lifecycle === "draft") return false;
-    if (thread.parentId === null) {
-      throw conflict("The mode of a tree's head cannot change once it has started.");
-    }
     if (mode === "discuss") {
       throw conflict("This node already builds in its own worktree; it cannot go back to discuss.");
     }
     const refusal = editing.refusal(thread.id);
     if (refusal === undefined) return true;
-    throw refusal.kind === "unsupported"
-      ? unsupported({ capability: "fork", message: refusal.reason })
-      : conflict("Only an open discuss node can go to build.");
+    throw moveError(refusal);
   }
 
   function check(threadId: ThreadId, body: PatchThreadRequest): Checked {
@@ -150,6 +147,7 @@ export function createPatchThread({
   return async (threadId, body) => {
     const { thread, isLive, isMove } = check(threadId, body);
     const { treeId } = thread;
+    const isHeadMove = isMove && thread.parentId === null;
 
     const write = (): void => {
       // Again: the node can change while this request waited.
@@ -168,9 +166,14 @@ export function createPatchThread({
       else write();
     };
 
-    if (isLive || body.archived === true) {
+    if (isLive || isHeadMove || body.archived === true) {
       // Not while the node moves to another session, or a message is on its way to it.
       await outbox.between(treeId, async () => {
+        // First: when it fails, no other field is written.
+        if (isHeadMove && check(threadId, body).isMove) {
+          const moved = await editing.moveNow(threadId);
+          if (!moved.ok) throw moveError(moved.error);
+        }
         await save();
         if (isLive) await tryLiveSession(threadId);
         if (body.archived === true) await sessions.stopRun(threadId);
@@ -180,6 +183,6 @@ export function createPatchThread({
     }
     if (body.dependsOn !== undefined) scheduler.kick(treeId);
     // An idle node has no turn end to move it.
-    if (isMove) scheduler.wentQuiet(threadId);
+    if (isMove && !isHeadMove) scheduler.wentQuiet(threadId);
   };
 }

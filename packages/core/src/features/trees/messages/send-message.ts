@@ -4,6 +4,8 @@
  *
  * - A message to a draft starts it with its brief first. One to a done node, or a retry of
  *   its turn, makes it active again, so its new work lands and it reports again.
+ * - A message in build mode moves a discuss node into a worktree of its own first
+ *   (`editing/start-editing.ts`); it gets the message there. When the move fails, nothing is sent.
  * - A node that waits for an answer gets the message, and its question stays open.
  * - The text is not stored: when the node cannot be reached the request fails, and the web keeps it.
  */
@@ -19,6 +21,8 @@ import type { ChildNotes } from "../children/child-notes";
 import { reactivate } from "../children/reactivate";
 import type { ChildScheduler } from "../children/scheduler";
 import { openDeps, startChild } from "../children/start-ready";
+import { moveError } from "../editing/move-error";
+import type { Editing } from "../editing/start-editing";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions, SessionFailure } from "../sessions/node-sessions";
@@ -89,6 +93,7 @@ export function createNodeMessages({
   sessions,
   scheduler,
   notes,
+  editing,
   cleanup,
 }: {
   records: ThreadRecords;
@@ -97,6 +102,7 @@ export function createNodeMessages({
   sessions: Pick<NodeSessions, "ensureSession" | "sessionForTurn" | "stopRun">;
   scheduler: Pick<ChildScheduler, "kick" | "wentQuiet">;
   notes: Pick<ChildNotes, "clear">;
+  editing: Pick<Editing, "moveNow">;
   cleanup: Pick<WorktreeCleanup, "whileIdle">;
 }): NodeMessages {
   function threadOf(threadId: ThreadId): ThreadRecord {
@@ -159,19 +165,31 @@ export function createNodeMessages({
 
   return {
     async send(threadId, message) {
-      const { treeId, mode } = runnable(threadId);
-      if (message.mode !== undefined && message.mode !== mode) {
-        throw badRequest("Sending a message in another mode is not supported yet.");
-      }
+      const { treeId } = runnable(threadId);
       await outbox.between(treeId, async () => {
         // Again: the node can change while other messages of its tree are on their way.
         const thread = runnable(threadId);
+        if (message.mode === "discuss" && thread.mode === "build") {
+          throw badRequest("This node builds. No harness has a read-only turn to discuss in.");
+        }
+        const isToBuild = message.mode === "build" && thread.mode === "discuss";
         const isDraft = thread.lifecycle === "draft";
         if (isDraft) {
           if (message.startAnyway !== true) refuseWaiting(thread);
-          records.batch(() => startChild({ records, outbox }, thread));
+          records.batch(() => {
+            if (isToBuild) {
+              // It has no session to move: its first one starts in its own worktree.
+              const role = thread.role === "lead" ? {} : { role: "build" as const };
+              records.updateThread({ id: threadId, patch: { mode: "build", ...role } });
+            }
+            startChild({ records, outbox }, thread);
+          });
         }
         await awake(thread, async () => {
+          if (isToBuild && !isDraft) {
+            const moved = await editing.moveNow(threadId);
+            if (!moved.ok) throw moveError(moved.error);
+          }
           const sent = await outbox.deliver(threadId, {
             requestId: RequestIdSchema.parse(message.requestId),
             parts: messageParts(message),
