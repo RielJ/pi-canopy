@@ -52,6 +52,8 @@ it("serves a tab's routes and its thread topic, and leaves other threads to thei
   };
 
   expect((await call("GET", "/projects/nope/terminal/tabs")).status).toBe(404);
+  expect((await call("GET", "/projects/nope/cards")).status).toBe(404);
+  expect(await call("GET", "/projects/p1/cards")).toEqual({ status: 200, body: { cards: [] } });
   pi.script([{ steps: [{ kind: "text", text: "over http" }], usage: null }]);
   const created = await call("POST", "/projects/p1/terminal/tabs", { requestId: "c1" });
   expect(created.status).toBe(200);

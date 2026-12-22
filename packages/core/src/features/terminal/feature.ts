@@ -7,6 +7,8 @@ import type { ApiEnv, ServerFeature } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
 import type { PiHarness } from "@/features/harness/pi/pi-harness";
 import type { TopicRegistry } from "@/features/sync/topics";
+import type { AnswerOtherCard } from "@/features/trees/cards/card-routes";
+import { createTabCards } from "./tab-cards";
 import { createTabRows } from "./tab-rows";
 import { TerminalTabs } from "./terminal-tabs";
 import { withTerminalThreads } from "./terminal-topic";
@@ -14,6 +16,8 @@ import { withTerminalThreads } from "./terminal-topic";
 export interface TerminalFeature extends ServerFeature {
   /** Wraps `topics` for the owner of the `thread` topic, so a tab's thread id reaches its tab. */
   threadTopics(topics: TopicRegistry): TopicRegistry;
+  /** For the owner of the answer route: answers a tab's card. */
+  readonly answerCard: AnswerOtherCard;
 }
 
 export function createTerminalFeature({
@@ -31,20 +35,23 @@ export function createTerminalFeature({
 }): TerminalFeature {
   let opened: TerminalTabs | undefined;
   const ok = { ok: true as const };
+  const openedTabs = (): TerminalTabs => {
+    if (opened === undefined) throw new Error("the terminal feature has not opened its tabs");
+    return opened;
+  };
   return {
     name: "terminal",
     threadTopics: (topics) =>
       withTerminalThreads({
         topics,
         capabilities,
-        tabs: () => {
-          if (opened === undefined) throw new Error("the terminal feature has not opened its tabs");
-          return opened;
-        },
+        tabs: openedTabs,
       }),
+    answerCard: (cardId, answer) => openedTabs().answerCard(cardId, answer),
     routes({ api, store, log }) {
       const tabs = new TerminalTabs({
         rows: createTabRows({ store }),
+        cards: createTabCards({ store }),
         ...access,
         projectCwd,
         denyList: () => denyList()?.map(({ extension, reason }) => ({ name: extension, reason })),
@@ -57,6 +64,11 @@ export function createTerminalFeature({
         api,
         contractRoutes.listTerminalTabs,
         async ({ params }) => ({ tabs: await tabs.list(params.id) }),
+      );
+      registerRoute<typeof contractRoutes.listProjectCards, ApiEnv>(
+        api,
+        contractRoutes.listProjectCards,
+        async ({ params }) => ({ cards: await tabs.cards(params.id) }),
       );
       registerRoute<typeof contractRoutes.createTerminalTab, ApiEnv>(
         api,

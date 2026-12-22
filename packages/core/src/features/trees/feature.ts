@@ -12,7 +12,7 @@ import { registerRoute } from "@/app/register-route";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry } from "@/features/sync/topics";
 import type { TaskService } from "@/features/tasks/task-service";
-import { registerCardRoutes } from "./cards/card-routes";
+import { type AnswerOtherCard, registerCardRoutes } from "./cards/card-routes";
 import { createAckOnce } from "./create/ack-once";
 import { createTreeHandler, type ResolveTreeProject } from "./create/create-tree";
 import { createRequestReplays } from "./create/request-replays";
@@ -75,6 +75,7 @@ export function createTreesFeature({
   retryMs,
   resolveProject,
   tasks,
+  answerOtherCard,
 }: {
   registry: HarnessRegistry;
   /** The harness `POST /roots` starts a tree on. */
@@ -93,6 +94,8 @@ export function createTreesFeature({
    * thread. Called once this feature's routes run, so list the tasks feature before it.
    */
   tasks?: () => TaskService;
+  /** Answers a card no node has, on the answer route this feature owns. */
+  answerOtherCard?: AnswerOtherCard;
 }): TreesFeature {
   let wired: TreesParts | undefined;
   const closing = new AbortController();
@@ -162,7 +165,12 @@ export function createTreesFeature({
         tasks,
       });
       registerLifecycleRoutes({ api, lifecycle });
-      registerCardRoutes({ api, answers: nodes.answers, asks: nodes.asks });
+      registerCardRoutes({
+        api,
+        answers: nodes.answers,
+        asks: nodes.asks,
+        answerOther: answerOtherCard,
+      });
       registerNeedsYouRoutes({ api, needsYou });
       const once = createAckOnce({ replays });
       const { cleanup } = lifecycle;

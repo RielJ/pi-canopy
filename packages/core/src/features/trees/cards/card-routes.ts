@@ -1,4 +1,6 @@
-/** The routes that answer a node's cards and asks. */
+/** The routes that answer cards and asks. */
+import type { CardAnswer, CardId } from "@pi-canopy/shared/cards/cards";
+import type { AnswerCardResponse } from "@pi-canopy/shared/cards/project-cards";
 import { contractRoutes } from "@pi-canopy/shared/routes";
 import type { Hono } from "hono";
 import type { ApiEnv } from "@/app/feature";
@@ -6,19 +8,28 @@ import { registerRoute } from "@/app/register-route";
 import type { Asks } from "../asks/asks";
 import { badRequest, type CardAnswers } from "./answer-card";
 
+/** Answers a card that belongs to no node; undefined when it does not know the card. */
+export type AnswerOtherCard = (
+  cardId: CardId,
+  answer: CardAnswer,
+) => Promise<AnswerCardResponse | undefined>;
+
 export function registerCardRoutes({
   api,
   answers,
   asks,
+  answerOther,
 }: {
   api: Hono<ApiEnv>;
   answers: CardAnswers;
   asks: Pick<Asks, "answerAsUser">;
+  answerOther?: AnswerOtherCard | undefined;
 }): void {
   registerRoute<typeof contractRoutes.answerCard, ApiEnv>(
     api,
     contractRoutes.answerCard,
-    ({ params, body }) => answers.answer({ cardId: params.cardId, answer: body.answer }),
+    async ({ params: { cardId }, body: { answer } }) =>
+      (await answerOther?.(cardId, answer)) ?? answers.answer({ cardId, answer }),
   );
   registerRoute<typeof contractRoutes.decideApproval, ApiEnv>(
     api,

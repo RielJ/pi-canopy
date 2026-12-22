@@ -104,6 +104,7 @@ export function composeFeatures({
     topics: terminal.threadTopics(topics),
     resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
     tasks: () => tasks.service(),
+    answerOtherCard: terminal.answerCard,
   });
   const tasks: TasksFeature = createTasksFeature({
     settings,

@@ -426,6 +426,40 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("ALTER TABLE threads ADD COLUMN last_turn TEXT");
     },
   },
+  {
+    // A card belongs to a thread or to a Terminal tab (F130, `features/terminal/tab-cards.ts`).
+    // SQLite cannot drop a NOT NULL, so the table is built again.
+    id: 19,
+    name: "terminal_tab_cards",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE cards_next (
+          id TEXT PRIMARY KEY,
+          thread_id TEXT REFERENCES threads(id) ON DELETE CASCADE,
+          tab_id TEXT REFERENCES terminal_tabs(id) ON DELETE CASCADE,
+          source_key TEXT NOT NULL UNIQUE,
+          card TEXT NOT NULL,
+          purpose TEXT NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('open', 'answered', 'withdrawn')),
+          answer TEXT,
+          delivery TEXT,
+          answered_at INTEGER,
+          answered_from TEXT,
+          created_at INTEGER NOT NULL,
+          CHECK ((thread_id IS NULL) <> (tab_id IS NULL))
+        ) STRICT;
+        INSERT INTO cards_next (id, thread_id, source_key, card, purpose, state, answer, delivery,
+            answered_at, answered_from, created_at)
+          SELECT id, thread_id, source_key, card, purpose, state, answer, delivery,
+            answered_at, answered_from, created_at
+          FROM cards ORDER BY rowid;
+        DROP TABLE cards;
+        ALTER TABLE cards_next RENAME TO cards;
+        CREATE INDEX cards_thread ON cards (thread_id, state);
+        CREATE INDEX cards_tab ON cards (tab_id, state);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

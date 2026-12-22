@@ -9,6 +9,7 @@ import type { PiHarness } from "@/features/harness/pi/pi-harness";
 import { SessionIdSchema } from "@/features/harness/port/ids";
 import { openStore, type Store } from "@/features/store/store";
 import { createTopicRegistry, type TopicRegistry } from "@/features/sync/topics";
+import { createTabCards } from "../tab-cards";
 import { createTabRows } from "../tab-rows";
 import { TerminalTabs, type TerminalTabsDeps } from "../terminal-tabs";
 import { withTerminalThreads } from "../terminal-topic";
@@ -33,6 +34,7 @@ export async function terminalFixture(deps: Partial<TerminalTabsDeps> = {}) {
   const build = (harness: PiHarness) =>
     new TerminalTabs({
       rows: createTabRows({ store }),
+      cards: createTabCards({ store }),
       ...harness.terminalAccess(),
       projectCwd: (id) => (id === PROJECT ? pi.cwd : undefined),
       denyList: () => undefined,

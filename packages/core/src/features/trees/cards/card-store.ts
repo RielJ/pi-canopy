@@ -86,6 +86,7 @@ export interface CardStore {
     readonly content: CardContent;
     readonly purpose: CardPurpose;
   }): CardId | undefined;
+  /** Undefined for a Terminal tab's card too. */
   get(id: CardId): StoredCard | undefined;
   /** Oldest first, withdrawn cards included. */
   list(scope: CardScope): StoredCard[];
@@ -174,7 +175,7 @@ export function createCardStore({
       return id;
     },
     get(id) {
-      const row = db.prepare("SELECT * FROM cards WHERE id = ?").get(id);
+      const row = db.prepare("SELECT * FROM cards WHERE id = ? AND thread_id IS NOT NULL").get(id);
       return row === undefined ? undefined : CardRowSchema.parse(row);
     },
     list(scope) {

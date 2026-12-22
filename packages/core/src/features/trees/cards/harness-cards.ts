@@ -12,7 +12,10 @@ import { clipCardText } from "./card-text";
 type AskEvent = Extract<HarnessEvent, { type: "askRequested" }>;
 
 /** Options a card cannot hold go in its text: a cut one would not match what the harness offered. */
-function promptOf({ question, options }: AskEvent): CardPrompt {
+export function promptOf({
+  question,
+  options,
+}: Pick<AskEvent, "question" | "options">): CardPrompt {
   if (options.length === 0) return { kind: "input", title: clipCardText(question) };
   const fits =
     options.length <= CARD_MAX_OPTIONS && options.every((each) => each.length <= CARD_TEXT_MAX);

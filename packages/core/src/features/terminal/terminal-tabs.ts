@@ -15,6 +15,8 @@ import type { DenyEntry } from "@pi-canopy/host/protocol/deny-defaults";
 import { HOST_ERROR, SessionHolder, ThinkingLevel } from "@pi-canopy/host/protocol/messages";
 import { readSessionFile } from "@pi-canopy/host/protocol/read-session";
 import { CANOPY_ENTRIES_EVENT, CanopyEntriesEvent } from "@pi-canopy/host/protocol/session-entries";
+import type { AnswerableCard, CardAnswer, CardId } from "@pi-canopy/shared/cards/cards";
+import type { AnswerCardResponse } from "@pi-canopy/shared/cards/project-cards";
 import type { ProjectId, Ts } from "@pi-canopy/shared/keys";
 import {
   TERMINAL_BUILTIN_COMMANDS,
@@ -37,6 +39,8 @@ import type { HostClient } from "@/features/harness/pi/hosts/host-client";
 import type { HostManager } from "@/features/harness/pi/hosts/host-manager";
 import type { SessionRouter } from "@/features/harness/pi/hosts/session-router";
 import { createKeyedLock } from "@/lib/keyed-lock";
+import type { TabCards } from "./tab-cards";
+import { TabDialogs } from "./tab-dialogs";
 import type { TabRow, TabRows, TabUpdate } from "./tab-rows";
 import { type TabChange, TabSession } from "./tab-session";
 
@@ -48,6 +52,7 @@ const LOCK_RETRY_MS = 500;
 
 export type TerminalTabsDeps = {
   readonly rows: TabRows;
+  readonly cards: TabCards;
   /** `PiHarness.terminalAccess()`: one manager owns the hosts of a data folder. */
   readonly router: SessionRouter;
   readonly hosts: () => Promise<HostManager>;
@@ -100,7 +105,12 @@ export class TerminalTabs {
   /** One open, send or close at a time per tab. */
   private readonly lock = createKeyedLock();
 
-  constructor(private readonly deps: TerminalTabsDeps) {}
+  private readonly dialogs: TabDialogs;
+
+  constructor(private readonly deps: TerminalTabsDeps) {
+    const { cards, log } = deps;
+    this.dialogs = new TabDialogs({ cards, log, hostOf: (tabId) => this.hostOf(tabId) });
+  }
 
   /** The project's open tabs. One whose session outlived a server restart is taken back first. */
   async list(projectId: ProjectId): Promise<TerminalTab[]> {
@@ -119,6 +129,18 @@ export class TerminalTabs {
       );
     }
     return this.deps.rows.listOpen(projectId).map((row) => this.toTab(row));
+  }
+
+  /** The cards the project's open tabs wait on, oldest first. */
+  async cards(projectId: ProjectId): Promise<AnswerableCard[]> {
+    this.cwdOf(projectId);
+    const tabIds = this.deps.rows.listOpen(projectId).map(({ id }) => id);
+    return this.dialogs.list(projectId, tabIds);
+  }
+
+  /** Undefined when no tab has this card. */
+  answerCard(cardId: CardId, answer: CardAnswer): Promise<AnswerCardResponse | undefined> {
+    return this.dialogs.answer(cardId, answer);
   }
 
   /** An open tab, or undefined. */
@@ -327,6 +349,7 @@ export class TerminalTabs {
       this.sessions.get(tabId)?.unregister();
       this.sessions.delete(tabId);
       this.deps.rows.update(tabId, { closedAt: this.deps.now() });
+      this.deps.cards.removeAll(tabId);
       this.notify(tabId, { kind: "state" });
     });
   }
@@ -493,8 +516,11 @@ export class TerminalTabs {
     session.unregister = this.deps.router.register(key, {
       event: (event) => session.onEvent(event),
       status: (status) => session.onStatus(status),
+      dialog: (request, signal) => this.dialogs.hold(row.id, request, signal),
       lost: (reason) => {
         this.lostAt.set(row.id, Date.now());
+        // A host that only lost its connection still holds the dialogs.
+        if (reason === "exited") this.deps.cards.withdrawAll(row.id);
         if (this.sessions.get(row.id) === session) this.sessions.delete(row.id);
         session.lost(reason);
       },
