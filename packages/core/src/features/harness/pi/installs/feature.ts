@@ -107,6 +107,28 @@ function installApiError(error: InstallError): ApiRouteError {
   });
 }
 
+/**
+ * The responses of one route by `requestId`, oldest dropped past {@link REPLAY_MAX}. One cache
+ * per route: the same `requestId` on two routes is two requests (F44), and each cache keeps its
+ * route's response type.
+ */
+type Replays<T> = {
+  get(requestId: string): T | undefined;
+  set(requestId: string, response: T): void;
+};
+
+function createReplays<T>(): Replays<T> {
+  const cache = new Map<string, T>();
+  return {
+    get: (requestId) => cache.get(requestId),
+    set(requestId, response) {
+      cache.set(requestId, response);
+      const oldest = cache.keys().next();
+      if (cache.size > REPLAY_MAX && oldest.done !== true) cache.delete(oldest.value);
+    },
+  };
+}
+
 export function createInstallsFeature(options: InstallsFeatureOptions): ServerFeature {
   const now = options.now ?? Date.now;
   const timeoutMs = options.timeoutMs ?? INSTALL_TIMEOUT_MS;
@@ -117,13 +139,9 @@ export function createInstallsFeature(options: InstallsFeatureOptions): ServerFe
     onDisposeError: (error) => log?.warn({ err: error }, "could not delete a staging folder"),
   });
   let skillInstaller = options.skillInstaller;
-  const replays = new Map<string, unknown>();
-
-  function remember(requestId: string, response: unknown): void {
-    replays.set(requestId, response);
-    const oldest = replays.keys().next();
-    if (replays.size > REPLAY_MAX && oldest.done !== true) replays.delete(oldest.value);
-  }
+  const installReplays = createReplays<InstallResponse>();
+  const updateReplays = createReplays<InstallResponse>();
+  const uninstallReplays = createReplays<UninstallResponse>();
 
   async function resolveTarget(target: InstallTarget): Promise<ResolvedTarget> {
     if (target.scope === "global") return resolveGlobalTarget(options.homeDir);
@@ -396,11 +414,15 @@ export function createInstallsFeature(options: InstallsFeatureOptions): ServerFe
   }
 
   /** Run `work`; an `InstallError` becomes its API error, anything else the 500 path. */
-  async function respond<T>(work: () => Promise<T>, replay?: string): Promise<T> {
-    if (replay !== undefined && replays.has(replay)) return replays.get(replay) as T;
+  async function respond<T>(
+    work: () => Promise<T>,
+    replay?: { readonly cache: Replays<T>; readonly requestId: string },
+  ): Promise<T> {
+    const replayed = replay?.cache.get(replay.requestId);
+    if (replayed !== undefined) return replayed;
     try {
       const result = await work();
-      if (replay !== undefined) remember(replay, result);
+      replay?.cache.set(replay.requestId, result);
       return result;
     } catch (error) {
       if (error instanceof InstallError) throw installApiError(error);
@@ -423,7 +445,7 @@ export function createInstallsFeature(options: InstallsFeatureOptions): ServerFe
         respond(() => previewInstall(body)),
       );
       registerRoute<typeof r.install, ApiEnv>(api, r.install, ({ body }) =>
-        respond(() => install(body), body.requestId),
+        respond(() => install(body), { cache: installReplays, requestId: body.requestId }),
       );
       registerRoute<typeof r.checkInstallUpdates, ApiEnv>(api, r.checkInstallUpdates, ({ body }) =>
         respond(() => checkUpdates(body)),
@@ -434,10 +456,10 @@ export function createInstallsFeature(options: InstallsFeatureOptions): ServerFe
         ({ body }) => respond(() => previewUpdate(body)),
       );
       registerRoute<typeof r.applyInstallUpdate, ApiEnv>(api, r.applyInstallUpdate, ({ body }) =>
-        respond(() => applyUpdate(body), body.requestId),
+        respond(() => applyUpdate(body), { cache: updateReplays, requestId: body.requestId }),
       );
       registerRoute<typeof r.uninstall, ApiEnv>(api, r.uninstall, ({ body }) =>
-        respond(() => uninstall(body), body.requestId),
+        respond(() => uninstall(body), { cache: uninstallReplays, requestId: body.requestId }),
       );
     },
     async close() {

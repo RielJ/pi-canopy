@@ -22,9 +22,6 @@ const SKIPPED_DIRS = new Set(["node_modules", "dist", "vendor"]);
 /** Folders under `packages/core/src` that may import pi internals (AR-1). */
 const PI_ALLOWED_DIRS = ["features/harness/pi/", "features/terminal/", "app/"];
 
-/** Imports the adapter's skill types until they move to the port (F91). Add nothing here. */
-const ADAPTER_IMPORT_EXCEPTIONS = new Set(["features/skills/catalog.ts"]);
-
 /**
  * Module specifiers: `from "x"`, side-effect `import "x"`, `import("x")`, `require("x")`. Lines
  * that are only a comment are skipped, so prose that names a package does not fail.
@@ -102,8 +99,7 @@ function violationOf({
   }
   if (
     isPiAdapter(specifier, fileInSrc) &&
-    !PI_ALLOWED_DIRS.some((dir) => fileInSrc.startsWith(dir)) &&
-    !ADAPTER_IMPORT_EXCEPTIONS.has(fileInSrc)
+    !PI_ALLOWED_DIRS.some((dir) => fileInSrc.startsWith(dir))
   ) {
     return {
       rule: "AR-1",

@@ -209,6 +209,21 @@ describe("install routes", () => {
     expect(second).toEqual(first);
   });
 
+  it("keeps replays per route: one requestId on install and uninstall is two requests (F44)", async () => {
+    const { forgotten } = await boot({ skillInstaller: fakeSkills() });
+    const previewId = await previewSkill();
+    const requestId = "shared";
+    const installed = await post("/installs", { requestId, previewId, picks: [{ name: "alpha" }] });
+    const uninstalled = await post("/installs/uninstall", {
+      requestId,
+      ref: { kind: "skill", name: "alpha" },
+      target: project,
+    });
+    expect(installed.json.installed).toHaveLength(1);
+    expect(uninstalled).toEqual({ status: 200, json: { toolsNeedRestart: false } });
+    expect(forgotten).toEqual(["alpha"]);
+  });
+
   it("refuses a global install without globalConfirmed (W4)", async () => {
     await boot({ skillInstaller: fakeSkills() });
     const previewId = await previewSkill({ scope: "global" });

@@ -9,13 +9,19 @@ import { type Logger, pino } from "pino";
 import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
 import { writePairQr } from "@/features/auth/pair-link/pair-link";
 import { createCatalogsFeature } from "@/features/harness/pi/installs/catalogs/feature";
-import { createInstallsPendingFeature } from "@/features/harness/pi/installs/pending-feature";
+import { detectExtensions } from "@/features/harness/pi/installs/detect-extensions";
+import { detectProjectSkills } from "@/features/harness/pi/installs/detect-skills";
+import { createInstallsFeature } from "@/features/harness/pi/installs/feature";
+import { createPackageInstaller } from "@/features/harness/pi/installs/package-installer";
+import { settingsSwitches } from "@/features/harness/pi/installs/settings-switches";
+import { storeSwitches } from "@/features/harness/pi/installs/store-switches";
 import { PiHarness } from "@/features/harness/pi/pi-harness";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createHarnessSettingsFeature } from "@/features/harness/settings/feature";
 import { createProjectsFeature } from "@/features/projects/feature";
 import { createTreeProjectResolver } from "@/features/projects/tree-project";
 import { createSettingsFeature } from "@/features/settings/feature";
+import { createSkillsFeature } from "@/features/skills/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createTasksFeature } from "@/features/tasks/feature";
 import { createTopicRegistry } from "@/features/sync/topics";
@@ -72,6 +78,14 @@ export function composeFeatures({
     topics,
     resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
   });
+  const skills = createSkillsFeature({
+    settings,
+    // The adapter is imported here only: features get detection injected.
+    detection: {
+      skills: ({ homeDir, projectPath }) => detectProjectSkills({ homeDir, projectPath }),
+      extensions: detectExtensions,
+    },
+  });
   return [
     createPairLinkFeature(),
     createSyncFeature({ registry: topics }),
@@ -82,8 +96,22 @@ export function composeFeatures({
     createTasksFeature({ settings, trees, registry, harness: "pi", topics }),
     createHarnessSettingsFeature({ settings, registry }),
     createCatalogsFeature(),
-    // Needs the settings store (CP6) for its switches and project folders.
-    createInstallsPendingFeature(),
+    skills,
+    createInstallsFeature({
+      switches: settingsSwitches(() => storeSwitches(settings.settings())),
+      // A removed project counts as unknown (404).
+      projectPath: (projectId) => {
+        const project = settings.settings().getProject(projectId);
+        return project === undefined || project.removedAt !== undefined ? undefined : project.path;
+      },
+      forgetLastSeen: ({ target, name }) =>
+        skills.forgetLastSeen(
+          target.scope === "project"
+            ? { scope: "project", projectId: target.projectId, name }
+            : { scope: "global", name },
+        ),
+      packageInstaller: createPackageInstaller(),
+    }),
     // `onBuilt` (restart onto the new release) waits for the restart feature.
     createUpdateFeature({
       availability: updateAvailability({

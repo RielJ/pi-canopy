@@ -21,24 +21,13 @@ import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadSkills, loadSkillsFromDir, type Skill } from "@earendil-works/pi-coding-agent";
-import type { InstalledBy } from "@pi-canopy/shared/installs/install";
 import type { DuplicateSkill, SkillScope } from "@pi-canopy/shared/installs/skills-extensions";
+import type { DetectedSkill as PortDetectedSkill } from "@/features/harness/port/skills";
 import { listPackageSkills, type PackageSkillPath } from "./packages";
 import { readSkillRecord } from "./records";
 
-/** One detected skill: pi's `Skill` plus the canopy scope. */
-export type DetectedSkill = {
-  readonly name: string;
-  readonly description: string;
-  /** Absolute path of the `SKILL.md`. */
-  readonly path: string;
-  /** The skill's folder; relative references in it resolve here. */
-  readonly baseDir: string;
-  readonly scope: SkillScope;
-  /** `canopy` when its folder has a valid `.canopy-install.json` or its package has a record. */
-  readonly installedBy: InstalledBy;
-  /** The source of the pi package that bundles it; absent for a skill in a skills folder. */
-  readonly fromPackage?: string;
+/** One detected skill: the port's fields plus pi's `Skill`. */
+export type DetectedSkill = PortDetectedSkill & {
   /** pi's object, for `formatSkillsForPrompt`. */
   readonly skill: Skill;
 };

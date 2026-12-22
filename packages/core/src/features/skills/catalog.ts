@@ -8,7 +8,7 @@
  */
 import { DEFAULT_SKILL_MODE, type SkillMode } from "@pi-canopy/shared/settings/project-settings";
 import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/installs/skills-extensions";
-import type { DetectedSkill, Detection } from "@/features/harness/pi/installs/detect-skills";
+import type { DetectedSkill, Detection } from "@/features/harness/port/skills";
 import type { SeenSkill } from "./last-seen";
 
 /** Effective skill modes for one project, keyed by skill name. */
