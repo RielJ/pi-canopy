@@ -43,7 +43,7 @@ describe("terminal tabs", () => {
 
   it("shows a running reply from its start to a late subscriber, and aborts it", async () => {
     const t = await terminalFixture();
-    t.pi.script([turn(text("Half a reply"), hold, text("never"))]);
+    t.pi.script([turn(text("Half a reply"), hold, text("never")), turn(text("Next reply"))]);
     const tab = await t.tabs.create(PROJECT, { requestId: "c1", fork: false });
     await t.tabs.send(tab.id, send("m1", "go"));
     const early = await t.subscribe(tab.id);
@@ -55,11 +55,12 @@ describe("terminal tabs", () => {
     await expect(t.tabs.send(tab.id, send("m2", "again"))).rejects.toMatchObject({ status: 409 });
 
     await t.tabs.abort(tab.id);
-    await until(() =>
-      expect(late.messages.findLast((each) => each.type === "thread.composer")).toMatchObject({
-        composer: { running: false },
-      }),
-    );
+    expect(late.messages.findLast((each) => each.type === "thread.composer")).toMatchObject({
+      composer: { running: false },
+    });
+    // The composer's "interrupt" prompts as soon as the abort answers.
+    await t.tabs.send(tab.id, send("m3", "instead"));
+    await until(() => expect(late.text()).toContain("Next reply"));
     t.close();
   });
 

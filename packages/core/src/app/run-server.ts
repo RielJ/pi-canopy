@@ -4,6 +4,7 @@
  * as they are ported; C1 has the pairing-link route and the sync socket (no topics until CP6).
  */
 import { join } from "node:path";
+import type { ProjectId } from "@pi-canopy/shared/keys";
 import { type Logger, pino } from "pino";
 import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
 import { writePairQr } from "@/features/auth/pair-link/pair-link";
@@ -15,6 +16,7 @@ import { createPackageInstaller } from "@/features/harness/pi/installs/package-i
 import { settingsSwitches } from "@/features/harness/pi/installs/settings-switches";
 import { storeSwitches } from "@/features/harness/pi/installs/store-switches";
 import { PiHarness } from "@/features/harness/pi/pi-harness";
+import { capabilityFlags } from "@/features/harness/port/capabilities";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createHarnessSettingsFeature } from "@/features/harness/settings/feature";
 import { createProjectsFeature } from "@/features/projects/feature";
@@ -34,6 +36,7 @@ import { createStatusFeature } from "@/features/status/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createTasksFeature } from "@/features/tasks/feature";
 import { createTopicRegistry } from "@/features/sync/topics";
+import { createTerminalFeature } from "@/features/terminal/feature";
 import { createTreesFeature } from "@/features/trees/feature";
 import { createUpdateFeature } from "@/features/update/feature";
 import { updateAvailability } from "@/features/update/update-service";
@@ -84,10 +87,22 @@ export function composeFeatures({
   const registry = createHarnessRegistry([{ harness: pi, shutdown: () => pi.shutdown() }]);
   // One topic registry: the sync socket routes subscribes to it, the trees feature fills it.
   const topics = createTopicRegistry();
+  /** A removed project counts as unknown (404). */
+  const projectPath = (projectId: ProjectId): string | undefined => {
+    const project = settings.settings().getProject(projectId);
+    return project === undefined || project.removedAt !== undefined ? undefined : project.path;
+  };
+  const terminal = createTerminalFeature({
+    access: pi.terminalAccess(),
+    projectCwd: projectPath,
+    denyList: () => settings.settings().harnessSettings("pi").denyLists?.interactive,
+    capabilities: () => capabilityFlags(pi.capabilities),
+  });
   const trees = createTreesFeature({
     registry,
     harness: "pi",
-    topics,
+    // The trees own the `thread` topic; a Terminal tab's id on it goes to the terminal.
+    topics: terminal.threadTopics(topics),
     resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
   });
   const skills = createSkillsFeature({
@@ -104,6 +119,7 @@ export function composeFeatures({
     // Before the features that read settings.
     settings,
     trees,
+    terminal,
     createProjectsFeature({ settings, trees, registry }),
     createTasksFeature({ settings, trees, registry, harness: "pi", topics }),
     createHarnessSettingsFeature({ settings, registry }),
@@ -111,11 +127,7 @@ export function composeFeatures({
     skills,
     createInstallsFeature({
       switches: settingsSwitches(() => storeSwitches(settings.settings())),
-      // A removed project counts as unknown (404).
-      projectPath: (projectId) => {
-        const project = settings.settings().getProject(projectId);
-        return project === undefined || project.removedAt !== undefined ? undefined : project.path;
-      },
+      projectPath,
       forgetLastSeen: ({ target, name }) =>
         skills.forgetLastSeen(
           target.scope === "project"

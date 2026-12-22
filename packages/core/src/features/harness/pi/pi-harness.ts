@@ -160,7 +160,7 @@ export class PiHarness implements Harness {
     retry: { on: false, reason: NOT_BUILT },
     backgroundWork: { on: true },
     usage: { on: true },
-    terminal: { on: false, reason: NOT_BUILT },
+    terminal: { on: true },
     setupSteps: { on: false, reason: "pi needs no setup in a project." },
     settingsPanel: { on: true, settingsView: () => this.settingsView() },
     toolApprovals: { on: false, reason: "pi runs tools without asking." },
