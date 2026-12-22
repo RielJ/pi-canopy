@@ -54,8 +54,9 @@ export interface SessionRouterOptions {
 }
 
 /**
- * How long a canopy tool call waits for its session's owner. A server that restarted connects to
- * the hosts first and takes the nodes back after, and hosts resend calls as soon as it connects.
+ * How long a tool call, a hook or a dialog waits for its session's owner. A server that restarted
+ * connects to the hosts first and takes the nodes back after, and hosts resend calls as soon as it
+ * connects.
  */
 const OWNER_WAIT_MS = 30_000;
 
@@ -131,9 +132,9 @@ export class SessionRouter {
     });
     // Fire-and-forget extension UI (notify, status, widgets) has no surface yet.
     connection.onNotification("session.ui", () => {});
-    // A dialog for a session nobody owns is refused, as on a timeout.
-    connection.onRequest("dialog.request", (request, signal) => {
-      const handler = this.handlers.get(request.sessionKey);
+    // A dialog whose session gets no owner in time is refused, as on a timeout.
+    connection.onRequest("dialog.request", async (request, signal) => {
+      const handler = await this.ownerOf(request.sessionKey, signal);
       if (handler?.dialog !== undefined) return handler.dialog(request, signal);
       this.options.log.warn(
         { sessionKey: request.sessionKey, kind: request.kind, title: request.title },
