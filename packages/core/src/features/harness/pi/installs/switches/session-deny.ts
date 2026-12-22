@@ -7,6 +7,7 @@ import { basename } from "node:path";
 import { type DenyEntry, packageName } from "@pi-canopy/host/protocol/deny-defaults";
 import type { Switches } from "@pi-canopy/shared/settings/project-settings";
 import type { DetectedExtension } from "@/features/harness/port/extensions";
+import { unversionedSource } from "../records";
 
 const REASON = "switched off in Settings";
 
@@ -22,9 +23,9 @@ function entriesFor(id: string): DenyEntry[] {
   const [, piScope, source] = PACKAGE_ID.exec(id) ?? [];
   if (piScope !== undefined && source !== undefined) {
     const scope = piScope === "user" ? "global" : "project";
-    return [
-      { name: packageName(source), reason: REASON, only: { kind: "package", scope, source } },
-    ];
+    // The host matches an npm package of any version (F161).
+    const only = { kind: "package", scope, source: unversionedSource(source) } as const;
+    return [{ name: packageName(source), reason: REASON, only }];
   }
   const [, folder, name] = FOLDER_ID.exec(id) ?? [];
   if (folder === undefined || name === undefined) return [];

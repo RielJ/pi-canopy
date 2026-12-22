@@ -260,34 +260,14 @@ export function createInstallsFeature(options: InstallsFeatureOptions): ServerFe
     }
     requireConfirmed(entry.target, body.globalConfirmed);
     const outcome = await queue.run(entry.resolved.piDir, async () => {
-      const result = await installerFor(entry.kind).applyUpdate({
+      return installerFor(entry.kind).applyUpdate({
         staged: entry.staged,
         target: entry.resolved,
         scriptsAllowed: body.scriptsAllowed,
       });
-      await movePackageSwitch(entry).catch((error: unknown) =>
-        log?.warn({ err: error }, "could not move an updated package's switch"),
-      );
-      return result;
     });
     await previews.release(body.previewId);
     return { installed: [...outcome.installed], toolsNeedRestart: outcome.toolsNeedRestart };
-  }
-
-  /**
-   * FR-26 for packages: the extension id names the pinned version, so after an update the switch
-   * moves from `<source>@<from>` to `<source>@<to>` in the same scope with its value kept.
-   */
-  async function movePackageSwitch(entry: Extract<PreviewEntry, { type: "update" }>) {
-    const { ref, from, to } = entry.staged.preview;
-    if (ref.kind !== "package" || from === to) return;
-    const scope = entry.resolved.scope;
-    const oldId = packageExtensionId({ scope, source: `${ref.source}@${from}` });
-    const newId = packageExtensionId({ scope, source: `${ref.source}@${to}` });
-    const enabled = await options.switches.getExtension({ target: entry.target, id: oldId });
-    if (enabled === undefined) return;
-    await options.switches.setExtension({ target: entry.target, id: newId, enabled });
-    await options.switches.setExtension({ target: entry.target, id: oldId, enabled: undefined });
   }
 
   /**

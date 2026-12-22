@@ -4,8 +4,8 @@ import { denyReason, switchedOff } from "../session-deny";
 describe("switchedOff", () => {
   it.each([
     ["package:user:npm:@scope/name", "@scope/name", "global", "npm:@scope/name"],
-    ["package:project:npm:pi-btw@0.8.1", "pi-btw", "project", "npm:pi-btw@0.8.1"],
-    ["package:user:npm:@scope/name@2.0.0", "@scope/name", "global", "npm:@scope/name@2.0.0"],
+    ["package:project:npm:pi-btw@0.8.1", "pi-btw", "project", "npm:pi-btw"],
+    ["package:user:npm:@scope/name@2.0.0", "@scope/name", "global", "npm:@scope/name"],
     ["package:user:../contribs/pi-x", "pi-x", "global", "../contribs/pi-x"],
   ])("%s names the package in its scope", (id, name, scope, source) => {
     expect(switchedOff({ [id]: false })).toEqual([

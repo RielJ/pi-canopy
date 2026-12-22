@@ -117,7 +117,7 @@ describe("detectExtensions", () => {
         installedBy: "local",
       },
       {
-        id: "package:project:npm:ours@1.0.0",
+        id: "package:project:npm:ours",
         path: join(projectPi, "npm", "node_modules", "ours"),
         source: "package",
         scope: "project",

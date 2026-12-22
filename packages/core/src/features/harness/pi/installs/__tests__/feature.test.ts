@@ -424,8 +424,7 @@ function fakePackages(overrides: Partial<PackageInstaller> = {}): PackageInstall
 
 describe("package switches around update and uninstall", () => {
   const pkg = { kind: "package", source: "npm:pi-foo" } as const;
-  const oldId = "project package:project:npm:pi-foo@1.0.0";
-  const newId = "project package:project:npm:pi-foo@1.1.0";
+  const switchId = "project package:project:npm:pi-foo";
 
   async function recordPackage() {
     await setPackageRecord({
@@ -450,15 +449,15 @@ describe("package switches around update and uninstall", () => {
     return post("/installs/update", { requestId: rid(), previewId: preview.json.previewId });
   }
 
-  it("moves the switch to the new version's id with its value kept (FR-26)", async () => {
+  it("keeps the switch over an update (FR-26)", async () => {
     const { extensions } = await boot({
       skillInstaller: fakeSkills(),
       packageInstaller: fakePackages(),
     });
-    extensions.set(oldId, true);
+    extensions.set(switchId, true);
     const res = await applyPackageUpdate();
     expect(res).toEqual({ status: 200, json: { installed: [], toolsNeedRestart: true } });
-    expect([...extensions]).toEqual([[newId, true]]);
+    expect([...extensions]).toEqual([[switchId, true]]);
   });
 
   it("writes no switch on update when none was set", async () => {
@@ -476,13 +475,13 @@ describe("package switches around update and uninstall", () => {
       skillInstaller: fakeSkills(),
       packageInstaller: fakePackages({
         async uninstall() {
-          seenDuringUninstall = extensions.get(oldId);
+          seenDuringUninstall = extensions.get(switchId);
           return { toolsNeedRestart: true };
         },
       }),
     });
     await recordPackage();
-    extensions.set(oldId, true);
+    extensions.set(switchId, true);
     const res = await post("/installs/uninstall", { requestId: rid(), ref: pkg, target: project });
     expect(res).toEqual({ status: 200, json: { toolsNeedRestart: true } });
     expect(seenDuringUninstall).toBe(false);
@@ -499,10 +498,10 @@ describe("package switches around update and uninstall", () => {
       }),
     });
     await recordPackage();
-    extensions.set(oldId, true);
+    extensions.set(switchId, true);
     const res = await post("/installs/uninstall", { requestId: rid(), ref: pkg, target: project });
     expect(res.status).toBe(502);
-    expect([...extensions]).toEqual([[oldId, true]]);
+    expect([...extensions]).toEqual([[switchId, true]]);
   });
 
   it("answers 400 for package requests when no package installer is wired", async () => {

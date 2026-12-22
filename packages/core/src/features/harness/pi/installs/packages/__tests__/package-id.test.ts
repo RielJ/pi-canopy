@@ -11,6 +11,16 @@ describe("package extension ids (install FR-32, §9)", () => {
     );
   });
 
+  it("leaves an npm version out, so a switch survives a version change (F161)", () => {
+    expect(packageExtensionId({ scope: "global", source: "npm:@scope/pi-foo@1.2.3" })).toBe(
+      "package:user:npm:@scope/pi-foo",
+    );
+    expect(migrateExtensionId("package:project:npm:pi-foo@1.2.3")).toBe(
+      "package:project:npm:pi-foo",
+    );
+    expect(migrateExtensionId("package:npm:pi-foo@1.2.3")).toBe("package:user:npm:pi-foo");
+  });
+
   it("maps an old package id to the user scope and leaves every other id alone", () => {
     expect(migrateExtensionId("package:npm:pi-foo")).toBe("package:user:npm:pi-foo");
     expect(migrateExtensionId("package:./local/pkg")).toBe("package:user:./local/pkg");
