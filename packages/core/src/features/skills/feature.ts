@@ -3,8 +3,8 @@
  * `listExtensions`. List it after the settings feature.
  *
  * Detection is injected: only `app/` may import a harness adapter, so `run-server.ts` passes the
- * pi adapter's. An extension is listed with `level: "unknown"` and `skipped: []`: the recorder that
- * fills them runs extension code, and core does not run it yet.
+ * pi adapter's. An extension's `level` is `unknown` until a session has loaded it: how much of it
+ * works is only seen when its code runs.
  *
  * A mode or switch is the project's, else the global one, else the default (`skillMode`,
  * `isExtensionEnabled`). The feature also owns the last-seen store (F16): `forgetLastSeen` is for
@@ -148,8 +148,8 @@ export function createSkillsFeature({
             scope: found.scope,
             installedBy: found.installedBy,
             enabled: isExtensionEnabled({ name: found.id, global, project: projectSettings }),
-            level: "unknown",
-            skipped: [],
+            level: found.support?.level ?? "unknown",
+            skipped: [...(found.support?.skipped ?? [])],
             ...(found.denied === undefined ? {} : { denied: found.denied }),
             ...(found.builtIn === undefined ? {} : { builtIn: found.builtIn }),
           }));

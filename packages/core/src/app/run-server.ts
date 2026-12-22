@@ -121,14 +121,16 @@ export function composeFeatures({
     // The adapter is imported here only: features get detection injected.
     detection: {
       skills: ({ homeDir, projectPath }) => detectProjectSkills({ homeDir, projectPath }),
-      extensions: (input) =>
-        detectExtensions({
-          ...input,
-          deny: settings
-            .settings()
-            .harnessSettings("pi")
-            .denyLists.tree?.map(({ extension, reason }) => ({ name: extension, reason })),
-        }),
+      extensions: async (input) =>
+        pi.withExtensionSupport(
+          await detectExtensions({
+            ...input,
+            deny: settings
+              .settings()
+              .harnessSettings("pi")
+              .denyLists.tree?.map(({ extension, reason }) => ({ name: extension, reason })),
+          }),
+        ),
     },
   });
   return [
