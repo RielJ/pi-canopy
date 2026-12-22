@@ -47,6 +47,30 @@ function hostCheck(network: NetworkConfig) {
   });
 }
 
+const READ_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * Refuses a change that a page of another origin asks for. A preview runs code an agent wrote on
+ * another port of this host, which browsers count as the same site, so they send the session cookie
+ * along. A request without `Origin` does not come from a page: the CLI, curl. The origin the request
+ * was sent to is this app's own, also on `port: 0`, where `trustedOrigins` cannot name the port.
+ */
+function originCheck(network: NetworkConfig) {
+  const trusted = new Set(network.trustedOrigins);
+  return createMiddleware(async (c, next) => {
+    const origin = c.req.header("origin");
+    const allowed =
+      READ_METHODS.has(c.req.method) ||
+      origin === undefined ||
+      trusted.has(origin) ||
+      origin === new URL(c.req.url).origin;
+    if (!allowed) {
+      return apiErrorResponse({ status: 403, code: "bad_request", message: "Origin not allowed" });
+    }
+    await next();
+  });
+}
+
 export async function createApp({
   auth,
   network,
@@ -68,6 +92,7 @@ export async function createApp({
 
   app.get("/healthz", (c) => c.json({ ok: true, version }));
 
+  app.use("/api/*", originCheck(network));
   app.use("/api/*", (c, next) =>
     takesImages({ method: c.req.method, path: c.req.path })
       ? imageBodyLimit(c, next)

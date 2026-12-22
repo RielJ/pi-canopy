@@ -38,6 +38,24 @@ describe("a booted core server", () => {
     expect(ApiErrorSchema.parse(await res.json()).error.code).toBe("not_found");
   });
 
+  it("refuses a change from a page of another origin, even with the session cookie", async () => {
+    const { cookie } = await pair(server);
+    const status = async (method: string, origin?: string) =>
+      (
+        await server.app.request(`${TEST_ORIGIN}/api/nope`, {
+          method,
+          headers: { cookie, ...(origin === undefined ? {} : { origin }) },
+        })
+      ).status;
+    const preview = "http://127.0.0.1:7431";
+    expect(await status("POST", preview)).toBe(403);
+    expect(await status("DELETE", "null")).toBe(403);
+    // A read's answer cannot be read across origins, and past the check `/nope` is a plain 404.
+    expect(await status("GET", preview)).toBe(404);
+    expect(await status("POST", TEST_ORIGIN)).toBe(404);
+    expect(await status("POST")).toBe(404);
+  });
+
   it("answers a deferred route with 501 not_built once signed in", async () => {
     const { cookie } = await pair(server);
     const res = await server.app.request(`${TEST_ORIGIN}/api/roots/r1/metrics`, {
