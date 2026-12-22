@@ -17,6 +17,8 @@ import { openStore, type Store } from "@/features/store/store";
 import { createTopicRegistry, type TopicRegistry } from "@/features/sync/topics";
 import type { Schedule } from "@/features/transcript/live-stream";
 import { rowsFromEntries } from "@/features/transcript/rows-from-entries";
+import { type CardStore, createCardStore } from "../../cards/card-store";
+import { createNodeWaits } from "../../cards/node-waits";
 import { createReadModel } from "../../read-model/read-model";
 import { createThreadRecords, type ThreadRecords } from "../../records/thread-records";
 import { registerThreadTopic } from "../thread-topic";
@@ -40,6 +42,7 @@ let store: Store;
 let records: ThreadRecords;
 let fake: FakeHarness;
 let topics: TopicRegistry;
+let cards: CardStore;
 let now: number;
 
 beforeEach(async () => {
@@ -51,11 +54,12 @@ beforeEach(async () => {
   await registry.checkHealth("pi");
   topics = createTopicRegistry();
   now = 10_000;
+  cards = createCardStore({ store, records, now: () => now });
   registerThreadTopic({
     topics,
     records,
     registry,
-    readModel: createReadModel({ records, registry }),
+    readModel: createReadModel({ records, registry, waits: createNodeWaits({ cards }) }),
     log: pino({ level: "silent" }),
     clock: () => now,
     schedule: microtaskSchedule,
@@ -176,6 +180,37 @@ describe("thread topic", () => {
     });
     expect(client.shape()).toEqual(await savedShape(sessionId));
     expect(client.shape().map((row) => row.kind)).toEqual(["user", "assistant"]);
+    stop();
+  });
+
+  it("sends the open cards, the ones that open later, and the keys of the answered ones", async () => {
+    createThread(null);
+    const open = (sourceKey: string) => {
+      const id = cards.open({
+        threadId: THREAD,
+        sourceKey,
+        content: { kind: "prompt", origin: "canopy", prompt: { kind: "input", title: sourceKey } },
+        purpose: { kind: "askUser", callKey: sourceKey, question: sourceKey },
+      });
+      if (id === undefined) throw new Error("card not opened");
+      return id;
+    };
+    const first = open("one?");
+    const { client, stop } = await subscribe();
+    expect(client.of("thread.snapshot")[0]?.cards).toMatchObject([{ id: first }]);
+    expect(client.of("thread.snapshot")[0]?.header.status).toEqual({
+      kind: "needs_you",
+      cause: "ask_user",
+    });
+    const second = open("two?");
+    await settle();
+    const answer = { kind: "text", text: "yes" } as const;
+    cards.answer({ id: first, answer, delivery: "queued", from: THREAD });
+    await settle();
+    expect(client.of("thread.cards")).toMatchObject([
+      { upsert: [{ id: second }], remove: [] },
+      { upsert: [], remove: [`card:${first}`] },
+    ]);
     stop();
   });
 

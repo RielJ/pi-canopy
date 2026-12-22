@@ -4,11 +4,13 @@
  */
 import { join } from "node:path";
 import { ApiErrorSchema } from "@pi-canopy/shared/errors";
+import type { JsonObject } from "@pi-canopy/shared/json";
 import {
   ListChatsResponseSchema,
   ListRowsResponseSchema,
   ThreadHeaderResponseSchema,
 } from "@pi-canopy/shared/threads/thread-routes";
+import { AnswerCardResponseSchema } from "@pi-canopy/shared/cards/project-cards";
 import { CreatedThreadResponseSchema } from "@pi-canopy/shared/threads/thread-requests";
 import {
   CreateTreeResponseSchema,
@@ -18,8 +20,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { FakeHarness, type FakeHarnessOptions } from "@/features/harness/fake/fake-harness";
+import type { ScriptedTurn } from "@/features/harness/port/contract-fixture";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
-import { createTreesFeature } from "@/features/trees/feature";
+import { createTreesFeature, type TreesFeature } from "@/features/trees/feature";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "@/lib/git/testing/temp-repo";
 
 let dir: string;
@@ -28,16 +31,15 @@ let baseSha: string;
 let server: CanopyServer | undefined;
 let fake: FakeHarness;
 let token: string;
+let trees: TreesFeature;
 
 async function boot(options: FakeHarnessOptions = {}): Promise<void> {
   fake = new FakeHarness(options);
   const registry = createHarnessRegistry([{ harness: fake }]);
   // The feature checks health without waiting; cache it first so the views are deterministic.
   await registry.checkHealth("pi");
-  server = await bootTestServer({
-    dir,
-    features: [createTreesFeature({ registry, harness: "pi" })],
-  });
+  trees = createTreesFeature({ registry, harness: "pi" });
+  server = await bootTestServer({ dir, features: [trees] });
   ({ token } = await pair(server));
 }
 
@@ -64,6 +66,12 @@ async function createRoot(body: Record<string, unknown>) {
   expect(res.status).toBe(200);
   return CreateTreeResponseSchema.parse(res.json).tree;
 }
+
+/** A turn that calls one canopy tool. */
+const toolTurn = (name: string, args: JsonObject): ScriptedTurn => ({
+  steps: [{ kind: "toolCall", name, toolKind: "other", paths: [], args, output: "" }],
+  usage: null,
+});
 
 beforeEach(async () => {
   dir = await tempDir("pi-canopy-trees-");
@@ -115,6 +123,30 @@ describe("POST /roots", () => {
       const page = ListRowsResponseSchema.parse((await call(`/threads/${tree.id}/rows`)).json);
       expect(page.rows.map((row) => row.kind)).toEqual(["user", "assistant"]);
       expect(page.more).toBe(false);
+    });
+  });
+
+  it("asks the user and passes the answer to the head", async () => {
+    await boot();
+    fake.script([toolTurn("ask_user", { question: "What name?" })]);
+    const tree = await createRoot({ message: "Plan it" });
+    const { waits } = trees.parts().nodes;
+    const card = await vi.waitFor(() => {
+      const [first] = waits.cardsOf(tree.id);
+      if (first?.kind !== "prompt") throw new Error("no card yet");
+      return first;
+    });
+    const answer = { kind: "text", text: "Ann" };
+    const send = (path: string, value: unknown) =>
+      call(path, { method: "POST", body: { requestId: "a1", answer: value } });
+    const wrong = await send(`/cards/${card.id}/answer`, { kind: "confirm", value: true });
+    expect(wrong.status).toBe(400);
+    const res = await send(`/cards/${card.id}/answer`, answer);
+    expect(AnswerCardResponseSchema.parse(res.json)).toEqual({ answer, delivery: "queued" });
+    expect((await send("/cards/none/answer", answer)).status).toBe(404);
+    await vi.waitFor(async () => {
+      const page = ListRowsResponseSchema.parse((await call(`/threads/${tree.id}/rows`)).json);
+      expect(page.rows.filter((row) => row.kind === "user")).toHaveLength(2);
     });
   });
 

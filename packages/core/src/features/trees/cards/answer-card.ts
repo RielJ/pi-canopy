@@ -1,0 +1,166 @@
+/**
+ * The user's answer to a card. The first answer wins: it is stored in the same transaction as the
+ * message that carries it to the node, and a later one gets the stored answer back.
+ */
+import type { AnswerableCard, CardAnswer, CardId } from "@pi-canopy/shared/cards/cards";
+import type { AnswerCardResponse } from "@pi-canopy/shared/cards/project-cards";
+import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import { ApiRouteError } from "@/app/errors";
+import type { ThreadRecords } from "../records/thread-records";
+import type { NodeOutbox } from "../sessions/node-outbox";
+import type { CardStore, StoredCard } from "./card-store";
+
+export interface CardAnswers {
+  /**
+   * `from`: the thread whose page it was answered on; absent, the node that asked. Throws an
+   * `ApiRouteError` for a card that cannot be answered or an answer that does not fit it.
+   */
+  answer(args: {
+    readonly cardId: CardId;
+    readonly answer: CardAnswer;
+    readonly from?: ThreadId;
+  }): Promise<AnswerCardResponse>;
+}
+
+const badRequest = (message: string): ApiRouteError =>
+  new ApiRouteError({ status: 400, code: "bad_request", message });
+export const conflict = (message: string): ApiRouteError =>
+  new ApiRouteError({ status: 409, code: "conflict", message });
+export const notFound = (message: string): ApiRouteError =>
+  new ApiRouteError({ status: 404, code: "not_found", message });
+
+/** Why the answer does not fit the card; undefined when it does. */
+export function misfit(card: AnswerableCard, answer: CardAnswer): string | undefined {
+  if (answer.kind === "reject") return undefined;
+  if (card.kind === "approval") {
+    if (answer.kind !== "approval") return "An approval card takes an approval.";
+    const { grant } = answer;
+    if (grant === undefined) return undefined;
+    if (!answer.approve) return "A denial cannot carry a grant.";
+    return card.grants.includes(grant) ? undefined : `This card does not offer "${grant}".`;
+  }
+  const { prompt } = card;
+  switch (prompt.kind) {
+    case "select":
+      // The user can always type their own answer.
+      if (answer.kind === "text") return emptyText(answer.text);
+      if (answer.kind !== "select") return "A select card takes a choice or a text.";
+      return prompt.options.includes(answer.choice)
+        ? undefined
+        : `"${answer.choice}" is not one of the card's options.`;
+    case "confirm":
+      return answer.kind === "confirm" ? undefined : "A confirm card takes yes or no.";
+    case "input":
+    case "editor":
+      return answer.kind === "text" ? emptyText(answer.text) : "This card takes a text.";
+    default: {
+      const _exhaustive: never = prompt;
+      return _exhaustive;
+    }
+  }
+}
+
+const emptyText = (text: string): string | undefined =>
+  text.trim() === "" ? "The answer is empty." : undefined;
+
+/** The answer in words, for the node and the Needs-you view. */
+export function answerText(card: AnswerableCard, answer: CardAnswer): string {
+  switch (answer.kind) {
+    case "reject":
+      return card.kind === "approval" ? "Denied" : "Declined";
+    case "select":
+      return answer.choice;
+    case "confirm":
+      return answer.value ? "Yes" : "No";
+    case "text":
+      return answer.text;
+    case "approval":
+      return answer.approve ? "Approved" : "Denied";
+    default: {
+      const _exhaustive: never = answer;
+      return _exhaustive;
+    }
+  }
+}
+
+const forNode = (card: AnswerableCard, answer: CardAnswer): string =>
+  answer.kind === "reject" ? "(The user declined to answer.)" : answerText(card, answer);
+
+export function createCardAnswers({
+  records,
+  cards,
+  outbox,
+  advance,
+}: {
+  records: Pick<ThreadRecords, "batch" | "getThread" | "getTree">;
+  cards: CardStore;
+  outbox: Pick<NodeOutbox, "post">;
+  /** The node waits for one thing less. */
+  advance: (node: { readonly threadId: ThreadId; readonly treeId: TreeId }) => void;
+}): CardAnswers {
+  /** One answer at a time per card. */
+  const answering = new Map<CardId, Promise<unknown>>();
+
+  /** The stored answer, or the card while it can be answered. */
+  function lookup(cardId: CardId): AnswerCardResponse | (StoredCard & { readonly treeId: TreeId }) {
+    const stored = cards.get(cardId);
+    const thread = stored === undefined ? undefined : records.getThread(stored.threadId);
+    if (stored === undefined || thread === undefined) throw notFound(`No card ${cardId}`);
+    const { state } = stored;
+    if (state.kind === "answered") return { answer: state.answer, delivery: state.delivery };
+    if (state.kind === "withdrawn") throw conflict("This question was withdrawn.");
+    if (records.getTree(thread.treeId)?.closed !== null) {
+      throw conflict("This tree is closed. Reopen it to answer.");
+    }
+    return { ...stored, treeId: thread.treeId };
+  }
+
+  /** Posts one message with every answer of an `ask_user` call once the last one is in. */
+  function tellAskUser(threadId: ThreadId, callKey: string): void {
+    const call = cards
+      .list({ threadId })
+      .filter(({ purpose }) => purpose.kind === "askUser" && purpose.callKey === callKey);
+    const answered = call.flatMap(({ card, purpose, state }) =>
+      state.kind === "answered" && purpose.kind === "askUser"
+        ? [`**${purpose.question}**\n${forNode(card, state.answer)}`]
+        : [],
+    );
+    if (answered.length < call.length) return;
+    outbox.post({
+      key: `ask-user:${callKey}`,
+      threadId,
+      text: `[canopy] The user answered:\n\n${answered.join("\n\n")}`,
+    });
+  }
+
+  async function answerOnce(
+    cardId: CardId,
+    answer: CardAnswer,
+    from: ThreadId | undefined,
+  ): Promise<AnswerCardResponse> {
+    const found = lookup(cardId);
+    if ("delivery" in found) return found;
+    const problem = misfit(found.card, answer);
+    if (problem !== undefined) throw badRequest(problem);
+    const { threadId, treeId, purpose } = found;
+    records.batch(() => {
+      cards.answer({ id: cardId, answer, delivery: "queued", from: from ?? threadId });
+      tellAskUser(threadId, purpose.callKey);
+    });
+    advance({ threadId, treeId });
+    return { answer, delivery: "queued" };
+  }
+
+  return {
+    async answer({ cardId, answer, from }) {
+      const before = answering.get(cardId) ?? Promise.resolve();
+      const mine = before.catch(() => undefined).then(() => answerOnce(cardId, answer, from));
+      answering.set(cardId, mine);
+      try {
+        return await mine;
+      } finally {
+        if (answering.get(cardId) === mine) answering.delete(cardId);
+      }
+    },
+  };
+}

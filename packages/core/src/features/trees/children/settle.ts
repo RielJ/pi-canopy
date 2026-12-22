@@ -4,6 +4,7 @@
  *
  * - its session runs no turn and no background work: a node whose subagents still run is not done;
  * - no message from canopy to it waits, which would run it again;
+ * - it is not parked on a question;
  * - none of the children it proposed is open: a lead waits for their reports.
  *
  * A child whose work conflicts stays open and is told so; its next quiet moment lands it again.
@@ -12,6 +13,7 @@
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { Logger } from "pino";
+import type { NodeWaits } from "../cards/node-waits";
 import type { ChildLanding, ChildLandResult } from "../landing/land-child";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
@@ -30,6 +32,7 @@ export type SettleDeps = {
   readonly sessions: Pick<NodeSessions, "isQuiet">;
   readonly landing: ChildLanding;
   readonly notes: ChildNotes;
+  readonly waits: Pick<NodeWaits, "isParked">;
   readonly worktrees: Pick<Worktrees, "markLanded">;
   readonly log: Logger;
 };
@@ -45,11 +48,12 @@ export const isStarted = (thread: ThreadRecord): thread is Child =>
 
 /** The started child when nothing in canopy's records holds it: only its session can be busy. */
 export function unheldChild(
-  { records, outbox }: Pick<SettleDeps, "records" | "outbox">,
+  { records, outbox, waits }: Pick<SettleDeps, "records" | "outbox" | "waits">,
   threadId: ThreadId,
 ): Child | undefined {
   const thread = records.getThread(threadId);
   if (thread === undefined || !isStarted(thread) || outbox.isPending(threadId)) return undefined;
+  if (waits.isParked(threadId)) return undefined;
   if (records.getTree(thread.treeId)?.closed !== null) return undefined;
   // A user's fork has no brief: nobody waits for its report.
   const holdsIt = records
@@ -105,7 +109,7 @@ function tellFailure(notes: ChildNotes, child: Child, message: string): Settled 
 
 /** Lands the child and marks it done when it reported and is quiet. One call at a time per child. */
 export async function settleWhenQuiet(deps: SettleDeps, threadId: ThreadId): Promise<Settled> {
-  const { records, outbox, sessions, landing, notes, worktrees, log } = deps;
+  const { records, outbox, sessions, landing, notes, waits, worktrees, log } = deps;
   const releasable = (): Child | undefined => {
     const child = unheldChild(deps, threadId);
     return child?.reportedAt == null ? undefined : child;
@@ -154,7 +158,7 @@ export async function settleWhenQuiet(deps: SettleDeps, threadId: ThreadId): Pro
       }
     }
     records.updateThread({ id: threadId, patch: { lifecycle: "completed" } });
-    startReady({ records, outbox, treeId: child.treeId });
+    startReady({ records, outbox, waits, treeId: child.treeId });
     return "done";
   });
 }

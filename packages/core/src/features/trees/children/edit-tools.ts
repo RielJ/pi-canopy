@@ -9,6 +9,7 @@
  * - Update changes the title, the brief, what a waiting node depends on, or adds owned paths. A
  *   started node gets a new brief or owned paths as its next message.
  */
+import type { CardStore } from "../cards/card-store";
 import type { ThreadPatch, ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
@@ -37,6 +38,7 @@ type Deps = {
   readonly scheduler: ChildScheduler;
   readonly notes: Pick<ChildNotes, "clear">;
   readonly sessions: Pick<NodeSessions, "stopRun">;
+  readonly cards: Pick<CardStore, "withdraw">;
 };
 
 type Edit = { readonly tree: Subtree; readonly target: ThreadRecord };
@@ -58,11 +60,14 @@ function openTarget(deps: Deps, call: NodeToolCall, ref: string): Found<Edit> {
 }
 
 function remove(deps: Deps, { tree, target }: Edit): ToolOutcome {
-  const { records, scheduler, sessions } = deps;
+  const { records, scheduler, sessions, cards } = deps;
   const dropped = tree.members.filter(
     (thread) => isOpen(thread) && tree.isWithin(thread.id, target.id),
   );
-  for (const { id } of dropped) records.updateThread({ id, patch: { lifecycle: "dropped" } });
+  for (const { id } of dropped) {
+    records.updateThread({ id, patch: { lifecycle: "dropped" } });
+    cards.withdraw(id);
+  }
   const stopped = dropped.filter((thread) => thread.lifecycle === "active").map(({ id }) => id);
   const unblocked = scheduler.startReady(target.treeId);
   const others = dropped.length - 1;

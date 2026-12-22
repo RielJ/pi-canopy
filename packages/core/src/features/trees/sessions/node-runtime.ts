@@ -5,6 +5,10 @@
 import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { Store } from "@/features/store/store";
+import { type CardAnswers, createCardAnswers } from "../cards/answer-card";
+import { createAskUserTools } from "../cards/ask-user";
+import { createCardStore } from "../cards/card-store";
+import { createNodeWaits, type NodeWaits } from "../cards/node-waits";
 import { createChildNotes } from "../children/child-notes";
 import { createEditTools } from "../children/edit-tools";
 import { createListNodesTool } from "../children/list-nodes";
@@ -28,6 +32,9 @@ export interface NodeRuntime {
   /** Canopy's own messages to nodes. */
   readonly outbox: NodeOutbox;
   readonly scheduler: ChildScheduler;
+  /** The user's answers to what nodes wait on. */
+  readonly answers: CardAnswers;
+  readonly waits: NodeWaits;
   /** Picks up what a stopped server left behind. Does not wait for it. */
   start(): void;
   stop(): Promise<void>;
@@ -50,6 +57,8 @@ export function createNodeRuntime({
   now?: () => number;
 }): NodeRuntime {
   const calls = createToolCalls({ store, records, log, now });
+  const cards = createCardStore({ store, records, now });
+  const waits = createNodeWaits({ cards });
   const folders = createNodeFolders({ records, worktrees });
   const sessions = createNodeSessions({
     records,
@@ -101,21 +110,35 @@ export function createNodeRuntime({
     sessions,
     landing: createChildLanding({ records, worktrees, folders }),
     notes,
+    waits,
     worktrees,
     log,
+  });
+  const answers = createCardAnswers({
+    records,
+    cards,
+    outbox,
+    advance({ threadId, treeId }) {
+      scheduler.kick(treeId);
+      // A kick settles children only, and this node can be the head.
+      scheduler.wentQuiet(threadId);
+    },
   });
   const tools: NodeToolSet = {
     list_nodes: createListNodesTool({ records }),
     propose_children: createProposeChildrenTool({ records, scheduler }),
-    ...createEditTools({ records, outbox, scheduler, notes, sessions }),
+    ...createEditTools({ records, outbox, scheduler, notes, sessions, cards }),
     start_editing: editing.tool,
     report: createReportTool({ records, outbox, scheduler, now }),
+    ...createAskUserTools({ records, cards, kick: (treeId) => scheduler.kick(treeId) }),
   };
   return {
     sessions,
     folders,
     outbox,
     scheduler,
+    answers,
+    waits,
     start: () => scheduler.start(),
     async stop() {
       await Promise.all([scheduler.stop(), outbox.stop()]);

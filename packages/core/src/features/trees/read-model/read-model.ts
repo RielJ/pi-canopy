@@ -3,6 +3,7 @@
  * contract's views. Reads go to the records; the harness answers only for activity and rows.
  */
 import type { TreeHarness } from "@pi-canopy/shared/harness";
+import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
 import type { ProjectId, ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { ComposerState } from "@pi-canopy/shared/transcript/composer";
 import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
@@ -13,6 +14,7 @@ import { shortIds } from "@pi-canopy/shared/threads/short-id";
 import type { SessionActivity } from "@/features/harness/port/harness";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { treeHarnessView } from "@/features/harness/registry/tree-harness";
+import type { NodeWaits } from "../cards/node-waits";
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
 import {
   chatRow,
@@ -37,6 +39,8 @@ export interface ReadModel {
   }): Promise<ChatRow[]>;
   header(id: ThreadId): Promise<ThreadHeader | undefined>;
   composer(id: ThreadId): Promise<ComposerState | undefined>;
+  /** The open cards of the thread, oldest first. */
+  cards(id: ThreadId): DecisionCard[];
   treeNodes(id: TreeId): Promise<TreeNode[] | undefined>;
   /** Includes archived threads, like `treeNodes`. */
   treeEdges(id: TreeId): TreeEdge[] | undefined;
@@ -46,9 +50,12 @@ export interface ReadModel {
 export function createReadModel({
   records,
   registry,
+  waits,
 }: {
   records: ThreadRecords;
   registry: HarnessRegistry;
+  /** What the nodes wait on. Absent: the views show no cards. */
+  waits?: NodeWaits;
 }): ReadModel {
   const treeHarness = (tree: TreeRecord): TreeHarness =>
     treeHarnessView({ registry, harness: tree.harness, archived: false });
@@ -84,7 +91,7 @@ export function createReadModel({
         const tree = treeOf(thread.treeId);
         if (tree === undefined) return undefined;
         const activity = await activityOf(thread, tree);
-        const status = threadStatus({ thread, activity });
+        const status = threadStatus({ thread, activity, wait: waits?.waitOf(thread.id) });
         return {
           thread,
           tree,
@@ -141,6 +148,8 @@ export function createReadModel({
       const activity = await activityOf(thread, tree);
       return composerState({ thread, harness: treeHarness(tree), activity });
     },
+
+    cards: (id) => waits?.cardsOf(id) ?? [],
 
     treeEdges(id) {
       if (records.getTree(id) === undefined) return undefined;

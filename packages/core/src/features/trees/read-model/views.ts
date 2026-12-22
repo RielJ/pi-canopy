@@ -11,30 +11,37 @@ import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
 import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
 import type { ClosedTreeView, ThreadSummary } from "@pi-canopy/shared/threads/thread-summary";
 import type { SessionActivity } from "@/features/harness/port/harness";
+import type { NodeWait } from "../cards/node-waits";
 import type { ThreadRecord, TreeRecord } from "../records/thread-records";
 
 const SHORT_SHA_LENGTH = 7;
 
 /**
  * A thread's status from its record and its session's activity. Built here: `archived`, `dropped`,
- * `done` (records), `discussing` / `building` (a running or background session, by mode), else
- * `idle`. The other kinds in `THREAD_STATUS_PRECEDENCE` (queued, waiting, needs_you, merged,
- * failed, …) are added by the features that own them, each in its precedence slot.
+ * `done` (records), `discussing` / `building` (a running or background session, by mode),
+ * `needs_you` (an open card), else `idle`. The other kinds in `THREAD_STATUS_PRECEDENCE` (queued,
+ * waiting, merged, failed, …) are added by the features that own them, each in its precedence slot.
  */
 export function threadStatus(args: {
   readonly thread: ThreadRecord;
   readonly activity: SessionActivity;
+  /** What the node waits on, when it is parked. */
+  readonly wait?: NodeWait | undefined;
 }): ThreadStatus {
-  const { thread, activity } = args;
+  const { thread, activity, wait } = args;
   if (thread.archived) return { kind: "archived" };
   if (thread.lifecycle === "dropped") return { kind: "dropped" };
   if (thread.lifecycle === "completed") return { kind: "done" };
+  const needsYou: ThreadStatus | undefined =
+    wait === undefined ? undefined : { kind: "needs_you", cause: wait.cause };
+  // A turn its harness holds on the card is not working.
+  if (needsYou !== undefined && wait?.isHeld === true) return needsYou;
   switch (activity.kind) {
     case "running":
     case "background":
       return thread.mode === "build" ? { kind: "building" } : { kind: "discussing" };
     case "idle":
-      return { kind: "idle" };
+      return needsYou ?? { kind: "idle" };
     default: {
       const _exhaustive: never = activity;
       return _exhaustive;

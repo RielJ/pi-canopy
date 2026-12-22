@@ -38,7 +38,7 @@ export function createChildScheduler(
     readonly owns: Pick<OwnsCheck, "check">;
   },
 ): ChildScheduler {
-  const { records, outbox, sessions, editing, owns, log } = deps;
+  const { records, outbox, sessions, editing, owns, waits, log } = deps;
   let unsubscribe: (() => void) | undefined;
   let stopped = false;
   const running = new Set<Promise<void>>();
@@ -58,7 +58,8 @@ export function createChildScheduler(
     const thread = records.getThread(threadId);
     if (thread === undefined) return;
     // First: a node that waits to move into its worktree is not done, whatever it reported.
-    const moved = await editing.moveIfPending(threadId);
+    // A parked one moves after its answer: the move's message would wake it before that.
+    const moved = waits.isParked(threadId) ? "none" : await editing.moveIfPending(threadId);
     if (moved === "told") await outbox.flush(thread.treeId);
     if (moved !== "none") return;
     // Before its work lands: after that its commits are on the branch above it too.
@@ -93,7 +94,7 @@ export function createChildScheduler(
 
   function kick(treeId: TreeId): void {
     if (stopped) return;
-    records.batch(() => startReady({ records, outbox, treeId }));
+    records.batch(() => startReady({ records, outbox, waits, treeId }));
     inBackground(async () => {
       await outbox.flush(treeId);
       for (const { id } of startedIn(treeId)) await settle(id);
@@ -116,7 +117,7 @@ export function createChildScheduler(
   }
 
   return {
-    startReady: (treeId) => startReady({ records, outbox, treeId }),
+    startReady: (treeId) => startReady({ records, outbox, waits, treeId }),
     kick,
     wentQuiet: (threadId) => inBackground(() => settle(threadId)),
     start() {

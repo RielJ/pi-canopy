@@ -8,7 +8,7 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import { type Child, type SettleDeps, type Settled, unheldChild } from "./settle";
 
 export async function remindWhenQuiet(
-  deps: Pick<SettleDeps, "records" | "outbox" | "sessions" | "notes">,
+  deps: Pick<SettleDeps, "records" | "outbox" | "sessions" | "notes" | "waits">,
   threadId: ThreadId,
 ): Promise<Settled> {
   const { records, sessions, notes } = deps;

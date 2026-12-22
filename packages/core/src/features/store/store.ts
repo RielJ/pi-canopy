@@ -240,6 +240,30 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Questions and approvals that wait for the user, and their answers (CP6g,
+    // `features/trees/cards/card-store.ts`). `source_key` names what opened the card.
+    id: 10,
+    name: "cards",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE cards (
+          id TEXT PRIMARY KEY,
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          source_key TEXT NOT NULL UNIQUE,
+          card TEXT NOT NULL,
+          purpose TEXT NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('open', 'answered', 'withdrawn')),
+          answer TEXT,
+          delivery TEXT,
+          answered_at INTEGER,
+          answered_from TEXT,
+          created_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX cards_thread ON cards (thread_id, state);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

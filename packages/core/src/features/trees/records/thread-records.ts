@@ -163,6 +163,8 @@ export interface ThreadRecords {
     readonly id: ThreadId;
     readonly patch: ThreadPatch;
   }): ThreadRecord | undefined;
+  /** Tells the listeners that something the thread shows changed outside its record: its cards. */
+  touch(id: ThreadId): void;
   /**
    * Runs `fn` in one store transaction. Changes written inside reach the listeners after it
    * commits, and never when it rolls back. A batch inside a batch joins the outer one.
@@ -485,6 +487,8 @@ export function createThreadRecords({
       if (updated !== undefined) emit([{ kind: "thread", id }]);
       return updated;
     },
+
+    touch: (id) => emit([{ kind: "thread", id }]),
 
     batch(fn) {
       if (held !== undefined) return fn();

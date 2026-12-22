@@ -2,11 +2,13 @@
  * Which children start next.
  *
  * - A child starts when everything it depends on is done or dropped, and only while fewer than
- *   {@link WAVE_CAP} of the tree's children run. The rest wait, in the order they were proposed.
+ *   {@link WAVE_CAP} of the tree's children run. The rest wait, in the order they were proposed. A
+ *   parked child does not count; after its answer it runs again even when the wave is full.
  * - Settling a child starts what it unblocked and nothing further: a node behind a node behind it
  *   waits for that node to finish.
  */
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import type { NodeWaits } from "../cards/node-waits";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import { isOpen } from "./child-state";
@@ -27,10 +29,12 @@ const isChild = (thread: ThreadRecord): thread is Child =>
 export function startReady({
   records,
   outbox,
+  waits,
   treeId,
 }: {
   readonly records: Pick<ThreadRecords, "getTree" | "listThreads" | "updateThread">;
   readonly outbox: Pick<NodeOutbox, "post">;
+  readonly waits: Pick<NodeWaits, "isParked">;
   readonly treeId: TreeId;
 }): ThreadId[] {
   const tree = records.getTree(treeId);
@@ -38,7 +42,9 @@ export function startReady({
   const members = records.listThreads({ treeId, archived: true });
   const open = new Set(members.filter(isOpen).map((thread) => thread.id));
   const children = members.filter(isChild).toSorted((a, b) => a.order - b.order);
-  let running = children.filter((child) => child.lifecycle === "active").length;
+  let running = children.filter(
+    (child) => child.lifecycle === "active" && !waits.isParked(child.id),
+  ).length;
   const started: ThreadId[] = [];
   for (const child of children) {
     if (running >= WAVE_CAP) break;

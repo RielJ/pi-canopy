@@ -10,6 +10,11 @@ const REPORTING =
   "what is left, and what your parent must decide. After you report, you are done as soon as " +
   "your turn and any background work end, so do not report progress.";
 
+const ASKING =
+  "When only the user can decide something and a wrong guess would cost work, ask with `ask_user` " +
+  "and end your turn; the answer arrives as your next message. Decide the rest yourself and say " +
+  "what you chose.";
+
 const LEADING =
   "You lead. Do small work yourself. Split larger work with `propose_children`: give each child " +
   "a brief that stands alone (goal, acceptance bar, what is out of scope, context), and make a " +
@@ -37,5 +42,5 @@ export function systemPromptFor({
   const place = isHead
     ? "You are the tree's HEAD: you talk to the user and own the tree's result."
     : REPORTING;
-  return [TREE, ROLE_TEXT[role], place].join("\n\n");
+  return [TREE, ROLE_TEXT[role], ASKING, place].join("\n\n");
 }

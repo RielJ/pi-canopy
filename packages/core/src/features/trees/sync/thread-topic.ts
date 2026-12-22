@@ -1,15 +1,17 @@
 /**
  * The `thread` sync topic (§5): a `thread.snapshot`, then the thread's live rows, stream and tool
- * output from `LiveStream`, and `thread.header` / `thread.composer` whenever they change.
+ * output from `LiveStream`, and `thread.header`, `thread.composer` and `thread.cards` whenever they
+ * change.
  *
  * F51: the topic listens to the session before it reads the transcript and holds every event until
  * the snapshot is out, so no event falls between the read and the stream. The stream starts at
  * `nextSeq = entries.length` from that same read, and an entry the read already has keeps its
  * position (`LiveStream`'s `saved`).
  *
- * Not built here: cards, forks and plans (empty), queued rows, and resuming from `fromKey` (every
+ * Not built here: forks and plans (empty), queued rows, and resuming from `fromKey` (every
  * subscribe gets a fresh snapshot).
  */
+import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { ServerMessage } from "@pi-canopy/shared/sync/sync";
 import { ListRowsQuerySchema } from "@pi-canopy/shared/threads/thread-routes";
@@ -68,6 +70,8 @@ async function subscribeThread(args: {
   let stream: LiveStream | null = null;
   let buffered: HarnessEvent[] = [];
   const sent = { header: "", composer: "" };
+  /** The open cards this subscriber has: key and JSON. */
+  let sentCards = new Map<string, string>();
   const snapshotSent = gate();
   const serial = createSerial({
     ready: snapshotSent.ready,
@@ -75,7 +79,19 @@ async function subscribeThread(args: {
     onError: (error) => log.error({ err: error, threadId: id }, "thread topic update failed"),
   });
 
-  /** Sends the header and composer when they differ from what this subscriber has. */
+  const remembered = (cards: readonly DecisionCard[]) =>
+    new Map(cards.map((card) => [card.key, JSON.stringify(card)]));
+
+  const pushCards = (): void => {
+    const cards = readModel.cards(id);
+    const now = remembered(cards);
+    const upsert = cards.filter((card) => sentCards.get(card.key) !== now.get(card.key));
+    const remove = [...sentCards.keys()].filter((key) => !now.has(key));
+    sentCards = now;
+    if (upsert.length + remove.length > 0) send({ type: "thread.cards", id, upsert, remove });
+  };
+
+  /** Sends the header, composer and cards when they differ from what this subscriber has. */
   const pushState = async (): Promise<void> => {
     const [header, composer] = await Promise.all([readModel.header(id), readModel.composer(id)]);
     if (closed) return;
@@ -93,6 +109,7 @@ async function subscribeThread(args: {
         send({ type: "thread.composer", id, composer });
       }
     }
+    pushCards();
   };
 
   const onEvent = (event: HarnessEvent): void => {
@@ -167,6 +184,8 @@ async function subscribeThread(args: {
     if (header === undefined || composer === undefined) throw new Error(`No thread ${id}`);
     sent.header = JSON.stringify(header);
     sent.composer = JSON.stringify(composer);
+    const cards = readModel.cards(id);
+    sentCards = remembered(cards);
     send({
       type: "thread.snapshot",
       id,
@@ -174,7 +193,7 @@ async function subscribeThread(args: {
       composer,
       rows: page === null ? [] : withEarlier(page),
       more: page?.more ?? false,
-      cards: [],
+      cards,
       forks: [],
       plans: [],
     });

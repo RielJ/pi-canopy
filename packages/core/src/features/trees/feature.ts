@@ -11,6 +11,7 @@ import type { ApiEnv, ServerFeature } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry } from "@/features/sync/topics";
+import { registerCardRoutes } from "./cards/card-routes";
 import { createTreeHandler } from "./create/create-tree";
 import { createRequestReplays } from "./create/request-replays";
 import { type ResolveRepo, resolveRepo as gitResolveRepo } from "./create/resolve-repo";
@@ -80,11 +81,6 @@ export function createTreesFeature({
         });
       }
       const records = createThreadRecords({ store });
-      const readModel = createReadModel({ records, registry });
-      if (topics !== undefined) {
-        registerThreadTopic({ topics, records, registry, readModel, log, clock: now });
-        registerGraphTopic({ topics, records, registry, readModel, log });
-      }
       const lifecycle = createTreeLifecycle({
         store,
         records,
@@ -102,6 +98,11 @@ export function createTreesFeature({
         log,
         now,
       });
+      const readModel = createReadModel({ records, registry, waits: nodes.waits });
+      if (topics !== undefined) {
+        registerThreadTopic({ topics, records, registry, readModel, log, clock: now });
+        registerGraphTopic({ topics, records, registry, readModel, log });
+      }
       wired = { records, readModel, lifecycle, nodes };
       const replays = createRequestReplays({ store });
       const forkThread = createForkThread({
@@ -122,6 +123,7 @@ export function createTreesFeature({
         sessions: nodes.sessions,
       });
       registerLifecycleRoutes({ api, lifecycle });
+      registerCardRoutes({ api, answers: nodes.answers });
 
       registerRoute<typeof contractRoutes.listTrees, ApiEnv>(
         api,

@@ -3,6 +3,7 @@
  * the roles that need it in {@link TOOLS_BY_ROLE}, and pass its definition where the trees feature
  * builds the {@link NodeToolSet}; the compiler flags the places that are missing.
  */
+import { ASK_USER_TOOL_NAMES, type AskUserToolName } from "@pi-canopy/shared/canopy-tools/ask-user";
 import type { ThreadRole } from "../roles/roles";
 import type { NodeTool } from "./define-tool";
 
@@ -13,9 +14,13 @@ export type NodeToolName =
   | "move_node"
   | "update_node"
   | "start_editing"
+  | AskUserToolName
   | "report";
 
 export type NodeToolSet = Readonly<Record<NodeToolName, NodeTool>>;
+
+/** Every role can ask. */
+const ASKING: readonly NodeToolName[] = ASK_USER_TOOL_NAMES;
 
 const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {
   lead: ["propose_children", "list_nodes", "remove_node", "move_node", "update_node", "report"],
@@ -31,5 +36,5 @@ export function toolNamesFor({
   readonly role: ThreadRole;
   readonly isHead: boolean;
 }): readonly NodeToolName[] {
-  return TOOLS_BY_ROLE[role].filter((name) => !(isHead && name === "report"));
+  return [...TOOLS_BY_ROLE[role], ...ASKING].filter((name) => !(isHead && name === "report"));
 }
