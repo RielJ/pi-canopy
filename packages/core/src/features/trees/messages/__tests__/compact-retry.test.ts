@@ -30,10 +30,17 @@ it("compacts a session once per requestId", async () => {
   expect(compactions(fx.headId)).toHaveLength(1);
 });
 
-it("refuses instructions, a running node and a draft", async () => {
+it("passes the user's instructions to the harness", async () => {
+  fx = await createRouteFixture();
+  expect((await compact(fx.headId, { instructions: "Keep the API" })).status).toBe(200);
+  expect(compactions(fx.headId)).toMatchObject([
+    { text: "Context compacted, keeping: Keep the API" },
+  ]);
+});
+
+it("refuses a running node and a draft", async () => {
   fx = await createRouteFixture();
   fx.child("a");
-  expect((await compact(fx.headId, { instructions: "Keep the API" })).status).toBe(400);
   expect((await compact("a")).status).toBe(409);
   fx.fake.script([turn(HOLD)]);
   await send(fx.headId, "Go");

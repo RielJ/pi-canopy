@@ -202,6 +202,26 @@ describe("PATCH and DELETE /projects/:id", () => {
     await vi.waitFor(async () => expect((await remove()).status).toBe(200));
   });
 
+  it("names a compacting thread as running, and Stop all stops it", async () => {
+    await boot();
+    const { id } = await added(repo.path);
+    const tree = await startTree(id, []);
+    const sessionId = app.trees.parts().records.getThread(tree.id)?.sessionId;
+    if (sessionId == null) throw new Error("no session");
+    const remove = () => app.call("DELETE", `/projects/${id}`, { requestId: requestId() });
+    await vi.waitFor(async () =>
+      expect(await app.fake.activity({ sessionId })).toMatchObject({ value: { kind: "idle" } }),
+    );
+    app.fake.startCompaction({ sessionId });
+    expect(errorOf(await remove())).toMatchObject({
+      code: "project_busy",
+      liveThreads: [{ id: tree.id, reason: "running" }],
+    });
+    const stopped = await app.call("POST", `/projects/${id}/stop-all`, { requestId: requestId() });
+    expect(StopAllProjectResponseSchema.parse(stopped.json).aborted).toEqual([tree.id]);
+    expect((await remove()).status).toBe(200);
+  });
+
   it("names a background run as the live work", async () => {
     await boot();
     const { id } = await added(repo.path);

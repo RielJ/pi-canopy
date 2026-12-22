@@ -219,9 +219,6 @@ export function createNodeMessages({
     },
 
     async compact(threadId, instructions) {
-      if (instructions !== undefined) {
-        throw badRequest("instructions: compacting with instructions is not supported yet.");
-      }
       withSession(threadId, "compact");
       // Not in `between`: a summary takes long, and would hold up the messages of the whole tree.
       // Cleanup waits, because the session of a done node gets its folder back for this.
@@ -231,7 +228,10 @@ export function createNodeMessages({
         const { sessionId, harness } = session.value;
         const { compact } = harness.capabilities;
         if (!compact.on) throw unsupported({ capability: "compact", message: compact.reason });
-        const done = await compact.compact({ sessionId });
+        const done = await compact.compact({
+          sessionId,
+          ...(instructions === undefined ? {} : { instructions }),
+        });
         if (!done.ok) throw turnError(done.error);
       });
     },

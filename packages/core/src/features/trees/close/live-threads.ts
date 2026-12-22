@@ -23,7 +23,7 @@ export async function liveThreads({
       id: thread.id,
       rootId: tree.id,
       title: thread.title,
-      reason: activity.value.kind === "running" ? "running" : "background_run",
+      reason: activity.value.kind === "background" ? "background_run" : "running",
     });
   }
   return live;
