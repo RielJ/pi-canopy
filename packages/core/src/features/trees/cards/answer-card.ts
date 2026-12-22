@@ -207,7 +207,11 @@ export function createCardAnswers({
     if (purpose.kind !== "harnessAsk" && purpose.kind !== "harnessApproval") return "queued";
     const held: HeldAnswer =
       purpose.kind === "harnessAsk"
-        ? { kind: "ask", askId: purpose.askId, answer: forNode(card, answer) }
+        ? {
+            kind: "ask",
+            askId: purpose.askId,
+            answer: answer.kind === "reject" ? null : answerText(card, answer),
+          }
         : {
             kind: "approval",
             callId: purpose.callId,

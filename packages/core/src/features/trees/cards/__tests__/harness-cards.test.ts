@@ -86,6 +86,24 @@ describe("a harness's ask", () => {
     expect(messagesTo(fx, fx.headId)).toEqual(["Go."]);
   });
 
+  it("ends as cancelled for the harness when the user declines (F140)", async () => {
+    const id = await hold(ASK);
+    const { nativeAsks } = fx.fake.capabilities;
+    if (!nativeAsks.on) throw new Error("the fake has asks on");
+    const taken = vi.spyOn(nativeAsks, "answerAsk");
+    expect(await answer(id, { kind: "reject" })).toMatchObject({ delivery: "now" });
+    expect(taken.mock.calls.map(([args]) => args.answer)).toEqual([null]);
+  });
+
+  it("says the user declined in a message when nothing waits for the answer", async () => {
+    const id = await hold(ASK);
+    await fx.nodes.stop();
+    const after = await fx.restart();
+    after.nodes.start();
+    expect(await answer(id, { kind: "reject" }, after)).toMatchObject({ delivery: "queued" });
+    await eventually(() => expect(last(after)).toContain("(The user declined to answer.)"));
+  });
+
   it("puts options a card cannot hold in its text", async () => {
     await hold({ ...ASK, options: Array.from({ length: 101 }, (_, index) => `port ${index}`) });
     expect(cards()).toMatchObject([

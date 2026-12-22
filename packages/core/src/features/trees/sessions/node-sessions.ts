@@ -52,7 +52,8 @@ export type NodeSession = { readonly sessionId: SessionId; readonly harness: Har
 
 /** The user's answer to a call the harness holds. */
 export type HeldAnswer =
-  | { readonly kind: "ask"; readonly askId: AskId; readonly answer: string }
+  /** `answer` null: the user declined, and the harness's ask ends as cancelled. */
+  | { readonly kind: "ask"; readonly askId: AskId; readonly answer: string | null }
   | { readonly kind: "approval"; readonly callId: string; readonly decision: ApprovalDecision };
 
 export type NewHead = {

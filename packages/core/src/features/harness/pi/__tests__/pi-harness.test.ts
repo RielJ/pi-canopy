@@ -41,6 +41,7 @@ function fixture() {
   });
   return {
     cwd,
+    agentDir,
     harness(): PiHarness {
       const harness = new PiHarness({
         dataDir: join(root, "data"),
@@ -175,6 +176,27 @@ describe("PiHarness on a scripted pi host", () => {
       });
       const second = await say(after, sessionId, "r2", "say hello");
       expect(second.ok && second.value.kind).toBe("started");
+    },
+    HOST_TIMEOUT,
+  );
+
+  it(
+    "keeps the session's model when it is cleared and pi has no default (F141)",
+    async () => {
+      const { cwd, agentDir, harness: make } = fixture();
+      // pi falls back to any model it can use, so only a pi without one has no default.
+      rmSync(join(agentDir, "extensions", "scripted.ts"));
+      const harness = make();
+      const sessionId = await started(harness, cwd);
+      const { setModel } = harness.capabilities;
+      if (!setModel.on) throw new Error("pi sets the model");
+      expect(await setModel.setModel({ sessionId, model: null })).toEqual({
+        ok: true,
+        value: undefined,
+      });
+      await expect(
+        setModel.setModel({ sessionId, model: { provider: "nope", id: "nope" } }),
+      ).rejects.toThrow("unknownModel");
     },
     HOST_TIMEOUT,
   );

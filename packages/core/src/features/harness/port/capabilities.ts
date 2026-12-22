@@ -58,7 +58,8 @@ type SignalOnly = Readonly<Record<never, never>>;
 
 /**
  * What each optional capability lets core call. Signal-only capabilities have no
- * method: with `usage` on the adapter emits its events, with it off it never does; `terminal` tells the web to show the Terminal page.
+ * method: with `usage` on the adapter emits its events, with it off it never does; `terminal` tells
+ * the web to show the Terminal page.
  */
 export interface OptionalMethods {
   /**
@@ -68,7 +69,10 @@ export interface OptionalMethods {
   fork: {
     fork(args: ForkRequest): Promise<Result<SessionId, ForkFailure>>;
   };
-  /** `null` puts the session back on the harness's own default model. */
+  /**
+   * `null` puts the session back on the harness's own default model. Without a default the session
+   * keeps the model it has, and that is no failure.
+   */
   setModel: {
     setModel(args: {
       readonly sessionId: SessionId;

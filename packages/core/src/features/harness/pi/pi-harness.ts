@@ -8,13 +8,10 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import {
-  INVALID_PARAMS,
-  isLostConnection,
-  ProtocolError,
-} from "@pi-canopy/host/protocol/connection";
+import { isLostConnection, ProtocolError } from "@pi-canopy/host/protocol/connection";
 import {
   type DialogRequest,
+  HOST_ERROR,
   type HostToServer,
   type ParamsIn,
   type ParamsOut,
@@ -854,13 +851,18 @@ export class PiHarness implements Harness {
     return ok(undefined);
   }
 
-  /** A host from before defaults could be asked for keeps the session as it is. */
+  /**
+   * A host that refuses keeps the session as it is: pi has no default when it can use no model, and
+   * a host from before defaults could be asked for does not know the request. A setting the user
+   * cleared must not block the node's next turn.
+   */
   private async toDefault(key: string, request: () => Promise<unknown>): Promise<void> {
     try {
       await request();
     } catch (error) {
-      if (!(error instanceof ProtocolError) || error.code !== INVALID_PARAMS) throw error;
-      this.options.log.warn({ key }, "pi host is too old to go back to pi's defaults");
+      if (isLostConnection(error)) throw error;
+      if (error instanceof ProtocolError && error.code === HOST_ERROR.unknownSession) throw error;
+      this.options.log.warn({ key, err: error }, "pi has no default to go back to");
     }
   }
 
