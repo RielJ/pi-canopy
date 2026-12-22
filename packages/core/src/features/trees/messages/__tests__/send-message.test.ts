@@ -1,5 +1,4 @@
 /** Sending, stopping and starting over HTTP, on a real git repo and the fake harness. */
-import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -98,9 +97,11 @@ describe("send a message", () => {
     await writeFile(join(worktreePath, "more.txt"), "more\n");
     fx.fake.release({ sessionId: fx.session("a").sessionId });
     await eventually(() => expect(fx.thread("a").lifecycle).toBe("completed"));
-    const above = fx.thread(fx.headId).worktreePath;
-    if (above === null) throw new Error("the head has no worktree");
-    expect(existsSync(join(above, "more.txt"))).toBe(true);
+    // This head has no branch, so the work of a done child stays on the child's own.
+    expect(fx.repo.git("log", "--all", "--name-only")).toContain("more.txt");
+    await eventually(() =>
+      expect(fx.messages(fx.headId).at(-1)).toContain('"a" (a) is done. Its work is on branch'),
+    );
   });
 
   it("leaves a done child done when the message does not reach it", async () => {

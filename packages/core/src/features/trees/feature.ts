@@ -131,7 +131,9 @@ export function createTreesFeature({
       registerCardRoutes({ api, answers: nodes.answers, asks: nodes.asks });
       registerNeedsYouRoutes({ api, needsYou });
       const once = createAckOnce({ replays });
-      registerMessageRoutes({ api, once, messages: createNodeMessages({ records, ...nodes }) });
+      const { cleanup } = lifecycle;
+      const messages = createNodeMessages({ records, ...nodes, cleanup });
+      registerMessageRoutes({ api, once, messages });
 
       registerRoute<typeof contractRoutes.listTrees, ApiEnv>(
         api,

@@ -19,6 +19,7 @@ import { openDeps, startChild } from "../children/start-ready";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions, SessionFailure } from "../sessions/node-sessions";
+import type { WorktreeCleanup } from "../worktrees/cleanup";
 
 export interface NodeMessages {
   send(threadId: ThreadId, message: SendMessageRequest): Promise<void>;
@@ -58,12 +59,14 @@ export function createNodeMessages({
   sessions,
   scheduler,
   notes,
+  cleanup,
 }: {
   records: ThreadRecords;
   outbox: NodeOutbox;
   sessions: Pick<NodeSessions, "stopRun">;
   scheduler: Pick<ChildScheduler, "kick" | "wentQuiet">;
   notes: Pick<ChildNotes, "clear">;
+  cleanup: Pick<WorktreeCleanup, "whileIdle">;
 }): NodeMessages {
   function threadOf(threadId: ThreadId): ThreadRecord {
     const thread = records.getThread(threadId);
@@ -110,7 +113,9 @@ export function createNodeMessages({
           records.batch(() => startChild({ records, outbox }, thread));
         }
         const undo =
-          thread.lifecycle === "completed" ? reactivate({ records, notes }, threadId) : undefined;
+          thread.lifecycle === "completed"
+            ? await reactivate({ records, notes, cleanup }, threadId)
+            : undefined;
         let isTaken = false;
         try {
           const sent = await outbox.deliver(threadId, {

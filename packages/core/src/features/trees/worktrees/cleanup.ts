@@ -36,6 +36,12 @@ export interface WorktreeCleanup {
   settle(threadId: ThreadId): Promise<CleanupOutcome[]>;
   /** The startup sweep: every active worktree whose thread is settled or gone (CL-5). */
   sweep(): Promise<CleanupOutcome[]>;
+  /**
+   * Runs `work` while none of the threads is being checked. For work that makes a settled thread
+   * open again: a check that already runs would still remove its folder. Do not call it from inside
+   * `work`.
+   */
+  whileIdle<T>(threadIds: readonly ThreadId[], work: () => T | Promise<T>): Promise<T>;
   /** Applies the rules whenever a thread record changes. Does nothing the second time. */
   start(): void;
   /** Stops listening and retrying. */
@@ -169,6 +175,24 @@ export function createWorktreeCleanup({
     timer.unref();
   }
 
+  function inTurn<T>(threadId: ThreadId, run: () => Promise<T>): Promise<T> {
+    const previous = chains.get(threadId) ?? Promise.resolve();
+    const next = previous.then(run, run);
+    chains.set(threadId, next);
+    const settled = (): void => {
+      if (chains.get(threadId) === next) chains.delete(threadId);
+    };
+    void next.then(settled, settled);
+    return next;
+  }
+
+  async function whileIdle<T>(
+    [first, ...rest]: readonly ThreadId[],
+    work: () => T | Promise<T>,
+  ): Promise<T> {
+    return first === undefined ? work() : inTurn(first, () => whileIdle(rest, work));
+  }
+
   function settle(threadId: ThreadId): Promise<CleanupOutcome[]> {
     const run = async (): Promise<CleanupOutcome[]> => {
       // The store closes next; the startup sweep does what is left.
@@ -191,19 +215,14 @@ export function createWorktreeCleanup({
       }
       return outcomes;
     };
-    const previous = chains.get(threadId) ?? Promise.resolve();
-    const next = previous.then(run, run);
-    chains.set(threadId, next);
-    void next.finally(() => {
-      if (chains.get(threadId) === next) chains.delete(threadId);
-    });
-    return next;
+    return inTurn(threadId, run);
   }
 
   let unsubscribe: (() => void) | undefined;
 
   return {
     settle,
+    whileIdle,
     start() {
       if (unsubscribe !== undefined || stopped) return;
       unsubscribe = records.onChange((change) => {
