@@ -41,7 +41,7 @@
 # Output: one line per step, `PASS|FAIL|SKIP  <journey>/<step>: <detail>`. Each journey writes
 # RUN_DIR/<journey>/results.tsv (step, result, detail) and its screenshots RUN_DIR/<journey>/NN-*.png;
 # RUN_DIR/summary.tsv collects every row. SKIP means the UI for the step is not in this build,
-# or its route is deferred on core (not_built); it is never a pass. A step whose earlier step
+# not on this instance; it is never a pass. A step whose earlier step
 # failed is a FAIL. Never stops at the first failure.
 # Exit: 0 no FAIL, 1 a step failed, 2 usage error (unknown journey, bad RUN_DIR).
 set -uo pipefail
@@ -277,15 +277,6 @@ return 'ok';")"
 
 session_paired() { [[ "$(js 'fetch("/api/chats").then(r => r.status)' 2>/dev/null)" == 200 ]]; }
 
-# not_built PATH [METHOD]: true when METHOD (POST) /api/PATH answers 501 not_built, as core does for a route deferred
-# to after the switch (.pi/plans/rewrite-route.md). The step then records a SKIP, and runs again
-# by itself once the route exists. Pass an id that matches nothing, so the probe never acts.
-not_built() {
-  local init="{ method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }"
-  [[ "${2:-POST}" == GET ]] && init="{}"
-  [[ "$(js "fetch('/api/$1', $init).then(async (r) => r.status + ' ' + (await r.json()).error?.code)" 2>/dev/null)" == "501 not_built" ]]
-}
-DEFERRED_P3="deferred to after the switch (rewrite-route.md, P3: split); the route answers 501 not_built"
 
 # After pairing, the legacy /chats opens the project's Chats page, or Add project when the
 # instance has no project yet (FR-P4).
@@ -690,12 +681,12 @@ return !!d && ["Multi-branch", "Side quest"].every((t) => all("[role=tab]", d).s
   fi
   shot 03-manual-draft
 
-  # 4. Split with AI: the splitter proposes two drafts, the second waiting on the first. Deferred;
-  # the titles below are the old faux model's, so script the splitter when the route is built.
-  if not_built threads/none/split; then
-    record split-with-ai SKIP "$DEFERRED_P3"
-  elif need fork-dialog split-with-ai; then
-    if menu_item "Fork conversation" && wait_jsf 'return !!dialog("Fork conversation");' 5 &&
+  # 4. Split with AI: the small model (packages/core/src/app/scripted-small-model.ts) proposes two
+  # drafts, the second waiting on the first. Settings has none picked, so pick it first.
+  if need fork-dialog split-with-ai; then
+    if [[ "$(js 'fetch("/api/harnesses/pi/small-model", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ requestId: crypto.randomUUID(), smallModel: { provider: "scripted-small", id: "tiny" } }) }).then((r) => r.status)' 2>/dev/null)" != 200 ]]; then
+      record split-with-ai FAIL "PUT small-model did not answer 200"
+    elif menu_item "Fork conversation" && wait_jsf 'return !!dialog("Fork conversation");' 5 &&
       ab find role button click --name "Split with AI" >/dev/null; then
       local splitting=no
       wait_jsf 'return document.body.innerText.includes("Splitting…") || !!branchLink("Faux part 1");' 10 &&
@@ -717,8 +708,8 @@ return !!d && ["Multi-branch", "Side quest"].every((t) => all("[role=tab]", d).s
   fi
   shot 04-split-with-ai
 
-  # 5. Side quest: the toast's Open goes to the new draft, which shows its brief. This instance has
-  # no small model to write one, so the brief is the user's own words.
+  # 5. Side quest: the toast's Open goes to the new draft, which shows its brief. The small
+  # model answers only a split, so the brief is the user's own words.
   if need setup side-quest; then
     menu_item "Spin off a side quest"
     rc=$?

@@ -95,7 +95,11 @@ const BY_PREFIX: readonly (readonly [string, readonly ScriptStep[]])[] = [
   ['[report from "Write a" (', [say("Noted.")]],
 ];
 
+/** Canopy puts the reports a node waited for below its brief. */
+const REPORTS_BELOW_BRIEF = "\n\n[canopy] What the nodes you waited for reported:";
+
 /** The steps for a node whose newest prompt is `text`, if a tree journey scripted it. */
 export function treeScenario(text: string): readonly ScriptStep[] | undefined {
-  return BY_BRIEF[text] ?? BY_PREFIX.find(([prefix]) => text.startsWith(prefix))?.[1];
+  const [brief = text] = text.split(REPORTS_BELOW_BRIEF, 1);
+  return BY_BRIEF[brief] ?? BY_PREFIX.find(([prefix]) => text.startsWith(prefix))?.[1];
 }
