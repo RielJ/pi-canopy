@@ -25,6 +25,7 @@ import { createNodeRemoval } from "../children/remove-node";
 import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
 import { createTreeLaunch } from "../grow/launch-tree";
+import { createProposeCompleteTool } from "../grow/propose-complete";
 import { createEditing, type Editing } from "../editing/start-editing";
 import { type ChildLanding, createChildLanding } from "../landing/land-child";
 import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
@@ -220,6 +221,7 @@ export function createNodeRuntime({
     ...createEditTools({ records, outbox, scheduler, notes }),
     start_editing: editing.tool,
     launch_tree: launch.tool,
+    propose_complete: createProposeCompleteTool({ records }),
     report: createReportTool({ records, outbox, scheduler, now }),
     ...createAskUserTools({ records, cards, kick }),
     ...createAskTools({ records, asks, kick }),

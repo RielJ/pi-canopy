@@ -26,6 +26,7 @@ import { createAddBranch } from "./forks/add-branch";
 import { createForkGroups } from "./forks/fork-groups";
 import { createForkThread } from "./forks/fork-thread";
 import { createSideQuests } from "./forks/side-quest";
+import { createConfirmFeatureComplete } from "./grow/propose-complete";
 import { registerMessageRoutes } from "./messages/message-routes";
 import { createNodeMessages } from "./messages/send-message";
 import { registerNeedsYouRoutes } from "./needs-you/needs-you-routes";
@@ -235,10 +236,30 @@ export function createTreesFeature({
       const summaryOf = createSummaryOf({ records, sessions: nodes.sessions });
       const { worktrees } = lifecycle;
       const dropNode = createDropNode({ records, nodes, dropNodes, log });
+      const completeNode = createCompleteNode({
+        records,
+        ...nodes,
+        worktrees,
+        summaryOf,
+        log,
+        now,
+      });
+      const confirmComplete = createConfirmFeatureComplete({ records, completeNode });
+      registerRoute<typeof contractRoutes.confirmFeatureComplete, ApiEnv>(
+        api,
+        contractRoutes.confirmFeatureComplete,
+        ({ params: { id }, body: { requestId } }) =>
+          once({
+            route: "feature-complete",
+            threadId: id,
+            requestId,
+            work: () => confirmComplete(id, requestId),
+          }),
+      );
       registerFinishRoutes({
         api,
         once,
-        completeNode: createCompleteNode({ records, ...nodes, worktrees, summaryOf, log, now }),
+        completeNode,
         dropNode,
         reopenNode: createReopenNode({ records, ...nodes, cleanup }),
       });

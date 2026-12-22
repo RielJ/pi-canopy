@@ -520,6 +520,14 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // The summary a Grow driver proposed as Feature complete (`features/trees/grow/propose-complete.ts`).
+    id: 25,
+    name: "thread_pending_completion",
+    up: (db) => {
+      db.exec("ALTER TABLE threads ADD COLUMN pending_completion TEXT");
+    },
+  },
 ];
 
 export class MigrationError extends Error {

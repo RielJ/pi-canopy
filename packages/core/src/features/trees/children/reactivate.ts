@@ -54,7 +54,7 @@ export async function reactivate(
           id,
           patch: {
             lifecycle: isUnstarted ? "draft" : "active",
-            ...(id === threadId ? { reportedAt: null } : {}),
+            ...(id === threadId ? { reportedAt: null, pendingCompletion: null } : {}),
           },
         });
         notes.clear(id);
@@ -64,9 +64,9 @@ export async function reactivate(
   });
   return () =>
     records.batch(() => {
-      for (const { id, lifecycle, reportedAt } of done) {
+      for (const { id, lifecycle, reportedAt, pendingCompletion } of done) {
         if (records.getThread(id)?.lifecycle !== "active") continue;
-        records.updateThread({ id, patch: { lifecycle, reportedAt } });
+        records.updateThread({ id, patch: { lifecycle, reportedAt, pendingCompletion } });
       }
     });
 }

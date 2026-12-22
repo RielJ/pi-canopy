@@ -254,7 +254,14 @@ export function createReadModel({
         harness: treeHarness(built.tree),
         pulledFrom: pulls?.pulledFrom(id) ?? [],
         ...(thread.role === "driver"
-          ? { grow: { driver: driverState(await launchedTrees(id)) } }
+          ? {
+              grow: {
+                driver: driverState(await launchedTrees(id)),
+                ...(thread.pendingCompletion === null || thread.lifecycle !== "active"
+                  ? {}
+                  : { pendingCompletion: { summary: thread.pendingCompletion } }),
+              },
+            }
           : {}),
       });
     },

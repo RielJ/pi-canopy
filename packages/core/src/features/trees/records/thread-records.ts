@@ -95,6 +95,8 @@ export type ThreadRecord = {
   readonly forkAnchor: string | null;
   /** The kind of the new task the tree started on. Null for every other thread. */
   readonly newTaskKind: NewTaskKind | null;
+  /** The summary a driver proposed as Feature complete. Read it only while the driver is active. */
+  readonly pendingCompletion: string | null;
   readonly createdAt: Ts;
   readonly lastActivityAt: Ts;
 };
@@ -155,6 +157,7 @@ export type ThreadPatch = Partial<
     | "dependsOn"
     | "owns"
     | "reportedAt"
+    | "pendingCompletion"
     | "lastActivityAt"
   >
 >;
@@ -298,6 +301,7 @@ const ThreadRowSchema = z.object({
   reported_at: nullable(z.number()),
   fork_anchor: nullable(z.string()),
   new_task_kind: nullable(NewTaskKindSchema),
+  pending_completion: nullable(z.string().min(1)),
   created_at: z.number(),
   last_activity_at: z.number(),
 });
@@ -336,6 +340,7 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     reportedAt: row.reported_at,
     forkAnchor: row.fork_anchor,
     newTaskKind: row.new_task_kind,
+    pendingCompletion: row.pending_completion,
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at,
   };
@@ -368,6 +373,7 @@ const THREAD_COLUMNS = [
   ["lastTurn", "last_turn"],
   ["owns", "owns"],
   ["reportedAt", "reported_at"],
+  ["pendingCompletion", "pending_completion"],
   ["lastActivityAt", "last_activity_at"],
 ] as const satisfies readonly (readonly [Exclude<keyof ThreadPatch, "dependsOn">, string])[];
 

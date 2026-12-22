@@ -13,7 +13,7 @@ import {
   StartProjectImproveRequestSchema,
 } from "./grow";
 
-/** Grow / improve and the feature root (P1). Designed and schematized, not built yet. */
+/** Grow / improve and the feature root (P1). Clean up is designed and schematized, not built yet. */
 export const growRoutes = {
   startProjectImprove: {
     method: "POST",
@@ -28,7 +28,6 @@ export const growRoutes = {
     params: ThreadParamsSchema,
     body: RequestOnlySchema,
     response: AckResponseSchema,
-    deferred: true,
   },
   mergeFeature: {
     method: "POST",
