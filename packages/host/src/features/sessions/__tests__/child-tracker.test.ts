@@ -154,6 +154,23 @@ describe("session children", () => {
     expect(statusesOf(h, "pt_a").some((update) => update.status === "waiting")).toBe(false);
   });
 
+  it("keeps the host busy through a turn and while any child process lives", async () => {
+    const h = await hostWithTools();
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "bg_server", arguments: {}, id: "call_server" }] },
+      { kind: "text", text: "Serving." },
+    );
+    await h.registry.open(openParams(h, "pt_a"));
+    expect(h.registry.busy).toBe(false);
+    await h.registry.prompt({ sessionKey: "pt_a", text: "serve it" });
+    expect(h.registry.busy).toBe(true);
+
+    await vi.waitFor(() => expect(lastStatus(h, "pt_a")).toBe("idle"));
+    // The dev server outlives the turn.
+    expect(h.registry.busy).toBe(true);
+    await vi.waitFor(() => expect(h.registry.busy).toBe(false), { timeout: 5_000 });
+  });
+
   it("gives each session only its own children", async () => {
     const h = await hostWithTools();
     h.provider.push(

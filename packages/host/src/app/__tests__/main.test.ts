@@ -28,7 +28,10 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-function spawnHost(hostId: string): Spawned {
+function spawnHost(
+  hostId: string,
+  options: { args?: string[]; extension?: (root: string) => string } = {},
+): Spawned {
   // Short root: the socket path must stay under 104 bytes.
   const root = mkdtempSync(join(tmpdir(), "ch-"));
   const agentDir = join(root, "agent");
@@ -44,8 +47,11 @@ export default function () {
 }
 `,
   );
+  if (options.extension) {
+    writeFileSync(join(agentDir, "extensions", "test.ts"), options.extension(root));
+  }
   const launch = hostLaunch({ hostId, hostClass: "tree", dataDir });
-  const child = spawn(launch.command, launch.args, {
+  const child = spawn(launch.command, [...launch.args, ...(options.args ?? [])], {
     // Outside this package, as the server runs it: Bun must find the host's tsconfig on its own.
     cwd: root,
     detached: true,
@@ -120,6 +126,67 @@ async function connectTo(socketPath: string): Promise<ServerConnection> {
   cleanups.push(() => conn.dispose());
   return conn;
 }
+
+/** Opens a session whose folder is outside the data folder. */
+async function openSession(conn: ServerConnection, host: Spawned): Promise<string> {
+  const cwd = join(host.root, "work");
+  mkdirSync(cwd);
+  const { file } = await conn.request("session.open", {
+    sessionKey: "terminal:a",
+    requestId: "r1",
+    role: "terminal",
+    cwd,
+    sessionDir: join(host.root, "sessions"),
+  });
+  return file;
+}
+
+describe("a host without a server (F159)", () => {
+  it("exits when its data folder is gone, also while a server is connected", async () => {
+    const host = spawnHost("t3", { args: ["--orphan-check-ms", "50"] });
+    const recordPath = hostRecordPath(host.dataDir, "t3");
+    const record = await waitFor("host record", () => readRecord(recordPath), host);
+    const conn = await connectTo(record.socket);
+    const file = await openSession(conn, host);
+    expect(existsSync(`${file}.lock`)).toBe(true);
+
+    rmSync(host.dataDir, { recursive: true });
+    expect(await host.exited).toBe(0);
+    expect(existsSync(`${file}.lock`)).toBe(false);
+    expect(existsSync(host.dataDir)).toBe(false);
+  }, 60_000);
+
+  it("stays while a session's command runs, then exits and cleans up", async () => {
+    const host = spawnHost("t4", {
+      args: ["--orphan-check-ms", "50", "--server-away-ms", "200"],
+      extension: (root) => `import { spawn } from "node:child_process";
+export default function (pi) {
+  pi.on("session_start", () => {
+    spawn("sh", ["-c", 'until [ -e "$0" ]; do sleep 0.05; done', ${JSON.stringify(join(root, "finish"))}], { stdio: "ignore" });
+  });
+}
+`,
+    });
+    const recordPath = hostRecordPath(host.dataDir, "t4");
+    const record = await waitFor("host record", () => readRecord(recordPath), host);
+    const conn = await connectTo(record.socket);
+    const file = await openSession(conn, host);
+
+    conn.dispose();
+    await waitFor(
+      "word that it stays",
+      () => host.stderr().match(/staying until/) ?? undefined,
+      host,
+    );
+    expect(existsSync(recordPath)).toBe(true);
+
+    writeFileSync(join(host.root, "finish"), "");
+    expect(await host.exited).toBe(0);
+    expect(existsSync(recordPath)).toBe(false);
+    expect(existsSync(record.socket)).toBe(false);
+    expect(existsSync(`${file}.lock`)).toBe(false);
+  }, 60_000);
+});
 
 describe("host process", () => {
   it("serves the socket, writes its record, loads extensions in a clean env and cleans up on SIGTERM", async () => {

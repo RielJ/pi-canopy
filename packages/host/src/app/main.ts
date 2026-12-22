@@ -2,13 +2,14 @@
  * Host process entry. The server starts it detached, in its own process group:
  *
  *   bun packages/host/src/app/main.ts --id <id> --class <tree|interactive> --data-dir <dir>
- *     [--release <releaseDir|bundled>]
+ *     [--release <releaseDir|bundled>] [--orphan-check-ms <ms>] [--server-away-ms <ms>]
  *
  * `--release` is the server's pick (a snapshot under `<dataDir>/pi-runtime/`); without it the
  * host resolves the user's installed release itself.
  *
  * It sanitizes the environment, loads pi, serves `<dataDir>/hosts/<id>.sock`, writes
- * `<dataDir>/hosts/<id>.json` and cleans both up on SIGTERM, SIGINT or `host.shutdown`.
+ * `<dataDir>/hosts/<id>.json` and cleans both up on SIGTERM, SIGINT or `host.shutdown`, or when no
+ * server needs it any more (`orphan-watch.ts`; tests shorten its times with the last two options).
  *
  * Everything past the env step is imported dynamically: the SDK and the user's extensions read
  * the environment when they load, so nothing may load before `sanitizeHostEnv` runs.
@@ -29,6 +30,8 @@ const { values } = parseArgs({
     class: { type: "string" },
     "data-dir": { type: "string" },
     release: { type: "string" },
+    "orphan-check-ms": { type: "string" },
+    "server-away-ms": { type: "string" },
   },
   strict: true,
 });
@@ -38,13 +41,24 @@ await main({
   hostClass: values.class,
   dataDir: values["data-dir"],
   release: values.release,
+  orphanCheckMs: milliseconds(values["orphan-check-ms"]),
+  serverAwayMs: milliseconds(values["server-away-ms"]),
 });
+
+function milliseconds(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const ms = Number(value);
+  if (!Number.isInteger(ms) || ms <= 0) throw new Error(`not a time in ms: ${value}`);
+  return ms;
+}
 
 async function main(args: {
   id?: string;
   hostClass?: string;
   dataDir?: string;
   release?: string;
+  orphanCheckMs?: number;
+  serverAwayMs?: number;
 }): Promise<void> {
   const [
     { execFileSync },
@@ -56,6 +70,7 @@ async function main(args: {
     { defaultAgentDir, releaseFromDir, resolveRelease },
     { SessionRegistry },
     { startHostServer },
+    { watchForOrphan },
   ] = await Promise.all([
     import("node:child_process"),
     import("node:fs"),
@@ -66,6 +81,7 @@ async function main(args: {
     import("@/features/protocol/release"),
     import("@/features/sessions/session-registry"),
     import("./host-server"),
+    import("./orphan-watch"),
   ]);
 
   const hostId = HostId.parse(args.id);
@@ -162,6 +178,15 @@ async function main(args: {
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.on(signal, () => void stop(true));
   }
+  watchForOrphan({
+    dataDir,
+    awaySince: () => server.awaySince,
+    isBusy: () => server.registry.busy,
+    onOrphaned: () => void stop(true),
+    log,
+    ...(args.orphanCheckMs === undefined ? {} : { checkMs: args.orphanCheckMs }),
+    ...(args.serverAwayMs === undefined ? {} : { awayMs: args.serverAwayMs }),
+  });
   // One misbehaving extension must not take down every session on the host.
   process.on("uncaughtException", (error) => log(`uncaught: ${error.stack ?? String(error)}`));
   process.on("unhandledRejection", (reason) => log(`unhandled rejection: ${String(reason)}`));

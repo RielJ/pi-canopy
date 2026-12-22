@@ -49,6 +49,8 @@ function argAfter(argv: readonly string[], flag: string): string | undefined {
 
 export class ChildTracker {
   private readonly live = new Map<number, TrackedChild>();
+  /** Every live child process with its session, pi or not. */
+  private readonly processes = new Map<ChildProcess, string>();
 
   constructor(
     private readonly scope: SessionScope,
@@ -69,6 +71,11 @@ export class ChildTracker {
     return [...this.live.values()].filter((child) => child.sessionKey === sessionKey);
   }
 
+  /** Whether any child process the session started still runs: a command, a dev server, a pi. */
+  hasProcess(sessionKey: string): boolean {
+    return [...this.processes.values()].includes(sessionKey);
+  }
+
   dispose(): void {
     unsubscribe(CHANNEL, this.listener);
   }
@@ -80,6 +87,8 @@ export class ChildTracker {
     const child = childOf(message);
     if (child === undefined) return;
     child.once("spawn", () => {
+      this.processes.set(child, sessionKey);
+      child.once("exit", () => this.processes.delete(child));
       const { pid } = child;
       if (pid === undefined || !isPiChild(child.spawnargs)) return;
       const tracked = { pid, sessionKey, sessionFile: argAfter(child.spawnargs, "--session") };

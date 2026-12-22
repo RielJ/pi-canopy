@@ -196,6 +196,23 @@ export class SessionRegistry {
     return this.sessions.size + this.opening.size;
   }
 
+  /**
+   * Whether a session opens, runs a turn, compacts, takes a message, waits on a dialog or a
+   * child's result, or has a live child process. A host stays up while this holds.
+   */
+  get busy(): boolean {
+    if (this.opening.size > 0) return true;
+    return [...this.sessions.values()].some(
+      (live) =>
+        live.running ||
+        live.compacting ||
+        live.inFlight.size > 0 ||
+        live.childGrace !== undefined ||
+        this.dialogs.countFor(live.key) > 0 ||
+        this.children.hasProcess(live.key),
+    );
+  }
+
   summaries(): Result<"host.hello">["sessions"] {
     return [...this.sessions.values()].map((live) => ({
       sessionKey: live.key,

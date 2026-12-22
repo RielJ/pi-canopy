@@ -61,6 +61,8 @@ export interface HostServerOptions {
 export interface HostServer {
   readonly registry: SessionRegistry;
   readonly draining: boolean;
+  /** `Date.now()` from when no server has been connected; undefined while one is. */
+  readonly awaySince: number | undefined;
   /** Stops listening, drops the connection and removes the socket file. Sessions stay open. */
   close(): Promise<void>;
 }
@@ -76,6 +78,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
   if (existsSync(socketPath)) unlinkSync(socketPath);
 
   let current: HostConnection | undefined;
+  let awaySince: number | undefined = Date.now();
   let draining = false;
   const registry = options.createRegistry({
     onEvent: (event) => current?.notify("session.event", event),
@@ -98,8 +101,11 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
       incoming: ServerToHost,
     });
     current = conn;
+    awaySince = undefined;
     conn.onClose(() => {
-      if (current === conn) current = undefined;
+      if (current !== conn) return;
+      current = undefined;
+      awaySince = Date.now();
     });
 
     conn.onRequest("host.hello", () => ({
@@ -169,6 +175,9 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     registry,
     get draining() {
       return draining;
+    },
+    get awaySince() {
+      return awaySince;
     },
     async close() {
       await current?.end();
