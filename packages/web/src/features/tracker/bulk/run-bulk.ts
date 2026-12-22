@@ -27,7 +27,7 @@ export async function runBulk<T extends Seed>(
     }
     try {
       // Sequential on purpose: one request at a time keeps the server's per-task writes ordered.
-      // oxlint-disable-next-line no-await-in-loop
+      // eslint-disable-next-line no-await-in-loop
       await pending;
       done.push(row.id);
     } catch {

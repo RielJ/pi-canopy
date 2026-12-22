@@ -166,7 +166,7 @@ function RenameField({
       aria-label="Chat title"
       defaultValue={title}
       maxLength={200}
-      // oxlint-disable-next-line jsx-a11y/no-autofocus -- the user asked to rename; the field is the target
+      // eslint-disable-next-line jsx-a11y/no-autofocus -- the user asked to rename; the field is the target
       autoFocus
       onFocus={(event) => event.currentTarget.select()}
       onKeyDown={onKeyDown}

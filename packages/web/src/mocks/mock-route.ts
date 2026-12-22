@@ -33,8 +33,7 @@ export type MockErrorResponse = HttpResponse<ApiError>;
 
 /** A resolver answers with the route's response body (parsed before sending) or a {@link mockError}. */
 export type MockContractReply<N extends ContractRouteName> =
-  | z.input<ContractRoutes[N]["response"]>
-  | MockErrorResponse;
+  z.input<ContractRoutes[N]["response"]> | MockErrorResponse;
 
 export type MockContractResolver<N extends ContractRouteName> = (
   input: MockContractRequest<N>,

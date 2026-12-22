@@ -436,7 +436,7 @@ function DiffBox({
       >
         {hunks.map((hunk, hunkIndex) => (
           // Hunks never reorder; their position is their identity.
-          // oxlint-disable-next-line react/no-array-index-key
+          // eslint-disable-next-line react/no-array-index-key
           <div key={hunkIndex}>
             {hunkIndex === 0 ? null : (
               <div aria-hidden className="px-2 text-muted-foreground/60 select-none">
@@ -447,7 +447,7 @@ function DiffBox({
               <div
                 data-change={line.kind}
                 // A diff can repeat a line verbatim; its position is its identity.
-                // oxlint-disable-next-line react/no-array-index-key
+                // eslint-disable-next-line react/no-array-index-key
                 key={index}
                 className={cn("flex gap-3 px-2", PREVIEW_LINE_CLASS[line.kind])}
               >

@@ -3,8 +3,7 @@ import { parseThreadLinkShortId } from "@pi-canopy/shared/threads/short-id";
 
 /** A Markdown link target that names a thread (W12.5). */
 export type ThreadLinkTarget =
-  | { kind: "route"; rootId: string; threadId: string }
-  | { kind: "short-id"; shortId: string };
+  { kind: "route"; rootId: string; threadId: string } | { kind: "short-id"; shortId: string };
 
 /** A thread link target that names a thread the graph knows. */
 export type ResolvedThreadLink = { rootId: string; threadId: string; title: string };

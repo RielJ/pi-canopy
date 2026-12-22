@@ -26,8 +26,7 @@ export type ReadBranchFileInput = {
 };
 
 export type BranchFileResult =
-  | { readonly kind: "no_branch" }
-  | { readonly kind: "read"; readonly result: FileResult };
+  { readonly kind: "no_branch" } | { readonly kind: "read"; readonly result: FileResult };
 
 type TreeEntry = { readonly path: string; readonly object: string; readonly size: number };
 

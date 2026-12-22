@@ -24,13 +24,7 @@ export function edgeTone(status: ThreadStatus | undefined): EdgeTone {
  * `pending` is a thread that has not started (a hollow dot); `dropped` shows no dot.
  */
 export type SignalTone =
-  | "building"
-  | "running"
-  | "attention"
-  | "failed"
-  | "done"
-  | "pending"
-  | "dropped";
+  "building" | "running" | "attention" | "failed" | "done" | "pending" | "dropped";
 
 const SIGNAL = {
   building: "building",

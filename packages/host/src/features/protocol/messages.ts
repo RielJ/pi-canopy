@@ -3,7 +3,7 @@
  * unix socket; both sides validate every payload with these schemas.
  *
  * The server imports this file as source (`@pi-canopy/host/protocol/messages`), so it uses
- * relative imports only: `@/` would resolve against the server (oxlint enforces this).
+ * relative imports only: `@/` would resolve against the server (`bun lint` enforces this).
  */
 import { z } from "zod";
 import { DenyEntrySchema } from "./deny-defaults";

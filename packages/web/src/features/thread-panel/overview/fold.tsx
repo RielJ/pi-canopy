@@ -5,14 +5,7 @@ import { useId, useState, type ReactNode } from "react";
 
 /** The Overview's folds; each one's open state is remembered under its own key. */
 export type FoldName =
-  | "checklist"
-  | "previews"
-  | "context"
-  | "tools"
-  | "owns"
-  | "skills"
-  | "seeds"
-  | "commands";
+  "checklist" | "previews" | "context" | "tools" | "owns" | "skills" | "seeds" | "commands";
 
 function storageKey(fold: FoldName, threadId: string): string {
   return `pi-canopy.thread-panel.fold.${fold}.${threadId}`;

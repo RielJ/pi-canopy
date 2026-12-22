@@ -3,3 +3,327 @@
 linker = "isolated"
 # Seconds. Refuse versions published less than a day ago.
 minimumReleaseAge = 86400
+
+[fmt]
+printWidth = 100
+sortPackageJson = false
+ignorePatterns = [".agents/**", ".pi/**", "AGENTS.md", "bun.lock", "packages/server/**"]
+
+# On top of Bun's default rules.
+[lint]
+maxWarnings = 0
+ignorePatterns = ["**/dist/**", "**/coverage/**", ".pi/**", "packages/server/**"]
+
+[lint.categories]
+correctness = "error"
+
+[lint.rules]
+# Bun turns these on by default; the code does not pass them yet (findings.md, F133).
+"import/default" = "off"
+"no-useless-assignment" = "off"
+"@typescript-eslint/await-thenable" = "off"
+"@typescript-eslint/no-base-to-string" = "off"
+"@typescript-eslint/no-explicit-any" = "off"
+"@typescript-eslint/no-floating-promises" = "off"
+"@typescript-eslint/no-meaningless-void-operator" = "off"
+"@typescript-eslint/no-misused-spread" = "off"
+"@typescript-eslint/no-redundant-type-constituents" = "off"
+"@typescript-eslint/no-useless-default-assignment" = "off"
+"@typescript-eslint/require-array-sort-compare" = "off"
+"@typescript-eslint/restrict-template-expressions" = "off"
+"@typescript-eslint/unbound-method" = "off"
+"jsx-a11y/*" = "off"
+"promise/*" = "off"
+"bun:test/*" = "off"
+
+no-console = "error"
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+"import/no-cycle" = "error"
+"oxc/no-barrel-file" = ["error", { threshold = 0 }]
+
+[[lint.overrides]]
+files = ["packages/*/src/lib/**", "packages/*/src/components/ui/**"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^(@|\.{1,2})/(.*/)?features(/|$)', message = "lib/ and components/ui/ hold code with no feature knowledge and must not import from features/. Move the shared code into lib/, or move this file into the feature." },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = '^\.\./', message = 'Parent-relative import. Use the "@/" alias (siblings in the same folder may stay "./").' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["packages/*/src/features/*/*.{ts,tsx}"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^\.\./', message = 'Relative import leaves this feature. Use the "@/" alias: "@/features/<name>/<file>".' },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["packages/*/src/features/*/*/*.{ts,tsx}"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^(\.\./){2}', message = 'Relative import leaves this feature. Use the "@/" alias: "@/features/<name>/<file>".' },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["packages/*/src/features/*/*/*/**/*.{ts,tsx}"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^(\.\./){3}', message = 'Relative import leaves this feature (or nests too deep for this rule). Use the "@/" alias.' },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = [
+  "packages/{server,web}/src/{app,mocks,test}/**",
+  "packages/{server,web}/src/components/**",
+  "packages/{server,web}/src/*.{ts,tsx}",
+]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^\.\./', message = 'Parent-relative import. Use the "@/" alias (siblings in the same folder may stay "./").' },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["packages/shared/src/**"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = "^@/", message = 'packages/shared is consumed as source, so "@/" resolves against the importing package. Use a relative import here.' },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["packages/web/src/**"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@earendil-works/pi-durable/", allowTypeImports = true, message = 'The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as "env", "images/node" and "storage/*" hold Node code). Type-only imports of a subpath are fine.' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["packages/web/src/lib/**", "packages/web/src/components/ui/**"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^(@|\.{1,2})/(.*/)?features(/|$)', message = "lib/ and components/ui/ hold code with no feature knowledge and must not import from features/. Move the shared code into lib/, or move this file into the feature." },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = '^\.\./', message = 'Parent-relative import. Use the "@/" alias (siblings in the same folder may stay "./").' },
+    { regex = "^@earendil-works/pi-durable/", allowTypeImports = true, message = 'The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as "env", "images/node" and "storage/*" hold Node code). Type-only imports of a subpath are fine.' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["packages/web/src/features/*/*.{ts,tsx}"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^\.\./', message = 'Relative import leaves this feature. Use the "@/" alias: "@/features/<name>/<file>".' },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@earendil-works/pi-durable/", allowTypeImports = true, message = 'The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as "env", "images/node" and "storage/*" hold Node code). Type-only imports of a subpath are fine.' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["packages/web/src/features/*/*/*.{ts,tsx}"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^(\.\./){2}', message = 'Relative import leaves this feature. Use the "@/" alias: "@/features/<name>/<file>".' },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@earendil-works/pi-durable/", allowTypeImports = true, message = 'The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as "env", "images/node" and "storage/*" hold Node code). Type-only imports of a subpath are fine.' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["packages/web/src/features/*/*/*/**/*.{ts,tsx}"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^(\.\./){3}', message = 'Relative import leaves this feature (or nests too deep for this rule). Use the "@/" alias.' },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@earendil-works/pi-durable/", allowTypeImports = true, message = 'The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as "env", "images/node" and "storage/*" hold Node code). Type-only imports of a subpath are fine.' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = [
+  "packages/web/src/{app,mocks,test}/**",
+  "packages/web/src/components/**",
+  "packages/web/src/*.{ts,tsx}",
+]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^\.\./', message = 'Parent-relative import. Use the "@/" alias (siblings in the same folder may stay "./").' },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@earendil-works/pi-durable/", allowTypeImports = true, message = 'The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as "env", "images/node" and "storage/*" hold Node code). Type-only imports of a subpath are fine.' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = [
+  "packages/server/**/*.test.ts",
+  "packages/shared/**/*.test.ts",
+  "packages/web/**/*.test.ts",
+  "scripts/**/*.test.ts",
+]
+
+[lint.overrides.rules]
+"vitest/no-restricted-vi-methods" = [
+  "error",
+  { mock = "These tests share module state across files (vitest.config.ts: isolate: false), so vi.mock misses a module an earlier file already loaded and the test passes or fails by file order. Pass the dependency in as an option instead (e.g. runs.removeWorktree in createRunsFeature).", doMock = "These tests share module state across files (vitest.config.ts: isolate: false). Pass the dependency in as an option, or call vi.resetModules() and import dynamically after vi.doMock." },
+]
+
+[[lint.overrides]]
+files = ["packages/host/src/features/protocol/**"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^(@/|\.\./)', message = 'packages/host/src/features/protocol is imported as source by the server ("@pi-canopy/host/protocol/<file>"), so "@/" would resolve against the server. Import siblings with "./" and nothing outside this folder.' },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["packages/host/src/features/protocol/__tests__/**"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^(@/|\.\./\.\./|\.\.$)', message = 'Tests in packages/host/src/features/protocol/__tests__ import the code under test as "../<file>" and nothing outside the protocol folder: the server imports protocol as source, so "@/" would resolve against the server.' },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["packages/web/src/{app,mocks,test}/**/__tests__/**"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^(\.\./\.\./|\.\.$)', message = 'A test in __tests__/ imports the code under test as "../<file>"; anything further away uses the "@/" alias.' },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@earendil-works/pi-durable/", allowTypeImports = true, message = 'The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as "env", "images/node" and "storage/*" hold Node code). Type-only imports of a subpath are fine.' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["packages/web/src/{lib,components}/**/__tests__/**"]
+
+[lint.overrides.rules]
+no-restricted-imports = [
+  "error",
+  { patterns = [
+    { regex = '^(\.\./\.\./|\.\.$)', message = 'A test in __tests__/ imports the code under test as "../<file>"; anything further away uses the "@/" alias.' },
+    { regex = '^(@|\.{1,2})/(.*/)?features(/|$)', message = "lib/ and components/ui/ hold code with no feature knowledge and must not import from features/. Move the shared code into lib/, or move this file into the feature." },
+    { regex = '^(/|file:|~/|[A-Za-z]:[\\/])', message = 'Absolute path import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = "^(src|packages)/", message = 'Bare "src/..." or "packages/..." import. Use the "@/" alias inside a package, or a package subpath ("@pi-canopy/shared/<feature>/<file>") across packages.' },
+    { regex = '^(\.\./)+(.*/)?(server|web|shared)/src(/|$)', message = 'Relative import into another package. Import it by package name, e.g. "@pi-canopy/shared/threads/thread-header".' },
+    { regex = "^@earendil-works/pi-durable/", allowTypeImports = true, message = 'The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as "env", "images/node" and "storage/*" hold Node code). Type-only imports of a subpath are fine.' },
+    { regex = "^@pi-canopy/server(/|$)", message = "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared." },
+  ] },
+]
+
+[[lint.overrides]]
+files = ["packages/shared/src/features/**/*.ts"]
+excludeFiles = ["**/__tests__/**"]
+
+[lint.overrides.rules]
+max-lines = ["error", { max = 300, skipBlankLines = true, skipComments = true }]

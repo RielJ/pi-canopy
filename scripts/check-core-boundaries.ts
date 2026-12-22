@@ -8,7 +8,7 @@
  *   `features/harness/pi/`, `features/terminal/` and `app/`. The pi adapter itself
  *   (`features/harness/pi/`) counts as a pi internal: the rest of core uses the harness port.
  *
- * A script, not an oxlint override: an override replaces the `no-restricted-imports` patterns of
+ * A script, not a lint override: an override replaces the `no-restricted-imports` patterns of
  * the files it matches, so it would drop the shared rules.
  *
  * Run: `bun scripts/check-core-boundaries.ts [repoRoot]` (or `just core-boundaries`).

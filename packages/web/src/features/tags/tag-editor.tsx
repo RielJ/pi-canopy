@@ -139,7 +139,7 @@ export function TagEditor({
             autoCapitalize="none"
             spellCheck={false}
             enterKeyHint="done"
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- the user opened the editor to type.
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the user opened the editor to type.
             autoFocus={autoFocus}
             placeholder={full ? "Remove a tag to add another" : "Add a tag"}
             disabled={full}

@@ -10,7 +10,7 @@ const PackageJson = z.object({
 
 /**
  * The host outlives server restarts and may run a different commit than the server, so it never
- * loads server code. oxlint rejects the import (`.oxlintrc.json`, "No package imports
+ * loads server code. `bun lint` rejects the import (`bunfig.toml`, "No package imports
  * @pi-canopy/server"); this test keeps the dependency list clean, which lint cannot see.
  */
 describe("host package boundary", () => {

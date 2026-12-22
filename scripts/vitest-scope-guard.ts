@@ -23,9 +23,7 @@ export const SUBAGENT_FILE_LIMIT = 30;
 export type Caller = "coordinator" | "build" | "subagent" | "person";
 
 export type ScopeVerdict =
-  | { kind: "run" }
-  | { kind: "note"; message: string }
-  | { kind: "block"; message: string };
+  { kind: "run" } | { kind: "note"; message: string } | { kind: "block"; message: string };
 
 export function callerOf(env: NodeJS.ProcessEnv): Caller {
   if (env.PI_TEST_RUNNER === "1") return "coordinator";

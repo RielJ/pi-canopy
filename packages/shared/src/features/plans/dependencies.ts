@@ -28,8 +28,7 @@ export type DependsOnError =
   | { readonly kind: "cycle"; readonly cycle: readonly string[] };
 
 export type DependsOnCheck =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly error: DependsOnError };
+  { readonly ok: true } | { readonly ok: false; readonly error: DependsOnError };
 
 /**
  * The first dependency cycle among `nodes`, or null when there is none. Ids that are not nodes are

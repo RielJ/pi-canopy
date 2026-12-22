@@ -49,8 +49,7 @@ export type TaskFailure = {
 export type TaskResult = { readonly kind: "ok"; readonly task: TaskRow } | TaskFailure;
 export type DeleteTaskResult = { readonly kind: "deleted" } | TaskFailure;
 export type UndoFileResult =
-  | { readonly kind: "undone"; readonly outcome: "deleted" | "dropped" }
-  | TaskFailure;
+  { readonly kind: "undone"; readonly outcome: "deleted" | "dropped" } | TaskFailure;
 export type FileTaskOutcome =
   | { readonly kind: "filed"; readonly task: TaskRow }
   | { readonly kind: "duplicate"; readonly matches: readonly TaskRow[] }

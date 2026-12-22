@@ -5,9 +5,9 @@
   "packageManager": "bun@1.5.0",
   "scripts": {
     "typecheck": "bun run --filter '!@pi-canopy/server' typecheck && tsc -p scripts && tsc -p scripts/import-old-data",
-    "lint": "oxlint --deny-warnings",
-    "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check",
+    "lint": "bun lint",
+    "fmt": "bun fmt",
+    "fmt:check": "bun fmt --check",
     "test": "bun --bun vitest run",
     "canopy": "bun run --cwd packages/core src/app/main.ts",
     "bench": "bun --bun vitest run --config vitest.bench.config.ts .bench.test",
@@ -19,8 +19,6 @@
   "devDependencies": {
     "@types/bun": "1.5.0",
     "@types/node": "^26.6.11",
-    "oxfmt": "^0.79.0",
-    "oxlint": "^1.94.0",
     "typescript": "^7.1.2",
     "vitest": "^5.1.1"
   },

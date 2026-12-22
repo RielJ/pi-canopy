@@ -31,12 +31,7 @@ import { migrateExtensionSwitches } from "@/features/harness/pi/installs/package
 
 export type Skipped = {
   readonly what:
-    | "project"
-    | "project settings"
-    | "global settings"
-    | "deny list"
-    | "task"
-    | "skills";
+    "project" | "project settings" | "global settings" | "deny list" | "task" | "skills";
   readonly id: string;
   /** Names fields, never their values. */
   readonly reason: string;

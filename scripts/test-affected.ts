@@ -52,8 +52,7 @@ export const PROJECTS_BY_PACKAGE: Readonly<Record<string, readonly string[]>> = 
 
 /** What a changed trigger can break: everything, or the tests of some packages. */
 export type Scope =
-  | { readonly kind: "full" }
-  | { readonly kind: "packages"; readonly packages: readonly string[] };
+  { readonly kind: "full" } | { readonly kind: "packages"; readonly packages: readonly string[] };
 
 /**
  * `packages/<name>/…` → that package; `scripts/tsconfig.json` → the scripts' own tests; anything

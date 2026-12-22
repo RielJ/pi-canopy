@@ -47,8 +47,7 @@ export type ImageAttachmentError =
   | { code: "too_large"; message: string; bytes: number };
 
 export type ImageAttachmentCheck =
-  | { ok: true; mimeType: ImageMimeType; bytes: number }
-  | { ok: false; error: ImageAttachmentError };
+  { ok: true; mimeType: ImageMimeType; bytes: number } | { ok: false; error: ImageAttachmentError };
 
 /**
  * Check one attachment: the mime type is allowed, `data` is plain base64, and it decodes to at

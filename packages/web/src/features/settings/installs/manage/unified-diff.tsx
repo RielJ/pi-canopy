@@ -38,7 +38,7 @@ export function UnifiedDiff({ diff }: { diff: string }) {
         <span
           data-change={lineKind(line)}
           // A diff can repeat a line verbatim; its position is its identity.
-          // oxlint-disable-next-line react/no-array-index-key
+          // eslint-disable-next-line react/no-array-index-key
           key={index}
           className={cn("block px-2 whitespace-pre-wrap wrap-anywhere", LINE_CLASS[lineKind(line)])}
         >

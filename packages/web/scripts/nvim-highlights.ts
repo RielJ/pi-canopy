@@ -81,7 +81,8 @@ export function luaPatternToRegex(pattern: string): string {
       const lower = next.toLowerCase();
       const body = LUA_CLASSES[lower];
       if (body === undefined) regex += `\\${next}`;
-      else if (inSet) regex += body; // A negated class inside a set does not occur in the queries.
+      else if (inSet)
+        regex += body; // A negated class inside a set does not occur in the queries.
       else regex += next === lower ? `[${body}]` : `[^${body}]`;
     } else if (inSet) {
       if (char === "]") inSet = false;

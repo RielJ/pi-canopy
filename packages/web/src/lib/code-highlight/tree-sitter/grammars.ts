@@ -5,15 +5,7 @@
  */
 
 export type TreeSitterLanguage =
-  | "typescript"
-  | "tsx"
-  | "javascript"
-  | "python"
-  | "go"
-  | "rust"
-  | "bash"
-  | "json"
-  | "css";
+  "typescript" | "tsx" | "javascript" | "python" | "go" | "rust" | "bash" | "json" | "css";
 
 /** Fence and Shiki language names that map onto a tree-sitter grammar. */
 const ALIASES: Readonly<Record<string, TreeSitterLanguage>> = {

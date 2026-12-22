@@ -4,8 +4,7 @@ import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { isOpen, stateName } from "./child-state";
 
 export type Found<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: string };
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
 
 export interface Subtree {
   readonly editor: ThreadRecord;

@@ -1,6 +1,6 @@
 /**
  * Fails when a package source tree has an `index.ts` or `index.tsx` (AGENTS.md, "Code
- * layout": no barrel files). oxlint's `oxc/no-barrel-file` catches `export *`, but not an
+ * layout": no barrel files). The lint rule `oxc/no-barrel-file` catches `export *`, but not an
  * index file that re-exports by name, so this check looks for the file itself.
  *
  * Run: `bun scripts/check-no-barrels.ts [repoRoot]` (or `just no-barrels`).

@@ -8,8 +8,7 @@ import { isSecretPath } from "@/features/files/secret-files";
 import { describeFailure, runGit } from "@/lib/git/run-git";
 
 export type GitStep<T = Record<never, never>> =
-  | ({ readonly kind: "ok" } & T)
-  | { readonly kind: "failed"; readonly message: string };
+  ({ readonly kind: "ok" } & T) | { readonly kind: "failed"; readonly message: string };
 
 const COMMIT_SHA = /^[0-9a-f]{40,64}$/;
 
