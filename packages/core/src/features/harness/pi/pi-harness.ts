@@ -8,7 +8,9 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { isLostConnection } from "@pi-canopy/host/protocol/connection";
 import {
+  type DialogRequest,
   type HostToServer,
   type ParamsIn,
   type ParamsOut,
@@ -37,6 +39,7 @@ import type {
   CompactFailure,
   ForkFailure,
   ForkRequest,
+  PendingFailure,
 } from "../port/capabilities";
 import type {
   AttachRequest,
@@ -51,8 +54,14 @@ import type {
   StartRequest,
   Unsubscribe,
 } from "../port/harness";
-import type { HarnessEventListener } from "../port/events";
-import { BackgroundRunIdSchema, RequestIdSchema, type SessionId, TurnIdSchema } from "../port/ids";
+import type { HarnessEvent, HarnessEventListener } from "../port/events";
+import {
+  type AskId,
+  BackgroundRunIdSchema,
+  RequestIdSchema,
+  type SessionId,
+  TurnIdSchema,
+} from "../port/ids";
 import type { OneShotRequest, OneShotResult } from "../port/one-shot";
 import {
   err,
@@ -63,6 +72,7 @@ import {
   type UnknownSession,
 } from "../port/result";
 import type { TranscriptEntry } from "../port/transcript";
+import { askOf, dialogAnswer, type OpenAsk } from "./asks/dialog-asks";
 import { BackgroundRuns } from "./background/background-runs";
 import { PiEventMapper } from "./events/event-mapper";
 import { checkInstalled, checkLoggedIn } from "./health";
@@ -121,6 +131,10 @@ interface LiveSession {
   compaction: Compaction | undefined;
   /** Compactions pi ended, so a reattach can tell one that ended before its snapshot was read. */
   compactionsEnded: number;
+  /** The extension dialogs that wait for an answer, by ask id. */
+  readonly asks: Map<string, OpenAsk>;
+  /** Set while a session is taken back from its host: until it resolves, the turn is not known. */
+  adopting: Promise<void> | undefined;
   open: { readonly host: HostClient; readonly unregister: () => void } | undefined;
 }
 
@@ -164,7 +178,7 @@ export class PiHarness implements Harness {
     setupSteps: { on: false, reason: "pi needs no setup in a project." },
     settingsPanel: { on: true, settingsView: () => this.settingsView() },
     toolApprovals: { on: false, reason: "pi runs tools without asking." },
-    nativeAsks: { on: false, reason: "pi has no ask of its own; canopy's ask tool covers it." },
+    nativeAsks: { on: true, answerAsk: (args) => this.answerAsk(args) },
   };
   private readonly router: SessionRouter;
   private readonly manager: HostManager;
@@ -419,8 +433,16 @@ export class PiHarness implements Harness {
   }): Result<Unsubscribe, UnknownSession> {
     const live = this.known(args.sessionId);
     if (live === undefined) return err(UNKNOWN_SESSION);
-    live.listeners.add(args.listener);
-    return ok(() => live.listeners.delete(args.listener));
+    const { listener } = args;
+    live.listeners.add(listener);
+    // A dialog that outlived a server restart was found before anyone could subscribe.
+    const open = [...live.asks.values()];
+    queueMicrotask(() => {
+      for (const { event } of open) {
+        if (live.listeners.has(listener) && live.asks.has(event.askId)) listener(event);
+      }
+    });
+    return ok(() => live.listeners.delete(listener));
   }
 
   /** Closes every session's socket; hosts keep the sessions for the next start (a restart). */
@@ -495,25 +517,43 @@ export class PiHarness implements Harness {
         return;
       }
       const saved = await readSessionFile(live.ref.file);
+      const adopted = createDeferred<void>();
+      live.adopting = adopted.promise;
       live.open = { host: holder, unregister: this.register(live, saved.entries) };
-      const { compactionsEnded } = live;
-      const now = await holder.connection.request("session.replay", {
-        sessionKey: live.ref.key,
-        sinceSeq: Number.MAX_SAFE_INTEGER,
-      });
-      // Its end can arrive before this answer is read.
-      if (now.compacting === true && live.compactionsEnded === compactionsEnded) {
-        this.beginCompaction(live).started.resolve();
-      }
-      // The run folders of a child that outlived the server are noted again.
-      if (now.children !== undefined) await this.background.children(live.ref.key, now.children);
-      if (now.status !== undefined && now.status !== "closed") {
-        // A run that outlived the server keeps the turn id `deliver` returned (F52).
-        const turn = await this.loadTurn(live.ref.key);
-        if (now.status === "running" && turn !== undefined) live.mapper?.adopt(turn);
-        this.setStatus(live, now.status);
+      try {
+        await this.adopt(live, holder);
+      } finally {
+        live.adopting = undefined;
+        adopted.resolve();
       }
     });
+  }
+
+  /** Learns from the host what the session does now: its run, compaction, children and dialogs. */
+  private async adopt(live: LiveSession, holder: HostClient): Promise<void> {
+    const { compactionsEnded } = live;
+    const now = await holder.connection.request("session.replay", {
+      sessionKey: live.ref.key,
+      sinceSeq: Number.MAX_SAFE_INTEGER,
+    });
+    // Its end can arrive before this answer is read.
+    if (now.compacting === true && live.compactionsEnded === compactionsEnded) {
+      this.beginCompaction(live).started.resolve();
+    }
+    // The run folders of a child that outlived the server are noted again.
+    if (now.children !== undefined) await this.background.children(live.ref.key, now.children);
+    const dialogs = now.dialogs ?? [];
+    if (now.status !== undefined && now.status !== "closed") {
+      // A run that outlived the server keeps the turn id `deliver` returned (F52). One that waits
+      // for a dialog reports `waiting`.
+      const turn = await this.loadTurn(live.ref.key);
+      const isRunning = now.status === "running" || dialogs.length > 0;
+      if (isRunning && turn !== undefined) live.mapper?.adopt(turn);
+      this.setStatus(live, now.status);
+    }
+    for (const dialog of dialogs) {
+      if (!this.raiseAsk(live, dialog)) this.refuseDialog(live, dialog.dialogId);
+    }
   }
 
   /** Opens a session no one has the id of yet: a start or a fork. */
@@ -588,6 +628,7 @@ export class PiHarness implements Harness {
         for (const listener of live.listeners) listener(event);
       },
       onTurn: (turn) => {
+        if (turn === undefined) this.dropAsks(live);
         this.persistTurn(live.ref.key, turn);
         for (const wake of live.statusWaiters) wake();
       },
@@ -606,6 +647,7 @@ export class PiHarness implements Harness {
       event: (event) => mapper.handle(event.event),
       status: (status) => this.setStatus(live, status),
       lost: (reason) => this.onLost(live, reason),
+      dialog: (request, signal) => this.holdDialog(live, request, signal),
       tool: (request, signal) => runTool(live.tools, request, signal),
       hook: async (request) =>
         request.hook === "before_agent_start"
@@ -623,10 +665,94 @@ export class PiHarness implements Harness {
     this.options.log.warn({ key: live.ref.key, reason }, "pi session's host went away");
     live.open?.unregister();
     live.open = undefined;
+    live.asks.clear();
     live.mapper?.failStart(`The pi host went away (${reason}).`);
     live.mapper = undefined;
     this.setStatus(live, "closed");
     this.endCompaction(live);
+  }
+
+  // Extension dialogs, as asks.
+
+  /**
+   * Keeps the host's request open until the host ends the dialog. The answer goes the other way,
+   * as `dialog.answer`: its reply says whether the dialog still waited, so an answer that comes too
+   * late is never reported as taken.
+   */
+  private async holdDialog(
+    live: LiveSession,
+    dialog: DialogRequest,
+    signal: AbortSignal,
+  ): Promise<{ answer: null }> {
+    await live.adopting;
+    if (signal.aborted || !this.raiseAsk(live, dialog)) return { answer: null };
+    await new Promise<void>((resolve) => {
+      signal.addEventListener("abort", () => resolve(), { once: true });
+    });
+    live.asks.delete(dialog.dialogId);
+    return { answer: null };
+  }
+
+  /** Announces the dialog once. False when it cannot be an ask: an ask belongs to a turn. */
+  private raiseAsk(live: LiveSession, dialog: DialogRequest): boolean {
+    if (live.asks.has(dialog.dialogId)) return true;
+    const turnId = live.mapper?.turnId;
+    if (turnId === undefined || dialog.kind === "custom") {
+      this.options.log.warn(
+        { key: live.ref.key, kind: dialog.kind, title: dialog.title },
+        "pi extension dialog refused: no turn runs",
+      );
+      return false;
+    }
+    const event = askOf({ dialog, sessionId: encodeSessionId(live.ref), turnId });
+    live.asks.set(dialog.dialogId, { dialog, event });
+    this.emit(live, event);
+    return true;
+  }
+
+  /** The turn ended, so its cards go: a dialog nobody can answer must not keep pi waiting. */
+  private dropAsks(live: LiveSession): void {
+    for (const askId of live.asks.keys()) this.refuseDialog(live, askId);
+    live.asks.clear();
+  }
+
+  private refuseDialog(live: LiveSession, dialogId: string): void {
+    live.open?.host.connection
+      .request("dialog.answer", { dialogId, answer: null })
+      .catch((error: unknown) => {
+        this.options.log.warn({ err: error, key: live.ref.key }, "pi dialog was not refused");
+      });
+  }
+
+  /** Also for a session no one attached since a restart: its dialog still waits in the host. */
+  private async answerAsk(args: {
+    readonly sessionId: SessionId;
+    readonly askId: AskId;
+    readonly answer: string | null;
+  }): Promise<Result<void, PendingFailure>> {
+    const ref = decodeSessionId(args.sessionId);
+    if (ref === undefined) return err(UNKNOWN_SESSION);
+    const live = this.sessions.get(ref.key);
+    const host = (await this.hosts()).hostFor(ref.key);
+    if (host === undefined) return err(live ? { kind: "not_pending" } : UNKNOWN_SESSION);
+    try {
+      const dialog =
+        live?.asks.get(args.askId)?.dialog ?? (await openDialog(host, ref.key, args.askId));
+      if (dialog === undefined) return err({ kind: "not_pending" });
+      const { delivered } = await host.connection.request("dialog.answer", {
+        dialogId: dialog.dialogId,
+        answer: dialogAnswer(dialog, args.answer),
+      });
+      live?.asks.delete(args.askId);
+      return delivered ? ok(undefined) : err({ kind: "not_pending" });
+    } catch (error) {
+      if (isLostConnection(error)) return err({ kind: "not_pending" });
+      throw error;
+    }
+  }
+
+  private emit(live: LiveSession, event: HarnessEvent): void {
+    for (const listener of live.listeners) listener(event);
   }
 
   /** The running compaction, or a new one: canopy's request and pi's event both report it. */
@@ -830,8 +956,23 @@ function newLive(args: Pick<LiveSession, "ref" | "systemPrompt" | "tools">): Liv
     backgroundSync: Promise.resolve(),
     compaction: undefined,
     compactionsEnded: 0,
+    asks: new Map(),
+    adopting: undefined,
     open: undefined,
   };
+}
+
+/** The dialog as the host has it now; undefined when it no longer waits. */
+async function openDialog(
+  host: HostClient,
+  sessionKey: string,
+  askId: AskId,
+): Promise<DialogRequest | undefined> {
+  const { dialogs } = await host.connection.request("session.replay", {
+    sessionKey,
+    sinceSeq: Number.MAX_SAFE_INTEGER,
+  });
+  return dialogs?.find((dialog) => dialog.dialogId === askId);
 }
 
 function toDescriptor(tool: CanopyTool): ToolDescriptor {

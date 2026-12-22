@@ -29,12 +29,14 @@ export type SendDialog = (
 ) => Promise<{ answer: unknown }> | undefined;
 
 interface Pending {
-  readonly sessionKey: string;
+  readonly params: DialogParams;
   finish(answer: unknown): void;
 }
 
 export class HostDialogs {
   private readonly pending = new Map<string, Pending>();
+  /** Sessions whose dialogs are refused right now. */
+  private readonly refusing = new Set<string>();
 
   /** `onChange` runs after each dialog starts and after each one ends. */
   constructor(
@@ -44,9 +46,14 @@ export class HostDialogs {
 
   /** The session's dialogs waiting for an answer. */
   countFor(sessionKey: string): number {
-    let count = 0;
-    for (const pending of this.pending.values()) if (pending.sessionKey === sessionKey) count += 1;
-    return count;
+    return this.openFor(sessionKey).length;
+  }
+
+  /** The session's waiting dialogs, oldest first: a restarted server shows them again. */
+  openFor(sessionKey: string): DialogParams[] {
+    return [...this.pending.values()].flatMap(({ params }) =>
+      params.sessionKey === sessionKey ? [params] : [],
+    );
   }
 
   /**
@@ -57,9 +64,10 @@ export class HostDialogs {
     ask: DialogAsk,
     { holdMs, timeout, signal }: { holdMs: number; timeout?: number; signal?: AbortSignal },
   ): Promise<unknown> {
-    if (signal?.aborted) return Promise.resolve(undefined);
+    if (signal?.aborted || this.refusing.has(ask.sessionKey)) return Promise.resolve(undefined);
     const dialogId = randomUUID();
     const timeoutMs = timeout !== undefined && timeout > 0 ? Math.min(timeout, holdMs) : holdMs;
+    const params: DialogParams = { ...ask, dialogId, timeoutMs };
     const controller = new AbortController();
     return new Promise((resolve) => {
       let done = false;
@@ -77,10 +85,10 @@ export class HostDialogs {
       const onAbort = () => finish(undefined);
       const timer = setTimeout(onAbort, timeoutMs);
       signal?.addEventListener("abort", onAbort, { once: true });
-      this.pending.set(dialogId, { sessionKey: ask.sessionKey, finish });
+      this.pending.set(dialogId, { params, finish });
       this.onChange(ask.sessionKey);
 
-      const sent = this.send({ ...ask, dialogId, timeoutMs }, controller.signal);
+      const sent = this.send(params, controller.signal);
       if (sent === undefined) {
         // No server to show the card: refuse now rather than wait out the hold.
         finish(undefined);
@@ -105,11 +113,27 @@ export class HostDialogs {
     return true;
   }
 
-  /** Ends every dialog of a closing session without an answer. */
+  /**
+   * Runs `stop` (an abort) with the session's dialogs refused: the waiting ones end without an
+   * answer, and so does one the extension asks next. pi's abort waits for the running tool, and a
+   * tool that awaits a dialog without a `signal` would hold it up for the whole hold.
+   */
+  async refuseDuring(sessionKey: string, stop: () => Promise<void>): Promise<void> {
+    this.refusing.add(sessionKey);
+    try {
+      const stopped = stop();
+      this.cancelSession(sessionKey);
+      await stopped;
+    } finally {
+      this.refusing.delete(sessionKey);
+    }
+  }
+
+  /** Ends every dialog of the session without an answer. */
   cancelSession(sessionKey: string): void {
     // `finish` deletes the entry being visited, which a Map iteration allows.
     for (const pending of this.pending.values()) {
-      if (pending.sessionKey === sessionKey) pending.finish(undefined);
+      if (pending.params.sessionKey === sessionKey) pending.finish(undefined);
     }
   }
 }

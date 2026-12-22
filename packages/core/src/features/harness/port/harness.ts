@@ -142,7 +142,10 @@ export interface Harness {
     readonly sessionId: SessionId;
   }): Promise<Result<SessionActivity, UnknownSession>>;
 
-  /** Streams the session's events from now on. */
+  /**
+   * Streams the session's events from now on. First come the `askRequested` of the asks that wait
+   * now, with the ids they had: an ask can outlive a server restart, before anyone subscribed.
+   */
   subscribe(args: {
     readonly sessionId: SessionId;
     readonly listener: HarnessEventListener;

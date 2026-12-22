@@ -104,6 +104,7 @@ export const PROTOCOL_SAMPLES = {
         gap: { fromSeq: 1, toSeq: 3 },
         compacting: true,
         children: [{ pid: 4242 }],
+        dialogs: [{ sessionKey: key, dialogId: "d1", kind: "input", title: "Which branch?" }],
       },
     },
     "session.compact": {

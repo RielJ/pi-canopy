@@ -118,6 +118,24 @@ describe("HostDialogs", () => {
     expect(await asked).toBeUndefined();
   });
 
+  it("lists a session's waiting dialogs, and refuses them and new ones during an abort", async () => {
+    const server = fakeServer();
+    const dialogs = new HostDialogs(server.send);
+    const waiting = dialogs.ask(ASK, { holdMs: 60_000 });
+    expect(dialogs.openFor("s1")).toEqual([server.sent[0]?.params]);
+    expect(dialogs.openFor("s2")).toEqual([]);
+
+    await dialogs.refuseDuring("s1", async () => {
+      expect(await waiting).toBeUndefined();
+      expect(await dialogs.ask(ASK, { holdMs: 60_000 })).toBeUndefined();
+    });
+
+    expect(server.sent).toHaveLength(1);
+    void dialogs.ask(ASK, { holdMs: 60_000 });
+    expect(server.sent).toHaveLength(2);
+    dialogs.cancelSession("s1");
+  });
+
   it("ends a closing session's dialogs only", async () => {
     const server = fakeServer();
     const dialogs = new HostDialogs(server.send);

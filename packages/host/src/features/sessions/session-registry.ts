@@ -465,7 +465,7 @@ export class SessionRegistry {
   async abort(params: Params<"session.abort">): Promise<Result<"session.abort">> {
     const live = this.require(params.sessionKey);
     return await this.scope.run(live.key, async () => {
-      await live.opened.session.abort();
+      await this.dialogs.refuseDuring(live.key, () => live.opened.session.abort());
       return { ok: true };
     });
   }
@@ -515,6 +515,7 @@ export class SessionRegistry {
       status: live.status,
       compacting: live.compacting,
       children: this.childList(live.key),
+      dialogs: this.dialogs.openFor(live.key),
     };
   }
 

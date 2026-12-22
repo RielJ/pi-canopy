@@ -21,7 +21,7 @@ import {
   createAssistantMessageEventStream,
   getCurrentSystemPrompt,
 } from "@earendil-works/pi-ai";
-import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import type { ExtensionFactory, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { JsonObjectSchema } from "@pi-canopy/shared/json";
 import { z } from "zod";
 
@@ -30,6 +30,40 @@ export const CONTRACT_MODEL = "c1";
 export const CONTRACT_TOOLS = ["read", "edit", "grep", "bash"] as const;
 /** Starts a background run that lasts until the fixture writes `runs/<runId>/finish`. */
 export const BACKGROUND_TOOL = "contract_background";
+
+/** Opens its dialogs all at once and answers with a JSON list of what they resolved with. */
+export const ASK_TOOL = "contract_ask";
+
+export const AskDialog = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("select"),
+    title: z.string(),
+    options: z.array(z.string()),
+    timeout: z.number().optional(),
+  }),
+  z.object({ kind: z.literal("confirm"), title: z.string(), message: z.string() }),
+  z.object({ kind: z.literal("input"), title: z.string(), placeholder: z.string().optional() }),
+  z.object({ kind: z.literal("editor"), title: z.string(), prefill: z.string().optional() }),
+]);
+export type AskDialog = z.infer<typeof AskDialog>;
+const AskArgs = z.object({ dialogs: z.array(AskDialog) });
+
+function openDialog(ui: ExtensionUIContext, dialog: AskDialog): Promise<unknown> {
+  switch (dialog.kind) {
+    case "select":
+      return ui.select(
+        dialog.title,
+        dialog.options,
+        dialog.timeout === undefined ? {} : { timeout: dialog.timeout },
+      );
+    case "confirm":
+      return ui.confirm(dialog.title, dialog.message);
+    case "input":
+      return ui.input(dialog.title, dialog.placeholder);
+    case "editor":
+      return ui.editor(dialog.title, dialog.prefill);
+  }
+}
 
 /** The child the host tracks: named `pi`, run with `--mode json`, done once `finish` exists. */
 const CHILD = `#!/usr/bin/env node
@@ -294,6 +328,20 @@ const extension: ExtensionFactory = (pi) => {
     execute: async (_id, params) => {
       startBackground(BackgroundArgs.parse(params));
       return { content: [{ type: "text", text: "started" }], details: {} };
+    },
+  });
+  pi.registerTool({
+    name: ASK_TOOL,
+    label: "Ask (contract)",
+    description: "Opens extension dialogs.",
+    parameters: { type: "object", properties: {}, additionalProperties: true },
+    execute: async (_id, params, _signal, _onUpdate, ctx) => {
+      // No `signal` passed on, as most extensions do: an abort must end the dialogs anyway.
+      const answers = await Promise.all(
+        AskArgs.parse(params).dialogs.map((dialog) => openDialog(ctx.ui, dialog)),
+      );
+      const text = JSON.stringify(answers.map((answer) => answer ?? null));
+      return { content: [{ type: "text", text }], details: {} };
     },
   });
 };

@@ -97,7 +97,12 @@ const UNSCRIPTED_TURN: ScriptedTurn = {
 
 type Waiting =
   | { readonly kind: "hold"; readonly resume: () => void }
-  | { readonly kind: "ask"; readonly askId: AskId; readonly resume: (answer: string) => void }
+  | {
+      readonly kind: "ask";
+      readonly askId: AskId;
+      readonly event: HarnessEvent;
+      readonly resume: (answer: string) => void;
+    }
   | {
       readonly kind: "approval";
       readonly callId: string;
@@ -220,7 +225,7 @@ export class FakeHarness implements Harness {
           const waiting = live.turn?.waiting;
           if (waiting?.kind !== "ask" || waiting.askId !== askId)
             return err({ kind: "not_pending" });
-          waiting.resume(answer);
+          waiting.resume(answer ?? "");
           return ok(undefined);
         },
       }),
@@ -352,6 +357,12 @@ export class FakeHarness implements Harness {
     const live = this.live.get(sessionId);
     if (!live) return err(UNKNOWN_SESSION);
     live.listeners.add(listener);
+    const waiting = live.turn?.waiting;
+    if (waiting?.kind === "ask") {
+      queueMicrotask(() => {
+        if (live.listeners.has(listener) && live.turn?.waiting === waiting) listener(waiting.event);
+      });
+    }
     return ok(() => {
       live.listeners.delete(listener);
     });
@@ -691,15 +702,21 @@ export class FakeHarness implements Harness {
       case "ask": {
         if (!this.isOn("nativeAsks")) return true;
         const askId = AskIdSchema.parse(`${turnId}/a${args.callNumber}`);
-        this.emit(live, {
+        const event = {
           type: "askRequested",
           sessionId,
           turnId,
           askId,
           question: step.question,
           options: step.options,
-        });
-        const answer = await this.wait<string>(turn, (resume) => ({ kind: "ask", askId, resume }));
+        } as const;
+        this.emit(live, event);
+        const answer = await this.wait<string>(turn, (resume) => ({
+          kind: "ask",
+          askId,
+          event,
+          resume,
+        }));
         if (answer === null) return false;
         const call: ToolCallView = {
           type: "toolCall",

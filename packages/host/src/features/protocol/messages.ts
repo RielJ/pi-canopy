@@ -28,6 +28,20 @@ export const SessionHolder = z.discriminatedUnion("by", [
   z.object({ by: z.literal("pi"), pid: z.int().positive() }),
   z.object({ by: z.literal("canopy") }),
 ]);
+
+/** A blocking extension dialog. `dialogId` stays the same for as long as the dialog waits. */
+export const DialogRequest = z.object({
+  sessionKey: SessionKey,
+  dialogId: z.string().min(1),
+  kind: z.enum(["select", "confirm", "input", "editor", "custom"]),
+  title: z.string(),
+  message: z.string().optional(),
+  options: z.array(z.string()).optional(),
+  placeholder: z.string().optional(),
+  prefill: z.string().optional(),
+  timeoutMs: z.int().positive().optional(),
+});
+export type DialogRequest = z.infer<typeof DialogRequest>;
 export type SessionHolder = z.infer<typeof SessionHolder>;
 
 export const ModelRef = z.object({ provider: z.string().min(1), modelId: z.string().min(1) });
@@ -322,6 +336,8 @@ export const ServerToHost = {
       compacting: z.boolean().optional(),
       /** The session's live pi children now, like the last `session.children`. */
       children: z.array(PiChild).optional(),
+      /** The dialogs that wait for an answer now. Absent from hosts of older releases. */
+      dialogs: z.array(DialogRequest).optional(),
     }),
   ),
   "session.compact": request(SessionRequest.extend({ instructions: z.string().optional() }), Ok),
@@ -393,20 +409,7 @@ export const HostToServer = {
     z.object({ sessionKey: SessionKey, method: z.string().min(1), args: z.array(z.unknown()) }),
   ),
   /** A blocking extension dialog. Resolves with the answer, or `null` when the hold times out. */
-  "dialog.request": request(
-    z.object({
-      sessionKey: SessionKey,
-      dialogId: z.string().min(1),
-      kind: z.enum(["select", "confirm", "input", "editor", "custom"]),
-      title: z.string(),
-      message: z.string().optional(),
-      options: z.array(z.string()).optional(),
-      placeholder: z.string().optional(),
-      prefill: z.string().optional(),
-      timeoutMs: z.int().positive().optional(),
-    }),
-    z.object({ answer: z.unknown() }),
-  ),
+  "dialog.request": request(DialogRequest, z.object({ answer: z.unknown() })),
   "canopy.tool": request(
     z.object({
       sessionKey: SessionKey,

@@ -123,7 +123,8 @@ export interface OptionalMethods {
     answerAsk(args: {
       readonly sessionId: SessionId;
       readonly askId: AskId;
-      readonly answer: string;
+      /** `null`: the user declined, and the harness's ask ends as cancelled. */
+      readonly answer: string | null;
     }): Promise<Result<void, PendingFailure>>;
   };
 }

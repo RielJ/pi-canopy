@@ -560,6 +560,9 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
             ok: true,
             value: { kind: "running" },
           });
+          // Someone who subscribes now hears it too, as after a server restart.
+          const late = new EventLog({ harness: session.harness, sessionId: session.sessionId });
+          expect(await late.waitFor("askRequested")).toEqual(ask);
           expect(
             await answerAsk({ sessionId: session.sessionId, askId: ask.askId, answer: "b" }),
           ).toEqual({ ok: true, value: undefined });
@@ -570,8 +573,30 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
             ok: false,
             error: { kind: "not_pending" },
           });
+          expect(late.ofType("askRequested")).toHaveLength(1);
         },
       );
+      when("abort ends a turn that waits for an ask, and the ask with it", async (make) => {
+        const session = await open(make);
+        const { sessionId, harness } = session;
+        session.fixture.script([
+          { steps: [{ kind: "ask", question: "Which?", options: ["a", "b"] }], usage: null },
+        ]);
+        await harness.deliver({
+          sessionId,
+          requestId: request("r1"),
+          parts: say("ask"),
+          whenBusy: "followUp",
+        });
+        const { askId } = await session.log.waitFor("askRequested");
+        expect(await harness.abort({ sessionId })).toEqual({ ok: true, value: undefined });
+        expect((await session.log.waitFor("turnEnded")).outcome).toEqual({ kind: "aborted" });
+        const { answerAsk } = grant(harness, "nativeAsks");
+        expect(await answerAsk({ sessionId, askId, answer: "a" })).toEqual({
+          ok: false,
+          error: { kind: "not_pending" },
+        });
+      });
     },
   };
 

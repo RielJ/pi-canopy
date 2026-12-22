@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import type { ContractFixture, ScriptedTurn } from "../../port/contract-fixture";
 import { PiHarness } from "../pi-harness";
 import {
+  ASK_TOOL,
   BACKGROUND_TOOL,
   CONTRACT_MODEL,
   CONTRACT_PROVIDER,
@@ -51,6 +52,14 @@ export function repliesOf(turn: ScriptedTurn): ScriptedReply[] {
         output: "",
         fails: false,
       });
+    } else if (step.kind === "ask") {
+      current.calls.push({
+        id: `call-${randomUUID().slice(0, 8)}`,
+        name: ASK_TOOL,
+        args: { dialogs: [{ kind: "select", title: step.question, options: [...step.options] }] },
+        output: "",
+        fails: false,
+      });
     } else if (step.kind === "toolCall") {
       current.calls.push({
         id: `call-${randomUUID().slice(0, 8)}`,
@@ -60,7 +69,7 @@ export function repliesOf(turn: ScriptedTurn): ScriptedReply[] {
         fails: step.fails === true,
       });
     }
-    // `ask` and `requireApproval` need capabilities this adapter leaves off; they play as nothing.
+    // `requireApproval` needs a capability this adapter leaves off; it plays as nothing.
   }
   flush();
   if ((replies.at(-1)?.calls.length ?? 0) > 0) replies.push({ blocks: [], calls: [] });
