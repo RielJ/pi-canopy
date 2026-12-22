@@ -213,6 +213,24 @@ describe("connectProtocol over a unix socket", () => {
     await expect(server.request("host.drain", {})).resolves.toEqual({ ok: true });
   });
 
+  it("delivers a reply that arrived just before the socket closed", async () => {
+    const { hostSocket, serverSocket } = await socketPair();
+    const host = connectProtocol(hostSocket, { outgoing: HostToServer, incoming: ServerToHost });
+    const server = connectProtocol(serverSocket, {
+      outgoing: ServerToHost,
+      incoming: HostToServer,
+    });
+    cleanups.push(
+      () => host.dispose(),
+      () => server.dispose(),
+    );
+    host.onRequest("host.drain", () => ({ ok: true as const }));
+    // The close is reported before the reader has decoded the reply.
+    serverSocket.on("data", () => serverSocket.destroy());
+
+    await expect(server.request("host.drain", {})).resolves.toEqual({ ok: true });
+  });
+
   it("rejects a pending request when the peer goes away without answering", async () => {
     const { hostSocket, serverSocket } = await socketPair();
     const server = connectProtocol(serverSocket, {

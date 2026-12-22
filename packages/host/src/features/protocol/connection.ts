@@ -10,6 +10,8 @@ import type { Socket } from "node:net";
 import {
   CancellationTokenSource,
   createMessageConnection,
+  type DataCallback,
+  type Disposable,
   ErrorCodes,
   type Message,
   type MessageConnection,
@@ -88,7 +90,8 @@ export function connectProtocol<Out extends MethodTable, In extends MethodTable>
   tables: { outgoing: Out; incoming: In },
 ): ProtocolConnection<Out, In> {
   const writer = new TrackingWriter(socket);
-  const conn: MessageConnection = createMessageConnection(new StreamMessageReader(socket), writer);
+  const reader = new TrackingReader(socket);
+  const conn: MessageConnection = createMessageConnection(reader, writer);
   let closed = false;
   const closeListeners: Array<() => void> = [];
   const close = () => {
@@ -99,8 +102,11 @@ export function connectProtocol<Out extends MethodTable, In extends MethodTable>
     conn.dispose();
     for (const listener of closeListeners.splice(0)) listener();
   };
-  conn.onClose(close);
-  socket.once("close", close);
+  // Bun can report the close before vscode-jsonrpc has handled messages that already arrived, such
+  // as the reply to the request that made the peer stop. Handle those first.
+  const closeAfterMessages = () => void reader.handled().then(close);
+  conn.onClose(closeAfterMessages);
+  socket.once("close", closeAfterMessages);
   conn.listen();
 
   const untyped: UntypedConnection = {
@@ -188,6 +194,36 @@ interface UntypedConnection {
   onClose(listener: () => void): void;
   end(timeoutMs?: number): Promise<void>;
   dispose(): void;
+}
+
+/** Knows when every message read so far has been handled, so `close` can wait for the last one. */
+class TrackingReader extends StreamMessageReader {
+  private queued = 0;
+
+  override listen(callback: DataCallback): Disposable {
+    return super.listen((message) => {
+      callback(message);
+      this.queued += 1;
+      if (this.queued === 1) setImmediate(this.countDown);
+    });
+  }
+
+  /** vscode-jsonrpc handles one message per `setImmediate`; this counts along behind it. */
+  private readonly countDown = () => {
+    this.queued -= 1;
+    if (this.queued > 0) setImmediate(this.countDown);
+  };
+
+  /**
+   * Resolves once nothing is queued for a few turns in a row. The reader decodes each message in a
+   * `setImmediate` of its own before it calls back, so an empty queue alone does not mean done.
+   */
+  async handled(): Promise<void> {
+    for (let idleTurns = 0; idleTurns < 4; idleTurns += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+      if (this.queued > 0) idleTurns = -1;
+    }
+  }
 }
 
 /** Knows which writes are still in flight, so `end` can close after the last one. */
