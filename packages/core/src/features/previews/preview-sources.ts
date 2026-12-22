@@ -77,10 +77,7 @@ export function createPreviewSources({
     return head === undefined ? undefined : thread.worktreePath;
   }
 
-  async function newestCommit(
-    thread: ThreadRecord,
-    repoPath: string,
-  ): Promise<string | undefined> {
+  async function newestCommit(thread: ThreadRecord, repoPath: string): Promise<string | undefined> {
     for (
       let at: ThreadRecord | undefined = thread;
       at !== undefined;
@@ -136,8 +133,8 @@ export function createPreviewSources({
     return changed.kind !== "ok" || changed.stdout.trim() !== "";
   }
 
-  /** Scratches whose dependencies are not known to be complete: an aborted or failed set-up. */
-  const incomplete = new Set<string>();
+  /** Scratches whose dependencies this server set up; an earlier one may have died half way. */
+  const complete = new Set<string>();
 
   return {
     targetOf,
@@ -154,10 +151,10 @@ export function createPreviewSources({
       log(`[pi-canopy] Checking out ${commit.slice(0, 12)}`);
       scratches.set(threadId, { repoPath, path });
       const needsDependencies = await checkOut({ repoPath, path, commit });
-      if (needsDependencies || incomplete.has(path)) {
-        incomplete.add(path);
+      if (needsDependencies || !complete.has(path)) {
+        complete.delete(path);
         await prepareDependencies({ checkout: repoPath, worktree: path, signal, log });
-        incomplete.delete(path);
+        complete.add(path);
       }
       return { cwd: path, source: { kind: "commit", commit, behind: 0 } };
     },
@@ -176,6 +173,7 @@ export function createPreviewSources({
       const removed = await removeWorktree(scratch);
       if (removed.kind === "failed") throw new Error(removed.message);
       scratches.delete(threadId);
+      complete.delete(scratch.path);
     },
   };
 }
