@@ -1,5 +1,6 @@
 /** Where a node's session runs, which prompt and tools it gets, and how it is attached again. */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RunSettings } from "../../records/run-settings";
 import type { ThreadRole } from "../../roles/roles";
 import { toolNamesFor } from "../../tools/tool-list";
 import { createNodeFixture, type NodeFixture, toolNames } from "./node-testing";
@@ -21,6 +22,77 @@ function addChild(id: string, role: ThreadRole): void {
     role,
   });
 }
+
+describe("a cleared model or thinking level (F116)", () => {
+  const BIG = { provider: "fake", id: "big" };
+  const SMALL = { provider: "fake", id: "small" };
+
+  /** The model and level calls the harness gets from now on, in order. */
+  function callsTo(fake: NodeFixture["fake"]): unknown[] {
+    const { setModel, setThinking } = fake.capabilities;
+    if (!setModel.on || !setThinking.on) throw new Error("the fake sets both");
+    const calls: unknown[] = [];
+    const setsModel = setModel.setModel.bind(setModel);
+    const setsThinking = setThinking.setThinking.bind(setThinking);
+    vi.spyOn(setModel, "setModel").mockImplementation((args) => {
+      calls.push({ model: args.model });
+      return setsModel(args);
+    });
+    vi.spyOn(setThinking, "setThinking").mockImplementation((args) => {
+      calls.push({ level: args.level });
+      return setsThinking(args);
+    });
+    return calls;
+  }
+
+  /** Opens the head's session for a turn with these settings. */
+  async function turnWith(runSettings: RunSettings, nodes = fx.nodes): Promise<void> {
+    fx.records.updateThread({ id: fx.headId, patch: { runSettings } });
+    const session = await nodes.sessions.sessionForTurn(fx.headId);
+    if (!session.ok) throw new Error(session.error.message);
+  }
+
+  it("puts a cleared model back on the default, once", async () => {
+    await turnWith({ model: BIG, thinkingLevel: "high" });
+    const calls = callsTo(fx.fake);
+    await turnWith({ thinkingLevel: "high" });
+    // The model can change the level, so the level is set again.
+    expect(calls).toEqual([{ model: null }, { level: "high" }]);
+    await turnWith({ thinkingLevel: "high" });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("puts a cleared level back on the default, once", async () => {
+    await turnWith({ model: BIG, thinkingLevel: "high" });
+    const calls = callsTo(fx.fake);
+    await turnWith({ model: BIG });
+    await turnWith({ model: BIG });
+    expect(calls).toEqual([{ level: null }]);
+  });
+
+  it("asks for the new model's default level when none is set", async () => {
+    await turnWith({ model: BIG });
+    const calls = callsTo(fx.fake);
+    await turnWith({ model: SMALL });
+    expect(calls).toEqual([{ model: SMALL }, { level: null }]);
+  });
+
+  it("clears both on a session attached after a restart, once", async () => {
+    await turnWith({ model: BIG, thinkingLevel: "high" });
+    const { fake, nodes } = await fx.restart();
+    const calls = callsTo(fake);
+    await turnWith({}, nodes);
+    await turnWith({}, nodes);
+    expect(calls).toEqual([{ model: null }, { level: null }]);
+  });
+
+  it("leaves a session it just started without a model alone", async () => {
+    const calls = callsTo(fx.fake);
+    await turnWith({});
+    await turnWith({});
+    expect(calls).toEqual([]);
+  });
+});
 
 describe("startHead", () => {
   it("starts a new tree's head with the lead's tools before its records exist", async () => {

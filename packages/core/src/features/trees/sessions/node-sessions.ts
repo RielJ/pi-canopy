@@ -122,6 +122,12 @@ const sessionGone = (harness: HarnessId, sessionId: SessionId): SessionFailure =
   message: `The ${harness} harness does not know session ${sessionId}.`,
 });
 
+/** `undefined`: not known, so never the same. */
+function isSameModel(known: ModelRef | null | undefined, wanted: ModelRef | null): boolean {
+  if (known === undefined || known === null || wanted === null) return known === wanted;
+  return known.provider === wanted.provider && known.id === wanted.id;
+}
+
 function forkFailure(failure: ForkFailure): ForkSessionFailure {
   switch (failure.kind) {
     case "busy":
@@ -157,8 +163,14 @@ export function createNodeSessions({
 }): NodeSessions {
   const pending = new Map<ThreadId, Promise<Result<NodeSession, SessionFailure>>>();
   const watched = new Map<SessionId, Unsubscribe>();
-  /** What each session got from this process. Without an entry it gets everything again. */
-  const applied = new Map<SessionId, Pick<RunSettings, "model" | "thinkingLevel">>();
+  /**
+   * What each session runs with, as far as this process set it; null is the harness's default. An
+   * absent field is unknown (attached after a restart, or a fork), so it is set again.
+   */
+  const applied = new Map<
+    SessionId,
+    { readonly model?: ModelRef | null; readonly level?: ThinkingLevel | null }
+  >();
 
   function harnessOf(id: HarnessId): Result<Harness, SessionFailure> {
     const harness = registry.get(id);
@@ -182,27 +194,22 @@ export function createNodeSessions({
   /** Sets the model and thinking level the session does not have yet. */
   async function applyTo(
     { sessionId, harness }: NodeSession,
-    { model, thinkingLevel: level }: RunSettings,
+    settings: RunSettings,
   ): Promise<Result<void, SessionFailure>> {
     const { setModel, setThinking } = harness.capabilities;
-    const has = applied.get(sessionId) ?? {};
-    const isNewModel =
-      model !== undefined && (model.provider !== has.model?.provider || model.id !== has.model.id);
+    const model = settings.model ?? null;
+    const level = settings.thinkingLevel ?? null;
     try {
-      if (isNewModel && setModel.on) {
+      if (!isSameModel(applied.get(sessionId)?.model, model) && setModel.on) {
         const set = await setModel.setModel({ sessionId, model });
         if (!set.ok) return err(sessionGone(harness.id, sessionId));
         // The model can change the level, so the level is set again.
         applied.set(sessionId, { model });
       }
-      if (
-        level !== undefined &&
-        level !== applied.get(sessionId)?.thinkingLevel &&
-        setThinking.on
-      ) {
+      if (level !== applied.get(sessionId)?.level && setThinking.on) {
         const set = await setThinking.setThinking({ sessionId, level });
         if (!set.ok) return err(sessionGone(harness.id, sessionId));
-        applied.set(sessionId, { ...applied.get(sessionId), thinkingLevel: level });
+        applied.set(sessionId, { ...applied.get(sessionId), level });
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -237,8 +244,8 @@ export function createNodeSessions({
     }
     const session = { sessionId: started.value, harness };
     watch(node.threadId, session);
-    // The port's `start` takes a model only.
-    if (model !== undefined) applied.set(session.sessionId, { model });
+    // The port's `start` takes a model only; the level is the harness's default for it.
+    applied.set(session.sessionId, { model: model ?? null, level: null });
     const set = await applyTo(session, settings);
     return set.ok ? ok(session) : set;
   }
