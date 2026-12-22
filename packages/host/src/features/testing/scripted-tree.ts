@@ -13,11 +13,16 @@
  *
  * `lineage`: the HEAD proposes three children, two of which stay drafts while they wait.
  */
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { JsonObject } from "@earendil-works/pi-ai";
 import type { ScriptStep } from "./scripted-provider";
 
 const BUILD_BRIEF = "scripted: write a";
 const DISCUSS_BRIEF = "scripted: look and edit";
+
+/** Outside canopy's data folder too: the guard refuses a write there, and asks about this one. */
+const OUTSIDE_FILE = join(tmpdir(), "acceptance-outside.txt");
 
 const tools = (id: string, name: string, args: JsonObject): ScriptStep => ({
   kind: "tools",
@@ -49,7 +54,7 @@ const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
   ],
   [BUILD_BRIEF]: [
     tools("call_write_a", "write", { path: "a.txt", content: "a\n" }),
-    tools("call_outside", "write", { path: "../acceptance-outside.txt", content: "x\n" }),
+    tools("call_outside", "write", { path: OUTSIDE_FILE, content: "x\n" }),
     tools("call_report_a", "report", { text: "Wrote `a.txt`." }),
     say("Done."),
   ],

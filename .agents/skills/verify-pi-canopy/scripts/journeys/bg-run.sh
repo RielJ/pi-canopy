@@ -55,6 +55,9 @@ journey_bg_run() {
   if need card peek; then
     wait_jsf "return !!$RUN_CARD;" 15 &&
       click_el "return all('button[aria-label^=\"Peek Plan B\"]', $RUN_CARD)[0];"
+    # A finished member opens on its output instead.
+    wait_jsf "return !!$PEEK;" 15 &&
+      click_el "return all('[role=tab]', $PEEK).find((t) => txt(t) === 'Transcript');"
     if wait_jsf "const p = $PEEK; return !!p && txt(p).includes('You are planner B');" 15; then
       click_el "return all('[role=tab]', $PEEK).find((t) => txt(t) === 'Prompt');" || true
       if wait_jsf "return txt($PEEK).includes($(json 'Split the host rewrite into slices'));" 10; then
