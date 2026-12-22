@@ -129,11 +129,11 @@ canopy:
 cli *args:
     @scripts/canopy-cli.sh "$@"
 
-# `just start` with pi-ai's faux provider as the only model provider: offline, no credentials.
-# For verification only. Refuses your real HOME; set HOME to a throwaway directory whose
-# ~/.pi/agent/settings.json names faux / faux-1 (see .agents/skills/verify-pi-canopy).
+# `just start` with a scripted model on real pi hosts: offline, no credentials. For verification
+# only. Refuses your real HOME; set HOME to a throwaway directory, and the entry installs the
+# scripted model in its ~/.pi/agent (see .agents/skills/verify-pi-canopy).
 start-faux: build
-    cd packages/server && exec ../../scripts/relaunch.sh bun src/app/main-faux.ts
+    cd packages/core && exec ../../scripts/relaunch.sh bun src/app/main-faux.ts
 
 # Once, at the switch to core: copy the old server's projects, settings and tasks into core's
 # canopy.sqlite. `--dry-run` prints the counts and writes nothing. Options: see
