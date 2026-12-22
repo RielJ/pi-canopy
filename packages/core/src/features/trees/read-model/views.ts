@@ -142,7 +142,7 @@ export function chatRow(args: {
   };
 }
 
-/** Not built yet: `suggestedTags` (C5), `archivedAncestor`, gate, chain, grow. */
+/** Not built yet: `archivedAncestor`, gate, chain, grow. */
 export function threadHeader(args: {
   readonly summary: ThreadSummary;
   readonly thread: ThreadRecord;
@@ -156,7 +156,7 @@ export function threadHeader(args: {
     tree: harness,
     ...baseShortSha(tree),
     ...(thread.brief === null ? {} : { brief: thread.brief }),
-    suggestedTags: [],
+    suggestedTags: [...thread.suggestedTags],
     pulledFrom: [...pulledFrom],
     dependsOn: [...thread.dependsOn],
     ...withClosed(tree),

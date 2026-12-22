@@ -404,6 +404,20 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Titles and suggested tags (CP8e, `features/trees/titles`, `features/trees/tags`). Threads
+    // from before this keep their title.
+    id: 17,
+    name: "thread_titles_and_tags",
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE threads ADD COLUMN title_is_placeholder INTEGER NOT NULL DEFAULT 0
+          CHECK (title_is_placeholder IN (0, 1));
+        ALTER TABLE threads ADD COLUMN suggested_tags TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE threads ADD COLUMN dismissed_tags TEXT NOT NULL DEFAULT '[]';
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

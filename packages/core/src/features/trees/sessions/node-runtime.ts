@@ -26,6 +26,7 @@ import { type ChildLanding, createChildLanding } from "../landing/land-child";
 import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
 import { createOwnsCheck, type OwnsCheck } from "../owns/owns-check";
 import type { ThreadRecords } from "../records/thread-records";
+import { createSuggestTagsTool } from "../tags/suggest-tags";
 import { createToolCalls } from "../tools/tool-calls";
 import { type NodeToolSet, toolNamesFor } from "../tools/tool-list";
 import type { Worktrees } from "../worktrees/worktrees";
@@ -196,6 +197,7 @@ export function createNodeRuntime({
     report: createReportTool({ records, outbox, scheduler, now }),
     ...createAskUserTools({ records, cards, kick }),
     ...createAskTools({ records, asks, kick }),
+    suggest_tags: createSuggestTagsTool({ records }),
   };
   return {
     sessions,

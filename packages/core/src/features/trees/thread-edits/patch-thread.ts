@@ -30,6 +30,7 @@ import { type RunSettings, RunSettingsSchema } from "../records/run-settings";
 import type { ThreadPatch, ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
+import { editTags } from "../tags/tag-edits";
 import type { WorktreeCleanup } from "../worktrees/cleanup";
 
 export type PatchThread = (threadId: ThreadId, body: PatchThreadRequest) => Promise<void>;
@@ -111,7 +112,7 @@ export function createPatchThread({
     }
     const patch: ThreadPatch = {
       ...(title === undefined ? {} : { title }),
-      ...(tags === undefined ? {} : { tags }),
+      ...(tags === undefined ? {} : editTags(thread, tags)),
       ...(archived === undefined ? {} : { archived }),
       ...(dependsOn === undefined ? {} : { dependsOn: dependsOnOf(thread, dependsOn) }),
       ...(settings === undefined

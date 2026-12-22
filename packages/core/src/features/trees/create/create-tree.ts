@@ -19,6 +19,8 @@ import { RequestIdSchema } from "@/features/harness/port/ids";
 import type { ReadModel } from "../read-model/read-model";
 import type { ThreadRecords } from "../records/thread-records";
 import type { NodeSessions } from "../sessions/node-sessions";
+import type { NameTree } from "../titles/name-tree";
+import { firstLineTitle } from "../titles/thread-title";
 import type { RequestReplays } from "./request-replays";
 import type { ResolveRepo } from "./resolve-repo";
 
@@ -29,11 +31,7 @@ const UNTITLED = "Untitled";
 
 function titleFrom(body: CreateRootRequest): string {
   if (body.title !== undefined) return body.title;
-  const firstLine = body.message
-    ?.split("\n")
-    .map((line) => line.trim())
-    .find((line) => line !== "");
-  return firstLine ?? UNTITLED;
+  return firstLineTitle(body.message ?? "") || UNTITLED;
 }
 
 function firstMessageParts(body: CreateRootRequest): UserPart[] | undefined {
@@ -70,6 +68,7 @@ export function createTreeHandler({
   harness: harnessId,
   sessions,
   headMode = "discuss",
+  nameTree,
   resolveProject,
   now = Date.now,
 }: {
@@ -82,6 +81,8 @@ export function createTreeHandler({
   sessions: Pick<NodeSessions, "startHead">;
   /** The head's mode. A `build` head's session cwd is its worktree. Default `discuss`. */
   headMode?: ThreadMode;
+  /** Gives a tree that was sent without a title a better one than its first line, later. */
+  nameTree: NameTree;
   /** Absent: a tree has the project its request names, unchecked. */
   resolveProject?: ResolveTreeProject;
   now?: () => number;
@@ -137,6 +138,7 @@ export function createTreeHandler({
       head: {
         id: headId,
         title: titleFrom(body),
+        hasPlaceholderTitle: body.title === undefined && body.message !== undefined,
         mode,
         lifecycle: "active",
         worktreePath,
@@ -163,6 +165,9 @@ export function createTreeHandler({
         });
       }
       records.updateThread({ id: tree.id, patch: { messageCount: 1, lastActivityAt: now() } });
+    }
+    if (body.title === undefined && body.message !== undefined) {
+      nameTree({ treeId: tree.id, message: body.message });
     }
     const summary = await readModel.treeSummary(tree.id);
     if (summary === undefined) throw new Error(`tree ${tree.id} vanished after create`);

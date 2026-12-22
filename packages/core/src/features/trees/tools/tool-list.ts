@@ -17,12 +17,13 @@ export type NodeToolName =
   | AskUserToolName
   | "ask"
   | "reply"
-  | "report";
+  | "report"
+  | "suggest_tags";
 
 export type NodeToolSet = Readonly<Record<NodeToolName, NodeTool>>;
 
-/** Every role can ask. */
-const ASKING: readonly NodeToolName[] = [...ASK_USER_TOOL_NAMES, "ask", "reply"];
+/** Every role can ask and suggest tags. */
+const SHARED: readonly NodeToolName[] = [...ASK_USER_TOOL_NAMES, "ask", "reply", "suggest_tags"];
 
 const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {
   lead: ["propose_children", "list_nodes", "remove_node", "move_node", "update_node", "report"],
@@ -38,5 +39,5 @@ export function toolNamesFor({
   readonly role: ThreadRole;
   readonly isHead: boolean;
 }): readonly NodeToolName[] {
-  return [...TOOLS_BY_ROLE[role], ...ASKING].filter((name) => !(isHead && name === "report"));
+  return [...TOOLS_BY_ROLE[role], ...SHARED].filter((name) => !(isHead && name === "report"));
 }

@@ -9,6 +9,7 @@ import {
   type ProjectId,
   type Tag,
   TagListSchema,
+  TagSchema,
   type ThreadId,
   type TreeId,
   type Ts,
@@ -53,12 +54,18 @@ export type ThreadRecord = {
   readonly parentId: ThreadId | null;
   readonly kind: ThreadKind;
   readonly title: string;
+  /** The title is the message's first line, and the model's may replace it. Ends at any title write. */
+  readonly hasPlaceholderTitle: boolean;
   readonly mode: ThreadMode;
   /** Decides the node's tools and system prompt. */
   readonly role: ThreadRole;
   readonly lifecycle: ThreadLifecycle;
   readonly archived: boolean;
   readonly tags: readonly Tag[];
+  /** Proposed by the node; the user accepts or dismisses each. */
+  readonly suggestedTags: readonly Tag[];
+  /** Never suggested again. */
+  readonly dismissedTags: readonly Tag[];
   readonly runSettings: RunSettings;
   readonly brief: string | null;
   readonly worktreePath: string | null;
@@ -88,6 +95,7 @@ export type NewThread = Pick<
   Partial<
     Pick<
       ThreadRecord,
+      | "hasPlaceholderTitle"
       | "role"
       | "lifecycle"
       | "tags"
@@ -119,6 +127,8 @@ export type ThreadPatch = Partial<
     | "lifecycle"
     | "archived"
     | "tags"
+    | "suggestedTags"
+    | "dismissedTags"
     | "runSettings"
     | "brief"
     | "worktreePath"
@@ -229,11 +239,14 @@ const ThreadRowSchema = z.object({
   parent_id: nullable(z.string().min(1)),
   kind: ThreadKindSchema,
   title: z.string(),
+  title_is_placeholder: z.union([z.literal(0), z.literal(1)]),
   mode: ThreadModeSchema,
   role: ThreadRoleSchema,
   lifecycle: ThreadLifecycleSchema,
   archived: z.union([z.literal(0), z.literal(1)]),
   tags: jsonColumn(TagListSchema),
+  suggested_tags: jsonColumn(TagListSchema),
+  dismissed_tags: jsonColumn(z.array(TagSchema)),
   run_settings: jsonColumn(RunSettingsSchema),
   brief: nullable(z.string()),
   worktree_path: nullable(z.string()),
@@ -260,11 +273,14 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     parentId: row.parent_id,
     kind: row.kind,
     title: row.title,
+    hasPlaceholderTitle: row.title_is_placeholder === 1,
     mode: row.mode,
     role: row.role,
     lifecycle: row.lifecycle,
     archived: row.archived === 1,
     tags: row.tags,
+    suggestedTags: row.suggested_tags,
+    dismissedTags: row.dismissed_tags,
     runSettings: row.run_settings,
     brief: row.brief,
     worktreePath: row.worktree_path,
@@ -296,6 +312,8 @@ const THREAD_COLUMNS = [
   ["lifecycle", "lifecycle"],
   ["archived", "archived"],
   ["tags", "tags"],
+  ["suggestedTags", "suggested_tags"],
+  ["dismissedTags", "dismissed_tags"],
   ["runSettings", "run_settings"],
   ["brief", "brief"],
   ["worktreePath", "worktree_path"],
@@ -351,8 +369,8 @@ export function createThreadRecords({
     db.prepare(
       `INSERT INTO threads (id, tree_id, parent_id, kind, title, mode, role, lifecycle, tags,
          run_settings, brief, worktree_path, session_id, child_order, owns, created_at,
-         last_activity_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         last_activity_at, title_is_placeholder)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       thread.id,
       thread.treeId,
@@ -371,6 +389,7 @@ export function createThreadRecords({
       JSON.stringify(thread.owns ?? []),
       createdAt,
       createdAt,
+      thread.hasPlaceholderTitle === true ? 1 : 0,
     );
     if (thread.dependsOn !== undefined) writeDeps(db, thread.id, thread.dependsOn);
   };
@@ -485,6 +504,9 @@ export function createThreadRecords({
           const value = patch[key];
           if (value === undefined) continue;
           db.prepare(`UPDATE threads SET ${column} = ? WHERE id = ?`).run(columnValue(value), id);
+        }
+        if (patch.title !== undefined) {
+          db.prepare("UPDATE threads SET title_is_placeholder = 0 WHERE id = ?").run(id);
         }
         if (patch.dependsOn !== undefined) writeDeps(db, id, patch.dependsOn);
         return mustThread(id);

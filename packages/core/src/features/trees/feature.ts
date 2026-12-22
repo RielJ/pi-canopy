@@ -42,9 +42,11 @@ import { createReadTranscript } from "./side-panel/node-overview";
 import { registerSidePanelRoutes } from "./side-panel/side-panel-routes";
 import { registerGraphTopic } from "./sync/graph-topic";
 import { registerThreadTopic } from "./sync/thread-topic";
+import { registerTagRoutes } from "./tags/tag-routes";
 import { createDeleteThread } from "./thread-edits/delete-thread";
 import { createPatchThread } from "./thread-edits/patch-thread";
 import { registerThreadEditRoutes } from "./thread-edits/thread-edit-routes";
+import { createNameTree } from "./titles/name-tree";
 
 const threadNotFound = (id: string): ApiRouteError =>
   new ApiRouteError({ status: 404, code: "not_found", message: `No thread ${id}` });
@@ -86,6 +88,7 @@ export function createTreesFeature({
   resolveProject?: ResolveTreeProject;
 }): TreesFeature {
   let wired: TreesParts | undefined;
+  const closing = new AbortController();
   return {
     name: "trees",
     parts() {
@@ -143,6 +146,7 @@ export function createTreesFeature({
         resolveRepo,
         harness,
         sessions: nodes.sessions,
+        nameTree: createNameTree({ records, registry, signal: closing.signal, log }),
         ...(resolveProject === undefined ? {} : { resolveProject }),
       });
       registerLifecycleRoutes({ api, lifecycle });
@@ -175,6 +179,7 @@ export function createTreesFeature({
       });
       registerPullRoutes({ api, once, pullSummary });
       registerThreadEditRoutes({ api, once, patchThread, deleteThread, readModel });
+      registerTagRoutes({ api, records, readModel });
       registerSidePanelRoutes({
         api,
         records,
@@ -242,6 +247,7 @@ export function createTreesFeature({
       nodes.start();
     },
     async close() {
+      closing.abort();
       wired?.lifecycle.stop();
       await wired?.nodes.stop();
       await registry.shutdown();
