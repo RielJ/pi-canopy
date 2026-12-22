@@ -64,6 +64,8 @@ export type NewHead = {
   readonly mode: ThreadMode;
   readonly model?: ModelRef;
   readonly thinkingLevel?: ThinkingLevel;
+  /** Told to the agent in its system prompt, so the chat does not show it. */
+  readonly startInstructions?: string | undefined;
 };
 
 export interface NodeSessions {
@@ -227,13 +229,17 @@ export function createNodeSessions({
       readonly harness: Harness;
       readonly cwd: string;
       readonly settings: RunSettings;
+      readonly startInstructions?: string | undefined;
     },
   ): Promise<Result<NodeSession, SessionFailure>> {
-    const { harness, cwd, settings, ...who } = node;
+    const { harness, cwd, settings, startInstructions, ...who } = node;
     const { model, extraInstructions } = settings;
     const started = await harness.start({
       cwd,
-      systemPrompt: systemPromptFor({ ...who, extraInstructions }),
+      systemPrompt: [
+        systemPromptFor({ ...who, extraInstructions }),
+        ...(startInstructions === undefined ? [] : [startInstructions]),
+      ].join("\n\n"),
       tools: toolsFor(who),
       ...(model === undefined ? {} : { model }),
     });
@@ -353,7 +359,16 @@ export function createNodeSessions({
       return session.ok ? ok(undefined) : session;
     },
 
-    async startHead({ id, title, harness: harnessId, repo, mode, model, thinkingLevel }) {
+    async startHead({
+      id,
+      title,
+      harness: harnessId,
+      repo,
+      mode,
+      model,
+      thinkingLevel,
+      startInstructions,
+    }) {
       const harness = harnessOf(harnessId);
       if (!harness.ok) return harness;
       let worktreePath: string | null = null;
@@ -375,6 +390,7 @@ export function createNodeSessions({
         isHead: true,
         harness: harness.value,
         cwd: worktreePath ?? repo.path,
+        startInstructions,
         settings: {
           ...(model === undefined ? {} : { model }),
           ...(thinkingLevel === undefined ? {} : { thinkingLevel }),

@@ -1,11 +1,18 @@
-/** A tree that starts on a new task: the task is filed from the first message and taken. */
+/** A tree that starts on a new task: its head is told to find or file the task itself. */
 import { join } from "node:path";
-import { ListTasksResponseSchema } from "@pi-canopy/shared/tasks/task-requests";
+import { ListTasksResponseSchema, TaskResponseSchema } from "@pi-canopy/shared/tasks/task-requests";
 import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { CreateTreeResponseSchema } from "@pi-canopy/shared/tree/tree-routes";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bootTasks, nextRequestId, type TasksTestServer } from "@/features/tasks/testing";
+import type { FakeSessionRecord } from "@/features/harness/fake/fake-store";
+import {
+  bootTasks,
+  nextRequestId,
+  startThread,
+  type TasksTestServer,
+} from "@/features/tasks/testing";
 import { createTempRepo, removeDir, tempDir } from "@/lib/git/testing/temp-repo";
+import { taskStartInstructions } from "../task-start-instructions";
 
 let dir: string;
 let app: TasksTestServer;
@@ -19,12 +26,13 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  vi.restoreAllMocks();
   await app.server.close();
   await removeDir(dir);
 });
 
 const MESSAGE = "Login button flickers\nSeen in Safari.";
+/** The first line of the instruction, whatever the kind. */
+const MARK = "This thread starts on a task.";
 
 const start = (kind: string, requestId = nextRequestId()) =>
   app.call("POST", "/roots", {
@@ -35,52 +43,126 @@ const start = (kind: string, requestId = nextRequestId()) =>
     task: { from: "new", kind },
   });
 
+async function startHead(kind: string): Promise<string> {
+  const res = await start(kind);
+  expect(res.status).toBe(200);
+  return CreateTreeResponseSchema.parse(res.json).tree.id;
+}
+
 const listTasks = async (): Promise<TaskRow[]> =>
   ListTasksResponseSchema.parse((await app.call("GET", `/projects/${app.projectId}/tasks`)).json)
     .tasks;
 
-const trees = () => app.trees.parts().records.listTrees();
+const records = () => app.trees.parts().records;
+
+function sessionOf(threadId: string): FakeSessionRecord {
+  const sessionId = records().getThread(threadId)?.sessionId ?? null;
+  const session = sessionId === null ? undefined : app.fake.store.sessions.get(sessionId);
+  if (session === undefined) throw new Error(`no session for ${threadId}`);
+  return session;
+}
+
+const userParts = (session: FakeSessionRecord) =>
+  session.entries.flatMap((entry) => (entry.kind === "user" ? entry.parts : []));
+
+async function send(threadId: string, text: string): Promise<void> {
+  const res = await app.call("POST", `/threads/${threadId}/messages`, {
+    requestId: nextRequestId(),
+    text,
+  });
+  expect(res.status).toBe(200);
+}
+
+const replied = (threadId: string) =>
+  vi.waitFor(() => {
+    expect(sessionOf(threadId).entries.some((entry) => entry.kind === "assistant")).toBe(true);
+  });
 
 describe("a tree from a new task", () => {
-  it("files a task of the picked kind, takes it, and sends only what the user wrote", async () => {
-    const res = await start("bug");
-    expect(res.status).toBe(200);
+  it.each(["bug", "auto"] as const)(
+    "tells the head to find or file it (%s), files nothing, and shows only the user's text",
+    async (kind) => {
+      const headId = await startHead(kind);
+      const session = sessionOf(headId);
+      expect(session.systemPrompt).toContain(taskStartInstructions(kind));
+      expect(userParts(session)).toEqual([{ type: "text", markdown: MESSAGE }]);
+      expect(await listTasks()).toEqual([]);
+    },
+  );
+
+  it("names the tools, the picked kind, and when the instruction ends", () => {
+    expect(taskStartInstructions("bug")).toContain('`take: true` and `kind: "bug"`');
+    const auto = taskStartInstructions("auto");
+    expect(auto).toContain("the kind that fits (bug, feature or question)");
+    for (const name of ["search_tasks", "take_task", "file_task"]) expect(auto).toContain(name);
+    expect(auto).toContain("Once this thread has taken a task, this no longer applies.");
+  });
+
+  it("does not tell a head without a new task", async () => {
+    const plain = await startThread({ app });
+    expect(sessionOf(plain).systemPrompt).not.toContain(MARK);
+
+    const made = await app.call("POST", `/projects/${app.projectId}/tasks`, {
+      requestId: nextRequestId(),
+      text: "Graph cards overlap",
+    });
+    const { task } = TaskResponseSchema.parse(made.json);
+    const res = await app.call("POST", "/roots", {
+      requestId: nextRequestId(),
+      repoPath: app.repoPath,
+      projectId: app.projectId,
+      task: { from: "existing", taskId: task.id },
+    });
     const { tree } = CreateTreeResponseSchema.parse(res.json);
-    expect(await listTasks()).toMatchObject([
-      { title: "Login button flickers", body: MESSAGE, kind: "bug", takenBy: tree.id },
-    ]);
-    const sent = [...app.fake.store.sessions.values()].flatMap(({ entries }) =>
-      entries.flatMap((entry) => (entry.kind === "user" ? entry.parts : [])),
-    );
-    expect(sent).toEqual([{ type: "text", markdown: MESSAGE }]);
+    expect(sessionOf(tree.id).systemPrompt).not.toContain(MARK);
   });
 
-  it("leaves the kind to the model with auto", async () => {
-    const createFromText = vi.spyOn(app.tasks.service(), "createFromText");
-    expect((await start("auto")).status).toBe(200);
-    expect(createFromText).toHaveBeenCalledOnce();
-    expect(createFromText.mock.calls[0]?.[0]).not.toHaveProperty("kind");
-    expect(await listTasks()).toHaveLength(1);
+  it("does not tell a child or a fork of the head", async () => {
+    const headId = await startHead("bug");
+    await replied(headId);
+
+    const forked = await app.call("POST", `/threads/${headId}/fork`, {
+      requestId: nextRequestId(),
+      title: "Fork",
+    });
+    expect(forked.status).toBe(200);
+    const fork = records()
+      .listThreads({ treeId: headId })
+      .find((thread) => thread.title === "Fork");
+    if (fork === undefined) throw new Error("no fork");
+    expect(sessionOf(fork.id).systemPrompt).not.toContain(MARK);
+
+    records().createThread({
+      id: "child",
+      treeId: headId,
+      parentId: headId,
+      kind: "fork",
+      title: "Child",
+      mode: "discuss",
+    });
+    await send("child", "Look into it");
+    await vi.waitFor(() => expect(sessionOf("child").systemPrompt).not.toContain(MARK));
   });
 
-  it("answers a repeated request, also a concurrent one, with the same tree and task", async () => {
+  it("still tells the head after a server restart", async () => {
+    const headId = await startHead("bug");
+    await replied(headId);
+    const { store } = app.fake;
+    await app.server.close();
+    app = await bootTasks({ dir, repoPath: app.repoPath, fake: { store } });
+    await send(headId, "Go on");
+    await vi.waitFor(() => expect(userParts(sessionOf(headId))).toHaveLength(2));
+    expect(sessionOf(headId).systemPrompt).toContain(taskStartInstructions("bug"));
+  });
+
+  it("answers a repeated request, also a concurrent one, with the same tree", async () => {
     const requestId = nextRequestId();
     const [first, second] = await Promise.all([start("bug", requestId), start("bug", requestId)]);
     const third = await start("bug", requestId);
     expect(first.status).toBe(200);
     expect(second.json).toEqual(first.json);
     expect(third.json).toEqual(first.json);
-    expect(trees()).toHaveLength(1);
-    expect(await listTasks()).toHaveLength(1);
+    expect(records().listTrees()).toHaveLength(1);
     expect(app.fake.store.sessions.size).toBe(1);
-  });
-
-  it("files nothing when the tree cannot be written", async () => {
-    vi.spyOn(app.trees.parts().records, "createTree").mockImplementation(() => {
-      throw new Error("disk full");
-    });
-    expect((await start("bug")).status).toBe(500);
-    expect(trees()).toEqual([]);
-    expect(await listTasks()).toEqual([]);
   });
 });
