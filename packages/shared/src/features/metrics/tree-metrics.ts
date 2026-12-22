@@ -47,7 +47,7 @@ export const NullableUsageSchema = z.object({
 });
 export type NullableUsage = z.infer<typeof NullableUsageSchema>;
 
-/** Per-tree metrics (P2, deferred: no screen reads them today). */
+/** Per-tree metrics. No screen reads them yet. */
 export const TreeMetricsViewSchema = z.object({
   rootId: TreeIdSchema,
   title: z.string(),

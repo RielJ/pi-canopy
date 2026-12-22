@@ -92,6 +92,8 @@ describe("transcriptFromEntries", () => {
     if (first?.kind !== "assistant") throw new Error("expected assistant");
     expect(first.at).toBe(2_000);
     expect(first.end).toBeUndefined();
+    // Its own request's usage; the entry after the turn has the sum.
+    expect(first.usage).toMatchObject({ input: 100, output: 20, cacheRead: 10 });
     expect(first.parts.map((p) => p.type)).toEqual(["thinking", "text", "toolCall", "toolCall"]);
     expect(first.parts[2]).toMatchObject({
       type: "toolCall",

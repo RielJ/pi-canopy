@@ -20,6 +20,8 @@ const SentRowSchema = z.object({
   is_canopy: z.number().transform((value) => value === 1),
 });
 
+const ClaimedRowSchema = z.object({ entry_key: z.string(), request_id: z.string() });
+
 type MessageRef = { readonly threadId: ThreadId; readonly requestId: string };
 
 export interface SentMessages {
@@ -39,6 +41,8 @@ export interface SentMessages {
   /** Ties the message to its entry. Does nothing for a message that is not on record. */
   claim(message: MessageRef & { readonly entry: UserEntry }): void;
   viewOf(threadId: ThreadId, entry: UserEntry): UserEntryView | undefined;
+  /** The request ids of the messages canopy wrote itself, by the key of the entry each became. */
+  canopyRequests(threadId: ThreadId): ReadonlyMap<string, string>;
   /** A forked session keeps its entries' keys, so the fork's thread needs their records. */
   copy(args: { readonly from: ThreadId; readonly to: ThreadId }): void;
 }
@@ -86,6 +90,16 @@ export function createSentMessages({ store }: { store: Store }): SentMessages {
         ...(lead === null ? {} : { lead: { sent: lead, shown: noteForUser(lead) } }),
         body: isCanopy ? readNodeText(body) : { kind: "user" },
       };
+    },
+    canopyRequests(threadId) {
+      const rows = db
+        .prepare(
+          `SELECT entry_key, request_id FROM node_messages
+             WHERE thread_id = ? AND is_canopy = 1 AND entry_key IS NOT NULL`,
+        )
+        .all(threadId)
+        .map((row) => ClaimedRowSchema.parse(row));
+      return new Map(rows.map((row) => [row.entry_key, row.request_id]));
     },
     copy({ from, to }) {
       db.prepare(

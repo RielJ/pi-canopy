@@ -9,7 +9,7 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 
 /** The sum, or null when a turn did not report the number. */
-const sum = (values: readonly (number | null)[]): number | null =>
+export const sum = (values: readonly (number | null)[]): number | null =>
   values.reduce<number | null>(
     (total, value) => (total === null || value === null ? null : total + value),
     0,

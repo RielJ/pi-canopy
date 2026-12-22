@@ -353,6 +353,7 @@ export function transcriptFromEntries(args: {
         const ended = endOf(reply.stopReason);
         const at = timeOf(entry, reply.timestamp);
         const end = savedAt(entry);
+        const usage = sumUsage([reply]);
         const elapsedMs =
           end === undefined || turnStart === undefined ? undefined : Math.max(0, end - turnStart);
         turnOver = reply.stopReason !== "toolUse";
@@ -362,6 +363,7 @@ export function transcriptFromEntries(args: {
           ...(at === undefined ? {} : { at }),
           parts: assistantParts({ content: reply.content, cwd: args.cwd, outcomes, isRunning }),
           ...(elapsedMs === undefined ? {} : { elapsedMs }),
+          ...(usage === undefined ? {} : { usage }),
           ...(ended === undefined ? {} : { end: ended }),
           ...(ended === "error"
             ? { error: reply.errorMessage ?? "The model request failed." }

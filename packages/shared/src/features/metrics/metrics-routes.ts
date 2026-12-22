@@ -5,13 +5,12 @@ import { TreeMetricsViewSchema } from "./tree-metrics";
 
 export const TreeParamsSchema = z.object({ id: TreeIdSchema });
 
-/** P2 tree metrics. Designed and schematized, not built yet. */
+/** What a tree cost: tokens, turns and the time it waited for the user. */
 export const metricsRoutes = {
   treeMetrics: {
     method: "GET",
     path: "/roots/:id/metrics",
     params: TreeParamsSchema,
     response: TreeMetricsViewSchema,
-    deferred: true,
   },
 } as const satisfies Record<string, ContractRoute>;

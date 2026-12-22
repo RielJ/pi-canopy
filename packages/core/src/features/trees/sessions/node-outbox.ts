@@ -43,6 +43,10 @@ export const isFromUser = (requestId: string): boolean =>
   !requestId.startsWith(REQUEST_PREFIX) ||
   USER_ANSWERS.some((prefix) => requestId.startsWith(prefix));
 
+/** The key a stored message was posted under. Undefined for a message the user typed. */
+export const outboxKeyOf = (requestId: string): string | undefined =>
+  requestId.startsWith(REQUEST_PREFIX) ? requestId.slice(REQUEST_PREFIX.length) : undefined;
+
 export type NodeMessage = Pick<Delivery, "requestId" | "parts" | "whenBusy">;
 
 /** `dropped`: the node was removed meanwhile, so the message was not sent. */

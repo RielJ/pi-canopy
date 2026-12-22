@@ -28,6 +28,8 @@ export type TranscriptEntry =
        * a turn's last reply (F50). Absent: the harness did not say.
        */
       readonly elapsedMs?: number;
+      /** This one model request's usage. Absent: the harness reports usage per turn, or not at all. */
+      readonly usage?: UsageView;
       /** How the reply ended. Absent: `done`. */
       readonly end?: ReplyEnd;
       /** The model request's error text, with `end: "error"`. */

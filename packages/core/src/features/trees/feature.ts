@@ -49,6 +49,8 @@ import { registerPullRoutes } from "./pulls/pull-routes";
 import { createPullSummary } from "./pulls/pull-summary";
 import { createReadTranscript } from "./side-panel/node-overview";
 import { registerSidePanelRoutes } from "./side-panel/side-panel-routes";
+import { createCardStore } from "./cards/card-store";
+import { registerMetricsRoutes } from "./metrics/metrics-routes";
 import { registerGraphTopic } from "./sync/graph-topic";
 import { registerThreadTopic } from "./sync/thread-topic";
 import { registerTagRoutes } from "./tags/tag-routes";
@@ -301,6 +303,13 @@ export function createTreesFeature({
         worktrees,
         protectedPaths: [paths.configDir, paths.dataDir],
         configJson: paths.configJson,
+      });
+      registerMetricsRoutes({
+        api,
+        records,
+        cards: createCardStore({ store, records, now }),
+        sent: nodes.sent,
+        readTranscript,
       });
 
       registerRoute<typeof contractRoutes.listTrees, ApiEnv>(
