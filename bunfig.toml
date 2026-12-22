@@ -283,11 +283,3 @@ excludeFiles = ["**/__tests__/**"]
 
 [lint.overrides.rules]
 max-lines = ["error", { max = 300, skipBlankLines = true, skipComments = true }]
-
-# Three floating promises in packages/host/src/features/testing/scripted-extension.ts (P108 reported them
-# to the host owner); drop this override once they are fixed.
-[[lint.overrides]]
-files = ["packages/host/**"]
-
-[lint.overrides.rules]
-"@typescript-eslint/no-floating-promises" = "off"

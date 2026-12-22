@@ -145,10 +145,10 @@ export const registerTestTools: ExtensionFactory = (pi) => {
   });
 };
 
-const extension: ExtensionFactory = (pi) => {
-  provider.factory(pi);
-  registerTestTools(pi);
-  registerScriptedPlanMulti(pi);
+const extension: ExtensionFactory = async (pi) => {
+  await provider.factory(pi);
+  await registerTestTools(pi);
+  await registerScriptedPlanMulti(pi);
 };
 
 export default extension;
