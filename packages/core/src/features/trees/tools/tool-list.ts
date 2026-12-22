@@ -6,12 +6,17 @@
 import type { ThreadRole } from "../roles/roles";
 import type { NodeTool } from "./define-tool";
 
-export type NodeToolName = "list_nodes";
+export type NodeToolName =
+  | "propose_children"
+  | "list_nodes"
+  | "remove_node"
+  | "move_node"
+  | "update_node";
 
 export type NodeToolSet = Readonly<Record<NodeToolName, NodeTool>>;
 
 const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {
-  lead: ["list_nodes"],
+  lead: ["propose_children", "list_nodes", "remove_node", "move_node", "update_node"],
   build: ["list_nodes"],
   discuss: ["list_nodes"],
 };

@@ -1,0 +1,53 @@
+/**
+ * Which children start next.
+ *
+ * - A child starts when everything it depends on is done or dropped, and only while fewer than
+ *   {@link WAVE_CAP} of the tree's children run. The rest wait, in the order they were proposed.
+ * - Settling a child starts what it unblocked and nothing further: a node behind a node behind it
+ *   waits for that node to finish.
+ */
+import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import type { NodeOutbox } from "../sessions/node-outbox";
+import { isOpen } from "./child-state";
+
+/** Children of one tree that may run at once. */
+export const WAVE_CAP = 6;
+
+type Child = ThreadRecord & { readonly brief: string };
+
+/** A child was given work by its parent; a head, or a thread without a brief, is not one. */
+const isChild = (thread: ThreadRecord): thread is Child =>
+  thread.parentId !== null && thread.brief !== null;
+
+/**
+ * Marks the ready children started and posts each its brief as the first message. Runs inside the
+ * caller's batch; the outbox starts the sessions once it committed. Returns the ids it started.
+ */
+export function startReady({
+  records,
+  outbox,
+  treeId,
+}: {
+  readonly records: Pick<ThreadRecords, "getTree" | "listThreads" | "updateThread">;
+  readonly outbox: Pick<NodeOutbox, "post">;
+  readonly treeId: TreeId;
+}): ThreadId[] {
+  const tree = records.getTree(treeId);
+  if (tree === undefined || tree.closed !== null) return [];
+  const members = records.listThreads({ treeId, archived: true });
+  const open = new Set(members.filter(isOpen).map((thread) => thread.id));
+  const children = members.filter(isChild).toSorted((a, b) => a.order - b.order);
+  let running = children.filter((child) => child.lifecycle === "active").length;
+  const started: ThreadId[] = [];
+  for (const child of children) {
+    if (running >= WAVE_CAP) break;
+    if (child.lifecycle !== "draft" || child.archived) continue;
+    if (child.dependsOn.some((dep) => open.has(dep))) continue;
+    records.updateThread({ id: child.id, patch: { lifecycle: "active" } });
+    outbox.post({ key: `child-start:${child.id}`, threadId: child.id, text: child.brief });
+    running += 1;
+    started.push(child.id);
+  }
+  return started;
+}

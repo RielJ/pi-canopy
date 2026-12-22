@@ -38,14 +38,11 @@ export function createToolCalls({
   store,
   records,
   log,
-  onCommitted,
   now = Date.now,
 }: {
   store: Store;
   records: Pick<ThreadRecords, "batch" | "getThread">;
   log: Logger;
-  /** After a call's writes committed. */
-  onCommitted?: (threadId: ThreadId) => void;
   now?: () => number;
 }): ToolCalls {
   const { db } = store;
@@ -104,7 +101,6 @@ export function createToolCalls({
         } catch (err) {
           log.warn({ err, threadId, tool: tool.name }, "a tool's effect after its commit failed");
         }
-        onCommitted?.(threadId);
         return outcome.result;
       },
     }),

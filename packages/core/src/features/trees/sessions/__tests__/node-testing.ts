@@ -1,4 +1,5 @@
 /** The worktree fixture's store, repo and tree, with node sessions on the fake harness. */
+import type { JsonObject } from "@pi-canopy/shared/json";
 import { pino } from "pino";
 import { type MockInstance, vi } from "vitest";
 import { FakeHarness } from "@/features/harness/fake/fake-harness";
@@ -47,10 +48,50 @@ export async function createNodeFixture(): Promise<NodeFixture> {
     ...first,
     restart: () => boot(new FakeHarness({ store: first.fake.store })),
     close: async () => {
-      for (const nodes of runtimes) nodes.stop();
+      for (const nodes of runtimes) await nodes.stop();
       await fx.close();
     },
   };
+}
+
+/** Calls one of the node's canopy tools as its harness would. Starts its session when needed. */
+export async function callTool(
+  fx: Pick<NodeFixture, "nodes" | "started" | "attached">,
+  args: { threadId: string; name: string; callId: string; input: JsonObject },
+) {
+  const session = await fx.nodes.sessions.ensureSession(args.threadId);
+  if (!session.ok) throw new Error(session.error.message);
+  const tools = fx.attached.mock.calls.findLast(
+    ([request]) => request.sessionId === session.value.sessionId,
+  )?.[0].tools;
+  const startedTools = await Promise.all(
+    fx.started.mock.results.map(async (result, index) => {
+      const started = result.type === "return" ? await result.value : undefined;
+      return started?.ok === true && started.value === session.value.sessionId
+        ? fx.started.mock.calls[index]?.[0].tools
+        : undefined;
+    }),
+  );
+  const tool = (tools ?? startedTools.find((each) => each !== undefined))?.find(
+    (each) => each.name === args.name,
+  );
+  if (tool === undefined) throw new Error(`${args.threadId} has no tool ${args.name}`);
+  return tool.execute({
+    callId: args.callId,
+    input: args.input,
+    signal: new AbortController().signal,
+  });
+}
+
+/** The texts of the user messages the node's session holds. */
+export function messagesTo(fx: Pick<NodeFixture, "fake" | "records">, threadId: string): string[] {
+  const sessionId = fx.records.getThread(threadId)?.sessionId;
+  if (sessionId === null || sessionId === undefined) return [];
+  return (fx.fake.store.sessions.get(sessionId)?.entries ?? []).flatMap((entry) =>
+    entry.kind === "user"
+      ? entry.parts.flatMap((part) => (part.type === "text" ? part.markdown : []))
+      : [],
+  );
 }
 
 export const toolNames = (tools: readonly CanopyTool[] | undefined): string[] =>

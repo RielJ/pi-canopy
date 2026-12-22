@@ -1,17 +1,29 @@
-/** Node sessions and the tools they hand out, wired over the trees feature's records. */
+/**
+ * Node sessions, the tools they hand out and the children they start, wired over the trees
+ * feature's records.
+ */
 import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { Store } from "@/features/store/store";
+import { createEditTools } from "../children/edit-tools";
 import { createListNodesTool } from "../children/list-nodes";
+import { createProposeChildrenTool } from "../children/propose-children";
+import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
 import type { ThreadRecords } from "../records/thread-records";
 import { createToolCalls } from "../tools/tool-calls";
 import { type NodeToolSet, toolNamesFor } from "../tools/tool-list";
 import type { Worktrees } from "../worktrees/worktrees";
+import { createNodeOutbox, type NodeOutbox } from "./node-outbox";
 import { createNodeSessions, type NodeSessions } from "./node-sessions";
 
 export interface NodeRuntime {
   readonly sessions: NodeSessions;
-  stop(): void;
+  /** Canopy's own messages to nodes. */
+  readonly outbox: NodeOutbox;
+  readonly scheduler: ChildScheduler;
+  /** Picks up what a stopped server left behind. Does not wait for it. */
+  start(): void;
+  stop(): Promise<void>;
 }
 
 export function createNodeRuntime({
@@ -30,9 +42,6 @@ export function createNodeRuntime({
   log: Logger;
   now?: () => number;
 }): NodeRuntime {
-  const tools: NodeToolSet = {
-    list_nodes: createListNodesTool({ records }),
-  };
   const calls = createToolCalls({ store, records, log, now });
   const sessions = createNodeSessions({
     records,
@@ -41,5 +50,22 @@ export function createNodeRuntime({
     toolsFor: ({ threadId, ...node }) =>
       toolNamesFor(node).map((name) => calls.bind({ tool: tools[name], threadId })),
   });
-  return { sessions, stop: () => sessions.stop() };
+  const outbox = createNodeOutbox({ store, records, sessions, log, now });
+  const scheduler = createChildScheduler({ records, outbox });
+  const tools: NodeToolSet = {
+    list_nodes: createListNodesTool({ records }),
+    propose_children: createProposeChildrenTool({ records, scheduler }),
+    ...createEditTools({ records, outbox, scheduler, sessions }),
+  };
+  return {
+    sessions,
+    outbox,
+    scheduler,
+    start: () => scheduler.start(),
+    async stop() {
+      scheduler.stop();
+      await outbox.stop();
+      sessions.stop();
+    },
+  };
 }

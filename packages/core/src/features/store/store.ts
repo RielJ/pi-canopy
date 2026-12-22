@@ -159,6 +159,26 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Children of a lead node (CP6d, `features/trees/children`): their place in the start order
+    // and the paths they own; and canopy's messages to nodes until a session took them
+    // (`features/trees/sessions/node-outbox.ts`).
+    id: 5,
+    name: "children-and-node-outbox",
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE threads ADD COLUMN child_order INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE threads ADD COLUMN owns TEXT NOT NULL DEFAULT '[]';
+        CREATE TABLE node_outbox (
+          key TEXT PRIMARY KEY,
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          text TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX node_outbox_thread ON node_outbox (thread_id);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

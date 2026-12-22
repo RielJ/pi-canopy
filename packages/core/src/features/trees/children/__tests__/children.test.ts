@@ -1,0 +1,268 @@
+/** A lead adds, edits and removes children, and canopy starts them in waves on the fake harness. */
+import type { JsonObject } from "@pi-canopy/shared/json";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ScriptedTurn } from "@/features/harness/port/contract-fixture";
+import type { RecordChange, ThreadRecord } from "../../records/thread-records";
+import {
+  callTool,
+  createNodeFixture,
+  messagesTo,
+  type NodeFixture,
+} from "../../sessions/__tests__/node-testing";
+import { WAVE_CAP } from "../start-ready";
+
+/** A turn that runs until the test releases or aborts it. */
+const HELD: ScriptedTurn = { steps: [{ kind: "hold" }], usage: null };
+
+let fx: NodeFixture;
+let calls = 0;
+beforeEach(async () => {
+  fx = await createNodeFixture();
+  calls = 0;
+});
+afterEach(() => fx.close());
+
+const call = (name: string, input: JsonObject, threadId = fx.headId) =>
+  callTool(fx, { threadId, name, input, callId: `c${(calls += 1)}` });
+
+const talk = (title: string, more: JsonObject = {}): JsonObject => ({
+  title,
+  brief: `Do ${title}.`,
+  mode: "discuss",
+  ...more,
+});
+
+function child(title: string): ThreadRecord {
+  const found = fx.records
+    .listThreads({ treeId: fx.headId, archived: true })
+    .find((thread) => thread.title === title);
+  if (found === undefined) throw new Error(`no child ${title}`);
+  return found;
+}
+
+const states = (...titles: string[]) => titles.map((title) => child(title).lifecycle);
+
+/** What settling does to the record, then the kick that follows it. */
+function finish(title: string): void {
+  fx.records.updateThread({ id: child(title).id, patch: { lifecycle: "completed" } });
+  fx.nodes.scheduler.kick(fx.headId);
+}
+
+const started = (title: string) =>
+  vi.waitFor(() => expect(messagesTo(fx, child(title).id)).toEqual([`Do ${title}.`]));
+
+describe("propose_children", () => {
+  it("creates the records and starts the ones with nothing to wait for", async () => {
+    const seen: RecordChange[] = [];
+    fx.records.onChange((change) => seen.push(change));
+    fx.fake.script([
+      {
+        steps: [
+          {
+            kind: "toolCall",
+            name: "propose_children",
+            toolKind: "other",
+            paths: [],
+            args: {
+              children: [
+                talk("After", { dependsOn: [1] }),
+                { title: "Code", brief: "Do Code.", mode: "build", owns: ["./src/auth/"] },
+                talk("Lead", { lead: true }),
+              ],
+            },
+            output: "",
+          },
+        ],
+        usage: null,
+      },
+      HELD,
+      HELD,
+    ]);
+    fx.nodes.outbox.post({ key: "go", threadId: fx.headId, text: "Go." });
+    await fx.nodes.outbox.flush(fx.headId);
+
+    await vi.waitFor(() =>
+      expect(states("After", "Code", "Lead")).toEqual(["draft", "active", "active"]),
+    );
+    await started("Code");
+    await started("Lead");
+    expect(child("Code")).toMatchObject({
+      parentId: fx.headId,
+      role: "build",
+      mode: "build",
+      owns: ["src/auth"],
+      messageCount: 1,
+    });
+    expect(child("Lead").role).toBe("lead");
+    expect(child("After")).toMatchObject({ role: "discuss", dependsOn: [child("Code").id] });
+    expect(child("After").sessionId).toBeNull();
+    const code = fx.fake.store.sessions.get(child("Code").sessionId ?? fail());
+    expect(code?.cwd).toBe(child("Code").worktreePath);
+    for (const title of ["After", "Code", "Lead"]) {
+      expect(seen).toContainEqual({ kind: "thread", id: child(title).id });
+    }
+  });
+
+  it("starts at most the wave cap, and the next when one is done", async () => {
+    fx.fake.script(Array.from({ length: WAVE_CAP + 1 }, () => HELD));
+    const titles = Array.from({ length: WAVE_CAP + 2 }, (_, index) => `n${index}`);
+    const result = await call("propose_children", { children: titles.map((title) => talk(title)) });
+    expect(result.text).toContain(`"n6": queued: ${WAVE_CAP} children already run`);
+    expect(states("n5", "n6", "n7")).toEqual(["active", "draft", "draft"]);
+    finish("n0");
+    expect(states("n6", "n7")).toEqual(["active", "draft"]);
+    await started("n6");
+  });
+
+  it("starts a dependent when its sibling is done, and nothing behind it", async () => {
+    fx.fake.script([HELD, HELD]);
+    await call("propose_children", {
+      children: [talk("a"), talk("b", { dependsOn: [0] }), talk("c", { dependsOn: [1] })],
+    });
+    expect(states("a", "b", "c")).toEqual(["active", "draft", "draft"]);
+    finish("a");
+    expect(states("b", "c")).toEqual(["active", "draft"]);
+    await started("b");
+  });
+
+  it("waits for a child of an earlier call by title", async () => {
+    fx.fake.script([HELD]);
+    await call("propose_children", { children: [talk("a")] });
+    const result = await call("propose_children", {
+      children: [talk("b", { dependsOnTitles: ["a"] })],
+    });
+    expect(result.text).toContain('"b": waits on "a"');
+  });
+
+  it.each([
+    [
+      "a cycle",
+      [talk("a", { dependsOn: [1] }), talk("b", { dependsOn: [0] }), talk("c")],
+      "These children wait on each other: a, b.",
+    ],
+    ["itself", [talk("a", { dependsOn: [0] })], '"a" cannot wait on itself.'],
+    ["no such index", [talk("a", { dependsOn: [4] })], '"a": this call has no child at index 4.'],
+    [
+      "an unknown title",
+      [talk("a", { dependsOnTitles: ["z"] })],
+      '"a": none of your earlier children is titled "z".',
+    ],
+  ])("refuses %s and adds nothing", async (_name, children, text) => {
+    expect(await call("propose_children", { children })).toEqual({ kind: "error", text });
+    expect(fx.records.listThreads({ treeId: fx.headId })).toHaveLength(1);
+  });
+
+  it("tells the parent when a child cannot start, and tries again later", async () => {
+    await fx.nodes.sessions.ensureSession(fx.headId);
+    fx.started.mockRejectedValueOnce(new Error("no host"));
+    fx.fake.script([HELD, HELD]);
+    await call("propose_children", { children: [talk("a")] });
+    await vi.waitFor(() =>
+      expect(messagesTo(fx, fx.headId)).toEqual([expect.stringContaining("no host")]),
+    );
+    expect(child("a").sessionId).toBeNull();
+    fx.nodes.scheduler.kick(fx.headId);
+    await started("a");
+  });
+
+  it("sends a brief a stopped server left behind", async () => {
+    await fx.nodes.sessions.ensureSession(fx.headId);
+    fx.started.mockRejectedValueOnce(new Error("no host"));
+    await call("propose_children", { children: [talk("a")] });
+    await fx.nodes.stop();
+    const after = await fx.restart();
+    after.fake.script([HELD]);
+    after.nodes.start();
+    await vi.waitFor(() =>
+      expect(messagesTo({ ...fx, fake: after.fake }, child("a").id)).toEqual(["Do a."]),
+    );
+  });
+});
+
+describe("list_nodes", () => {
+  it("shows the nodes below the caller with their states", async () => {
+    fx.fake.script([HELD]);
+    await call("propose_children", { children: [talk("a"), talk("b", { dependsOn: [0] })] });
+    expect((await call("list_nodes", {})).text).toBe(
+      [`- ${child("a").id} "a" [started]`, `- ${child("b").id} "b" [waiting, waits on a]`].join(
+        "\n",
+      ),
+    );
+  });
+});
+
+describe("remove_node", () => {
+  it("stops a started node's run and starts what waited on it", async () => {
+    fx.fake.script([HELD, HELD]);
+    await call("propose_children", { children: [talk("a"), talk("b", { dependsOn: [0] })] });
+    await started("a");
+    const sessionId = child("a").sessionId ?? fail();
+    expect(await fx.fake.activity({ sessionId })).toMatchObject({ value: { kind: "running" } });
+
+    const result = await call("remove_node", { threadId: child("a").id, reason: "Not needed." });
+    expect(result).toEqual({ kind: "ok", text: 'Removed "a".\nStopped: "a".\nStarted: "b".' });
+    expect(states("a", "b")).toEqual(["dropped", "active"]);
+    expect(await fx.fake.activity({ sessionId })).toEqual({ ok: true, value: { kind: "idle" } });
+    await started("b");
+    expect(await call("remove_node", { threadId: "a", reason: "Again." })).toEqual({
+      kind: "error",
+      text: '"a" is already dropped; it cannot change.',
+    });
+  });
+
+  it("never starts a node removed before its session began", async () => {
+    await fx.nodes.sessions.ensureSession(fx.headId);
+    await call("propose_children", { children: [talk("a")] });
+    await call("remove_node", { threadId: "a", reason: "Not needed." });
+    await fx.nodes.outbox.flush(fx.headId);
+    expect(messagesTo(fx, child("a").id)).toEqual([]);
+    expect(fx.nodes.outbox.isPending(child("a").id)).toBe(false);
+  });
+});
+
+describe("move_node", () => {
+  it("moves a started node and tells it, but not one with sibling dependencies", async () => {
+    fx.fake.script([HELD, HELD]);
+    await call("propose_children", {
+      children: [talk("a", { lead: true }), talk("b"), talk("c", { dependsOn: [0] })],
+    });
+    await started("b");
+    await call("move_node", { threadId: "b", parentId: "a" });
+    expect(child("b").parentId).toBe(child("a").id);
+    fx.fake.release({ sessionId: child("b").sessionId ?? fail() });
+    await vi.waitFor(() =>
+      expect(messagesTo(fx, child("b").id)[1]).toContain('You now report to "a".'),
+    );
+    const stuck = await call("move_node", { threadId: "c", parentId: "b" });
+    expect(stuck.text).toContain('"c" has sibling dependencies: it waits on "a"');
+    const inside = await call("move_node", { threadId: "a", parentId: "b" });
+    expect(inside.text).toBe('"a" cannot move under itself or a node below it.');
+  });
+});
+
+describe("update_node", () => {
+  it("changes a waiting node and starts it when nothing holds it any more", async () => {
+    fx.fake.script([HELD, HELD]);
+    await call("propose_children", { children: [talk("a"), talk("b", { dependsOn: [0] })] });
+    const result = await call("update_node", { threadId: "b", brief: "Do more.", dependsOn: [] });
+    expect(result.text).toBe('Updated "b": dependsOn, brief. It starts now.');
+    await vi.waitFor(() => expect(messagesTo(fx, child("b").id)).toEqual(["Do more."]));
+  });
+
+  it("refuses a dependency that closes a cycle, and dependsOn on a started node", async () => {
+    fx.fake.script([HELD]);
+    await call("propose_children", {
+      children: [talk("a"), talk("b", { dependsOn: [0] }), talk("c", { dependsOn: [1] })],
+    });
+    expect((await call("update_node", { threadId: "b", dependsOn: ["c"] })).text).toBe(
+      '"c" already waits on "b".',
+    );
+    expect((await call("update_node", { threadId: "a", dependsOn: [] })).text).toBe(
+      '"a" already started; dependsOn only gates the start.',
+    );
+  });
+});
+
+function fail(): never {
+  throw new Error("expected a session");
+}

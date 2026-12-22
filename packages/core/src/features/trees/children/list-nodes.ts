@@ -17,7 +17,9 @@ export function createListNodesTool({
     execute(_args, { threadId }) {
       const me = records.getThread(threadId);
       if (me === undefined) return toolError("This node has no record.");
-      const members = records.listThreads({ treeId: me.treeId, archived: true });
+      const members = records
+        .listThreads({ treeId: me.treeId, archived: true })
+        .toSorted((a, b) => a.order - b.order);
       const byId = new Map(members.map((thread) => [thread.id, thread]));
       const line = (thread: ThreadRecord): string => {
         const waits = thread.dependsOn.flatMap((id) => {

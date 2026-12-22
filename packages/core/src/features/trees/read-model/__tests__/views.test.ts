@@ -21,6 +21,8 @@ const thread: ThreadRecord = {
   sessionId: null,
   messageCount: 0,
   dependsOn: [],
+  order: 0,
+  owns: [],
   createdAt: 1,
   lastActivityAt: 1,
 };

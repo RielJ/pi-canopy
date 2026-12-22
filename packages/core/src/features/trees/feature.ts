@@ -35,7 +35,7 @@ export interface TreesParts {
   readonly records: ThreadRecords;
   readModel: ReadModel;
   lifecycle: TreeLifecycle;
-  /** Starts and attaches node sessions with their role's prompt and tools. */
+  /** Node sessions with their role's prompt and tools, and the children they start. */
   nodes: NodeRuntime;
 }
 
@@ -163,10 +163,11 @@ export function createTreesFeature({
         },
       );
       await lifecycle.start();
+      nodes.start();
     },
     async close() {
       wired?.lifecycle.stop();
-      wired?.nodes.stop();
+      await wired?.nodes.stop();
       await registry.shutdown();
     },
   };

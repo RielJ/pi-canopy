@@ -67,6 +67,10 @@ export type ThreadRecord = {
   readonly messageCount: number;
   /** In order. Threads of the same tree. */
   readonly dependsOn: readonly ThreadId[];
+  /** Children start in this order, unique in the tree. 0 for a thread nobody proposed. */
+  readonly order: number;
+  /** Repository path prefixes a build child was given to change. Stored, not enforced. */
+  readonly owns: readonly string[];
   readonly createdAt: Ts;
   readonly lastActivityAt: Ts;
 };
@@ -90,6 +94,8 @@ export type NewThread = Pick<
       | "worktreePath"
       | "sessionId"
       | "dependsOn"
+      | "order"
+      | "owns"
       | "createdAt"
     >
   >;
@@ -104,6 +110,7 @@ export type TreePatch = Partial<Pick<TreeRecord, "title" | "projectId" | "closed
 export type ThreadPatch = Partial<
   Pick<
     ThreadRecord,
+    | "parentId"
     | "title"
     | "mode"
     | "lifecycle"
@@ -115,6 +122,7 @@ export type ThreadPatch = Partial<
     | "sessionId"
     | "messageCount"
     | "dependsOn"
+    | "owns"
     | "lastActivityAt"
   >
 >;
@@ -220,6 +228,8 @@ const ThreadRowSchema = z.object({
   worktree_path: nullable(z.string()),
   session_id: nullable(SessionIdSchema),
   message_count: z.number().int().min(0),
+  child_order: z.number().int().min(0),
+  owns: jsonColumn(z.array(z.string().min(1))),
   created_at: z.number(),
   last_activity_at: z.number(),
 });
@@ -249,6 +259,8 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     sessionId: row.session_id,
     messageCount: row.message_count,
     dependsOn: deps,
+    order: row.child_order,
+    owns: row.owns,
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at,
   };
@@ -264,6 +276,7 @@ function writeDeps(db: DatabaseSync, id: ThreadId, deps: readonly ThreadId[]): v
 
 /** Each patch field and its column. `dependsOn` lives in `thread_deps`. */
 const THREAD_COLUMNS = [
+  ["parentId", "parent_id"],
   ["title", "title"],
   ["mode", "mode"],
   ["lifecycle", "lifecycle"],
@@ -274,6 +287,7 @@ const THREAD_COLUMNS = [
   ["worktreePath", "worktree_path"],
   ["sessionId", "session_id"],
   ["messageCount", "message_count"],
+  ["owns", "owns"],
   ["lastActivityAt", "last_activity_at"],
 ] as const satisfies readonly (readonly [Exclude<keyof ThreadPatch, "dependsOn">, string])[];
 
@@ -321,8 +335,9 @@ export function createThreadRecords({
     const createdAt = thread.createdAt ?? now();
     db.prepare(
       `INSERT INTO threads (id, tree_id, parent_id, kind, title, mode, role, lifecycle, tags,
-         run_settings, brief, worktree_path, session_id, created_at, last_activity_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         run_settings, brief, worktree_path, session_id, child_order, owns, created_at,
+         last_activity_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       thread.id,
       thread.treeId,
@@ -337,6 +352,8 @@ export function createThreadRecords({
       thread.brief ?? null,
       thread.worktreePath ?? null,
       thread.sessionId ?? null,
+      thread.order ?? 0,
+      JSON.stringify(thread.owns ?? []),
       createdAt,
       createdAt,
     );

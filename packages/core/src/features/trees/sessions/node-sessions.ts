@@ -52,6 +52,8 @@ export interface NodeSessions {
   startHead(
     head: NewHead,
   ): Promise<Result<NodeSession & { readonly worktreePath: string | null }, SessionFailure>>;
+  /** Stops the node's running turn; does nothing for a node without a session. */
+  stopRun(threadId: ThreadId): Promise<void>;
   /** Drops the event subscriptions. */
   stop(): void;
 }
@@ -243,6 +245,15 @@ export function createNodeSessions({
         model,
       });
       return session.ok ? ok({ ...session.value, worktreePath }) : session;
+    },
+
+    async stopRun(threadId) {
+      const thread = records.getThread(threadId);
+      const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
+      if (tree === undefined || thread === undefined || thread.sessionId === null) return;
+      const harness = harnessOf(tree.harness);
+      // A session the harness does not know runs nothing.
+      if (harness.ok) await harness.value.abort({ sessionId: thread.sessionId });
     },
 
     stop() {

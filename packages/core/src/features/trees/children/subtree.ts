@@ -1,0 +1,106 @@
+/** A tree as the edit tools see it from the node that calls: only the nodes below it. */
+import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import { isOpen } from "./child-state";
+
+export type Found<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: string };
+
+export interface Subtree {
+  readonly editor: ThreadRecord;
+  /** Every thread of the tree, in the order they were proposed. */
+  readonly members: readonly ThreadRecord[];
+  /** A node strictly below the editor, by id or unique title. */
+  below(ref: string): Found<ThreadRecord>;
+  /** `below`, or the editor itself. */
+  at(ref: string): Found<ThreadRecord>;
+  /** True when `id` is `ancestorId` or below it. */
+  isWithin(id: ThreadId, ancestorId: ThreadId): boolean;
+  /** Quoted titles, for messages. */
+  titles(ids: readonly ThreadId[]): string;
+  /** Open siblings it waits on, and open siblings that wait on it. */
+  links(thread: ThreadRecord): {
+    readonly waitsOn: readonly ThreadId[];
+    readonly waitedOnBy: readonly ThreadId[];
+  };
+  /** True when `from` waits on `target`, directly or through others. */
+  waitsOn(from: ThreadId, target: ThreadId): boolean;
+}
+
+export function readSubtree({
+  records,
+  editorId,
+}: {
+  readonly records: Pick<ThreadRecords, "getThread" | "listThreads">;
+  readonly editorId: ThreadId;
+}): Found<Subtree> {
+  const editor = records.getThread(editorId);
+  if (editor === undefined) return { ok: false, error: "This node has no record." };
+  const members = records
+    .listThreads({ treeId: editor.treeId, archived: true })
+    .toSorted((a, b) => a.order - b.order);
+  const byId = new Map(members.map((thread) => [thread.id, thread]));
+  const openIds = new Set(members.filter(isOpen).map((thread) => thread.id));
+
+  const isWithin = (id: ThreadId, ancestorId: ThreadId): boolean => {
+    for (let at = byId.get(id); at !== undefined;) {
+      if (at.id === ancestorId) return true;
+      at = at.parentId === null ? undefined : byId.get(at.parentId);
+    }
+    return false;
+  };
+
+  const below = (ref: string): Found<ThreadRecord> => {
+    const bare = ref.replace(/^thread:/, "");
+    const inside = members.filter(
+      (thread) => thread.id !== editor.id && isWithin(thread.id, editor.id),
+    );
+    const byRef = inside.find((thread) => thread.id === bare);
+    if (byRef !== undefined) return { ok: true, value: byRef };
+    const [first, second] = inside.filter((thread) => thread.title === bare);
+    if (second !== undefined) {
+      return {
+        ok: false,
+        error: `More than one node below you is titled "${bare}"; use its id from list_nodes.`,
+      };
+    }
+    return first === undefined
+      ? { ok: false, error: `No node below you is "${ref}". Call list_nodes for the ids.` }
+      : { ok: true, value: first };
+  };
+
+  return {
+    ok: true,
+    value: {
+      editor,
+      members,
+      below,
+      at(ref) {
+        const bare = ref.replace(/^thread:/, "");
+        return bare === editor.id || bare === editor.title
+          ? { ok: true, value: editor }
+          : below(ref);
+      },
+      isWithin,
+      titles: (ids) => ids.map((id) => `"${byId.get(id)?.title ?? id}"`).join(", "),
+      links: (thread) => ({
+        waitsOn: thread.dependsOn.filter((id) => openIds.has(id)),
+        waitedOnBy: members
+          .filter((other) => openIds.has(other.id) && other.dependsOn.includes(thread.id))
+          .map((other) => other.id),
+      }),
+      waitsOn(from, target) {
+        const seen = new Set<ThreadId>();
+        const stack = [from];
+        for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
+          if (at === target) return true;
+          if (seen.has(at)) continue;
+          seen.add(at);
+          stack.push(...(byId.get(at)?.dependsOn ?? []));
+        }
+        return false;
+      },
+    },
+  };
+}
