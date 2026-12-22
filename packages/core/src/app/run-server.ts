@@ -17,6 +17,7 @@ import { createProjectsFeature } from "@/features/projects/feature";
 import { createTreeProjectResolver } from "@/features/projects/tree-project";
 import { createSettingsFeature } from "@/features/settings/feature";
 import { createSyncFeature } from "@/features/sync/feature";
+import { createTasksFeature } from "@/features/tasks/feature";
 import { createTopicRegistry } from "@/features/sync/topics";
 import { createTreesFeature } from "@/features/trees/feature";
 import { createUpdateFeature } from "@/features/update/feature";
@@ -78,6 +79,7 @@ export function composeFeatures({
     settings,
     trees,
     createProjectsFeature({ settings, trees, registry }),
+    createTasksFeature({ settings, trees, registry, harness: "pi", topics }),
     createHarnessSettingsFeature({ settings, registry }),
     createCatalogsFeature(),
     // Needs the settings store (CP6) for its switches and project folders.
