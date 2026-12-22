@@ -14,7 +14,7 @@ import { createAskUserTools } from "../cards/ask-user";
 import { createCardStore } from "../cards/card-store";
 import { createHarnessCards } from "../cards/harness-cards";
 import { createNodeWaits, type NodeWaits } from "../cards/node-waits";
-import { createChildNotes } from "../children/child-notes";
+import { type ChildNotes, createChildNotes } from "../children/child-notes";
 import { createEditTools } from "../children/edit-tools";
 import { createListNodesTool } from "../children/list-nodes";
 import { createProposeChildrenTool } from "../children/propose-children";
@@ -39,6 +39,8 @@ export interface NodeRuntime {
   /** Canopy's own messages to nodes. */
   readonly outbox: NodeOutbox;
   readonly scheduler: ChildScheduler;
+  /** What canopy told each child; cleared when its work changes. */
+  readonly notes: ChildNotes;
   /** The user's answers to what nodes wait on. */
   readonly answers: CardAnswers;
   readonly asks: Asks;
@@ -91,6 +93,8 @@ export function createNodeRuntime({
         notes.setAborted(threadId, event.outcome.kind === "aborted");
       }
       if (event.type === "turnEnded" || event.type === "backgroundIdle") {
+        // What the folder holds now is the node's own work, not a person's (CL-4).
+        worktrees.touch(threadId);
         scheduler.wentQuiet(threadId);
       }
     },
@@ -183,6 +187,7 @@ export function createNodeRuntime({
     folders,
     outbox,
     scheduler,
+    notes,
     answers,
     asks,
     waits,

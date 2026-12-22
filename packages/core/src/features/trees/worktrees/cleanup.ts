@@ -171,6 +171,8 @@ export function createWorktreeCleanup({
 
   function settle(threadId: ThreadId): Promise<CleanupOutcome[]> {
     const run = async (): Promise<CleanupOutcome[]> => {
+      // The store closes next; the startup sweep does what is left.
+      if (stopped) return [];
       const outcomes: CleanupOutcome[] = [];
       for (const record of worktrees.list({ threadId })) {
         try {

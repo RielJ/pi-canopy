@@ -4,16 +4,21 @@
  * until the node's harness session took it, so a crash in between loses nothing. The harness drops
  * a second delivery of the same key.
  *
- * One tree sends one message at a time, which also starts its sessions one after another.
+ * One tree sends one message at a time, which also starts its sessions one after another. The user's
+ * messages take their turn in the same line (`deliver`), but are not stored: the sender is told when
+ * one does not arrive.
  */
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import type { Logger } from "pino";
 import { z } from "zod";
+import type { Delivery } from "@/features/harness/port/harness";
 import { RequestIdSchema } from "@/features/harness/port/ids";
+import { err, ok, type Result } from "@/features/harness/port/result";
 import type { Store } from "@/features/store/store";
 import type { ThreadRecords } from "../records/thread-records";
 import type { OwnsCheck } from "../owns/owns-check";
-import type { NodeSessions } from "./node-sessions";
+import type { NodeSessions, SessionFailure } from "./node-sessions";
 
 const OutboxRowSchema = z.object({
   key: z.string().min(1),
@@ -22,9 +27,19 @@ const OutboxRowSchema = z.object({
 });
 type OutboxRow = z.infer<typeof OutboxRowSchema>;
 
+export type NodeMessage = Pick<Delivery, "requestId" | "parts" | "whenBusy">;
+
+/** `dropped`: the node was removed meanwhile, so the message was not sent. */
+export type Delivered = "delivered" | "duplicate" | "dropped";
+
 export interface NodeOutbox {
   /** Adds a message. A key that is already waiting is left as it is. */
   post(message: { readonly key: string; readonly threadId: ThreadId; readonly text: string }): void;
+  /**
+   * Sends one message now, after the ones that already wait for the node. Call it inside `between`,
+   * so it cannot land in a session the node is moving out of.
+   */
+  deliver(threadId: ThreadId, message: NodeMessage): Promise<Result<Delivered, SessionFailure>>;
   /** Whether a message to the node has not reached its session yet. */
   isPending(threadId: ThreadId): boolean;
   /**
@@ -56,6 +71,8 @@ export function createNodeOutbox({
 }): NodeOutbox {
   const { db } = store;
   const chains = new Map<TreeId, Promise<void>>();
+  /** Nodes a `deliver` is on its way to. `between` allows one per tree at a time. */
+  const delivering = new Set<ThreadId>();
   let stopped = false;
 
   const isDropped = (threadId: ThreadId): boolean =>
@@ -81,31 +98,47 @@ export function createNodeOutbox({
       .all(treeId)
       .map((row) => OutboxRowSchema.parse(row));
 
-  /** Why the message did not arrive, or undefined when it is dealt with. */
-  async function send(row: OutboxRow): Promise<string | undefined> {
-    const threadId = row.thread_id;
+  /** The message with what goes before it. */
+  function withRider(text: string | undefined, parts: readonly UserPart[]): readonly UserPart[] {
+    if (text === undefined) return parts;
+    const [first, ...rest] = parts;
+    return first?.type === "text"
+      ? [{ type: "text", markdown: `${text}\n\n${first.markdown}` }, ...rest]
+      : [{ type: "text", markdown: text }, ...parts];
+  }
+
+  /** `settled` runs in the transaction that records the delivery. */
+  async function handOver(
+    threadId: ThreadId,
+    message: NodeMessage,
+    settled: () => void = () => {},
+  ): Promise<Result<Delivered, SessionFailure>> {
     if (isDropped(threadId)) {
-      discard(row);
-      return undefined;
+      settled();
+      return ok("dropped");
     }
     const session = await sessions.ensureSession(threadId);
-    if (!session.ok) return session.error.message;
+    if (!session.ok) return session;
     // `remove_node` can run while the session starts.
     if (isDropped(threadId)) {
-      discard(row);
-      return undefined;
+      settled();
+      return ok("dropped");
     }
     const { sessionId, harness } = session.value;
     const rider = riderFor(threadId);
     const delivered = await harness.deliver({
+      ...message,
       sessionId,
-      requestId: RequestIdSchema.parse(`node-outbox:${row.key}`),
-      parts: [{ type: "text", markdown: rider ? `${rider.text}\n\n${row.text}` : row.text }],
-      whenBusy: "followUp",
+      parts: withRider(rider?.text, message.parts),
     });
-    if (!delivered.ok) return `The harness does not know session ${sessionId}.`;
+    if (!delivered.ok) {
+      return err({
+        kind: "session_gone",
+        message: `The harness does not know session ${sessionId}.`,
+      });
+    }
     records.batch(() => {
-      discard(row);
+      settled();
       const thread = records.getThread(threadId);
       if (thread === undefined || delivered.value.kind === "duplicate") return;
       rider?.delivered();
@@ -116,7 +149,37 @@ export function createNodeOutbox({
     });
     // Removed while the message was on its way: that stop came too early to reach this turn.
     if (isDropped(threadId)) await harness.abort({ sessionId });
-    return undefined;
+    return ok(delivered.value.kind === "duplicate" ? "duplicate" : "delivered");
+  }
+
+  const send = (row: OutboxRow): Promise<Result<Delivered, SessionFailure>> =>
+    handOver(
+      row.thread_id,
+      {
+        requestId: RequestIdSchema.parse(`node-outbox:${row.key}`),
+        parts: [{ type: "text", markdown: row.text }],
+        whenBusy: "followUp",
+      },
+      () => discard(row),
+    );
+
+  async function deliver(
+    threadId: ThreadId,
+    message: NodeMessage,
+  ): Promise<Result<Delivered, SessionFailure>> {
+    const treeId = records.getThread(threadId)?.treeId;
+    if (treeId === undefined) return ok("dropped");
+    if (stopped) return err({ kind: "harness_unavailable", message: "The server is stopping." });
+    delivering.add(threadId);
+    try {
+      for (const row of waiting(treeId).filter((each) => each.thread_id === threadId)) {
+        const sent = await send(row);
+        if (!sent.ok) return sent;
+      }
+      return await handOver(threadId, message);
+    } finally {
+      delivering.delete(threadId);
+    }
   }
 
   function tellParent(row: OutboxRow, problem: string): void {
@@ -141,9 +204,10 @@ export function createNodeOutbox({
       if (row === undefined) return;
       let problem: string | undefined;
       try {
-        problem = await send(row);
-      } catch (err) {
-        problem = err instanceof Error ? err.message : String(err);
+        const sent = await send(row);
+        problem = sent.ok ? undefined : sent.error.message;
+      } catch (error) {
+        problem = error instanceof Error ? error.message : String(error);
       }
       if (problem === undefined) continue;
       log.warn({ threadId: row.thread_id, key: row.key, problem }, "a node could not be reached");
@@ -165,13 +229,15 @@ export function createNodeOutbox({
 
   return {
     post,
+    deliver,
     isPending: (threadId) =>
+      delivering.has(threadId) ||
       db.prepare("SELECT 1 FROM node_outbox WHERE thread_id = ? LIMIT 1").get(threadId) !==
-      undefined,
+        undefined,
     between,
     flush: (treeId) =>
-      between(treeId, () => drain(treeId)).catch((err: unknown) =>
-        log.error({ err, treeId }, "sending node messages failed"),
+      between(treeId, () => drain(treeId)).catch((error: unknown) =>
+        log.error({ err: error, treeId }, "sending node messages failed"),
       ),
     async stop() {
       stopped = true;

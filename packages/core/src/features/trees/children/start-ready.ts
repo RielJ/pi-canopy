@@ -22,6 +22,35 @@ type Child = ThreadRecord & { readonly brief: string };
 const isChild = (thread: ThreadRecord): thread is Child =>
   thread.parentId !== null && thread.brief !== null;
 
+/** What the thread waits for that is not done or dropped yet. */
+export function openDeps(
+  { dependsOn, treeId }: ThreadRecord,
+  records: Pick<ThreadRecords, "listThreads">,
+): ThreadRecord[] {
+  if (dependsOn.length === 0) return [];
+  const waitsOn = new Set(dependsOn);
+  return records
+    .listThreads({ treeId, archived: true })
+    .filter((thread) => waitsOn.has(thread.id) && isOpen(thread));
+}
+
+/** Marks one draft started and posts its brief, whatever it waits for. Runs inside a batch. */
+export function startChild(
+  {
+    records,
+    outbox,
+  }: {
+    readonly records: Pick<ThreadRecords, "updateThread">;
+    readonly outbox: Pick<NodeOutbox, "post">;
+  },
+  child: ThreadRecord,
+): void {
+  records.updateThread({ id: child.id, patch: { lifecycle: "active" } });
+  if (child.brief !== null) {
+    outbox.post({ key: `child-start:${child.id}`, threadId: child.id, text: child.brief });
+  }
+}
+
 /**
  * Marks the ready children started and posts each its brief as the first message. Runs inside the
  * caller's batch; the outbox starts the sessions once it committed. Returns the ids it started.
@@ -50,8 +79,7 @@ export function startReady({
     if (running >= WAVE_CAP) break;
     if (child.lifecycle !== "draft" || child.archived) continue;
     if (child.dependsOn.some((dep) => open.has(dep))) continue;
-    records.updateThread({ id: child.id, patch: { lifecycle: "active" } });
-    outbox.post({ key: `child-start:${child.id}`, threadId: child.id, text: child.brief });
+    startChild({ records, outbox }, child);
     running += 1;
     started.push(child.id);
   }

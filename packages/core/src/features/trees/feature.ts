@@ -12,10 +12,13 @@ import { registerRoute } from "@/app/register-route";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry } from "@/features/sync/topics";
 import { registerCardRoutes } from "./cards/card-routes";
+import { createAckOnce } from "./create/ack-once";
 import { createTreeHandler } from "./create/create-tree";
 import { createRequestReplays } from "./create/request-replays";
 import { type ResolveRepo, resolveRepo as gitResolveRepo } from "./create/resolve-repo";
 import { createForkThread } from "./forks/fork-thread";
+import { registerMessageRoutes } from "./messages/message-routes";
+import { createNodeMessages } from "./messages/send-message";
 import { registerNeedsYouRoutes } from "./needs-you/needs-you-routes";
 import { createReadModel } from "./read-model/read-model";
 import { listRows } from "./read-model/rows";
@@ -127,6 +130,8 @@ export function createTreesFeature({
       registerLifecycleRoutes({ api, lifecycle });
       registerCardRoutes({ api, answers: nodes.answers, asks: nodes.asks });
       registerNeedsYouRoutes({ api, needsYou });
+      const once = createAckOnce({ replays });
+      registerMessageRoutes({ api, once, messages: createNodeMessages({ records, ...nodes }) });
 
       registerRoute<typeof contractRoutes.listTrees, ApiEnv>(
         api,
