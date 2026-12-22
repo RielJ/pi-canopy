@@ -43,7 +43,7 @@ function refused(error: unknown): never {
 export function createPreviewsFeature({
   records: recordsOf,
   commands,
-  ports = DEFAULT_PREVIEW_PORTS,
+  ports: portsOverride,
   tailscale,
   times,
 }: {
@@ -51,7 +51,7 @@ export function createPreviewsFeature({
   records: () => Pick<ThreadRecords, "getThread" | "getTree" | "onChange">;
   /** Project settings `previews`. */
   commands: (projectId: ProjectId) => readonly PreviewCommand[];
-  /** `config.json` `previewPorts`. */
+  /** Default: `config.json` `previewPorts`, else {@link DEFAULT_PREVIEW_PORTS}. */
   ports?: PortRange;
   /** Default: the `tailscale` command. */
   tailscale?: TailscaleRun;
@@ -62,6 +62,7 @@ export function createPreviewsFeature({
     name: "previews",
     async routes({ api, auth, network, paths, store, log }) {
       const records = recordsOf();
+      const ports = portsOverride ?? network.previewPorts ?? DEFAULT_PREVIEW_PORTS;
       const sources = createPreviewSources({
         records,
         worktrees: createWorktreeRecords({ store }),

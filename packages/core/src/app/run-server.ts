@@ -19,6 +19,7 @@ import { PiHarness } from "@/features/harness/pi/pi-harness";
 import { capabilityFlags } from "@/features/harness/port/capabilities";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createHarnessSettingsFeature } from "@/features/harness/settings/feature";
+import { createPreviewsFeature } from "@/features/previews/feature";
 import { createProjectsFeature } from "@/features/projects/feature";
 import { liveThreads } from "@/features/projects/live-work";
 import { createTreeProjectResolver } from "@/features/projects/tree-project";
@@ -141,6 +142,10 @@ export function composeFeatures({
     // Before the trees: a node that settles at boot moves its task.
     tasks,
     trees,
+    createPreviewsFeature({
+      records: () => trees.parts().records,
+      commands: (projectId) => settings.settings().projectSettings(projectId)?.previews ?? [],
+    }),
     terminal,
     createProjectsFeature({ settings, trees, registry, topics }),
     createHarnessSettingsFeature({ settings, registry }),

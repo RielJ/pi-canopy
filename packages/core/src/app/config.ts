@@ -104,7 +104,11 @@ export type NetworkConfig = {
    */
   readonly publicOrigin: string | null;
   readonly tailscaleSignIn: TailscaleSignInConfig;
+  /** `config.json` `previewPorts`, inclusive. Absent: the previews feature's default. */
+  readonly previewPorts?: PreviewPorts;
 };
+
+export type PreviewPorts = z.infer<typeof PreviewPortsSchema>;
 
 /**
  * `config.json` `tailscaleSignIn`: devices that open `publicUrl` through `tailscale serve` sign in
@@ -130,6 +134,10 @@ const TailscaleSignInFileSchema = z.union([
 const LOOPBACK_HOSTS = ["127.0.0.1", "localhost"] as const;
 const LOOPBACK_BINDS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "::1"]);
 
+const PreviewPortsSchema = z
+  .strictObject({ from: z.int().min(1024).max(65_535), to: z.int().min(1024).max(65_535) })
+  .refine(({ from, to }) => from <= to, { message: "from must not be above to" });
+
 /** The pi-canopy fields of `config.json` this module reads. Other keys belong to other features. */
 const NetworkFileSchema = z.looseObject({
   bind: z.string().min(1).optional(),
@@ -144,6 +152,7 @@ const NetworkFileSchema = z.looseObject({
    */
   publicUrl: z.string().optional(),
   tailscaleSignIn: TailscaleSignInFileSchema.optional(),
+  previewPorts: PreviewPortsSchema.optional(),
 });
 
 export class ServerConfigError extends Error {
@@ -211,6 +220,7 @@ export function networkConfigFor({
   trustedOrigins = [],
   publicUrl,
   tailscaleSignIn = false,
+  previewPorts,
 }: {
   bind?: string;
   port?: number;
@@ -220,6 +230,7 @@ export function networkConfigFor({
   publicUrl?: string;
   /** See {@link TailscaleSignInConfig}. Throws {@link ServerConfigError} without `publicUrl` or with a non-loopback `bind`. */
   tailscaleSignIn?: z.infer<typeof TailscaleSignInFileSchema>;
+  previewPorts?: PreviewPorts;
 }): NetworkConfig {
   const hosts = [...new Set([...LOOPBACK_HOSTS, bind, ...allowedHosts])];
   const served = hosts.map((host) => `http://${host}:${port}`);
@@ -234,6 +245,7 @@ export function networkConfigFor({
     ],
     publicOrigin: pub?.origin ?? null,
     tailscaleSignIn: tailscaleSignInFor({ setting: tailscaleSignIn, bind, publicHost: pub?.host }),
+    ...(previewPorts === undefined ? {} : { previewPorts }),
   };
 }
 
@@ -324,5 +336,6 @@ export async function loadNetworkConfig({
     ...(file.trustedOrigins === undefined ? {} : { trustedOrigins: file.trustedOrigins }),
     ...(file.publicUrl === undefined ? {} : { publicUrl: file.publicUrl }),
     ...(file.tailscaleSignIn === undefined ? {} : { tailscaleSignIn: file.tailscaleSignIn }),
+    ...(file.previewPorts === undefined ? {} : { previewPorts: file.previewPorts }),
   });
 }

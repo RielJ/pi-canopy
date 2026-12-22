@@ -41,6 +41,14 @@ describe("network config without publicUrl", () => {
     expect(appOrigin({ network, port: 50_123 })).toBe("http://127.0.0.1:50123");
   });
 
+  it("reads previewPorts, and refuses a range that ends before it starts", async () => {
+    const network = await loadWith({ previewPorts: { from: 7500, to: 7504 } });
+    expect(network.previewPorts).toEqual({ from: 7500, to: 7504 });
+    await expect(loadWith({ previewPorts: { from: 7504, to: 7500 } })).rejects.toBeInstanceOf(
+      ServerConfigError,
+    );
+  });
+
   it("keeps extra hosts and origins as before", () => {
     const network = networkConfigFor({
       bind: "100.64.0.1",
