@@ -233,6 +233,7 @@ export class LiveStream {
       case "approvalRequested":
       case "askRequested":
       case "backgroundBusy":
+      case "backgroundProgress":
       case "backgroundIdle":
       case "compactionStarted":
       case "compactionEnded":

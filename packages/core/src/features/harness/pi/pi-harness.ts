@@ -1179,7 +1179,7 @@ export class PiHarness implements Harness {
     });
   }
 
-  /** Busy and idle events for the session's background runs, from the badge change. */
+  /** Busy, progress and idle events for the session's background runs, from the badge change. */
   private backgroundChanged(key: string): void {
     const live = this.sessions.get(key);
     if (live === undefined) return;
@@ -1197,12 +1197,16 @@ export class PiHarness implements Harness {
           emit({ type: "backgroundIdle", sessionId, runId: BackgroundRunIdSchema.parse(runId) });
         }
         for (const run of runs) {
-          if (live.busyRuns.has(run.runId)) continue;
+          const runId = BackgroundRunIdSchema.parse(run.runId);
+          if (live.busyRuns.has(run.runId)) {
+            emit({ type: "backgroundProgress", sessionId, runId });
+            continue;
+          }
           live.busyRuns.add(run.runId);
           emit({
             type: "backgroundBusy",
             sessionId,
-            runId: BackgroundRunIdSchema.parse(run.runId),
+            runId,
             kind: run.kind,
             label: run.label,
           });

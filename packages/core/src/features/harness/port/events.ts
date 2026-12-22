@@ -142,6 +142,12 @@ export type HarnessEvent =
       readonly label: string;
     }
   | {
+      /** A busy run may have more members, or more finished ones: read `backgroundRuns` again. */
+      readonly type: "backgroundProgress";
+      readonly sessionId: SessionId;
+      readonly runId: BackgroundRunId;
+    }
+  | {
       readonly type: "backgroundIdle";
       readonly sessionId: SessionId;
       readonly runId: BackgroundRunId;
@@ -186,6 +192,7 @@ export function eventTurnId(event: HarnessEvent): TurnId | null {
     case "turnEnded":
       return event.turnId;
     case "backgroundBusy":
+    case "backgroundProgress":
     case "backgroundIdle":
     case "compactionStarted":
     case "compactionEnded":

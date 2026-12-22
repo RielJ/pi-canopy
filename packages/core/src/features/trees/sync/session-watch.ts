@@ -15,6 +15,7 @@ export function isActivityEvent(event: HarnessEvent): boolean {
     case "turnStarted":
     case "turnEnded":
     case "backgroundBusy":
+    case "backgroundProgress":
     case "backgroundIdle":
     case "compactionStarted":
     case "compactionEnded":

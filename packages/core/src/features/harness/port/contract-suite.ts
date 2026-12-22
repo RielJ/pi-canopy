@@ -1260,6 +1260,7 @@ const KNOWN_EVENTS: readonly HarnessEvent["type"][] = [
   "approvalRequested",
   "askRequested",
   "backgroundBusy",
+  "backgroundProgress",
   "backgroundIdle",
   "turnEnded",
 ] satisfies readonly HarnessEvent["type"][];

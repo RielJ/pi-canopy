@@ -184,6 +184,29 @@ describe("graph topic", () => {
     graph.stop();
   });
 
+  it("shows a background run on its node while a member runs", async () => {
+    const sessionId = await startSession();
+    createRoot({ id: "a", sessionId });
+    const graph = await subscribe({ rootId: "a" });
+    const badges = () => graph.of("tree.patch").at(-1)?.upsertNodes[0]?.backgroundRuns;
+
+    const step = { kind: "background", runId: "bg-1", runKind: "plan", label: "Plan" } as const;
+    fake.script([{ steps: [step, { kind: "text", text: "started" }], usage: null }]);
+    await fake.deliver({
+      sessionId,
+      requestId: RequestIdSchema.parse("r1"),
+      parts: [{ type: "text", markdown: "plan" }],
+      whenBusy: "followUp",
+    });
+    await settle();
+    expect(badges()).toEqual([{ runId: "bg-1", kind: "plan", finished: 0, total: 1 }]);
+
+    fake.finishBackground({ sessionId, runId: "bg-1" });
+    await settle();
+    expect(badges()).toBeUndefined();
+    graph.stop();
+  });
+
   it("sends a root title change as a trees.patch upsert and nothing for an unseen root", async () => {
     createRoot({ id: "a", projectId: "p1" });
     createRoot({ id: "b", projectId: "p2" });

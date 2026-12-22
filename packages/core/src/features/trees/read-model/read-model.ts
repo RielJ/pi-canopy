@@ -2,6 +2,7 @@
  * The read model (§5): tree and thread records plus each session's activity, built into the
  * contract's views. Reads go to the records; the harness answers only for activity and rows.
  */
+import type { BackgroundRunBadge } from "@pi-canopy/shared/background-runs/background-runs";
 import type { TreeHarness } from "@pi-canopy/shared/harness";
 import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
 import type { ProjectId, ThreadId, TreeId } from "@pi-canopy/shared/keys";
@@ -27,6 +28,7 @@ import { lastReplyText, turnResult } from "./users-move";
 import {
   chatRow,
   composerState,
+  runBadges,
   threadHeader,
   threadStatus,
   threadSummary,
@@ -103,6 +105,20 @@ export function createReadModel({
   const activityOf = async (thread: ThreadRecord, tree: TreeRecord): Promise<SessionActivity> =>
     (await reachedActivity(thread, tree)) ?? IDLE;
 
+  /** The node's live background runs. An idle session has none, so its runs are not read. */
+  const backgroundOf = async (
+    thread: ThreadRecord,
+    tree: TreeRecord,
+    activity: SessionActivity,
+  ): Promise<BackgroundRunBadge[]> => {
+    const harness = registry.get(tree.harness);
+    if (activity.kind === "idle" || thread.sessionId === null || !harness.ok) return [];
+    const { backgroundWork } = harness.value.capabilities;
+    if (!backgroundWork.on) return [];
+    const runs = await backgroundWork.backgroundRuns({ sessionId: thread.sessionId });
+    return runs.ok ? runBadges(runs.value) : [];
+  };
+
   /** The last answer of each finished turn. The rows are built often, and a transcript is long. */
   const answers = new Map<ThreadId, { readonly endedAt: number; readonly text: string }>();
 
@@ -141,7 +157,14 @@ export function createReadModel({
 
   const summaries = async (
     threads: readonly ThreadRecord[],
-  ): Promise<Array<{ thread: ThreadRecord; tree: TreeRecord; summary: ThreadSummary }>> => {
+  ): Promise<
+    Array<{
+      thread: ThreadRecord;
+      tree: TreeRecord;
+      activity: SessionActivity;
+      summary: ThreadSummary;
+    }>
+  > => {
     const shortId = shortIdOf();
     const trees = new Map<TreeId, TreeRecord | undefined>();
     const treeOf = (id: TreeId): TreeRecord | undefined => {
@@ -165,6 +188,7 @@ export function createReadModel({
         return {
           thread,
           tree,
+          activity,
           summary: threadSummary({ thread, shortId: shortId(thread.id), status }),
         };
       }),
@@ -269,13 +293,16 @@ export function createReadModel({
       const threads = records.listThreads({ treeId: id, archived: true });
       const built = await summaries(threads);
       const counts = needsYou?.openCounts(id);
-      return built.map((entry) =>
-        treeNode({
-          ...entry,
-          threads,
-          badges: waits?.badgesOf(entry.thread.id),
-          needsYou: counts?.get(entry.thread.id),
-        }),
+      return Promise.all(
+        built.map(async ({ activity, ...entry }) =>
+          treeNode({
+            ...entry,
+            threads,
+            badges: waits?.badgesOf(entry.thread.id),
+            needsYou: counts?.get(entry.thread.id),
+            backgroundRuns: await backgroundOf(entry.thread, entry.tree, activity),
+          }),
+        ),
       );
     },
   };

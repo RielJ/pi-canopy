@@ -109,8 +109,8 @@ export interface OptionalMethods {
   /** `features/terminal` can open plain sessions of this harness, outside any tree. */
   terminal: SignalOnly;
   /**
-   * On: the adapter also emits `backgroundBusy` and `backgroundIdle`; off: never. Both methods work
-   * on a session that is not attached.
+   * On: the adapter also emits `backgroundBusy`, `backgroundProgress` and `backgroundIdle`; off:
+   * never. Both methods work on a session that is not attached.
    */
   backgroundWork: {
     /** Every run the session started, finished ones too, oldest first. */

@@ -2,6 +2,10 @@
  * Pure builders from tree and thread records (plus the harness's activity) to the contract's views
  * (§5 read model). They read capability flags through `TreeHarness`, never the harness id (AR-2).
  */
+import type {
+  BackgroundRun,
+  BackgroundRunBadge,
+} from "@pi-canopy/shared/background-runs/background-runs";
 import type { TreeHarness } from "@pi-canopy/shared/harness";
 import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import type { ComposerState, WhenBusy } from "@pi-canopy/shared/transcript/composer";
@@ -228,7 +232,15 @@ export function forkGroupId(thread: ThreadRecord): string | null {
   return thread.parentId === null || thread.brief !== null ? null : `fg-${thread.parentId}`;
 }
 
-/** Not built yet: goal, chain, gate and background badges. */
+/** A node's runs with a member still running. */
+export function runBadges(runs: readonly BackgroundRun[]): BackgroundRunBadge[] {
+  return runs.flatMap(({ runId, kind, members }) => {
+    const finished = members.filter((member) => member.status !== "running").length;
+    return finished === members.length ? [] : [{ runId, kind, finished, total: members.length }];
+  });
+}
+
+/** Not built yet: goal, chain and gate. */
 export function treeNode(args: {
   readonly summary: ThreadSummary;
   readonly thread: ThreadRecord;
@@ -238,8 +250,9 @@ export function treeNode(args: {
   readonly badges?: WaitBadges | undefined;
   /** The open asks for the user from this node and the ones below it. */
   readonly needsYou?: number | undefined;
+  readonly backgroundRuns?: readonly BackgroundRunBadge[] | undefined;
 }): TreeNode {
-  const { summary, thread, tree, threads, badges, needsYou = 0 } = args;
+  const { summary, thread, tree, threads, badges, needsYou = 0, backgroundRuns = [] } = args;
   return {
     ...summary,
     label: nodeLabel(thread),
@@ -251,5 +264,6 @@ export function treeNode(args: {
     ...badges,
     // The contract counts for a head or a sub-head; another node shows its own status.
     ...(needsYou > 0 && thread.role === "lead" ? { needsYou } : {}),
+    ...(backgroundRuns.length > 0 ? { backgroundRuns: [...backgroundRuns] } : {}),
   };
 }
