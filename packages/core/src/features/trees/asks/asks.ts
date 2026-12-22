@@ -1,0 +1,218 @@
+/**
+ * Where a question goes and how its answer comes back.
+ *
+ * - A node that cannot answer is skipped: one that is not running yet, is done or dropped, or is
+ *   parked itself. The question goes to its parent instead, and past the head to the user. So no two
+ *   nodes wait on each other.
+ * - The node that got it is reminded once when it goes quiet without a reply; the next time, the
+ *   question moves to the user.
+ * - The user can answer any open ask. The first answer wins.
+ */
+import type { AskKind } from "@pi-canopy/shared/cards/cards";
+import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import { conflict, notFound } from "../cards/answer-card";
+import type { NodeWaits } from "../cards/node-waits";
+import type { ChildNotes } from "../children/child-notes";
+import { isWithin } from "../children/subtree";
+import type { ThreadRecords } from "../records/thread-records";
+import type { NodeOutbox } from "../sessions/node-outbox";
+import type { NodeSessions } from "../sessions/node-sessions";
+import type { AskStore, StoredAsk } from "./ask-store";
+
+export type ReplyResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+export interface Asks {
+  /** Stores the ask and posts it to who answers. `to` null: the user. For use inside a batch. */
+  send(ask: {
+    readonly threadId: ThreadId;
+    readonly to: ThreadId | null;
+    readonly kind: AskKind;
+    readonly question: string;
+  }): StoredAsk;
+  /** A node's answer. For use inside a batch. */
+  reply(args: {
+    readonly askId: string;
+    readonly answer: string;
+    readonly by: ThreadId;
+  }): ReplyResult;
+  /**
+   * The user's answer, from the page of `from`: the node that asked or one above it. Does nothing
+   * when it is already answered. Throws an `ApiRouteError` when it cannot be answered.
+   */
+  answerAsUser(args: {
+    readonly askId: string;
+    readonly answer: string;
+    readonly from: ThreadId;
+  }): void;
+  /** The nodes were removed. Their own asks end, and the ones they had to answer move on. */
+  dropped(ids: readonly ThreadId[]): void;
+  /** `told`: the node still owes an answer, and a reminder for it waits in the outbox. */
+  chaseWhenQuiet(threadId: ThreadId): Promise<"told" | "open">;
+  /** Whether the node still has to answer something. */
+  owesAnswer(threadId: ThreadId): boolean;
+}
+
+export function createAsks({
+  records,
+  store,
+  waits,
+  outbox,
+  sessions,
+  notes,
+  advance,
+}: {
+  records: Pick<ThreadRecords, "batch" | "getThread" | "getTree">;
+  store: AskStore;
+  waits: Pick<NodeWaits, "isParked">;
+  outbox: Pick<NodeOutbox, "isPending" | "post">;
+  sessions: Pick<NodeSessions, "isQuiet">;
+  notes: Pick<ChildNotes, "count">;
+  /** The node waits for one thing less. */
+  advance: (node: { readonly threadId: ThreadId; readonly treeId: TreeId }) => void;
+}): Asks {
+  const nameOf = (id: ThreadId): string => `"${records.getThread(id)?.title ?? "a node"}" (${id})`;
+
+  /** The first node from `start` up that can answer `askerId`; null for the user. */
+  function answererFrom(start: ThreadId | null, askerId: ThreadId): ThreadId | null {
+    for (let at = start; at !== null;) {
+      const thread = records.getThread(at);
+      if (thread === undefined) return null;
+      if (at !== askerId && thread.lifecycle === "active" && !waits.isParked(at)) return at;
+      at = thread.parentId;
+    }
+    return null;
+  }
+
+  /** Tells the node in `to` about the question. The user sees it as a card. */
+  function deliver(ask: StoredAsk): void {
+    if (ask.to === null) return;
+    const handed =
+      ask.handedFrom === null
+        ? ""
+        : ` It was meant for ${nameOf(ask.handedFrom)}, which cannot answer now.`;
+    outbox.post({
+      key: `ask:${ask.id}:${ask.to}`,
+      threadId: ask.to,
+      text:
+        `[canopy] ${nameOf(ask.threadId)} asks you, and waits for the answer.${handed}\n\n` +
+        `${ask.question}\n\nAnswer with \`reply\` and the ask id \`${ask.id}\`.`,
+    });
+  }
+
+  function close(ask: StoredAsk, args: { answer: string; by: ThreadId | null; from: ThreadId }) {
+    store.answer({ id: ask.id, ...args });
+    const [firstLine] = ask.question.split("\n", 1);
+    outbox.post({
+      key: `ask-answer:${ask.id}`,
+      threadId: ask.threadId,
+      text:
+        `[canopy] ${args.by === null ? "The user" : nameOf(args.by)} answered your question ` +
+        `"${firstLine}":\n\n${args.answer}`,
+    });
+  }
+
+  return {
+    send({ threadId, to, kind, question }) {
+      const answerer = answererFrom(to, threadId);
+      const ask = store.open({
+        threadId,
+        kind,
+        question,
+        to: answerer,
+        handedFrom: answerer === to ? null : to,
+      });
+      deliver(ask);
+      return ask;
+    },
+
+    reply({ askId, answer, by }) {
+      const ask = store.get(askId);
+      if (ask === undefined || ask.lastNode !== by) {
+        return { ok: false, error: `No question with the id "${askId}" was sent to you.` };
+      }
+      if (ask.state.kind === "answered") {
+        return { ok: false, error: "This question was already answered. Go on with your work." };
+      }
+      if (ask.state.kind === "withdrawn") {
+        return { ok: false, error: "The node that asked was removed; it needs no answer." };
+      }
+      close(ask, { answer, by, from: by });
+      return { ok: true };
+    },
+
+    answerAsUser({ askId, answer, from }) {
+      const ask = store.get(askId);
+      const asker = ask === undefined ? undefined : records.getThread(ask.threadId);
+      if (
+        ask === undefined ||
+        asker === undefined ||
+        !isWithin({ records, id: ask.threadId, ancestorId: from })
+      ) {
+        throw notFound(`No ask ${askId} in thread ${from}`);
+      }
+      if (ask.state.kind === "answered") return;
+      if (ask.state.kind === "withdrawn") throw conflict("This question was withdrawn.");
+      if (records.getTree(asker.treeId)?.closed !== null) {
+        throw conflict("This tree is closed. Reopen it to answer.");
+      }
+      records.batch(() => close(ask, { answer, by: null, from }));
+      advance({ threadId: asker.id, treeId: asker.treeId });
+    },
+
+    dropped(ids) {
+      for (const id of ids) store.withdraw(id);
+      for (const id of ids) {
+        for (const ask of store.openTo(id)) {
+          const to = answererFrom(id, ask.threadId);
+          store.move(ask.id, { to, handedFrom: ask.handedFrom ?? id });
+          const moved = store.get(ask.id);
+          if (moved !== undefined) deliver(moved);
+        }
+      }
+    },
+
+    owesAnswer: (threadId) => store.openTo(threadId).length > 0,
+
+    async chaseWhenQuiet(threadId) {
+      /** What it must answer, while nothing but its session can keep it busy. */
+      const owed = (): readonly StoredAsk[] => {
+        const thread = records.getThread(threadId);
+        if (thread === undefined || records.getTree(thread.treeId)?.closed !== null) return [];
+        if (outbox.isPending(threadId) || waits.isParked(threadId)) return [];
+        return store.openTo(threadId);
+      };
+      if (owed().length === 0) return "open";
+      const before = records.getThread(threadId)?.messageCount;
+      if (!(await sessions.isQuiet(threadId))) return "open";
+      return records.batch(() => {
+        if (records.getThread(threadId)?.messageCount !== before) return "open";
+        // A reminder would restart a node the user stopped.
+        const isStopped = notes.count(threadId, "aborted") > 0;
+        const remind: StoredAsk[] = [];
+        for (const ask of owed()) {
+          if (ask.isReminded || isStopped) {
+            store.move(ask.id, { to: null, handedFrom: ask.handedFrom ?? threadId });
+          } else {
+            store.setReminded(ask.id);
+            remind.push(ask);
+          }
+        }
+        const [first] = remind;
+        if (first === undefined) return "open";
+        const list = remind.map((ask) => {
+          const [firstLine] = ask.question.split("\n", 1);
+          return `- \`${ask.id}\` from ${nameOf(ask.threadId)}: ${firstLine}`;
+        });
+        outbox.post({
+          key: `ask-reminder:${threadId}:${first.id}`,
+          threadId,
+          text:
+            `[canopy] Your turn ended, and these questions still wait for your answer:\n\n` +
+            `${list.join("\n")}\n\nAnswer each with \`reply\`, also when you do not know. A ` +
+            "question you leave open goes to the user.",
+        });
+        return "told";
+      });
+    },
+  };
+}

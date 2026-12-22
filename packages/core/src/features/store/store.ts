@@ -264,6 +264,34 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Questions between nodes (CP6g, `features/trees/asks/ask-store.ts`). `to_id` null: the user
+    // answers. `last_node_id` is the last node that got it, `handed_from` the one it was meant for.
+    id: 11,
+    name: "asks",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE asks (
+          id TEXT PRIMARY KEY,
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL,
+          question TEXT NOT NULL,
+          to_id TEXT,
+          handed_from TEXT,
+          last_node_id TEXT,
+          reminded INTEGER NOT NULL DEFAULT 0,
+          state TEXT NOT NULL CHECK (state IN ('open', 'answered', 'withdrawn')),
+          answer TEXT,
+          answered_by TEXT,
+          answered_from TEXT,
+          answered_at INTEGER,
+          created_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX asks_thread ON asks (thread_id, state);
+        CREATE INDEX asks_to ON asks (to_id, state);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

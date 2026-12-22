@@ -123,7 +123,7 @@ export function createTreesFeature({
         sessions: nodes.sessions,
       });
       registerLifecycleRoutes({ api, lifecycle });
-      registerCardRoutes({ api, answers: nodes.answers });
+      registerCardRoutes({ api, answers: nodes.answers, asks: nodes.asks });
 
       registerRoute<typeof contractRoutes.listTrees, ApiEnv>(
         api,

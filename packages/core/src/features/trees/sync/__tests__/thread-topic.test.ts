@@ -17,6 +17,7 @@ import { openStore, type Store } from "@/features/store/store";
 import { createTopicRegistry, type TopicRegistry } from "@/features/sync/topics";
 import type { Schedule } from "@/features/transcript/live-stream";
 import { rowsFromEntries } from "@/features/transcript/rows-from-entries";
+import { createAskStore } from "../../asks/ask-store";
 import { type CardStore, createCardStore } from "../../cards/card-store";
 import { createNodeWaits } from "../../cards/node-waits";
 import { createReadModel } from "../../read-model/read-model";
@@ -59,7 +60,11 @@ beforeEach(async () => {
     topics,
     records,
     registry,
-    readModel: createReadModel({ records, registry, waits: createNodeWaits({ cards }) }),
+    readModel: createReadModel({
+      records,
+      registry,
+      waits: createNodeWaits({ records, cards, asks: createAskStore({ store, records }) }),
+    }),
     log: pino({ level: "silent" }),
     clock: () => now,
     schedule: microtaskSchedule,

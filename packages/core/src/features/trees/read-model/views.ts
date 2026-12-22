@@ -19,7 +19,7 @@ const SHORT_SHA_LENGTH = 7;
 /**
  * A thread's status from its record and its session's activity. Built here: `archived`, `dropped`,
  * `done` (records), `discussing` / `building` (a running or background session, by mode),
- * `needs_you` (an open card), else `idle`. The other kinds in `THREAD_STATUS_PRECEDENCE` (queued,
+ * `waiting_on_node` / `waiting_on_parent` / `needs_you` (an open ask or card), else `idle`. The other kinds in `THREAD_STATUS_PRECEDENCE` (queued,
  * waiting, merged, failed, …) are added by the features that own them, each in its precedence slot.
  */
 export function threadStatus(args: {
@@ -32,6 +32,16 @@ export function threadStatus(args: {
   if (thread.archived) return { kind: "archived" };
   if (thread.lifecycle === "dropped") return { kind: "dropped" };
   if (thread.lifecycle === "completed") return { kind: "done" };
+  if (wait?.kind === "node") {
+    return { kind: "waiting_on_node", nodeId: wait.nodeId, title: wait.title };
+  }
+  if (wait?.kind === "parent") {
+    const { handedOverFrom } = wait;
+    return {
+      kind: "waiting_on_parent",
+      ...(handedOverFrom === undefined ? {} : { handedOverFrom }),
+    };
+  }
   const needsYou: ThreadStatus | undefined =
     wait === undefined ? undefined : { kind: "needs_you", cause: wait.cause };
   // A turn its harness holds on the card is not working.

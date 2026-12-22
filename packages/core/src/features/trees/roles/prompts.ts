@@ -11,9 +11,10 @@ const REPORTING =
   "your turn and any background work end, so do not report progress.";
 
 const ASKING =
-  "When only the user can decide something and a wrong guess would cost work, ask with `ask_user` " +
-  "and end your turn; the answer arrives as your next message. Decide the rest yourself and say " +
-  "what you chose.";
+  "When a wrong guess would cost work, ask: `ask_user` for what only the user can decide, `ask` for " +
+  "what your parent or another node knows. Then end your turn; the answer arrives as your next " +
+  "message. Decide the rest yourself and say what you chose. When a node asks you something, " +
+  "answer it with `reply` before your turn ends.";
 
 const LEADING =
   "You lead. Do small work yourself. Split larger work with `propose_children`: give each child " +

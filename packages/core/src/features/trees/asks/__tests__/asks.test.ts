@@ -1,0 +1,190 @@
+/** `ask` and `reply` between nodes, and how an unanswered ask reaches the user, on the fake. */
+import type { JsonObject } from "@pi-canopy/shared/json";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ScriptedTurn } from "@/features/harness/port/contract-fixture";
+import { createReadModel } from "../../read-model/read-model";
+import type { ThreadRecord } from "../../records/thread-records";
+import {
+  callTool,
+  createNodeFixture,
+  messagesTo,
+  type NodeFixture,
+} from "../../sessions/__tests__/node-testing";
+
+const HELD: ScriptedTurn = { steps: [{ kind: "hold" }], usage: null };
+
+let fx: NodeFixture;
+let calls = 0;
+beforeEach(async () => {
+  fx = await createNodeFixture();
+  calls = 0;
+});
+afterEach(() => fx.close());
+
+const call = (threadId: string, name: string, input: JsonObject) =>
+  callTool(fx, { threadId, name, input, callId: `c${(calls += 1)}` });
+
+function node(title: string): ThreadRecord {
+  const found = fx.records
+    .listThreads({ treeId: fx.headId, archived: true })
+    .find((thread) => thread.title === title);
+  if (found === undefined) throw new Error(`no node ${title}`);
+  return found;
+}
+
+const eventually = (check: () => void | Promise<void>) => vi.waitFor(check, { timeout: 5000 });
+const last = (threadId: string) => messagesTo(fx, threadId).at(-1) ?? "";
+const status = async (threadId: string) =>
+  (await createReadModel({ ...fx, waits: fx.nodes.waits }).header(threadId))?.status;
+
+/** Children of the head whose first turn is held, so they stay busy until {@link release}. */
+async function start(...titles: string[]): Promise<ThreadRecord[]> {
+  fx.fake.script(titles.map(() => HELD));
+  await call(fx.headId, "propose_children", {
+    children: titles.map((title) => ({ title, brief: `Do ${title}.`, mode: "build" })),
+  });
+  await eventually(() => {
+    for (const title of titles) expect(messagesTo(fx, node(title).id)).toHaveLength(1);
+  });
+  return titles.map(node);
+}
+
+function release(title: string): void {
+  const { sessionId } = node(title);
+  if (sessionId === null) throw new Error("expected a session");
+  fx.fake.release({ sessionId });
+}
+
+const ask = (threadId: string, to: string, more: JsonObject = {}) =>
+  call(threadId, "ask", { to, kind: "code", question: "Which port?\nIt matters.", ...more });
+
+function askCard(threadId: string) {
+  const [card] = fx.nodes.waits.cardsOf(threadId);
+  if (card?.kind !== "ask") throw new Error("no open ask");
+  return card;
+}
+
+describe("ask", () => {
+  it("parks the node until its parent replies, and passes the reply on", async () => {
+    await start("a");
+    const { id } = node("a");
+    const result = await ask(id, "parent");
+    expect(result).toMatchObject({ kind: "ok", text: expect.stringContaining("End your turn") });
+    expect(await status(id)).toEqual({ kind: "waiting_on_parent" });
+    release("a");
+    const { askId } = askCard(id);
+    await eventually(() => expect(messagesTo(fx, fx.headId).join()).toContain(askId));
+
+    expect(await call(fx.headId, "reply", { askId, answer: "8080" })).toMatchObject({ kind: "ok" });
+    await eventually(() =>
+      expect(messagesTo(fx, id)).toContainEqual(
+        expect.stringMatching(/answered your question "Which port\?":\n\n8080$/),
+      ),
+    );
+    expect(fx.nodes.waits.isParked(id)).toBe(false);
+    expect(await call(fx.headId, "reply", { askId, answer: "9090" })).toMatchObject({
+      kind: "error",
+      text: expect.stringContaining("already answered"),
+    });
+  });
+
+  it("finds a node by title or id, and refuses an unknown one, itself, and a foreign reply", async () => {
+    const [a, b] = await start("a", "b");
+    if (a === undefined || b === undefined) throw new Error("no children");
+    for (const wrong of ["nobody", "a", a.id]) {
+      expect(await ask(a.id, wrong)).toMatchObject({ kind: "error" });
+    }
+    await ask(a.id, "b");
+    expect(await status(a.id)).toEqual({ kind: "waiting_on_node", nodeId: b.id, title: "b" });
+    const reply = { askId: askCard(a.id).askId, answer: "x" };
+    expect(await call(fx.headId, "reply", reply)).toMatchObject({ kind: "error" });
+    expect(await call(b.id, "reply", reply)).toMatchObject({ kind: "ok" });
+  });
+
+  it.each([
+    ["to you", "you", {}],
+    ["from the head to its parent", "parent", {}],
+    ["about a product decision", "parent", { kind: "product" }],
+  ])("goes to the user when it is %s", async (_name, to, more) => {
+    await ask(fx.headId, to, more);
+    expect(askCard(fx.headId).toTitle).toBe("you");
+    await eventually(async () =>
+      expect(await status(fx.headId)).toEqual({ kind: "needs_you", cause: "ask_user" }),
+    );
+  });
+
+  it("skips a node that waits itself, so two nodes never wait on each other", async () => {
+    const [a, b] = await start("a", "b");
+    if (a === undefined || b === undefined) throw new Error("no children");
+    await ask(a.id, "b");
+    await ask(b.id, "a");
+    expect(askCard(b.id).toTitle).toBe(fx.records.getThread(fx.headId)?.title);
+    expect(await status(b.id)).toEqual({ kind: "waiting_on_parent", handedOverFrom: "a" });
+    await eventually(() =>
+      expect(messagesTo(fx, fx.headId).join()).toContain("which cannot answer now"),
+    );
+  });
+});
+
+describe("an unanswered ask", () => {
+  it("is reminded once, then goes to the user, whose answer reaches the node", async () => {
+    await start("a");
+    const { id } = node("a");
+    // The head ends the turn of the question, and the one of the reminder, without a reply.
+    await ask(id, "parent");
+    release("a");
+    const { askId } = askCard(id);
+    await eventually(() => expect(askCard(id).toTitle).toBe("you"));
+    const reminders = messagesTo(fx, fx.headId).filter((text) =>
+      text.includes("still wait for your answer"),
+    );
+    expect(reminders).toEqual([expect.stringContaining(askId)]);
+
+    const { asks } = fx.nodes;
+    expect(() => asks.answerAsUser({ askId, answer: "1", from: "elsewhere" })).toThrow("No ask");
+    asks.answerAsUser({ askId, answer: "8080", from: fx.headId });
+    asks.answerAsUser({ askId, answer: "9090", from: fx.headId });
+    await eventually(() =>
+      expect(messagesTo(fx, id).join()).toContain("The user answered your question"),
+    );
+    expect(messagesTo(fx, id).join()).not.toContain("9090");
+  });
+
+  it("keeps the node that owes the answer from being done", async () => {
+    const [a, b] = await start("a", "b");
+    if (a === undefined || b === undefined) throw new Error("no children");
+    await call(b.id, "report", { text: "Done." });
+    await ask(a.id, "b");
+    // b's next turn, after the question, is held too.
+    fx.fake.script([HELD]);
+    release("b");
+    await eventually(() => expect(messagesTo(fx, b.id)).toHaveLength(2));
+    expect(node("b").lifecycle).toBe("active");
+    await call(b.id, "reply", { askId: askCard(a.id).askId, answer: "x" });
+    release("b");
+    await eventually(() => expect(node("b").lifecycle).toBe("completed"));
+  });
+
+  it("moves up when the node it was sent to is removed", async () => {
+    const [a, b] = await start("a", "b");
+    if (a === undefined || b === undefined) throw new Error("no children");
+    await ask(a.id, "b");
+    const { askId } = askCard(a.id);
+    await call(fx.headId, "remove_node", { threadId: b.id, reason: "Not needed." });
+    expect(node("b").lifecycle).toBe("dropped");
+    expect(askCard(a.id).toTitle).toBe(fx.records.getThread(fx.headId)?.title);
+    await eventually(() => expect(messagesTo(fx, fx.headId).join()).toContain(askId));
+  });
+
+  it("goes straight to the user when the user stopped the node that owes it", async () => {
+    const [a, b] = await start("a", "b");
+    if (a === undefined || b === undefined || b.sessionId === null) throw new Error("no children");
+    await ask(a.id, "b");
+    fx.fake.script([HELD]);
+    release("b");
+    await eventually(() => expect(messagesTo(fx, b.id)).toHaveLength(2));
+    await fx.fake.abort({ sessionId: b.sessionId });
+    await eventually(() => expect(askCard(a.id).toTitle).toBe("you"));
+    expect(last(b.id)).not.toContain("still wait");
+  });
+});

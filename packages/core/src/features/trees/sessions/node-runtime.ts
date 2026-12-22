@@ -4,7 +4,11 @@
  */
 import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
+import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { Store } from "@/features/store/store";
+import { createAskStore } from "../asks/ask-store";
+import { createAskTools } from "../asks/ask-tools";
+import { type Asks, createAsks } from "../asks/asks";
 import { type CardAnswers, createCardAnswers } from "../cards/answer-card";
 import { createAskUserTools } from "../cards/ask-user";
 import { createCardStore } from "../cards/card-store";
@@ -34,6 +38,7 @@ export interface NodeRuntime {
   readonly scheduler: ChildScheduler;
   /** The user's answers to what nodes wait on. */
   readonly answers: CardAnswers;
+  readonly asks: Asks;
   readonly waits: NodeWaits;
   /** Picks up what a stopped server left behind. Does not wait for it. */
   start(): void;
@@ -58,7 +63,14 @@ export function createNodeRuntime({
 }): NodeRuntime {
   const calls = createToolCalls({ store, records, log, now });
   const cards = createCardStore({ store, records, now });
-  const waits = createNodeWaits({ cards });
+  const askStore = createAskStore({ store, records, now });
+  const waits = createNodeWaits({ records, cards, asks: askStore });
+  /** The node waits for one thing less. */
+  const advance = ({ threadId, treeId }: { threadId: ThreadId; treeId: TreeId }): void => {
+    scheduler.kick(treeId);
+    // A kick settles children only, and this node can be the head.
+    scheduler.wentQuiet(threadId);
+  };
   const folders = createNodeFolders({ records, worktrees });
   const sessions = createNodeSessions({
     records,
@@ -68,12 +80,9 @@ export function createNodeRuntime({
     toolsFor: ({ threadId, ...node }) =>
       toolNamesFor(node).map((name) => calls.bind({ tool: tools[name], threadId })),
     onEvent(threadId, event) {
-      // A head has no parent that waits for its report.
-      if (records.getThread(threadId)?.parentId != null) {
-        if (event.type === "turnStarted") notes.setAborted(threadId, false);
-        if (event.type === "turnEnded") {
-          notes.setAborted(threadId, event.outcome.kind === "aborted");
-        }
+      if (event.type === "turnStarted") notes.setAborted(threadId, false);
+      if (event.type === "turnEnded") {
+        notes.setAborted(threadId, event.outcome.kind === "aborted");
       }
       if (event.type === "turnEnded" || event.type === "backgroundIdle") {
         scheduler.wentQuiet(threadId);
@@ -102,9 +111,19 @@ export function createNodeRuntime({
     log,
     now,
   });
+  const asks = createAsks({
+    records,
+    store: askStore,
+    waits,
+    outbox,
+    sessions,
+    notes,
+    advance,
+  });
   const scheduler = createChildScheduler({
     editing,
     owns,
+    asks,
     records,
     outbox,
     sessions,
@@ -118,19 +137,27 @@ export function createNodeRuntime({
     records,
     cards,
     outbox,
-    advance({ threadId, treeId }) {
-      scheduler.kick(treeId);
-      // A kick settles children only, and this node can be the head.
-      scheduler.wentQuiet(threadId);
-    },
+    advance,
   });
+  const kick = (treeId: TreeId): void => scheduler.kick(treeId);
   const tools: NodeToolSet = {
     list_nodes: createListNodesTool({ records }),
     propose_children: createProposeChildrenTool({ records, scheduler }),
-    ...createEditTools({ records, outbox, scheduler, notes, sessions, cards }),
+    ...createEditTools({
+      records,
+      outbox,
+      scheduler,
+      notes,
+      sessions,
+      onDropped(ids) {
+        for (const id of ids) cards.withdraw(id);
+        asks.dropped(ids);
+      },
+    }),
     start_editing: editing.tool,
     report: createReportTool({ records, outbox, scheduler, now }),
-    ...createAskUserTools({ records, cards, kick: (treeId) => scheduler.kick(treeId) }),
+    ...createAskUserTools({ records, cards, kick }),
+    ...createAskTools({ records, asks, kick }),
   };
   return {
     sessions,
@@ -138,6 +165,7 @@ export function createNodeRuntime({
     outbox,
     scheduler,
     answers,
+    asks,
     waits,
     start: () => scheduler.start(),
     async stop() {

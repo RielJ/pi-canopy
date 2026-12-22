@@ -28,6 +28,23 @@ export interface Subtree {
   waitsOn(from: ThreadId, target: ThreadId): boolean;
 }
 
+/** True when `id` is `ancestorId` or below it. */
+export function isWithin({
+  records,
+  id,
+  ancestorId,
+}: {
+  readonly records: Pick<ThreadRecords, "getThread">;
+  readonly id: ThreadId;
+  readonly ancestorId: ThreadId;
+}): boolean {
+  for (let at: ThreadId | null = id; at !== null;) {
+    if (at === ancestorId) return true;
+    at = records.getThread(at)?.parentId ?? null;
+  }
+  return false;
+}
+
 export function readSubtree({
   records,
   editorId,

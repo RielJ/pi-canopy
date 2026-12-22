@@ -3,6 +3,7 @@
  * done the children that reported and went quiet, and reminds the ones that did not report.
  */
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import type { Asks } from "../asks/asks";
 import type { Editing } from "../editing/start-editing";
 import type { OwnsCheck } from "../owns/owns-check";
 import type { NodeOutbox } from "../sessions/node-outbox";
@@ -36,9 +37,10 @@ export function createChildScheduler(
     readonly sessions: Pick<NodeSessions, "ensureSession" | "isQuiet">;
     readonly editing: Pick<Editing, "moveIfPending">;
     readonly owns: Pick<OwnsCheck, "check">;
+    readonly asks: Pick<Asks, "chaseWhenQuiet" | "owesAnswer">;
   },
 ): ChildScheduler {
-  const { records, outbox, sessions, editing, owns, waits, log } = deps;
+  const { records, outbox, sessions, editing, owns, asks, waits, log } = deps;
   let unsubscribe: (() => void) | undefined;
   let stopped = false;
   const running = new Set<Promise<void>>();
@@ -64,6 +66,11 @@ export function createChildScheduler(
     if (moved !== "none") return;
     // Before its work lands: after that its commits are on the branch above it too.
     await owns.check(threadId);
+    // A node that owes an answer is not done, and a head can owe one too.
+    if ((await asks.chaseWhenQuiet(threadId)) === "told") {
+      await outbox.flush(thread.treeId);
+      return;
+    }
     const settled =
       thread.reportedAt === null
         ? await remindWhenQuiet(deps, threadId)
@@ -98,6 +105,8 @@ export function createChildScheduler(
     inBackground(async () => {
       await outbox.flush(treeId);
       for (const { id } of startedIn(treeId)) await settle(id);
+      // The tree's id is its head's id. No turn end comes for one that a restart cut off.
+      if (asks.owesAnswer(treeId)) await settle(treeId);
     });
   }
 

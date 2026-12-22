@@ -15,12 +15,14 @@ export type NodeToolName =
   | "update_node"
   | "start_editing"
   | AskUserToolName
+  | "ask"
+  | "reply"
   | "report";
 
 export type NodeToolSet = Readonly<Record<NodeToolName, NodeTool>>;
 
 /** Every role can ask. */
-const ASKING: readonly NodeToolName[] = ASK_USER_TOOL_NAMES;
+const ASKING: readonly NodeToolName[] = [...ASK_USER_TOOL_NAMES, "ask", "reply"];
 
 const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {
   lead: ["propose_children", "list_nodes", "remove_node", "move_node", "update_node", "report"],
