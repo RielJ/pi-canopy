@@ -207,9 +207,10 @@ describe("archived", () => {
 
     expect((await patch("a", { archived: false })).status).toBe(200);
     expect(fx.thread("a")).toMatchObject({ archived: false, lifecycle: "active" });
-    expect(existsSync(fx.thread("a").worktreePath ?? "")).toBe(true);
     await fx.nodes.outbox.flush(fx.headId);
     await eventually(() => expect(fx.messages("a").join()).toContain("Hello"));
+    // Cleanup may have removed the folder while the node was archived; the message brings it back.
+    expect(existsSync(fx.thread("a").worktreePath ?? "")).toBe(true);
   });
 
   it("does not start an archived draft", async () => {

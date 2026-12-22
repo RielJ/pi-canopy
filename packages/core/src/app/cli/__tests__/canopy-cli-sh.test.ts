@@ -180,11 +180,13 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
     // `wait` returns once the first turn finished, then prints `read`.
     const waited = await canopy("wait", headId, "--timeout", "30");
     expect(waited.code).toBe(0);
-    expect(waited.stdout).toContain("status: idle");
+    expect(waited.stdout).toContain("status: needs_you (turn_finished)");
     expect(waited.stdout).toContain("---\nOn it.");
 
     const read = await canopy("read", headId);
-    expect(read.stdout).toMatch(/^\S+ Port it\nstatus: idle\n---\nOn it\.\n$/);
+    expect(read.stdout).toMatch(
+      /^\S+ Port it\nstatus: needs_you \(turn_finished\)\n---\nOn it\.\n$/,
+    );
 
     const json = await canopy("--json", "read", headId, "--last", "5");
     expect(json.code).toBe(0);
@@ -217,7 +219,7 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
   it("send: delivers the message and `--wait` prints the reply", async () => {
     const { code, stdout, stderr } = await canopy("send", headId, "Again please", "--wait");
     expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
-    expect(stdout).toContain("status: idle");
+    expect(stdout).toContain("status: needs_you (turn_finished)");
     expect(stdout).toContain("---\nSecond reply.");
   });
 
