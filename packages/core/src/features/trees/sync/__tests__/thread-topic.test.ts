@@ -24,6 +24,7 @@ import { createNeedsYou } from "../../needs-you/needs-you";
 import { createReadModel } from "../../read-model/read-model";
 import { createThreadRecords, type ThreadRecords } from "../../records/thread-records";
 import { createSentMessages } from "../../messages/sent-messages";
+import { createBackgroundSources } from "../../sessions/background-sources";
 import { registerThreadTopic } from "../thread-topic";
 
 const REPO = { path: "/repo", baseBranch: "main", baseSha: "abc1234def" };
@@ -72,6 +73,7 @@ beforeEach(async () => {
     // The cards have their own test: `forks/__tests__/fork-groups.test.ts`.
     forkGroups: { of: async () => [] },
     sent: createSentMessages({ store }),
+    sources: createBackgroundSources({ records, registry }),
     log: pino({ level: "silent" }),
     clock: () => now,
     schedule: microtaskSchedule,
@@ -378,6 +380,35 @@ describe("thread topic", () => {
     await deliver(sessionId, "hi");
     await settle();
     expect(client.shape()).toEqual(await savedShape(sessionId));
+    stop();
+  });
+
+  it("follows the thread to another session with a new snapshot", async () => {
+    const before = await startSession();
+    createThread(before);
+    fake.script([{ steps: [{ kind: "text", text: "Reading" }], usage: null }]);
+    await deliver(before, "look");
+    await settle();
+    const { client, stop } = await subscribe();
+
+    const after = await startSession();
+    fake.script([{ steps: [{ kind: "text", text: "Moved" }], usage: null }]);
+    await deliver(after, "you moved");
+    await settle();
+    records.updateThread({ id: THREAD, patch: { sessionId: after } });
+    await settle();
+    expect(client.of("thread.snapshot")).toHaveLength(2);
+    expect(client.shape()).toEqual(await savedShape(after));
+
+    fake.script([{ steps: [{ kind: "text", text: "Wrote it" }], usage: null }]);
+    await deliver(after, "go on");
+    await settle();
+    expect(client.shape()).toEqual(await savedShape(after));
+
+    const count = client.messages.length;
+    await deliver(before, "nobody listens here");
+    await settle();
+    expect(client.messages).toHaveLength(count);
     stop();
   });
 

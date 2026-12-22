@@ -36,7 +36,8 @@ import {
 } from "./close/lifecycle";
 import type { ReadModel } from "./read-model/read-model";
 import { createThreadRecords, type ThreadRecords } from "./records/thread-records";
-import { type OtherBackgroundRuns, registerBackgroundRoutes } from "./sessions/background-routes";
+import { registerBackgroundRoutes } from "./sessions/background-routes";
+import { createBackgroundSources, type OtherBackgroundRuns } from "./sessions/background-sources";
 import { createNodeRuntime, type NodeRuntime } from "./sessions/node-runtime";
 import { createPullRecords } from "./pulls/pull-records";
 import { registerPullRoutes } from "./pulls/pull-routes";
@@ -144,6 +145,7 @@ export function createTreesFeature({
       const pulls = createPullRecords({ store, now });
       const readModel = createReadModel({ records, registry, waits, needsYou, pulls, log });
       const readTranscript = createReadTranscript({ records, registry });
+      const sources = createBackgroundSources({ records, registry, other: otherBackgroundRuns });
       if (topics !== undefined) {
         const { outbox } = nodes;
         const forkGroups = createForkGroups({ records, readModel, pulls, outbox, readTranscript });
@@ -155,6 +157,7 @@ export function createTreesFeature({
           readModel,
           forkGroups,
           sent,
+          sources,
           log,
           clock: now,
         });
@@ -190,7 +193,7 @@ export function createTreesFeature({
         asks: nodes.asks,
         answerOther: answerOtherCard,
       });
-      registerBackgroundRoutes({ api, records, registry, other: otherBackgroundRuns });
+      registerBackgroundRoutes({ api, sources });
       registerNeedsYouRoutes({ api, needsYou });
       const once = createAckOnce({ replays });
       const { cleanup } = lifecycle;

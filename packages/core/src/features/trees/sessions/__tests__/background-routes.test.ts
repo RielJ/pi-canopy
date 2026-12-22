@@ -5,7 +5,8 @@ import { pino } from "pino";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { handleApiError } from "@/app/errors";
 import type { ApiEnv } from "@/app/feature";
-import { type OtherBackgroundRuns, registerBackgroundRoutes } from "../background-routes";
+import { registerBackgroundRoutes } from "../background-routes";
+import { createBackgroundSources, type OtherBackgroundRuns } from "../background-sources";
 import { createNodeFixture, type NodeFixture } from "./node-testing";
 
 const RUN: BackgroundRun = {
@@ -38,7 +39,8 @@ afterEach(() => fx.close());
 function client(other?: OtherBackgroundRuns) {
   const api = new Hono<ApiEnv>();
   api.onError(handleApiError({ log: pino({ level: "silent" }) }));
-  registerBackgroundRoutes({ api, records: fx.records, registry: fx.registry, other });
+  const { records, registry } = fx;
+  registerBackgroundRoutes({ api, sources: createBackgroundSources({ records, registry, other }) });
   return async (path: string) => {
     const res = await api.request(`/threads/${path}`);
     return { status: res.status, body: await res.json() };
@@ -68,6 +70,8 @@ it("serves a node's runs and one member's files", async () => {
 
 it("asks the other owner first", async () => {
   const get = client({
+    harness: () => undefined,
+    memberTranscript: async () => undefined,
     runs: async (id) => (id === "terminal:t1" ? [RUN] : undefined),
     memberFile: async ({ id }) =>
       id === "terminal:t1" ? { text: "from the tab", truncated: false } : undefined,

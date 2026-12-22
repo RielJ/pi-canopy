@@ -5,7 +5,10 @@ import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { isActivityEvent, watchSession, type WatchedSession } from "./session-watch";
 
 export type ActivityWatch = {
-  /** Listens to every session of the tree not listened to yet. Call again when the tree changed. */
+  /**
+   * Listens to the current session of every thread of the tree. Call again when the tree changed:
+   * a thread can have its first session by then, or another one.
+   */
   watchTree(treeId: TreeId): void;
   close(): void;
 };
@@ -29,7 +32,13 @@ export function createActivityWatch({
     watchTree(treeId) {
       if (closed) return;
       for (const thread of records.listThreads({ treeId, archived: true })) {
-        if (sessions.has(thread.id) || !includes(thread)) continue;
+        if (!includes(thread)) continue;
+        const current = sessions.get(thread.id);
+        if (current !== undefined) {
+          if (current.sessionId === thread.sessionId) continue;
+          current.unsubscribe();
+          sessions.delete(thread.id);
+        }
         const watched = watchSession({
           records,
           registry,

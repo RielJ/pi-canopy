@@ -448,9 +448,16 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
           ok: true,
           value: { truncated: false },
         });
+        expect(await grant.backgroundMemberTranscript({ sessionId, runId, key })).toEqual({
+          ok: true,
+          value: [],
+        });
         const unknownMember = { ok: false, error: { kind: "unknown_member" } };
         for (const other of [{ key: "../" + key }, { runId: "../" + runId }]) {
           expect(await grant.backgroundMemberFile({ ...file, ...other })).toEqual(unknownMember);
+          expect(
+            await grant.backgroundMemberTranscript({ sessionId, runId, key, ...other }),
+          ).toEqual(unknownMember);
         }
         expect(await grant.backgroundRuns({ sessionId: missing })).toEqual(unknownSession);
         expect(await grant.backgroundMemberFile({ ...file, sessionId: missing })).toEqual(

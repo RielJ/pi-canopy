@@ -20,6 +20,7 @@ const grants: CapabilityGrants = {
     on: true,
     backgroundRuns: async () => ({ ok: true, value: [] }),
     backgroundMemberFile: async () => ({ ok: false, error: { kind: "unknown_member" } }),
+    backgroundMemberTranscript: async () => ({ ok: false, error: { kind: "unknown_member" } }),
   },
   usage: off,
   setupSteps: off,

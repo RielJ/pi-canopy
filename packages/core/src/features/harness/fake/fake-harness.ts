@@ -207,6 +207,14 @@ export class FakeHarness implements Harness {
             member.hasOutput ? { text: "(output)", truncated: false } : { truncated: false },
           );
         },
+        backgroundMemberTranscript: async ({ sessionId, runId, key }) => {
+          const record = this.store.sessions.get(sessionId);
+          if (!record) return err(UNKNOWN_SESSION);
+          const run = record.backgroundRuns.find((each) => each.runId === runId);
+          return run?.members.some((each) => each.key === key) === true
+            ? ok([])
+            : err({ kind: "unknown_member" });
+        },
       }),
       usage: grant("usage", {}),
       setupSteps: grant("setupSteps", {

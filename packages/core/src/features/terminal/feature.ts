@@ -8,7 +8,7 @@ import { registerRoute } from "@/app/register-route";
 import type { PiHarness } from "@/features/harness/pi/pi-harness";
 import type { TopicRegistry } from "@/features/sync/topics";
 import type { AnswerOtherCard } from "@/features/trees/cards/card-routes";
-import type { OtherBackgroundRuns } from "@/features/trees/sessions/background-routes";
+import type { OtherBackgroundRuns } from "@/features/trees/sessions/background-sources";
 import { createTabBackgroundRuns } from "./tab-background-runs";
 import { createTabCards } from "./tab-cards";
 import { createTabRows } from "./tab-rows";

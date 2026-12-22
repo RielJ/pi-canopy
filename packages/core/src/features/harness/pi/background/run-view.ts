@@ -4,13 +4,16 @@
  * copy, so every member file is looked up by basename in the dir the run is read from.
  */
 import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import { lstat, open } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type {
   BackgroundMemberFile,
   BackgroundMemberFileResponse,
   BackgroundRun,
 } from "@pi-canopy/shared/background-runs/background-runs";
+import { readSessionFile } from "@pi-canopy/host/protocol/read-session";
+import type { TranscriptEntry } from "../../port/transcript";
+import { transcriptFromEntries } from "../transcript/pi-transcript";
 import type { MemberStatsCache } from "./member-stats";
 import { kindOf, type RunMember } from "./multi-runs-reader";
 import type { OwnedRun } from "./run-archive";
@@ -98,4 +101,16 @@ export async function readMemberFile(
   } finally {
     await handle.close();
   }
+}
+
+/** A member's session file as a transcript; empty before pi writes it, and for a symlink. */
+export async function readMemberTranscript(
+  entry: Pick<OwnedRun, "dir">,
+  member: Pick<RunMember, "sessionFile">,
+): Promise<readonly TranscriptEntry[]> {
+  const path = memberPath(entry, member.sessionFile);
+  const info = await lstat(path).catch(() => undefined);
+  if (info?.isFile() !== true) return [];
+  const { header, entries } = await readSessionFile(path);
+  return transcriptFromEntries({ entries, cwd: header?.cwd ?? entry.dir });
 }

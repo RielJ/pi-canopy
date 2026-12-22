@@ -209,6 +209,20 @@ describe("background run views", () => {
     }
   });
 
+  it("reads a member's session file as a transcript, but not through a symlink", async () => {
+    const read = (key: string) => runs.memberTranscript({ sessionKey: OWNER, runId: "r1", key });
+    expect(await read("A")).toMatchObject([
+      { kind: "assistant", parts: [{ type: "text", markdown: "Step one.\n\n## Plan ready\n" }] },
+      { kind: "usage" },
+    ]);
+    expect(await read("nobody")).toBeUndefined();
+
+    // B has not written its session file yet.
+    expect(await read("B")).toEqual([]);
+    symlinkSync(join(runDir, "a.session.jsonl"), join(runDir, "b.session.jsonl"));
+    expect(await read("B")).toEqual([]);
+  });
+
   it("keeps the runs of a Terminal tab's session", async () => {
     await runs.children("terminal:t1", [{ pid: 8, sessionFile: join(runDir, "a.session.jsonl") }]);
     expect((await runs.views("terminal:t1")).map(({ runId }) => runId)).toEqual(["r1"]);

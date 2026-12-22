@@ -13,9 +13,10 @@ import type {
   BackgroundRun,
   BackgroundRunKind,
 } from "@pi-canopy/shared/background-runs/background-runs";
+import type { TranscriptEntry } from "../../port/transcript";
 import { MemberStatsCache } from "./member-stats";
 import { kindOf, type MultiRun, type RunMember } from "./multi-runs-reader";
-import { readMemberFile, runView } from "./run-view";
+import { readMemberFile, readMemberTranscript, runView } from "./run-view";
 import { archiveSettled, listRuns, noteRun, type OwnedRun } from "./run-archive";
 import { markStale } from "./stale-runs";
 
@@ -152,6 +153,16 @@ export class BackgroundRuns {
   }): Promise<BackgroundMemberFileResponse | undefined> {
     const found = await this.member(args.sessionKey, args.runId, args.key);
     return found === undefined ? undefined : readMemberFile(found.entry, found.member, args.file);
+  }
+
+  /** One member's transcript so far, or undefined when the run or the member is unknown. */
+  async memberTranscript(args: {
+    readonly sessionKey: string;
+    readonly runId: string;
+    readonly key: string;
+  }): Promise<readonly TranscriptEntry[] | undefined> {
+    const found = await this.member(args.sessionKey, args.runId, args.key);
+    return found === undefined ? undefined : readMemberTranscript(found.entry, found.member);
   }
 
   private readAfterGrace(sessionKey: string): void {

@@ -8,9 +8,13 @@
  * `nextSeq = entries.length` from that same read, and an entry the read already has keeps its
  * position (`LiveStream`'s `saved`).
  *
+ * A node that starts editing continues in another session. The topic then sends a new snapshot and
+ * follows that session.
+ *
  * Not built here: plans (empty), queued rows, and resuming from `fromKey` (every
  * subscribe gets a fresh snapshot).
  */
+import { memberOfThread } from "@pi-canopy/shared/background-runs/background-runs";
 import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { ServerMessage } from "@pi-canopy/shared/sync/sync";
@@ -29,7 +33,9 @@ import type { SentMessages } from "../messages/sent-messages";
 import type { ReadModel } from "../read-model/read-model";
 import { rowsPage, withEarlier } from "../read-model/rows";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import type { BackgroundSources } from "../sessions/background-sources";
 import { createActivityWatch } from "./activity-watch";
+import { subscribeMember } from "./member-topic";
 import { coalesced, createSerial, gate } from "./serial";
 import { isActivityEvent, watchSession, type WatchedSession } from "./session-watch";
 
@@ -39,6 +45,8 @@ export type ThreadTopicDeps = {
   readonly readModel: ReadModel;
   readonly forkGroups: ForkGroups;
   readonly sent: Pick<SentMessages, "claim" | "viewOf">;
+  /** Where a `bgrun:` id, a background run's member, is read from. */
+  readonly sources: BackgroundSources;
   readonly log: Logger;
   /** Wall clock for `durationMs` (F50). */
   readonly clock: () => number;
@@ -52,7 +60,12 @@ const SNAPSHOT_QUERY = ListRowsQuerySchema.parse({});
 export function registerThreadTopic(args: ThreadTopicDeps & { readonly topics: TopicRegistry }) {
   const { topics, ...deps } = args;
   topics.register("thread", {
-    subscribe: (params, send) => subscribeThread({ deps, id: params.id, send }),
+    subscribe: (params, send) => {
+      const member = memberOfThread(params.id);
+      return member === undefined
+        ? subscribeThread({ deps, id: params.id, send })
+        : subscribeMember({ deps, member, send });
+    },
   });
 }
 
@@ -80,6 +93,8 @@ async function subscribeThread(args: {
   let closed = false;
   let session: WatchedSession | null = null;
   let stream: LiveStream | null = null;
+  /** Whether the subscriber has rows of a session, which another session's must replace. */
+  let hasFollowed = false;
   let buffered: HarnessEvent[] = [];
   const sent = { header: "", composer: "", needsYou: "", forks: "" };
   /** The open cards this subscriber has: key and JSON. */
@@ -159,9 +174,19 @@ async function subscribeThread(args: {
     if (isActivityEvent(event)) serial(pushState);
   };
 
-  /** Listens to the thread's session, then reads its transcript (F51). */
+  /**
+   * Listens to the thread's session, then reads its transcript (F51). Null when it has none, or
+   * the topic follows it already.
+   */
   const connect = async (thread: ThreadRecord): Promise<Connected | null> => {
-    if (session !== null) return null;
+    if (session !== null) {
+      if (session.sessionId === thread.sessionId) return null;
+      session.unsubscribe();
+      stream?.dispose();
+      session = null;
+      stream = null;
+      buffered = [];
+    }
     const watched = watchSession({ records, registry, thread, listener: onEvent });
     if (watched === null) return null;
     session = watched;
@@ -181,10 +206,38 @@ async function subscribeThread(args: {
       clock: deps.clock,
       ...(deps.schedule === undefined ? {} : { schedule: deps.schedule }),
     });
+    hasFollowed = true;
     const held = buffered;
     buffered = [];
     for (const event of held) stream.handle(event);
     if (held.some(isActivityEvent)) serial(pushState);
+  };
+
+  const sendSnapshot = async (connected: Connected | null): Promise<void> => {
+    const page = connected === null ? null : snapshotPage(connected, viewOf);
+    const [header, composer, forks] = await Promise.all([
+      readModel.header(id),
+      readModel.composer(id),
+      forkGroups.of(id),
+    ]);
+    if (header === undefined || composer === undefined) throw new Error(`No thread ${id}`);
+    if (closed) return;
+    sent.forks = JSON.stringify(forks);
+    sent.header = JSON.stringify(header);
+    sent.composer = JSON.stringify(composer);
+    const cards = readModel.cards(id);
+    sentCards = remembered(cards);
+    send({
+      type: "thread.snapshot",
+      id,
+      header,
+      composer,
+      rows: page === null ? [] : withEarlier(page),
+      more: page?.more ?? false,
+      cards,
+      forks,
+      plans: [],
+    });
   };
 
   const close = (): void => {
@@ -210,16 +263,20 @@ async function subscribeThread(args: {
     serial(async () => {
       const thread = records.getThread(id);
       if (thread === undefined) return;
-      // A session that started after the subscribe: its rows so far, then its stream.
+      // A session that started after the subscribe, or replaced the one before: its rows, then its stream.
       const connected = await connect(thread);
       if (connected !== null && !closed) {
-        const rows = rowsFromEntries({
-          entries: connected.entries,
-          capabilities: connected.session.capabilities,
-          viewOf,
-        });
-        if (rows.length > 0) send({ type: "thread.rows", id, upsert: rows, remove: [] });
-        startStream(connected);
+        if (!hasFollowed) {
+          const rows = rowsFromEntries({
+            entries: connected.entries,
+            capabilities: connected.session.capabilities,
+            viewOf,
+          });
+          if (rows.length > 0) send({ type: "thread.rows", id, upsert: rows, remove: [] });
+        } else {
+          await sendSnapshot(connected);
+        }
+        if (!closed) startStream(connected);
       }
       await pushState();
       if (!closed) pushNeedsYou();
@@ -229,30 +286,8 @@ async function subscribeThread(args: {
 
   try {
     const connected = await connect(first);
-    const page = connected === null ? null : snapshotPage(connected, viewOf);
     forkActivity.watchTree(first.treeId);
-    const [header, composer, forks] = await Promise.all([
-      readModel.header(id),
-      readModel.composer(id),
-      forkGroups.of(id),
-    ]);
-    sent.forks = JSON.stringify(forks);
-    if (header === undefined || composer === undefined) throw new Error(`No thread ${id}`);
-    sent.header = JSON.stringify(header);
-    sent.composer = JSON.stringify(composer);
-    const cards = readModel.cards(id);
-    sentCards = remembered(cards);
-    send({
-      type: "thread.snapshot",
-      id,
-      header,
-      composer,
-      rows: page === null ? [] : withEarlier(page),
-      more: page?.more ?? false,
-      cards,
-      forks,
-      plans: [],
-    });
+    await sendSnapshot(connected);
     pushNeedsYou();
     if (connected !== null) startStream(connected);
     snapshotSent.open();

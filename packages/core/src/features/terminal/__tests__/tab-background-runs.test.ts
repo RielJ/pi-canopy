@@ -13,6 +13,7 @@ import type { PiHarness } from "@/features/harness/pi/pi-harness";
 import { SessionIdSchema } from "@/features/harness/port/ids";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { registerBackgroundRoutes } from "@/features/trees/sessions/background-routes";
+import { createBackgroundSources } from "@/features/trees/sessions/background-sources";
 import { createTabBackgroundRuns } from "../tab-background-runs";
 import { PROJECT, terminalFixture } from "./terminal-fixture";
 
@@ -26,11 +27,13 @@ it("serves a tab's runs, and no file outside a run's folder", async () => {
   api.onError(handleApiError({ log: pino({ level: "silent" }) }));
   registerBackgroundRoutes({
     api,
-    records: { getThread: () => undefined, getTree: () => undefined },
-    registry: createHarnessRegistry([{ harness }]),
-    other: createTabBackgroundRuns({
-      tabs: () => t.tabs,
-      background: harness.terminalAccess().background,
+    sources: createBackgroundSources({
+      records: { getThread: () => undefined, getTree: () => undefined },
+      registry: createHarnessRegistry([{ harness }]),
+      other: createTabBackgroundRuns({
+        tabs: () => t.tabs,
+        background: harness.terminalAccess().background,
+      }),
     }),
   });
   const get = async (path: string) => {

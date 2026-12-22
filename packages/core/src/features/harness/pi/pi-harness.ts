@@ -220,6 +220,12 @@ export class PiHarness implements Harness {
         const found = await this.background.memberFile({ sessionKey, ...member });
         return found === undefined ? err({ kind: "unknown_member" }) : ok(found);
       },
+      backgroundMemberTranscript: async ({ sessionId, ...member }) => {
+        const sessionKey = await this.keyOf(sessionId);
+        if (sessionKey === undefined) return err(UNKNOWN_SESSION);
+        const found = await this.background.memberTranscript({ sessionKey, ...member });
+        return found === undefined ? err({ kind: "unknown_member" }) : ok(found);
+      },
     },
     usage: { on: true },
     terminal: { on: true },
@@ -599,7 +605,7 @@ export class PiHarness implements Harness {
   terminalAccess(): {
     readonly router: SessionRouter;
     readonly hosts: () => Promise<HostManager>;
-    readonly background: Pick<BackgroundRuns, "views" | "memberFile">;
+    readonly background: Pick<BackgroundRuns, "views" | "memberFile" | "memberTranscript">;
   } {
     return { router: this.router, hosts: () => this.hosts(), background: this.background };
   }

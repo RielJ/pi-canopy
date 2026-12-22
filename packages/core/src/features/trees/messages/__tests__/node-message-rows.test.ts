@@ -7,6 +7,7 @@ import { createTopicRegistry } from "@/features/sync/topics";
 import { createReadModel } from "../../read-model/read-model";
 import { listRows } from "../../read-model/rows";
 import { createNodeFixture, type NodeFixture } from "../../sessions/__tests__/node-testing";
+import { createBackgroundSources } from "../../sessions/background-sources";
 import { registerThreadTopic } from "../../sync/thread-topic";
 import { canopyNote, reportText } from "../node-texts";
 
@@ -32,6 +33,7 @@ beforeEach(async () => {
     }),
     forkGroups: { of: async () => [] },
     sent: nodes.sent,
+    sources: createBackgroundSources({ records, registry }),
     log,
     clock: () => fx.clock.now,
   });

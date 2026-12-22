@@ -10,6 +10,7 @@ import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-r
 import type { CanopyTool, SessionGuard, StartFailure } from "./harness";
 import type { AskId, EntryKey, RequestId, SessionId, TurnId } from "./ids";
 import type { Result, SessionBusy, UnknownSession } from "./result";
+import type { TranscriptEntry } from "./transcript";
 
 /**
  * Capabilities HP-2 makes required. The shared list carries them as flags (the composer filters its
@@ -110,7 +111,7 @@ export interface OptionalMethods {
   terminal: SignalOnly;
   /**
    * On: the adapter also emits `backgroundBusy`, `backgroundProgress` and `backgroundIdle`; off:
-   * never. Both methods work on a session that is not attached.
+   * never. The methods work on a session that is not attached.
    */
   backgroundWork: {
     /** Every run the session started, finished ones too, oldest first. */
@@ -125,6 +126,14 @@ export interface OptionalMethods {
       readonly file: BackgroundMemberFile;
     }): Promise<
       Result<BackgroundMemberFileResponse, UnknownSession | { readonly kind: "unknown_member" }>
+    >;
+    /** What the member did so far, looked up like `backgroundMemberFile`. Empty before its first reply. */
+    backgroundMemberTranscript(args: {
+      readonly sessionId: SessionId;
+      readonly runId: string;
+      readonly key: string;
+    }): Promise<
+      Result<readonly TranscriptEntry[], UnknownSession | { readonly kind: "unknown_member" }>
     >;
   };
   usage: SignalOnly;
