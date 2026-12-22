@@ -24,10 +24,10 @@ Agents work in two modes:
   in a queue (2 at a time by default). pi-canopy never pushes, and a feature reaches your
   base branch only when you click **Graft into** that branch (for example, **Graft into main**).
 
-Everything runs on one local server built on
-[Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable), so every conversation
-survives a crash or a restart, and every open browser tab sees the same live state. It uses the
-credentials and default model of your existing `pi` CLI login.
+Everything runs on your machine: one local server, and the `pi` processes it starts for the agents.
+Each conversation is a pi session file, so it survives a crash or a restart, and every open browser
+tab sees the same live state. Agents use the credentials and default model of your existing `pi` CLI
+login.
 
 pi-canopy is a personal, single-user project. Its design is modelled on teej_dv's Ship studio.
 

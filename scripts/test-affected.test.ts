@@ -17,7 +17,7 @@ describe("isFullRunTrigger", () => {
       "bunfig.toml",
       "patches/@scope__pkg@1.0.0.patch",
       "tsconfig.base.json",
-      "packages/server/tsconfig.json",
+      "packages/core/tsconfig.json",
       "packages/web/tsconfig.app.json",
       "package.json",
       "packages/web/package.json",
@@ -31,11 +31,11 @@ describe("isFullRunTrigger", () => {
 
   it("leaves source, tests and lookalikes to the import graph", () => {
     for (const file of [
-      "packages/server/src/app/create-app.ts",
+      "packages/core/src/app/create-app.ts",
       "packages/web/src/lib/utils.test.ts",
       "docs/package.json.md",
       "packages/web/src/tsconfig-notes.ts",
-      "packages/server/src/vite-plugin.ts",
+      "packages/core/src/vite-plugin.ts",
     ]) {
       expect({ file, trigger: isFullRunTrigger(file) }).toEqual({ file, trigger: false });
     }
@@ -64,8 +64,8 @@ describe("isTestFile", () => {
   it("takes unit tests and leaves benchmarks to just bench", () => {
     expect(isTestFile("packages/web/src/a.test.tsx")).toBe(true);
     expect(isTestFile("scripts/relaunch.test.ts")).toBe(true);
-    expect(isTestFile("packages/server/src/a.bench.test.ts")).toBe(false);
-    expect(isTestFile("packages/server/src/a.ts")).toBe(false);
+    expect(isTestFile("packages/web/src/a.bench.test.ts")).toBe(false);
+    expect(isTestFile("packages/core/src/a.ts")).toBe(false);
   });
 });
 
@@ -73,9 +73,9 @@ describe("scopeOf", () => {
   it("scopes a package's own configs to that package", () => {
     expect(scopeOf("packages/host/package.json")).toEqual({ kind: "packages", packages: ["host"] });
     expect(scopeOf("packages/web/vite.config.ts")).toEqual({ kind: "packages", packages: ["web"] });
-    expect(scopeOf("packages/server/src/features/x/fixtures/pkg/package.json")).toEqual({
+    expect(scopeOf("packages/core/src/features/x/fixtures/pkg/package.json")).toEqual({
       kind: "packages",
-      packages: ["server"],
+      packages: ["core"],
     });
     expect(scopeOf("scripts/tsconfig.json")).toEqual({ kind: "packages", packages: ["scripts"] });
   });
@@ -95,7 +95,7 @@ describe("scopeOf", () => {
 
 describe("planRun", () => {
   const alwaysRun = ["scripts/relaunch.test.ts"];
-  const dependents = { shared: ["host", "server", "web"] };
+  const dependents = { shared: ["core", "host", "web"] };
   const base: Stamp = {
     startedAt: 1,
     triggers: {
@@ -144,8 +144,9 @@ describe("planRun", () => {
 
   it("adds the packages that run a changed package's source", () => {
     const result = plan({ triggers: { ...base.triggers, "packages/shared/package.json": "s2" } });
-    // The old server is frozen for the rewrite, so it has no test projects.
-    expect(result).toMatchObject({ projects: ["host", "shared", "web-dom", "web-unit"] });
+    expect(result).toMatchObject({
+      projects: ["core", "host", "shared", "web-dom", "web-unit"],
+    });
   });
 
   it("scopes a lockfile change to the importers whose closure changed", () => {
@@ -205,8 +206,8 @@ function lockfile(opts: {
   "workspaces": {
     "": { "name": "pi-canopy", "devDependencies": { "vitest": "5.1.1" } },
     "packages/shared": { "name": "@pi-canopy/shared", "dependencies": { "zod": "^4" } },
-    "packages/server": {
-      "name": "@pi-canopy/server",
+    "packages/core": {
+      "name": "@pi-canopy/core",
       "dependencies": { "@pi-canopy/shared": "workspace:*" },
     },
     "packages/host": {
@@ -233,8 +234,8 @@ describe("lockfileScopes", () => {
     expect(Object.keys(before).sort()).toEqual([
       "env",
       "importer:.",
+      "importer:packages/core",
       "importer:packages/host",
-      "importer:packages/server",
       "importer:packages/shared",
     ]);
   });
@@ -247,8 +248,8 @@ describe("lockfileScopes", () => {
   it("follows transitive dependencies and workspace packages", () => {
     const after = lockfileScopes(lockfile({ semver: "7.8.6", zodDep: "1.0.1" }));
     expect(changed(before, after)).toEqual([
+      "importer:packages/core",
       "importer:packages/host",
-      "importer:packages/server",
       "importer:packages/shared",
     ]);
   });
@@ -257,7 +258,7 @@ describe("lockfileScopes", () => {
     const own = lockfileScopes(lockfile({ semver: "7.8.6", zodDep: "1.0.0", hostZod: "3.1.0" }));
     expect(changed(before, own)).toEqual(["importer:packages/host"]);
     const moved = lockfileScopes(lockfile({ semver: "7.8.6", zodDep: "1.0.1", hostZod: "3.1.0" }));
-    expect(changed(own, moved)).toEqual(["importer:packages/server", "importer:packages/shared"]);
+    expect(changed(own, moved)).toEqual(["importer:packages/core", "importer:packages/shared"]);
   });
 
   it("puts a new patch in env", () => {
@@ -277,8 +278,8 @@ describe("workspaceDependents", () => {
     expect(
       workspaceDependents({
         shared: { name: "@pi-canopy/shared" },
-        server: {
-          name: "@pi-canopy/server",
+        core: {
+          name: "@pi-canopy/core",
           dependencies: { "@pi-canopy/shared": "workspace:*", "@pi-canopy/host": "workspace:*" },
         },
         host: {
@@ -287,6 +288,6 @@ describe("workspaceDependents", () => {
         },
         web: { name: "@pi-canopy/web", devDependencies: { "@pi-canopy/shared": "workspace:*" } },
       }),
-    ).toEqual({ shared: ["host", "server", "web"], host: ["server"] });
+    ).toEqual({ shared: ["core", "host", "web"], host: ["core"] });
   });
 });

@@ -20,12 +20,12 @@ describe("findIndexFiles", () => {
     const root = mkdtempSync(path.join(tmpdir(), "no-barrels-"));
     tempRoots.push(root);
     touch(root, "packages/web/src/lib/api/index.ts");
-    touch(root, "packages/server/src/features/threads/index.tsx");
+    touch(root, "packages/core/src/features/threads/index.tsx");
     touch(root, "packages/web/src/lib/api/client.ts");
     touch(root, "packages/web/src/features/chat/index-page.tsx");
 
     expect(findIndexFiles({ root })).toEqual([
-      "packages/server/src/features/threads/index.tsx",
+      "packages/core/src/features/threads/index.tsx",
       "packages/web/src/lib/api/index.ts",
     ]);
   });
@@ -35,7 +35,7 @@ describe("findIndexFiles", () => {
     tempRoots.push(root);
     touch(root, "packages/web/src/node_modules/x/index.ts");
     touch(root, "packages/web/src/dist/index.ts");
-    touch(root, "packages/server/src/features/ce/vendor/cm/index.ts");
+    touch(root, "packages/core/src/features/ce/vendor/cm/index.ts");
     touch(root, "packages/web/index.ts");
 
     expect(findIndexFiles({ root })).toEqual([]);

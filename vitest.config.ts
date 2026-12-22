@@ -4,9 +4,9 @@ import webConfig from "./packages/web/vite.config.ts";
 import { scopeGuard } from "./scripts/vitest-scope-guard.ts";
 
 /**
- * Timing budgets (AC-9, the §6.7 layout budget, F20 projection startup) live in
- * `*.bench.test.ts(x)`. `bun run test` skips them; `just bench` runs them with
- * `vitest.bench.config.ts`, so machine load cannot fail `just check`.
+ * Timing budgets (the §6.7 layout budget) live in `*.bench.test.ts(x)`. `bun run test` skips
+ * them; `just bench` runs them with `vitest.bench.config.ts`, so machine load cannot fail
+ * `just check`.
  */
 export const BENCH_FILES = "**/*.bench.test.{ts,tsx}";
 
@@ -30,13 +30,8 @@ const OFFLINE_GUARD = fileURLToPath(new URL("./scripts/vitest-offline-guard.ts",
 const WORKERS = { maxWorkers: "50%" } as const;
 const NODE_ONLY = { ...WORKERS, pool: "threads", isolate: false } as const;
 
-/**
- * The shared and host packages: their own config, plus the bench exclusion. The old server
- * (`packages/server`) is frozen for the rewrite and left out of every gate (2026-12-17).
- */
-function packageProject(
-  name: "shared" | "server" | "host" | "core",
-): TestProjectInlineConfiguration {
+/** The shared, host and core packages: their own config, plus the bench exclusion. */
+function packageProject(name: "shared" | "host" | "core"): TestProjectInlineConfiguration {
   return {
     extends: `./packages/${name}/vitest.config.ts`,
     root: `./packages/${name}`,

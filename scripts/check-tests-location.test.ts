@@ -48,11 +48,8 @@ describe("findMisplacedTests", () => {
     expect(findMisplacedTests({ root })).toEqual([]);
   });
 
-  it("ignores packages/server and node_modules", () => {
-    const root = makeRoot([
-      "packages/server/src/features/threads/threads.test.ts",
-      "packages/web/src/node_modules/x/a.test.ts",
-    ]);
+  it("ignores node_modules", () => {
+    const root = makeRoot(["packages/web/src/node_modules/x/a.test.ts"]);
     expect(findMisplacedTests({ root })).toEqual([]);
   });
 });

@@ -1,7 +1,6 @@
 /**
  * Fails when a `*.test.ts(x)` under `packages/{core,web,shared,host}/src` is not inside a
- * `__tests__/` folder (AGENTS.md, "Code layout"). `packages/server` is exempt: its tests stay
- * next to their files.
+ * `__tests__/` folder (AGENTS.md, "Code layout").
  *
  * Run: `bun scripts/check-tests-location.ts [repoRoot]` (or `just tests-location`).
  */

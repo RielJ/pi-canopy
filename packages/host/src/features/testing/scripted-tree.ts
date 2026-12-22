@@ -1,6 +1,5 @@
 /**
- * The scripted model's part in the pi-tree acceptance test
- * (`packages/server/src/app/acceptance/pi-tree.test.ts`). Each node's prompt picks its steps:
+ * The scripted model's part in a whole-tree scenario. Each node's prompt picks its steps:
  * a brief by its exact text, a message canopy sends by how it starts (it names ids and card
  * numbers a script cannot know).
  *

@@ -2,8 +2,7 @@
  * Fails when `packages/core/src` imports what the harness-agnostic design keeps out of it
  * (`.pi/plans/harness-agnostic-spec.md`):
  *
- * - MG-2: `@earendil-works/pi-durable`, `@pi-canopy/server`, or a relative path into
- *   `packages/server`, anywhere in core.
+ * - MG-2: `@earendil-works/pi-durable`, anywhere in core.
  * - AR-1: pi internals (`@pi-canopy/host`, any other `@earendil-works/pi-*`) outside
  *   `features/harness/pi/`, `features/terminal/` and `app/`. The pi adapter itself
  *   (`features/harness/pi/`) counts as a pi internal: the rest of core uses the harness port.
@@ -49,10 +48,6 @@ function isDurable(specifier: string): boolean {
   );
 }
 
-function isServerPackage(specifier: string): boolean {
-  return specifier === "@pi-canopy/server" || specifier.startsWith("@pi-canopy/server/");
-}
-
 function isPiInternal(specifier: string): boolean {
   return (
     specifier === "@pi-canopy/host" ||
@@ -77,25 +72,12 @@ function isPiAdapter(specifier: string, fileInSrc: string): boolean {
 function violationOf({
   specifier,
   fileInSrc,
-  root,
 }: {
   specifier: string;
   fileInSrc: string;
-  root: string;
 }): Pick<Violation, "rule" | "message"> | undefined {
   if (isDurable(specifier)) {
     return { rule: "MG-2", message: "core never imports @earendil-works/pi-durable" };
-  }
-  if (isServerPackage(specifier)) {
-    return { rule: "MG-2", message: "core never imports packages/server" };
-  }
-  if (specifier.startsWith(".")) {
-    const fromDir = path.dirname(path.join(root, "packages", "core", "src", fileInSrc));
-    const target = path.resolve(fromDir, specifier);
-    const serverDir = path.join(root, "packages", "server");
-    if (target === serverDir || target.startsWith(serverDir + path.sep)) {
-      return { rule: "MG-2", message: "core never imports packages/server" };
-    }
   }
   if (
     isPiAdapter(specifier, fileInSrc) &&
@@ -141,7 +123,7 @@ export function findBoundaryViolations({ root }: { root: string }): Violation[] 
       for (const match of text.matchAll(SPECIFIER)) {
         const specifier = match[2];
         if (specifier === undefined) continue;
-        const violation = violationOf({ specifier, fileInSrc, root });
+        const violation = violationOf({ specifier, fileInSrc });
         if (violation === undefined) continue;
         found.push({
           file: path.relative(root, file).split(path.sep).join("/"),

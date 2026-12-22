@@ -9,7 +9,7 @@ Reference app (teej_dv's Ship studio), what each page is for and what we take or
 Group code by feature, not by type. Do not create top-level `routes/`, `hooks/`, `stores/`, or `components/` folders for feature code.
 
 - Put feature code in `packages/<pkg>/src/features/<name>/`: its routes, documents, tools, hooks, components, store, and its tests.
-- Tests go in a `__tests__/` folder inside the folder whose code they test: `chat/transcript/__tests__/rows.test.ts` tests `chat/transcript/rows.ts` and imports it as `../rows` (user, 2026-12-17). `packages/core` follows this from its first commit (CP4). `packages/server` keeps its tests next to their files and is never moved. `just check` fails on a test outside `__tests__/` in `core`, `web`, `shared` or `host` (`scripts/check-tests-location.ts`).
+- Tests go in a `__tests__/` folder inside the folder whose code they test: `chat/transcript/__tests__/rows.test.ts` tests `chat/transcript/rows.ts` and imports it as `../rows` (user, 2026-12-17). `just check` fails on a test outside `__tests__/` in `core`, `web`, `shared` or `host` (`scripts/check-tests-location.ts`).
 - When a feature folder passes about 15 non-test files, split it into sub-feature folders named for what the code does (`chat/composer/`, `threads/forks/`). Never by type: no `components/`, `hooks/`, `lib/` or `tests/` inside a feature. Tests stay next to the file they test.
 - No barrel files. Do not create `index.ts` files that re-export, and do not add `export *`. Import the file that defines the symbol: `@/features/chat/composer/composer`, `@pi-canopy/shared/threads/thread-header`.
 - `app/` composes features. `lib/` and `components/ui/` (shadcn) hold code with no feature knowledge and never import from `features/`.
@@ -35,8 +35,6 @@ Load the skills for the area you touch before writing code, and pass them in `sk
 | Area                                                                                            | Skills                                                                                        |
 | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | Any TypeScript                                                                                  | `typescript-best-practices`                                                                   |
-| Server code that calls Pi Durable (`threads`, `runs`, `build`, `sync`, `models`, `lib/durable`) | `pi-durable` (local)                                                                          |
-| `server/src/features/context-economy`                                                           | `context-economy-port` (local), `pi-durable` (local)                                          |
 | `web/src/features/graph`                                                                        | `react-flow` (local), `vercel-react-best-practices`, `design`                                 |
 | Other web UI (`chat`, `thread-actions`, `settings`)                                             | `vercel-react-best-practices`, `design`; add `shadcn` only when adding or restyling shadcn components, `mobile-native` only for touch, viewport, or keyboard work |
 | A bug or failing test                                                                           | `systematic-debugging`, then `tdd` for the regression test                                    |
@@ -52,7 +50,7 @@ Full layout: spec §6.1. `no-restricted-imports` in `bunfig.toml` enforces the i
 For the agent that spawns builders. Measured cost of not doing this: `.pi/audit/audit-report.md`.
 
 - No tester agents and no test queue. Builders and you send shared or slow checks through `request_test`. Browser checks name a journey: `request_test({"test": ".agents/skills/verify-pi-canopy/scripts/journey.sh <name>"})`; `journey.sh --list` prints the names.
-- Tests never reach the network, so they never make model calls: `scripts/vitest-offline-guard.ts` fails any connection that is not loopback. Script the model with `lib/durable/testing/scripted-provider.ts`. A test that must call a real model goes behind `describe.skipIf(!LIVE)` and runs only on a one-off `PI_CANOPY_LIVE=1` run, which also turns the guard off.
+- Tests never reach the network, so they never make model calls: `scripts/vitest-offline-guard.ts` fails any connection that is not loopback. Script the model with `packages/host/src/features/testing/scripted-provider.ts`. A test that must call a real model goes behind `describe.skipIf(!LIVE)` and runs only on a one-off `PI_CANOPY_LIVE=1` run, which also turns the guard off.
 - Subagents run only the tests for what they changed. A vitest run in a subagent that collects more than 30 test files stops before any test loads (`scripts/vitest-scope-guard.ts`, a plugin in every vitest config). The full suite runs once per merge batch through `request_test({"test": "just ci"})`, which the guard never stops.
 - Batch notices. Collect what a builder needs to know and send it at its next slice boundary in one `subagent_message`, not one message per thought. A running builder reads each message as a new turn.
 - One `just ci` (`just check` plus `just test`) per merge batch, after the merges, not after each merge. The coordinator reuses a recent PASS on the same commit with a clean tree; pass `force: true` only when you need a fresh run.
@@ -75,8 +73,8 @@ The user asked for this (2026-11-23). It overrides the global "never commit unle
 - Message format: Conventional Commits with the package as scope, plus a `Slice:` trailer.
 
   ```
-  feat(server): context economy filters, blob store and recall
+  feat(core): read a tree's pull requests
 
-  Slice: M1.5
+  Slice: S12
   ```
 - Fixes after review go in a new commit. Never amend.

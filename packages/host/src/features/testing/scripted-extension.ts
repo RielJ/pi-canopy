@@ -10,8 +10,6 @@
  * `CONFIRM_TITLE` and returns `confirmed yes` or `confirmed no`. `plan_multi` starts a scripted
  * background run (`scripted-background-run.ts`). The pi-tree acceptance test's prompts play the
  * steps in `scripted-tree.ts`.
- * The server's golden live-view fixtures were captured from the same scenarios on Pi Durable
- * (`packages/server/src/features/engine/live/fixtures/`).
  */
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";

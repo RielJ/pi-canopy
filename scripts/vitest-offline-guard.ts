@@ -2,12 +2,12 @@
  * Tests stay offline: no test may reach a model provider or any other host, so `just test` never
  * costs money. A test that does fails with the host it tried to reach.
  *
- * Live tests (`m0-live.test.ts`, `runs-live.test.ts`) make real model calls on purpose. They run
- * only when someone sets `PI_CANOPY_LIVE=1` for a one-off run, and that variable also turns this
- * guard off.
+ * A live test makes real model calls on purpose, behind `describe.skipIf(!LIVE)`. It runs only
+ * when someone sets `PI_CANOPY_LIVE=1` for a one-off run, and that variable also turns this guard
+ * off.
  *
- * Wired in as a `setupFiles` entry in every vitest project (root config, and the server and shared
- * package configs). It patches `net.Socket.prototype.connect`, which `http`/`https`, `tls` and raw
+ * Wired in as a `setupFiles` entry in every vitest project (root config, and the package
+ * configs). It patches `net.Socket.prototype.connect`, which `http`/`https`, `tls` and raw
  * sockets go through. In Bun, `fetch` and `WebSocket` are native and skip `net.Socket`, so there
  * the guard wraps those two as well. Loopback and Unix
  * sockets pass, so tests that start a local server keep working. Installing twice is a no-op, since

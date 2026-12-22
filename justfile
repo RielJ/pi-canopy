@@ -77,7 +77,7 @@ no-barrels:
 tests-location:
     bun run tests-location
 
-# Fail when core imports pi-durable or the server package (MG-2), or pi internals outside
+# Fail when core imports pi-durable (MG-2), or pi internals outside
 # features/harness/pi, features/terminal and app (AR-1).
 core-boundaries:
     bun run core-boundaries
@@ -92,8 +92,8 @@ test *args:
 test-affected:
     bun scripts/test-affected.ts
 
-# Timing budgets only (`*.bench.test.ts(x)`: AC-9 sync, 500-node layout, F20 projection startup),
-# one file at a time. Not part of `check`: machine load must not fail the gate.
+# Timing budgets only (`*.bench.test.ts(x)`: 500-node layout), one file at a time.
+# Not part of `check`: machine load must not fail the gate.
 bench:
     bun run bench
 

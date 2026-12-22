@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "bun@1.5.0",
   "scripts": {
-    "typecheck": "bun run --filter '!@pi-canopy/server' typecheck && tsc -p scripts && tsc -p scripts/import-old-data",
+    "typecheck": "bun run --filter './packages/*' typecheck && tsc -p scripts && tsc -p scripts/import-old-data",
     "lint": "bun lint",
     "fmt": "bun fmt",
     "fmt:check": "bun fmt --check",

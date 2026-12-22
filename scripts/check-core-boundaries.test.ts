@@ -63,17 +63,15 @@ describe("findBoundaryViolations", () => {
     expect(findBoundaryViolations({ root })).toEqual([]);
   });
 
-  it("rejects pi-durable and the server package even where pi internals are allowed (MG-2)", () => {
+  it("rejects pi-durable even where pi internals are allowed (MG-2)", () => {
     const root = makeRoot({
       "app/a.ts": `import x from "@earendil-works/pi-durable";\n`,
       "features/harness/pi/b.ts": `import x from "@earendil-works/pi-durable/sub";\n`,
-      "features/terminal/c.ts": `import x from "@pi-canopy/server";\n`,
-      "features/store/d.ts": `import x from "../../../../server/src/app/config";\n`,
+      "features/terminal/c.ts": `import x from "@earendil-works/pi-durable";\n`,
     });
     expect(findBoundaryViolations({ root }).map((v) => [v.file, v.rule])).toEqual([
       ["packages/core/src/app/a.ts", "MG-2"],
       ["packages/core/src/features/harness/pi/b.ts", "MG-2"],
-      ["packages/core/src/features/store/d.ts", "MG-2"],
       ["packages/core/src/features/terminal/c.ts", "MG-2"],
     ]);
   });
@@ -110,14 +108,14 @@ describe("findBoundaryViolations", () => {
     const root = makeRoot({
       "features/a.ts": [
         `const m = await import("@earendil-works/pi-durable");`,
-        `export { x } from "@pi-canopy/server";`,
+        `export { x } from "@earendil-works/pi-tui";`,
         `import "@pi-canopy/host";`,
         `const r = require("@earendil-works/pi-ai");`,
       ].join("\n"),
     });
     expect(findBoundaryViolations({ root }).map((v) => [v.line, v.specifier])).toEqual([
       [1, "@earendil-works/pi-durable"],
-      [2, "@pi-canopy/server"],
+      [2, "@earendil-works/pi-tui"],
       [3, "@pi-canopy/host"],
       [4, "@earendil-works/pi-ai"],
     ]);
@@ -128,7 +126,7 @@ describe("findBoundaryViolations", () => {
       "features/a.ts": [
         `// import x from "@earendil-works/pi-durable";`,
         `/**`,
-        ` * Never import "@pi-canopy/server" here.`,
+        ` * Never import "@pi-canopy/host" here.`,
         ` */`,
         `import { z } from "zod";`,
         `import { t } from "@pi-canopy/shared/errors";`,
@@ -140,11 +138,11 @@ describe("findBoundaryViolations", () => {
   });
 
   it("formats a violation with its file, line and rule", () => {
-    const root = makeRoot({ "features/a.ts": `\nimport x from "@pi-canopy/server";\n` });
+    const root = makeRoot({ "features/a.ts": `\nimport x from "@earendil-works/pi-durable";\n` });
     const [violation] = findBoundaryViolations({ root });
     if (violation === undefined) throw new Error("expected a violation");
     expect(formatViolation(violation)).toBe(
-      `error: packages/core/src/features/a.ts:2 imports "@pi-canopy/server" (MG-2): core never imports packages/server`,
+      `error: packages/core/src/features/a.ts:2 imports "@earendil-works/pi-durable" (MG-2): core never imports @earendil-works/pi-durable`,
     );
   });
 });
