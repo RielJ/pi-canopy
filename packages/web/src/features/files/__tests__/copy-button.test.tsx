@@ -28,9 +28,13 @@ describe("CopyButton", () => {
     expect(button).toHaveAttribute("data-copied", "true");
     expect(screen.getByText("Copied", { selector: "[aria-live]" })).toBeInTheDocument();
 
-    act(() => vi.advanceTimersByTime(COPIED_RESET_MS - 1));
+    act(() => {
+      vi.advanceTimersByTime(COPIED_RESET_MS - 1);
+    });
     expect(button).toHaveTextContent("Copied");
-    act(() => vi.advanceTimersByTime(1));
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
     expect(button).toHaveTextContent("Copy command");
     expect(button).not.toHaveAttribute("data-copied");
   });

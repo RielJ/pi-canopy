@@ -64,7 +64,9 @@ function List({ nav, scroller = null }: { nav: TranscriptNav; scroller?: HTMLEle
 function scrollTo(listBottom: number) {
   boxes.set("list", { top: listBottom - 2000, bottom: listBottom });
   window.scrollY = 10_000 - listBottom;
-  act(() => window.dispatchEvent(new Event("scroll")));
+  act(() => {
+    window.dispatchEvent(new Event("scroll"));
+  });
 }
 
 describe("useWindowFollow", () => {
@@ -136,7 +138,9 @@ describe("useWindowFollow in the chat card (lg+)", () => {
 
   function scrollCard(scroller: HTMLElement, listBottom: number) {
     boxes.set("list", { top: listBottom - 2000, bottom: listBottom });
-    act(() => scroller.dispatchEvent(new Event("scroll")));
+    act(() => {
+      scroller.dispatchEvent(new Event("scroll"));
+    });
   }
 
   afterEach(() => document.body.replaceChildren());
@@ -211,7 +215,9 @@ describe("useWindowFollow in the chat card (lg+)", () => {
     boxes.set("h-0", { top: 300, bottom: 320 });
 
     boxes.set("list", { top: -1000, bottom: 1000 });
-    act(() => window.dispatchEvent(new Event("scroll")));
+    act(() => {
+      window.dispatchEvent(new Event("scroll"));
+    });
     expect(nav.store.getState()).toMatchObject({ topRow: 0, headingsAbove: 0, atBottom: true });
 
     scroller.scrollTop = 3000;

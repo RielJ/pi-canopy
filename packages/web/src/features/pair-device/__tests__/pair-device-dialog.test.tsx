@@ -99,9 +99,13 @@ describe("PairDeviceDialog", () => {
     await within(dialog).findByRole("img", { name: "QR code for the pairing link" });
     expect(within(dialog).queryByRole("button", { name: "New link" })).toBeNull();
 
-    act(() => vi.advanceTimersByTime(4 * 60_000 + 28_000));
+    act(() => {
+      vi.advanceTimersByTime(4 * 60_000 + 28_000);
+    });
     expect(dialog).toHaveTextContent("Expires in 0:32");
-    act(() => vi.advanceTimersByTime(32_000));
+    act(() => {
+      vi.advanceTimersByTime(32_000);
+    });
     expect(dialog).toHaveTextContent("This link expired.");
     expect(within(dialog).getByRole("img", { name: "Expired QR code" }).parentElement).toHaveClass(
       "opacity-15",

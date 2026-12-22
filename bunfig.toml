@@ -24,7 +24,6 @@ correctness = "error"
 "@typescript-eslint/await-thenable" = "off"
 "@typescript-eslint/no-base-to-string" = "off"
 "@typescript-eslint/no-explicit-any" = "off"
-"@typescript-eslint/no-floating-promises" = "off"
 "@typescript-eslint/no-meaningless-void-operator" = "off"
 "@typescript-eslint/no-misused-spread" = "off"
 "@typescript-eslint/no-redundant-type-constituents" = "off"
@@ -284,3 +283,11 @@ excludeFiles = ["**/__tests__/**"]
 
 [lint.overrides.rules]
 max-lines = ["error", { max = 300, skipBlankLines = true, skipComments = true }]
+
+# Three floating promises in packages/host/src/features/testing/scripted-extension.ts (P108 reported them
+# to the host owner); drop this override once they are fixed.
+[[lint.overrides]]
+files = ["packages/host/**"]
+
+[lint.overrides.rules]
+"@typescript-eslint/no-floating-promises" = "off"

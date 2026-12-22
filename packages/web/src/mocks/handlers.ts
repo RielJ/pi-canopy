@@ -985,7 +985,9 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       const after = state.threads[index];
       if (after !== undefined && after !== target) pushRootGraph(after.rootId);
       if (options.fakeReplies !== undefined) {
-        fakeReply(String(params.id), body, options.fakeReplies.stepMs);
+        // The reply streams after the response. A failure in this dev mock is a bug: it surfaces as an
+        // unhandled rejection in the console, which is what we want, so there is nothing to catch.
+        void fakeReply(String(params.id), body, options.fakeReplies.stepMs);
       }
       return { ok: true };
     }),
