@@ -3,9 +3,9 @@
  * graceful shutdown (`closeWithGrace` → `server.close()`); a restart reuses it and only changes
  * the exit code to {@link RESTART_EXIT_CODE}, which the `just` recipes treat as "start me again".
  *
- * Unlike the old server, a restart does not first wait for tool calls in flight: that counting
- * hooked Pi Durable's tool task, and core has no such hook yet. The shutdown pauses runs and a
- * session resumes them after the restart. Contract gap, see the CP8d report.
+ * Unlike the old server, a restart does not wait for tool calls in flight. Runs live in the pi
+ * hosts, which outlive the server: a command goes on, and a canopy tool call is sent again to the
+ * next server (`app/__tests__/restart-command.test.ts`).
  *
  * Order: `request()` → the attached shutdown (closeWithGrace's `close`) → `shuttingDown()` →
  * `server.close()` → `afterClose()` exits 75. A signal shutdown calls `shuttingDown()` first, so a

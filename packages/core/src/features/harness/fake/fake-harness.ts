@@ -378,6 +378,10 @@ export class FakeHarness implements Harness {
     return ok(undefined);
   }
 
+  async isHeld({ sessionId }: { readonly sessionId: SessionId }): Promise<boolean> {
+    return this.live.has(sessionId);
+  }
+
   async activity({
     sessionId,
   }: {

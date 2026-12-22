@@ -328,6 +328,11 @@ export class PiHarness implements Harness {
     return ok(undefined);
   }
 
+  async isHeld(args: { readonly sessionId: SessionId }): Promise<boolean> {
+    const ref = decodeSessionId(args.sessionId);
+    return ref !== undefined && (await this.hosts()).hostFor(ref.key) !== undefined;
+  }
+
   async discard(args: { readonly sessionId: SessionId }): Promise<Result<void, UnknownSession>> {
     const ref = decodeSessionId(args.sessionId);
     if (ref === undefined || !NEW_KEY.test(ref.key)) return err(UNKNOWN_SESSION);

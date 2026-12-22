@@ -27,7 +27,8 @@ export interface ChildScheduler {
   wentQuiet(threadId: ThreadId): void;
   /**
    * Kicks every open tree, for what a stopped server left behind, and each tree that reopens.
-   * Children that have not reported are attached again, so a turn that still runs is heard.
+   * Children that have not reported are attached again, and so is every node whose session the
+   * harness still holds: a turn that still runs is heard and gets its canopy tools back.
    */
   start(): void;
   /** Resolves when the work on its way has settled. */
@@ -37,7 +38,7 @@ export interface ChildScheduler {
 export function createChildScheduler(
   deps: SettleDeps & {
     readonly outbox: NodeOutbox;
-    readonly sessions: Pick<NodeSessions, "ensureSession" | "isQuiet">;
+    readonly sessions: Pick<NodeSessions, "ensureSession" | "isHeld" | "isQuiet">;
     readonly editing: Pick<Editing, "moveIfPending">;
     readonly owns: Pick<OwnsCheck, "check">;
     readonly asks: Pick<Asks, "chaseWhenQuiet" | "owesAnswer">;
@@ -118,13 +119,16 @@ export function createChildScheduler(
     records.listThreads({ treeId, archived: true }).filter(isStarted);
 
   async function reattach(treeId: TreeId): Promise<void> {
-    for (const { id, sessionId, reportedAt } of startedIn(treeId)) {
+    for (const thread of records.listThreads({ treeId, archived: true })) {
       if (stopped) return;
+      const { id, sessionId, reportedAt } = thread;
       // Without a session it is not started; the outbox does that with its brief.
-      if (sessionId === null || reportedAt !== null) continue;
+      if (sessionId === null) continue;
+      const awaited = isStarted(thread) && reportedAt === null;
+      if (!awaited && !(await sessions.isHeld(id))) continue;
       const session = await sessions.ensureSession(id);
       if (!session.ok) {
-        log.warn({ threadId: id, problem: session.error.message }, "a child did not reattach");
+        log.warn({ threadId: id, problem: session.error.message }, "a node did not reattach");
       }
     }
   }

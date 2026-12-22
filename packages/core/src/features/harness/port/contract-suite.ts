@@ -957,8 +957,10 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         if (!kept.ok) throw new Error(`start failed: ${kept.error.reason}`);
         const other = forkedSession(session, kept.value);
         const { sessionId } = session;
+        expect(await harness.isHeld({ sessionId })).toBe(true);
         expect(await harness.discard({ sessionId })).toEqual({ ok: true, value: undefined });
         const isUnknownTo = async (current: Harness) => {
+          expect(await current.isHeld({ sessionId })).toBe(false);
           expect(await current.activity({ sessionId })).toEqual(unknownSession);
           expect(await current.transcript({ sessionId })).toEqual(unknownSession);
           expect(await current.attach({ sessionId, tools: [] })).toEqual(unknownSession);

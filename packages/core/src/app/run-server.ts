@@ -83,7 +83,8 @@ export function composeFeatures({
     smallModel: () => settings.settings().harnessSettings("pi").smallModel,
     denyLists: () => settings.settings().harnessSettings("pi").denyLists,
   });
-  const registry = createHarnessRegistry([{ harness: pi, shutdown: () => pi.shutdown() }]);
+  // The hosts outlive the server: a turn, and a command it runs, goes on until the next one attaches.
+  const registry = createHarnessRegistry([{ harness: pi, shutdown: async () => pi.detach() }]);
   // One topic registry: the sync socket routes subscribes to it, the trees feature fills it.
   const topics = createTopicRegistry();
   /** A removed project counts as unknown (404). */
@@ -146,7 +147,7 @@ export function composeFeatures({
       packageInstaller: createPackageInstaller(),
     }),
     createRestartFeature({
-      // Every live thread: what a restart pauses.
+      // Every live thread: what goes on without the server during a restart.
       runningThreads: () => liveThreads({ records: trees.parts().records, registry }),
       trigger: restart,
     }),

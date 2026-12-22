@@ -105,6 +105,8 @@ export interface NodeSessions {
    * node's subagents can still run then.
    */
   isQuiet(threadId: ThreadId): Promise<boolean>;
+  /** Whether the harness has the node's session open, so a turn can run in it. Attaches nothing. */
+  isHeld(threadId: ThreadId): Promise<boolean>;
   /** Gives the session the node has its settings now, not at its next turn. */
   applySettings(threadId: ThreadId): Promise<Result<void, SessionFailure>>;
   /** Stops the node's running turn; does nothing for a node without a session. */
@@ -353,6 +355,15 @@ export function createNodeSessions({
       const { sessionId, harness } = session.value;
       const activity = await harness.activity({ sessionId });
       return activity.ok && activity.value.kind === "idle";
+    },
+
+    async isHeld(threadId) {
+      const thread = records.getThread(threadId);
+      const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
+      const sessionId = thread?.sessionId ?? null;
+      if (tree === undefined || sessionId === null) return false;
+      const harness = harnessOf(tree.harness);
+      return harness.ok && (await harness.value.isHeld({ sessionId }));
     },
 
     async applySettings(threadId) {

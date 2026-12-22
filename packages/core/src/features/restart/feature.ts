@@ -1,6 +1,6 @@
 /**
  * `GET /server/restart` and `POST /server/restart` (install spec FR-29, W7). GET lists the live
- * threads a restart pauses and whether a recipe relaunches the server. POST, when supervised,
+ * threads that go on without the server during a restart, and whether a recipe relaunches the server. POST, when supervised,
  * acks first and then starts the restart through the {@link RestartTrigger}. Unsupervised it is a
  * 409, since nothing would start the server again. A POST while a restart or shutdown is already
  * under way is a no-op ack.
@@ -65,7 +65,7 @@ export function createRestartFeature({
   trigger,
   supervised = isSupervised(),
 }: {
-  /** The live threads a restart pauses, read per GET. */
+  /** The live threads that go on without the server during a restart, read per GET. */
   runningThreads: () => Promise<LiveThreadRef[]> | LiveThreadRef[];
   /** `runServer`'s trigger, attached to its graceful shutdown. */
   trigger: Pick<RestartTrigger, "request">;

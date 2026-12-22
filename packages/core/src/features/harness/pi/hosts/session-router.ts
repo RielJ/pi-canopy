@@ -12,6 +12,7 @@ import type {
   ServerToHost,
   SessionStatus,
 } from "@pi-canopy/host/protocol/messages";
+import { createDeferred } from "@/lib/deferred";
 import type { HostConnection } from "./host-client";
 import type { HostLostReason } from "./host-manager";
 
@@ -52,8 +53,16 @@ export interface SessionRouterOptions {
   background?: BackgroundListener;
 }
 
+/**
+ * How long a canopy tool call waits for its session's owner. A server that restarted connects to
+ * the hosts first and takes the nodes back after, and hosts resend calls as soon as it connects.
+ */
+const OWNER_WAIT_MS = 30_000;
+
 export class SessionRouter {
   private readonly handlers = new Map<string, SessionHandler>();
+  /** Calls that wait for an owner, by session key. */
+  private readonly waiting = new Map<string, Set<() => void>>();
 
   constructor(private readonly options: SessionRouterOptions) {}
 
@@ -65,9 +74,33 @@ export class SessionRouter {
     if (this.handlers.has(sessionKey))
       throw new Error(`session ${sessionKey} already has a handler`);
     this.handlers.set(sessionKey, handler);
+    for (const wake of this.waiting.get(sessionKey) ?? []) wake();
     return () => {
       if (this.handlers.get(sessionKey) === handler) this.handlers.delete(sessionKey);
     };
+  }
+
+  /** The session's handler, once it has one; undefined after {@link OWNER_WAIT_MS} or an abort. */
+  private async ownerOf(
+    sessionKey: string,
+    signal: AbortSignal,
+  ): Promise<SessionHandler | undefined> {
+    if (!this.handlers.has(sessionKey) && !signal.aborted) {
+      const waiting = this.waiting.get(sessionKey) ?? new Set();
+      this.waiting.set(sessionKey, waiting);
+      const owned = createDeferred<void>();
+      const wake = () => owned.resolve();
+      const timer = setTimeout(wake, OWNER_WAIT_MS);
+      timer.unref();
+      waiting.add(wake);
+      signal.addEventListener("abort", wake, { once: true });
+      await owned.promise;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", wake);
+      waiting.delete(wake);
+      if (waiting.size === 0) this.waiting.delete(sessionKey);
+    }
+    return this.handlers.get(sessionKey);
   }
 
   /** A `session.replay`'s children, for an owner reattaching after a server restart. */
@@ -112,8 +145,8 @@ export class SessionRouter {
       const handler = this.handlers.get(request.sessionKey);
       return handler?.hook?.(request, signal) ?? { messages: [] };
     });
-    connection.onRequest("canopy.tool", (request, signal) => {
-      const handler = this.handlers.get(request.sessionKey);
+    connection.onRequest("canopy.tool", async (request, signal) => {
+      const handler = await this.ownerOf(request.sessionKey, signal);
       if (handler?.tool !== undefined) return handler.tool(request, signal);
       return {
         content: [
