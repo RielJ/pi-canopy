@@ -4,8 +4,9 @@
  * transcript and, in a later slice, the live events build their calls here so both show the same
  * call.
  */
-import { isAbsolute, normalize, relative } from "node:path";
+import { basename, isAbsolute, normalize, relative } from "node:path";
 import { JsonObjectSchema } from "@pi-canopy/shared/json";
+import { z } from "zod";
 import type {
   ImagePart,
   ToolCallView,
@@ -106,6 +107,29 @@ function patchOf(details: unknown): string | undefined {
   return typeof details.patch === "string" && details.patch !== "" ? details.patch : undefined;
 }
 
+const MultiRunDetails = z.looseObject({ run: z.string().min(1) });
+const HeadlessDetails = z.looseObject({ runDir: z.string().min(1) });
+
+/**
+ * The background run a call started, by the id `background/` lists it under: the name of its dir.
+ * Only the tools that start one: a follow-up names the same run, whose card stays at its start.
+ */
+function startedRunOf(name: string, details: unknown): string | undefined {
+  switch (name) {
+    // superpowers: `{ async, run }`.
+    case "plan_multi":
+    case "review_multi":
+      return MultiRunDetails.safeParse(details).data?.run;
+    // subagents: `runDir` only when it runs headless (no tmux).
+    case "subagent": {
+      const runDir = HeadlessDetails.safeParse(details).data?.runDir;
+      return runDir === undefined ? undefined : basename(runDir) || undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
 /** Added and removed lines of a unified diff, headers and context excluded. */
 function diffStatOf(patch: string): { added: number; removed: number } {
   let added = 0;
@@ -140,11 +164,13 @@ export function toolCallView(input: {
   if (outcome === undefined) return { ...view, status: input.pending };
   const patch = described.kind === "edit" ? patchOf(outcome.details) : undefined;
   const exitCode = described.kind === "shell" ? exitCodeOf(outcome) : undefined;
+  const backgroundRunId = startedRunOf(name, outcome.details);
   return {
     ...view,
     status: outcome.isError ? "error" : "done",
     ...(exitCode === undefined ? {} : { exitCode }),
     ...(patch === undefined ? {} : { patch, diffStat: diffStatOf(patch) }),
+    ...(backgroundRunId === undefined ? {} : { backgroundRunId }),
     result: { text: outcome.text, images: [...outcome.images] },
     ...(outcome.isError ? { error: outcome.text } : {}),
   };
