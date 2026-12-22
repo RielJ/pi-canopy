@@ -1,4 +1,6 @@
 /** An extension's dialogs in a Terminal tab as the project's cards (F130). */
+import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
+import type { ServerMessage } from "@pi-canopy/shared/sync/sync";
 import { TerminalSendRequestSchema } from "@pi-canopy/shared/terminal/terminal-requests";
 import { afterAll, expect, it, vi } from "vitest";
 import { ASK_TOOL, type AskDialog } from "@/features/harness/pi/__tests__/contract-extension";
@@ -113,6 +115,54 @@ it("keeps the card over a server restart, and takes its answer before the tab is
   await t.tabs.answerCard(await cardId(t, "Second"), { kind: "text", text: "two" });
   const page = await t.subscribe(tab.id);
   await until(() => expect(page.text()).toContain("went on"));
+  t.close();
+});
+
+/** The card titles a page shows from its messages alone, as the web does. */
+function shownTitles(messages: readonly ServerMessage[]): string[] {
+  const shown = new Map<string, DecisionCard>();
+  for (const message of messages) {
+    if (message.type === "thread.snapshot") {
+      shown.clear();
+      for (const card of message.cards) shown.set(card.key, card);
+    } else if (message.type === "thread.cards") {
+      for (const key of message.remove) shown.delete(key);
+      for (const card of message.upsert) shown.set(card.key, card);
+    }
+  }
+  return [...shown.values()].map((card) =>
+    card.kind === "prompt" ? card.prompt.title : card.kind,
+  );
+}
+
+it("shows an open page each card as it comes and goes, and a later page the open one (F146)", async () => {
+  const { t, tab, page } = await asking(
+    { kind: "input", title: "First" },
+    { kind: "select", title: "Second", options: ["red"], timeout: 3000 },
+  );
+  await until(() => expect(shownTitles(page.messages)).toEqual(["First", "Second"]));
+  const late = await t.subscribe(tab.id);
+  expect(shownTitles(late.messages)).toEqual(["First", "Second"]);
+  // The second one times out by itself.
+  await until(() => expect(shownTitles(page.messages)).toEqual(["First"]));
+  await t.tabs.answerCard(await cardId(t, "First"), { kind: "text", text: "one" });
+  await until(() => expect(shownTitles(page.messages)).toEqual([]));
+  await until(() => expect(shownTitles(late.messages)).toEqual([]));
+  t.close();
+});
+
+it("shows no card for a dialog that ended while the server was down (F146)", async () => {
+  const { t, tab, page } = await asking({
+    kind: "select",
+    title: "Color",
+    options: ["red"],
+    timeout: 3000,
+  });
+  await until(() => expect(shownTitles(page.messages)).toEqual(["Color"]));
+  await t.restart();
+  await new Promise((resolve) => setTimeout(resolve, 3500));
+  const after = await t.subscribe(tab.id);
+  expect(shownTitles(after.messages)).toEqual([]);
   t.close();
 });
 

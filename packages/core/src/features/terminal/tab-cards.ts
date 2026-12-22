@@ -39,6 +39,8 @@ export interface TabCards {
   get(id: CardId): TabCard | undefined;
   /** The open cards of the project's open tabs, oldest first. */
   listOpen(projectId: ProjectId): TabCard[];
+  /** The tab's open cards, oldest first. */
+  listOpenOf(tabId: TerminalTabId): TabCard[];
   /** False when the card is not open any more. */
   answer(id: CardId, answer: CardAnswer): boolean;
   /** Nobody waits for this dialog any more. Does nothing when its card is not open. */
@@ -121,6 +123,13 @@ export function createTabCards({
            ORDER BY cards.created_at, cards.rowid`,
         )
         .all(projectId)
+        .map((row) => Row.parse(row)),
+    listOpenOf: (tabId) =>
+      db
+        .prepare(
+          "SELECT * FROM cards WHERE tab_id = ? AND state = 'open' ORDER BY created_at, rowid",
+        )
+        .all(tabId)
         .map((row) => Row.parse(row)),
     answer(id, answer) {
       const { changes } = db

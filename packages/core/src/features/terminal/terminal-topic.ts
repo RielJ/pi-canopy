@@ -6,6 +6,7 @@
  * A subscriber that joins during a turn gets the turn's events again after the snapshot, so it sees
  * the reply from its start. A reopened session or a compaction sends a new snapshot.
  */
+import type { AnswerableCard } from "@pi-canopy/shared/cards/cards";
 import type { Capabilities } from "@pi-canopy/shared/harness";
 import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import type { ServerMessage } from "@pi-canopy/shared/sync/sync";
@@ -117,6 +118,8 @@ async function subscribeTab(args: {
   // Forking from a message and Retry go through tree routes.
   const capabilities: Capabilities = { ...deps.capabilities(), fork: off, retry: off };
   const sent = { header: "", composer: "" };
+  /** The keys of the cards this subscriber has. A card never changes while it is open. */
+  let sentCards: ReadonlySet<string> = new Set();
   let stream: LiveStream | undefined;
   /** The time of the event being handled, so a replayed turn keeps its real length. */
   let at = 0;
@@ -133,7 +136,19 @@ async function subscribeTab(args: {
     return { header: headerOf({ tab, running, capabilities }), composer: composerOf(tab, running) };
   };
 
+  const keysOf = (cards: readonly AnswerableCard[]) => new Set(cards.map((card) => card.key));
+
+  const pushCards = (): void => {
+    const cards = tabs.openCards(tabId);
+    const now = keysOf(cards);
+    const upsert = cards.filter((card) => !sentCards.has(card.key));
+    const remove = [...sentCards].filter((key) => !now.has(key));
+    sentCards = now;
+    if (upsert.length + remove.length > 0) send({ type: "thread.cards", id, upsert, remove });
+  };
+
   const pushState = (): void => {
+    pushCards();
     const now = state();
     if (now === undefined) return;
     const header = JSON.stringify(now.header);
@@ -152,13 +167,15 @@ async function subscribeTab(args: {
     const entries = session.transcript();
     sent.header = JSON.stringify(now.header);
     sent.composer = JSON.stringify(now.composer);
+    const cards = tabs.openCards(tabId);
+    sentCards = keysOf(cards);
     send({
       type: "thread.snapshot",
       id,
       ...now,
       rows: rowsFromEntries({ entries, capabilities }),
       more: false,
-      cards: [],
+      cards,
       forks: [],
       plans: [],
     });
@@ -175,6 +192,7 @@ async function subscribeTab(args: {
   };
 
   await tabs.live(tabId);
+  await tabs.refreshCards(tabId);
   // No await from here on, so no event falls between the snapshot and the listener.
   snapshot();
   const stop = tabs.watch(tabId, (change) => {

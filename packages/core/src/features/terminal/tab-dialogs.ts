@@ -29,6 +29,8 @@ export class TabDialogs {
       readonly cards: TabCards;
       /** The host that has the tab's session, if any. */
       readonly hostOf: (tabId: TerminalTabId) => Promise<HostClient | undefined>;
+      /** The tab's open cards may differ. */
+      readonly changed: (tabId: TerminalTabId) => void;
       readonly log: Pick<Logger, "warn">;
     },
   ) {}
@@ -47,7 +49,7 @@ export class TabDialogs {
     await new Promise<void>((resolve) => {
       signal.addEventListener("abort", () => resolve(), { once: true });
     });
-    await this.lock(dialog.dialogId, async () => this.deps.cards.withdraw(dialog.dialogId));
+    await this.withdraw(tabId, dialog.dialogId);
     return { answer: null };
   }
 
@@ -65,6 +67,11 @@ export class TabDialogs {
     return this.deps.cards.listOpen(projectId).map(({ card }) => card);
   }
 
+  /** Makes the cards of one tab match the dialogs its host holds. */
+  async refresh(tabId: TerminalTabId): Promise<void> {
+    await this.sync(tabId, this.deps.cards.listOpenOf(tabId));
+  }
+
   /** Undefined when no tab has this card. */
   async answer(cardId: CardId, answer: CardAnswer): Promise<AnswerCardResponse | undefined> {
     const dialogId = this.deps.cards.get(cardId)?.dialog.dialogId;
@@ -77,11 +84,20 @@ export class TabDialogs {
       if (problem !== undefined) throw badRequest(problem);
       if (!(await this.deliver(found, answer))) {
         this.deps.cards.withdraw(dialogId);
+        this.deps.changed(found.tabId);
         throw conflict(WITHDRAWN);
       }
       // The tab can close while the host takes the answer.
       if (!this.deps.cards.answer(cardId, answer)) throw conflict(WITHDRAWN);
+      this.deps.changed(found.tabId);
       return { answer, delivery: "now" };
+    });
+  }
+
+  private withdraw(tabId: TerminalTabId, dialogId: string): Promise<void> {
+    return this.lock(dialogId, async () => {
+      this.deps.cards.withdraw(dialogId);
+      this.deps.changed(tabId);
     });
   }
 
@@ -98,6 +114,7 @@ export class TabDialogs {
       turnId: TurnIdSchema.parse(dialog.dialogId),
     });
     this.deps.cards.open({ tabId, dialog, prompt: promptOf(ask) });
+    this.deps.changed(tabId);
     return true;
   }
 
@@ -106,6 +123,7 @@ export class TabDialogs {
     const host = await this.deps.hostOf(tabId);
     if (host === undefined) {
       for (const { dialog } of before) this.deps.cards.withdraw(dialog.dialogId);
+      if (before.length > 0) this.deps.changed(tabId);
       return;
     }
     try {
@@ -119,7 +137,7 @@ export class TabDialogs {
       const waiting = new Set(dialogs.map(({ dialogId }) => dialogId));
       for (const { dialog } of before) {
         if (waiting.has(dialog.dialogId)) continue;
-        await this.lock(dialog.dialogId, async () => this.deps.cards.withdraw(dialog.dialogId));
+        await this.withdraw(tabId, dialog.dialogId);
       }
     } catch (error) {
       // A session still opening has no replay, but its extensions can ask already.

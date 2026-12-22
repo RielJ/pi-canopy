@@ -25,7 +25,7 @@ import type { TranscriptEntry } from "@/features/harness/port/transcript";
 /** What a tab's subscribers hear. */
 export type TabChange =
   | { readonly kind: "event"; readonly event: HarnessEvent; readonly at: Ts }
-  /** The tab's status, title, model or thinking level may differ. */
+  /** The tab's status, title, model, thinking level or open cards may differ. */
   | { readonly kind: "state" }
   /** The transcript changed other than by a turn's events: read it again. */
   | { readonly kind: "reset" };

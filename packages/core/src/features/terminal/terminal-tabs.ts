@@ -109,7 +109,12 @@ export class TerminalTabs {
 
   constructor(private readonly deps: TerminalTabsDeps) {
     const { cards, log } = deps;
-    this.dialogs = new TabDialogs({ cards, log, hostOf: (tabId) => this.hostOf(tabId) });
+    this.dialogs = new TabDialogs({
+      cards,
+      log,
+      hostOf: (tabId) => this.hostOf(tabId),
+      changed: (tabId) => this.notify(tabId, { kind: "state" }),
+    });
   }
 
   /** The project's open tabs. One whose session outlived a server restart is taken back first. */
@@ -147,6 +152,16 @@ export class TerminalTabs {
     this.cwdOf(projectId);
     const tabIds = this.deps.rows.listOpen(projectId).map(({ id }) => id);
     return this.dialogs.list(projectId, tabIds);
+  }
+
+  /** Drops the tab's cards whose dialog ended while no server listened. */
+  refreshCards(tabId: TerminalTabId): Promise<void> {
+    return this.dialogs.refresh(tabId);
+  }
+
+  /** The cards the tab waits on, oldest first, as this server knows them. */
+  openCards(tabId: TerminalTabId): AnswerableCard[] {
+    return this.deps.cards.listOpenOf(tabId).map(({ card }) => card);
   }
 
   /** Undefined when no tab has this card. */
@@ -531,7 +546,10 @@ export class TerminalTabs {
       lost: (reason) => {
         this.lostAt.set(row.id, Date.now());
         // A host that only lost its connection still holds the dialogs.
-        if (reason === "exited") this.deps.cards.withdrawAll(row.id);
+        if (reason === "exited") {
+          this.deps.cards.withdrawAll(row.id);
+          this.notify(row.id, { kind: "state" });
+        }
         if (this.sessions.get(row.id) === session) this.sessions.delete(row.id);
         session.lost(reason);
       },
