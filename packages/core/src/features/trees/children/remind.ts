@@ -2,10 +2,11 @@
  * A build or lead child that goes quiet without a report would hold its place in the wave forever.
  * Canopy reminds it once, and tells its parent once when it goes quiet again. A discuss child, and
  * one whose turn the user stopped, may be waiting for the user, so neither is reminded. Nor is a
- * user's fork: it has no brief to report on.
+ * user's fork or side quest: nobody waits for its report.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import { canopyNote, nodeName } from "../messages/node-texts";
+import { isAwaited } from "./child-state";
 import { type Child, type SettleDeps, type Settled, unheldChild } from "./settle";
 
 export async function remindWhenQuiet(
@@ -19,7 +20,7 @@ export async function remindWhenQuiet(
     if (child === undefined || child.reportedAt !== null || child.role === "discuss") {
       return undefined;
     }
-    if (child.brief === null || child.archived) return undefined;
+    if (!isAwaited(child) || child.archived) return undefined;
     // Without a session its brief has not reached it.
     if (child.sessionId === null || notes.count(threadId, "aborted") > 0) return undefined;
     return notes.count(threadId, "silence_told") > 0 ? undefined : child;

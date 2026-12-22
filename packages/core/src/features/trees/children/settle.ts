@@ -21,7 +21,7 @@ import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
 import type { Worktrees } from "../worktrees/worktrees";
 import type { ChildNotes } from "./child-notes";
-import { isOpen } from "./child-state";
+import { isAwaited, isOpen } from "./child-state";
 import { startReady } from "./start-ready";
 
 /** Conflict notes one child gets before its parent is told instead. */
@@ -47,16 +47,14 @@ export type Child = ThreadRecord & { readonly parentId: ThreadId };
 export const isStarted = (thread: ThreadRecord): thread is Child =>
   thread.parentId !== null && thread.lifecycle === "active";
 
-/**
- * Its open children it waits for. A user's fork has no brief: nobody waits for its report.
- */
+/** Its open children it waits for: not the user's forks and side quests. */
 export const openBelow = (
   records: Pick<ThreadRecords, "listThreads">,
   { id, treeId }: ThreadRecord,
 ): ThreadRecord[] =>
   records
     .listThreads({ treeId, archived: true })
-    .filter((other) => other.parentId === id && other.brief !== null && isOpen(other));
+    .filter((other) => other.parentId === id && isAwaited(other) && isOpen(other));
 
 /** The started child when nothing in canopy's records holds it: only its session can be busy. */
 export function unheldChild(

@@ -11,16 +11,10 @@ import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { NodeWaits } from "../cards/node-waits";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
-import { isOpen } from "./child-state";
+import { isAwaited, isOpen } from "./child-state";
 
 /** Children of one tree that may run at once. */
 export const WAVE_CAP = 6;
-
-type Child = ThreadRecord & { readonly brief: string };
-
-/** A child was given work by its parent; a head, or a thread without a brief, is not one. */
-const isChild = (thread: ThreadRecord): thread is Child =>
-  thread.parentId !== null && thread.brief !== null;
 
 /** What the thread waits for that is not done or dropped yet. */
 export function openDeps(
@@ -70,7 +64,7 @@ export function startReady({
   if (tree === undefined || tree.closed !== null) return [];
   const members = records.listThreads({ treeId, archived: true });
   const open = new Set(members.filter(isOpen).map((thread) => thread.id));
-  const children = members.filter(isChild).toSorted((a, b) => a.order - b.order);
+  const children = members.filter(isAwaited).toSorted((a, b) => a.order - b.order);
   let running = children.filter(
     (child) => child.lifecycle === "active" && !waits.isParked(child.id),
   ).length;
