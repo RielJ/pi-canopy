@@ -42,7 +42,8 @@ mint_token() {
   local server_dir="$data_dir/current/packages/core" url ott headers token
   [[ -d "$server_dir" ]] || die "no release at $data_dir/current. Run: just release"
   # The data dir is passed on, so `pair` mints in the dir of the server this script talks to.
-  url=$(cd "$server_dir" && PI_CANOPY_DATA_DIR="$data_dir" bun src/app/main.ts pair 2>/dev/null | tail -1)
+  url=$(cd "$server_dir" && PI_CANOPY_DATA_DIR="$data_dir" bun src/app/main.ts pair | tail -1) ||
+    die "could not mint a pairing token"
   ott="${url##*ott=}"
   [[ -n "$ott" && "$ott" != "$url" ]] || die "could not mint a pairing token"
   headers=$(curl -sS -D - -o /dev/null -X POST "$base/api/auth/one-time-token/verify" \
