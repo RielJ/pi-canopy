@@ -33,6 +33,7 @@ import {
   removeWorktree,
   shelveWorktree,
   uncommittedFiles,
+  unsavedSecrets,
 } from "./worktree-git";
 import type { WorktreeKind, WorktreeRecord, WorktreeRecords } from "./worktree-records";
 
@@ -108,13 +109,19 @@ export function createWorktreeCleanup({
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
 
-  /** Whether the node's turn runs or its harness reports background work (CL-7). */
-  async function isBusy(thread: ThreadRecord | undefined, harnessId: string): Promise<boolean> {
-    if (thread?.sessionId === null || thread === undefined) return false;
+  /**
+   * Whether the node's turn runs or its harness reports background work (CL-7). `unknown` when the
+   * harness is not loaded. A session its harness no longer has is idle.
+   */
+  async function workOf(
+    thread: ThreadRecord | undefined,
+    harnessId: string,
+  ): Promise<"idle" | "busy" | "unknown"> {
+    if (thread === undefined || thread.sessionId === null) return "idle";
     const harness = registry.get(harnessId);
-    if (!harness.ok) return false;
+    if (!harness.ok) return "unknown";
     const activity = await harness.value.activity({ sessionId: thread.sessionId });
-    return activity.ok && activity.value.kind !== "idle";
+    return activity.ok && activity.value.kind !== "idle" ? "busy" : "idle";
   }
 
   async function evaluate(record: WorktreeRecord): Promise<CleanupOutcome> {
@@ -129,9 +136,11 @@ export function createWorktreeCleanup({
       return skipped("a build node's folder is Close's");
 
     const tree = records.getTree(record.treeId);
-    if (await isBusy(thread, tree?.harness ?? "")) {
+    const work = await workOf(thread, tree?.harness ?? "");
+    if (work === "busy") {
       return { threadId, kind, outcome: "waiting", reason: "the node is still running" };
     }
+    if (work === "unknown") return skipped("its harness is not loaded, so it may still run");
 
     if (!(await folderExists(record.path))) {
       await removeWorktree({ repoPath: record.repoPath, path: record.path });
@@ -158,6 +167,13 @@ export function createWorktreeCleanup({
     }
     if (edited.files.length > 0) {
       return keep(record, `Edits in ${record.path}: ${listed(edited.files)}.`);
+    }
+    const secrets = await unsavedSecrets({ repoPath: record.repoPath, path: record.path });
+    if (secrets.kind === "failed") {
+      return { threadId, kind, outcome: "failed", reason: secrets.message };
+    }
+    if (secrets.files.length > 0) {
+      return keep(record, `Ignored files only in ${record.path}: ${listed(secrets.files)}.`);
     }
     const branch = thread === undefined ? null : record.branch;
     if (dirty.files.length > 0 && branch === null) {

@@ -2,8 +2,9 @@
  * The git steps behind a worktree: add it (idempotent), remove it, and look for a person's edits.
  * Every call goes through `runGit` (argv, no shell, scrubbed environment, no hooks).
  */
-import { lstat, mkdir, realpath, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { isSecretPath } from "@/features/files/secret-files";
 import { describeFailure, runGit } from "@/lib/git/run-git";
 
 export type GitStep<T = Record<never, never>> =
@@ -124,10 +125,40 @@ export async function addWorktree(input: {
   return { kind: "ok", created: true };
 }
 
+async function isSameFile(a: string, b: string): Promise<boolean> {
+  try {
+    const [left, right] = await Promise.all([readFile(a), readFile(b)]);
+    return left.equals(right);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ignored secret files (`.env`, keys) that would be lost with the folder: git deletes ignored files
+ * without a word, even without `--force`. One the checkout has an identical copy of is not listed,
+ * nor is one inside a folder that is ignored as a whole, such as `node_modules`.
+ */
+export async function unsavedSecrets(input: {
+  readonly repoPath: string;
+  readonly path: string;
+}): Promise<GitStep<{ readonly files: readonly string[] }>> {
+  const { repoPath, path } = input;
+  const args = ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"];
+  const listed = await runGit({ cwd: path, args });
+  if (listed.kind !== "ok") return { kind: "failed", message: describeFailure(args, listed) };
+  const files: string[] = [];
+  for (const file of listed.stdout.split("\0")) {
+    if (file === "" || file.endsWith("/") || !isSecretPath(file)) continue;
+    if (!(await isSameFile(join(path, file), join(repoPath, file)))) files.push(file);
+  }
+  return { kind: "ok", files };
+}
+
 /**
  * `git worktree remove --force`, then `git worktree prune`. A folder that is already gone only
  * gets the prune. The branch stays. `force: false`: git itself refuses a folder with changed or
- * untracked files.
+ * untracked files. A folder with {@link unsavedSecrets} is never removed.
  */
 export async function removeWorktree(input: {
   readonly repoPath: string;
@@ -137,6 +168,14 @@ export async function removeWorktree(input: {
   const { repoPath, path, force = true } = input;
   const present = await isDirectory(path);
   if (present) {
+    const secrets = await unsavedSecrets({ repoPath, path });
+    if (secrets.kind === "failed") return secrets;
+    if (secrets.files.length > 0) {
+      return {
+        kind: "failed",
+        message: `${path} has ignored files that are nowhere else (${secrets.files.join(", ")}); kept.`,
+      };
+    }
     const args = ["worktree", "remove", ...(force ? ["--force"] : []), path];
     const removed = await runGit({ cwd: repoPath, args });
     if (removed.kind !== "ok") return { kind: "failed", message: describeFailure(args, removed) };

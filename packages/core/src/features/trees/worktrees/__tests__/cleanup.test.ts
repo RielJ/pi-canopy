@@ -8,6 +8,7 @@ import { RequestIdSchema, type SessionId } from "@/features/harness/port/ids";
 import { FakeHarness } from "@/features/harness/fake/fake-harness";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createWorktreeCleanup, type WorktreeCleanup } from "../cleanup";
+import { removeWorktree } from "../worktree-git";
 import type { WorktreeKind } from "../worktree-records";
 import { createWorktreeFixture, type WorktreeFixture } from "./worktree-testing";
 
@@ -263,6 +264,38 @@ describe("CL-4: a person's edits", () => {
     expect(existsSync(path)).toBe(false);
   });
 
+  it("keeps a folder with an ignored secret file the checkout does not have", async () => {
+    const path = await folder("edit");
+    await fx.repo.write(".git/info/exclude", ".env\n");
+    await writeFile(join(path, ".env"), "TOKEN=mine\n");
+    settle();
+    const [outcome] = await makeCleanup().settle(fx.headId);
+    expect(outcome).toMatchObject({ outcome: "kept" });
+    expect(outcome?.reason).toContain(".env");
+    expect(await readFile(join(path, ".env"), "utf8")).toBe("TOKEN=mine\n");
+  });
+
+  it.each([true, false])("no other removal takes such a folder (force: %s)", async (force) => {
+    const path = await folder("edit");
+    await fx.repo.write(".git/info/exclude", ".env\n");
+    await writeFile(join(path, ".env"), "TOKEN=mine\n");
+    expect(await removeWorktree({ repoPath: fx.repo.path, path, force })).toMatchObject({
+      kind: "failed",
+      message: expect.stringContaining(".env"),
+    });
+    expect(await readFile(join(path, ".env"), "utf8")).toBe("TOKEN=mine\n");
+  });
+
+  it("removes a folder whose secret file is a copy of the checkout's", async () => {
+    const path = await folder("edit");
+    await fx.repo.write(".git/info/exclude", ".env\n");
+    await fx.repo.write(".env", "TOKEN=same\n");
+    await writeFile(join(path, ".env"), "TOKEN=same\n");
+    settle();
+    expect(await makeCleanup().settle(fx.headId)).toMatchObject([{ outcome: "removed" }]);
+    expect(await readFile(join(fx.repo.path, ".env"), "utf8")).toBe("TOKEN=same\n");
+  });
+
   it("keeps a folder whose file changed after canopy last touched it", async () => {
     // The record says canopy last touched the folder a minute ago; the file is newer.
     fx.clock.now = Date.now() - 60_000;
@@ -405,6 +438,22 @@ describe("CL-7: a running node", () => {
     fx.records.updateThread({ id: threadId, patch: { sessionId: started.value } });
     return started.value;
   }
+
+  it("leaves the folder alone while the tree's harness is not loaded", async () => {
+    const path = await folder("scratch");
+    await sessionFor(fx.headId);
+    settle();
+    cleanup = createWorktreeCleanup({
+      records: fx.records,
+      worktrees: fx.worktreeRecords,
+      registry: createHarnessRegistry([]),
+      log: pino({ level: "silent" }),
+    });
+    expect(await cleanup.settle(fx.headId)).toMatchObject([
+      { outcome: "skipped", reason: expect.stringContaining("not loaded") },
+    ]);
+    expect(existsSync(path)).toBe(true);
+  });
 
   it("waits while a turn runs, then removes the folder", async () => {
     const path = await folder("scratch");
