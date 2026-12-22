@@ -119,7 +119,7 @@ export function composeFeatures({
     settings,
     trees,
     terminal,
-    createProjectsFeature({ settings, trees, registry }),
+    createProjectsFeature({ settings, trees, registry, topics }),
     createTasksFeature({ settings, trees, registry, harness: "pi", topics }),
     createHarnessSettingsFeature({ settings, registry }),
     createCatalogsFeature(),
