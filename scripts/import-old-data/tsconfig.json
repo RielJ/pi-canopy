@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["../../packages/core/src/*"],
+      "@pi-canopy/shared/*": ["../../packages/shared/src/features/*"],
+      "zod": ["../../packages/core/node_modules/zod"]
+    }
+  },
+  "include": ["*.ts", "../../packages/core/node_modules/@types/write-file-atomic/index.d.ts"]
+}

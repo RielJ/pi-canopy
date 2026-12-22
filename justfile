@@ -136,3 +136,10 @@ cli *args:
 # ~/.pi/agent/settings.json names faux / faux-1 (see .agents/skills/verify-pi-canopy).
 start-faux: build
     cd packages/server && exec ../../scripts/relaunch.sh node --import tsx src/app/main-faux.ts
+
+# Once, at the switch to core: copy the old server's projects, settings and tasks into core's
+# canopy.sqlite. `--dry-run` prints the counts and writes nothing. Options: see
+# scripts/import-old-data/import-old-data.ts.
+[positional-arguments]
+import-old-data *args:
+    @packages/core/node_modules/.bin/tsx --tsconfig scripts/import-old-data/tsconfig.json scripts/import-old-data/import-old-data.ts "$@"
