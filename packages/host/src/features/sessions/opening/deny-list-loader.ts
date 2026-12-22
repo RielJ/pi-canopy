@@ -12,7 +12,7 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import type { ResolvedResource, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 import type { Sdk } from "@/features/sdk/load-sdk";
-import type { DenyEntry } from "@/features/protocol/deny-defaults";
+import { type DenyEntry, packageName } from "@/features/protocol/deny-defaults";
 
 /** What one session left out, for Settings and the open result. */
 export interface DeniedExtension {
@@ -38,7 +38,8 @@ const SettingsJsonSchema = z.looseObject({
   extensions: z.array(z.string()).optional(),
 });
 type SettingsJson = z.infer<typeof SettingsJsonSchema>;
-type Transform = (scope: "global" | "project", settings: SettingsJson) => SettingsJson;
+type Scope = "global" | "project";
+type Transform = (scope: Scope, settings: SettingsJson) => SettingsJson;
 
 /**
  * Reads `<agentDir>/settings.json` and `<cwd>/.pi/settings.json`, applies `transform`, and drops
@@ -63,8 +64,9 @@ export class ReadOnlySettingsStorage implements SettingsStorage {
   ): void {
     const raw = readOptional(this.paths[scope]);
     if (raw === undefined) {
-      // A missing project file stays missing; a missing global file still gets the transform.
-      fn(scope === "global" ? JSON.stringify(this.transform(scope, {})) : undefined);
+      // A missing file still gets the transform: the project's `extensions/` needs no settings file.
+      const added = this.transform(scope, {});
+      fn(Object.keys(added).length === 0 ? undefined : JSON.stringify(added));
       return;
     }
     const parsed = parseSettings(raw);
@@ -99,41 +101,54 @@ export async function loadSessionSettings(options: {
   // Never install from a session open: a missing package is skipped, as with PI_OFFLINE.
   const resolved = await packageManager.resolve(async () => "skip");
 
-  const byName = new Map(deny.map((entry) => [entry.name, entry]));
+  const list = new DenyIndex(deny);
   const denied: DeniedExtension[] = [];
   const excludes = { global: new Set<string>(), project: new Set<string>() };
-  const deniedSources = new Set<string>();
+  const reported = new Set<string>();
   for (const resource of resolved.extensions) {
     if (!resource.enabled) continue;
-    const entry = byName.get(extensionName(resource));
+    const { source, origin } = resource.metadata;
+    const scope = resource.metadata.scope === "project" ? "project" : "global";
+    const entry =
+      origin === "package" ? list.ofPackage(scope, source) : list.ofTopLevel(scope, resource);
     if (!entry) continue;
-    if (resource.metadata.origin === "package") {
-      if (!deniedSources.has(resource.metadata.source)) {
-        deniedSources.add(resource.metadata.source);
-        denied.push({ ...entry, target: resource.metadata.source });
-      }
-    } else {
-      excludes[resource.metadata.scope === "project" ? "project" : "global"].add(resource.path);
-      denied.push({ ...entry, target: resource.path });
-    }
+    const target = origin === "package" ? source : resource.path;
+    if (origin !== "package") excludes[scope].add(target);
+    else if (reported.has(target)) continue;
+    reported.add(target);
+    denied.push({ name: entry.name, reason: entry.reason, target });
   }
+
+  // pi loads one copy of a package both settings files list: the project's. With only that one
+  // switched off, its entry goes, so that the user's copy loads.
+  const userPackages = (plain.getGlobalSettings().packages ?? []).map(sourceOf);
+  const userCopyLoads = (source: string): boolean =>
+    userPackages.some(
+      (other) =>
+        (other === source ||
+          (other.startsWith("npm:") &&
+            source.startsWith("npm:") &&
+            packageName(other) === packageName(source))) &&
+        !isLocalPath(source) &&
+        list.ofPackage("global", other) === undefined,
+    );
+  const withoutDenied = (
+    scope: Scope,
+    packages: NonNullable<SettingsJson["packages"]>,
+  ): NonNullable<SettingsJson["packages"]> =>
+    packages.flatMap((pkg) => {
+      const source = sourceOf(pkg);
+      if (list.ofPackage(scope, source) === undefined) return [pkg];
+      if (scope === "project" && userCopyLoads(source)) return [];
+      return [typeof pkg === "string" ? { source, extensions: [] } : { ...pkg, extensions: [] }];
+    });
 
   const withDenyList: Transform = (scope, settings) => {
     const base = withOverrides(scope, settings);
     const exclude = [...excludes[scope]].map((path) => `-${path}`);
     return {
       ...base,
-      ...(base.packages && deniedSources.size > 0
-        ? {
-            packages: base.packages.map((pkg) => {
-              const source = typeof pkg === "string" ? pkg : pkg.source;
-              if (!deniedSources.has(source)) return pkg;
-              return typeof pkg === "string"
-                ? { source, extensions: [] }
-                : { ...pkg, extensions: [] };
-            }),
-          }
-        : {}),
+      ...(base.packages ? { packages: withoutDenied(scope, base.packages) } : {}),
       ...(exclude.length > 0 ? { extensions: [...(base.extensions ?? []), ...exclude] } : {}),
     };
   };
@@ -145,27 +160,52 @@ export async function loadSessionSettings(options: {
   };
 }
 
-/** The deny-list name of a resolved extension: its package's name, or its top-level folder or file. */
-export function extensionName(resource: ResolvedResource): string {
-  const { metadata, path } = resource;
-  if (metadata.origin === "package") return packageName(metadata.source);
-  if (metadata.baseDir) {
-    const rel = relative(join(metadata.baseDir, "extensions"), path);
-    if (rel && !rel.startsWith("..")) return rel.split(sep)[0] ?? rel;
+/** Finds the deny entry of an extension: one for every copy first, then one for this copy only. */
+class DenyIndex {
+  private readonly byName = new Map<string, DenyEntry>();
+  private readonly byCopy = new Map<string, DenyEntry>();
+
+  constructor(deny: readonly DenyEntry[]) {
+    for (const entry of deny) {
+      const { only, name } = entry;
+      if (only === undefined) this.byName.set(name, entry);
+      else if (only.kind === "package") {
+        this.byCopy.set(`package:${only.scope}:${only.source}`, entry);
+      } else this.byCopy.set(`folder:${only.scope}:${name}`, entry);
+    }
   }
+
+  ofPackage(scope: Scope, source: string): DenyEntry | undefined {
+    return this.byName.get(packageName(source)) ?? this.byCopy.get(`package:${scope}:${source}`);
+  }
+
+  /** An extension that is no package: in `extensions/`, or a path the settings list. */
+  ofTopLevel(scope: Scope, resource: ResolvedResource): DenyEntry | undefined {
+    const inFolder = nameInFolder(resource);
+    if (inFolder === undefined) return this.byName.get(nameOfPath(resource.path));
+    return this.byName.get(inFolder) ?? this.byCopy.get(`folder:${scope}:${inFolder}`);
+  }
+}
+
+/** Its file or folder name under `extensions/`; undefined for an extension from elsewhere. */
+function nameInFolder({ metadata, path }: ResolvedResource): string | undefined {
+  if (!metadata.baseDir) return undefined;
+  const rel = relative(join(metadata.baseDir, "extensions"), path);
+  return rel && !rel.startsWith("..") ? rel.split(sep)[0] : undefined;
+}
+
+function nameOfPath(path: string): string {
   const file = basename(path);
   return /^index\.[cm]?[jt]s$/.test(file) ? basename(dirname(path)) : file;
 }
 
-/** `npm:@scope/name@1.2.3` → `@scope/name`; `git:github.com/a/b.git` and paths → last segment. */
-export function packageName(source: string): string {
-  if (source.startsWith("npm:")) {
-    const spec = source.slice(4);
-    const at = spec.indexOf("@", 1);
-    return at === -1 ? spec : spec.slice(0, at);
-  }
-  const trimmed = source.replace(/[/\\]+$/, "").replace(/\.git$/, "");
-  return trimmed.split(/[/\\:]/).pop() ?? trimmed;
+function sourceOf(pkg: string | { source: string }): string {
+  return typeof pkg === "string" ? pkg : pkg.source;
+}
+
+/** A relative source names another folder in each settings file. */
+function isLocalPath(source: string): boolean {
+  return !/^(npm:|git:|https?:|ssh:)/.test(source);
 }
 
 function readOptional(path: string): string | undefined {

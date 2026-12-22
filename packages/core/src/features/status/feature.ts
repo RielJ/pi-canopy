@@ -5,7 +5,7 @@
  * Fills what core knows: `running` counts the threads with a run going (of the project, or every
  * thread), the build counts are 0 until core has a build queue, `buildLimit` is the project's
  * setting or the global cap, and `model` is the project default over the global one. An unknown
- * `projectId` has no project level, as in the old server.
+ * `projectId` has no project level.
  */
 import { contractRoutes } from "@pi-canopy/shared/routes";
 import { effectiveDefaultModel } from "@pi-canopy/shared/settings/project-settings";

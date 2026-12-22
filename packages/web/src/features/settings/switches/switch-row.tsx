@@ -6,7 +6,8 @@ import { sourceLabel, type SwitchState } from "./switches";
 
 /**
  * One extension with its switch. The line under it names the level that decides the
- * switch; on the Project tab a project override has "Use global" to drop it.
+ * switch; on the Project tab a project override has "Use global" to drop it. A `blocked` one has
+ * no switch, and the line says why it never loads.
  */
 export function SwitchRow({
   name,
@@ -15,6 +16,7 @@ export function SwitchRow({
   path,
   details,
   actions,
+  blocked,
   state,
   onChange,
   onReset,
@@ -26,6 +28,8 @@ export function SwitchRow({
   details?: ReactNode;
   /** Update and Uninstall for a canopy-installed item (install spec FR-24). */
   actions?: ReactNode;
+  /** Why it never loads, whatever its switch says. */
+  blocked?: string | undefined;
   state: SwitchState;
   onChange: (enabled: boolean) => void;
   /** Set when the project overrides the switch: removes the override. */
@@ -37,9 +41,13 @@ export function SwitchRow({
       <Field orientation="horizontal" className="gap-4">
         <FieldContent className="min-w-0 gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <FieldLabel htmlFor={id} className="min-w-0 font-mono break-all">
-              {name}
-            </FieldLabel>
+            {blocked === undefined ? (
+              <FieldLabel htmlFor={id} className="min-w-0 font-mono break-all">
+                {name}
+              </FieldLabel>
+            ) : (
+              <span className="min-w-0 font-mono text-sm font-medium break-all">{name}</span>
+            )}
             {badges}
           </div>
           {description ? <FieldDescription>{description}</FieldDescription> : null}
@@ -51,8 +59,8 @@ export function SwitchRow({
             id={`${id}-source`}
             className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"
           >
-            <span>{sourceLabel(state)}</span>
-            {onReset && state.source === "project" ? (
+            <span>{blocked ?? sourceLabel(state)}</span>
+            {blocked === undefined && onReset && state.source === "project" ? (
               <Button
                 type="button"
                 variant="link"
@@ -67,13 +75,15 @@ export function SwitchRow({
           </p>
           {actions}
         </FieldContent>
-        <Switch
-          id={id}
-          checked={state.enabled}
-          onCheckedChange={onChange}
-          aria-describedby={`${id}-source`}
-          className="mt-0.5"
-        />
+        {blocked === undefined ? (
+          <Switch
+            id={id}
+            checked={state.enabled}
+            onCheckedChange={onChange}
+            aria-describedby={`${id}-source`}
+            className="mt-0.5"
+          />
+        ) : null}
       </Field>
     </li>
   );

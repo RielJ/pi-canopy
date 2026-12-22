@@ -82,6 +82,7 @@ export function composeFeatures({
     log: log.child({ harness: "pi" }),
     smallModel: () => settings.settings().harnessSettings("pi").smallModel,
     denyLists: () => settings.settings().harnessSettings("pi").denyLists,
+    switches: (cwd) => settings.settings().switchesAt(cwd),
   });
   // The hosts outlive the server: a turn, and a command it runs, goes on until the next one attaches.
   const registry = createHarnessRegistry([{ harness: pi, shutdown: async () => pi.detach() }]);
@@ -119,7 +120,14 @@ export function composeFeatures({
     // The adapter is imported here only: features get detection injected.
     detection: {
       skills: ({ homeDir, projectPath }) => detectProjectSkills({ homeDir, projectPath }),
-      extensions: detectExtensions,
+      extensions: (input) =>
+        detectExtensions({
+          ...input,
+          deny: settings
+            .settings()
+            .harnessSettings("pi")
+            .denyLists.tree?.map(({ extension, reason }) => ({ name: extension, reason })),
+        }),
     },
   });
   return [

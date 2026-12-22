@@ -1,6 +1,6 @@
 /**
  * Builds one pi `AgentSession` on the user's config (spikes/sp6.md, sp11.md): settings minus the
- * deny list, the shared model runtime, extensions loaded one session at a time, then the model
+ * deny list, skills by their mode, the shared model runtime, extensions loaded one session at a time, then the model
  * and thinking level the server asked for.
  */
 import type {
@@ -12,11 +12,17 @@ import type {
   SessionManager,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { HOST_ERROR, type ModelRef, type ThinkingLevel } from "@/features/protocol/messages";
+import {
+  HOST_ERROR,
+  type ModelRef,
+  type SkillModes,
+  type ThinkingLevel,
+} from "@/features/protocol/messages";
 import { ProtocolError } from "@/features/protocol/connection";
 import type { Sdk } from "@/features/sdk/load-sdk";
 import type { DenyEntry } from "@/features/protocol/deny-defaults";
 import { type DeniedExtension, loadSessionSettings } from "./deny-list-loader";
+import { applySkillModes } from "./skill-modes";
 
 export interface SessionFactoryOptions {
   sdk: Sdk;
@@ -56,6 +62,8 @@ export async function createPiSession(
     cwd: string;
     sessionManager: SessionManager;
     deny: readonly DenyEntry[];
+    /** Absent: every skill as pi loads it. */
+    skills?: SkillModes;
     model?: ModelRef;
     thinking?: ThinkingLevel;
     activeTools?: string[];
@@ -68,7 +76,7 @@ export async function createPiSession(
   },
 ): Promise<OpenedSession> {
   const { sdk, agentDir, modelRuntime } = factory;
-  const { cwd, sessionManager } = request;
+  const { cwd, sessionManager, skills } = request;
   const { settingsManager, denied } = await loadSessionSettings({
     sdk,
     agentDir,
@@ -81,6 +89,11 @@ export async function createPiSession(
     agentDir,
     settingsManager,
     extensionFactories: [...factory.extensionFactories, ...(request.extensions ?? [])],
+    ...(skills
+      ? {
+          skillsOverride: (found) => ({ ...found, skills: applySkillModes(found.skills, skills) }),
+        }
+      : {}),
   });
   await factory.loads.run(() => resourceLoader.reload());
   const extensions = resourceLoader.getExtensions();

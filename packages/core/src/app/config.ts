@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 /**
- * `packages/web/dist`, resolved from this file (`packages/server/src/app/`) so it does not depend
+ * `packages/web/dist`, resolved from this file (`packages/core/src/app/`) so it does not depend
  * on the working directory. `just build` writes it.
  */
 export const DEFAULT_WEB_DIST_DIR = fileURLToPath(new URL("../../../web/dist", import.meta.url));

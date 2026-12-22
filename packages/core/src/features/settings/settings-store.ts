@@ -39,6 +39,8 @@ const HarnessSettingsSchema = z.object({
 });
 export type HarnessSettings = z.infer<typeof HarnessSettingsSchema>;
 
+const WorktreeRepoSchema = z.object({ repo_path: z.string() });
+
 export interface SettingsStore {
   /** Runs `fn` in one store transaction. */
   transaction<T>(fn: () => T): T;
@@ -48,6 +50,11 @@ export interface SettingsStore {
   getProject(id: ProjectId): Project | undefined;
   /** Live or removed. `path` is a realpath. */
   projectAt(path: string): Project | undefined;
+  /**
+   * The skill modes and extension switches of a session in `folder`: its project's over the global
+   * ones. `folder` is a project's folder or a worktree core made; any other has the global ones.
+   */
+  switchesAt(folder: string): Pick<GlobalSettingsView, "skills" | "extensions">;
   /** A new project with default settings. */
   insertProject(project: Project): Project;
   /** `undefined` when there is no such project. */
@@ -120,6 +127,15 @@ export function createSettingsStore({
   const getProject = (id: ProjectId): Project | undefined =>
     project(db.prepare(`SELECT ${PROJECT_COLUMNS} FROM projects WHERE id = ?`).get(id));
 
+  const projectAt = (path: string): Project | undefined =>
+    project(db.prepare(`SELECT ${PROJECT_COLUMNS} FROM projects WHERE path = ?`).get(path));
+
+  /** The repo of the worktree at `path`. Its row is written before a session opens in it. */
+  const repoOfWorktree = (path: string): string | undefined => {
+    const row = db.prepare("SELECT repo_path FROM worktrees WHERE path = ? LIMIT 1").get(path);
+    return row === undefined ? undefined : WorktreeRepoSchema.parse(row).repo_path;
+  };
+
   const updateProject: SettingsStore["updateProject"] = ({ id, patch }) =>
     store.transaction(() => {
       const current = getProject(id);
@@ -189,8 +205,16 @@ export function createSettingsStore({
         .all()
         .map((row) => ProjectRowSchema.parse(row)),
     getProject,
-    projectAt: (path) =>
-      project(db.prepare(`SELECT ${PROJECT_COLUMNS} FROM projects WHERE path = ?`).get(path)),
+    projectAt,
+    switchesAt(folder) {
+      const found = projectAt(folder) ?? projectAt(repoOfWorktree(folder) ?? folder);
+      const global = globalSettings();
+      const own = found === undefined ? undefined : projectSettings(found.id);
+      return {
+        skills: { ...global.skills, ...own?.skills },
+        extensions: { ...global.extensions, ...own?.extensions },
+      };
+    },
     insertProject(added) {
       db.prepare(
         `INSERT INTO projects (${PROJECT_COLUMNS}, settings) VALUES (?, ?, ?, ?, ?, ?, ?, '{}')`,

@@ -5,6 +5,9 @@
  */
 import { z } from "zod";
 
+/** Whose pi config an extension comes from: the user's, or the session folder's `.pi`. */
+const DenyScopeSchema = z.enum(["global", "project"]);
+
 export const DenyEntrySchema = z.object({
   /**
    * A top-level extension's folder or file name under `extensions/` (`idle`, `pi-notify.ts`), or
@@ -12,8 +15,31 @@ export const DenyEntrySchema = z.object({
    */
   name: z.string().min(1),
   reason: z.string(),
+  /**
+   * Narrows the entry to one copy, for an extension switched off in Settings. Absent: every
+   * extension with the name. A host older than this field ignores it and goes by name.
+   */
+  only: z
+    .discriminatedUnion("kind", [
+      /** The package that this scope's settings file lists as `source`. */
+      z.object({ kind: z.literal("package"), scope: DenyScopeSchema, source: z.string().min(1) }),
+      /** A file or folder in this scope's `extensions/`. */
+      z.object({ kind: z.literal("folder"), scope: DenyScopeSchema }),
+    ])
+    .optional(),
 });
 export type DenyEntry = z.infer<typeof DenyEntrySchema>;
+
+/** `npm:@scope/name@1.2.3` → `@scope/name`; `git:github.com/a/b.git` and paths → last segment. */
+export function packageName(source: string): string {
+  if (source.startsWith("npm:")) {
+    const spec = source.slice(4);
+    const at = spec.indexOf("@", 1);
+    return at === -1 ? spec : spec.slice(0, at);
+  }
+  const trimmed = source.replace(/[/\\]+$/, "").replace(/\.git$/, "");
+  return trimmed.split(/[/\\:]/).pop() ?? trimmed;
+}
 
 const PROCESS_STATE = "keeps process-wide state that breaks with two sessions in one host";
 const HEADLESS = "does nothing without a terminal, or writes to stdout";

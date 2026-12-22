@@ -9,7 +9,8 @@ import {
   writePackage,
   writeSettings,
 } from "@/features/testing/fixture-extensions";
-import { loadSessionSettings, packageName } from "../deny-list-loader";
+import { type DenyEntry, packageName } from "@/features/protocol/deny-defaults";
+import { loadSessionSettings } from "../deny-list-loader";
 
 let root: string;
 let agentDir: string;
@@ -78,6 +79,57 @@ describe("loadSessionSettings", () => {
       ]),
     );
     expect(denied).toHaveLength(3);
+  });
+
+  describe("entries for one copy", () => {
+    const load = async (deny: DenyEntry[]) =>
+      enabledExtensions((await loadSessionSettings({ sdk, agentDir, cwd, deny })).settingsManager);
+    const folder = (name: string, scope: "global" | "project"): DenyEntry => ({
+      name,
+      reason: "off",
+      only: { kind: "folder", scope },
+    });
+    const pkg = (name: string, scope: "global" | "project", source: string): DenyEntry => ({
+      name,
+      reason: "off",
+      only: { kind: "package", scope, source },
+    });
+
+    it("leaves out the global or the project extension of the same name, not both", async () => {
+      const projectDir = join(cwd, ".pi");
+      const globalGuard = writeFolderExtension(agentDir, "guard", "global_guard");
+      const projectGuard = writeFileExtension(projectDir, "guard.ts", "project_guard");
+
+      const withoutGlobal = await load([folder("guard", "global")]);
+      expect(withoutGlobal).toContain(projectGuard);
+      expect(withoutGlobal).not.toContain(globalGuard);
+      const withoutProject = await load([folder("guard.ts", "project")]);
+      expect(withoutProject).toContain(globalGuard);
+      expect(withoutProject).not.toContain(projectGuard);
+    });
+
+    it("leaves a package alone when an extension folder of its name is off", async () => {
+      const guard = writeFolderExtension(agentDir, "guard", "folder_guard");
+      const source = writePackage(join(root, "pkgs"), "guard", "package_guard");
+      writeSettings(agentDir, { packages: [source] });
+
+      expect(await load([folder("guard", "global")])).toEqual([join(source, "ext.ts")]);
+      expect(await load([pkg("guard", "global", source)])).toEqual([guard]);
+    });
+
+    it("goes by the package's scope, and loads the user's copy when the project's is off", async () => {
+      const user = writePackage(join(agentDir, "npm", "node_modules"), "@acme/kit", "user_kit");
+      const own = writePackage(join(cwd, ".pi", "npm", "node_modules"), "@acme/kit", "own_kit");
+      writeSettings(agentDir, { packages: ["npm:@acme/kit"] });
+      writeSettings(join(cwd, ".pi"), { packages: ["npm:@acme/kit@1.0.0"] });
+      const userOff = pkg("@acme/kit", "global", "npm:@acme/kit");
+      const ownOff = pkg("@acme/kit", "project", "npm:@acme/kit@1.0.0");
+
+      expect(await load([])).toEqual([join(own, "ext.ts")]);
+      expect(await load([userOff])).toEqual([join(own, "ext.ts")]);
+      expect(await load([ownOff])).toEqual([join(user, "ext.ts")]);
+      expect(await load([userOff, ownOff])).toEqual([]);
+    });
   });
 
   it("loads everything when nothing is denied", async () => {

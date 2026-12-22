@@ -9,6 +9,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { isLostConnection, ProtocolError } from "@pi-canopy/host/protocol/connection";
+import { type DenyEntry, NODE_DENY_LIST } from "@pi-canopy/host/protocol/deny-defaults";
 import {
   type DialogRequest,
   HOST_ERROR,
@@ -32,6 +33,11 @@ import {
 import { JsonObjectSchema } from "@pi-canopy/shared/json";
 import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-settings";
 import type { DenyLists } from "@pi-canopy/shared/settings/pi-panel";
+import {
+  DEFAULT_SKILL_MODE,
+  type SkillModes,
+  type Switches,
+} from "@pi-canopy/shared/settings/project-settings";
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -86,6 +92,7 @@ import { runOneShot } from "./models/one-shot";
 import { listPiModels } from "./models/pi-model-list";
 import { loadPiModels } from "./models/pi-models";
 import { decodeSessionId, encodeSessionId, type PiSessionRef } from "./session-id";
+import { switchedOff } from "./installs/switches/session-deny";
 import { piSettingsView } from "./settings/settings-view";
 import { forkPath } from "./transcript/fork-path";
 import { transcriptFromEntries } from "./transcript/pi-transcript";
@@ -108,6 +115,14 @@ export interface PiHarnessOptions {
    * canopy's default list.
    */
   readonly denyLists?: () => Partial<DenyLists>;
+  /**
+   * Settings' extension switches and skill modes for a session in `cwd`, read when it opens. An
+   * extension without a switch is on. Absent: every extension is on, and skills load as in pi.
+   */
+  readonly switches?: (cwd: string) => {
+    readonly extensions: Readonly<Switches>;
+    readonly skills: Readonly<SkillModes>;
+  };
   /** Tests: replaces the pi-ai models built on `agentDir`'s `auth.json`. */
   readonly models?: Pick<Models, "getAvailable" | "getModel" | "completeSimple">;
 }
@@ -678,7 +693,12 @@ export class PiHarness implements Harness {
     entries: readonly OrdinalEntry[],
   ): Promise<string> {
     const hosts = await this.hosts();
-    const deny = this.options.denyLists?.().tree;
+    const switches = this.options.switches?.(source.cwd);
+    const list = this.options.denyLists?.().tree;
+    const deny: readonly DenyEntry[] = [
+      ...(list?.map(({ extension, reason }) => ({ name: extension, reason })) ?? NODE_DENY_LIST),
+      ...switchedOff(switches?.extensions ?? {}),
+    ];
     const unregister = this.register(live, entries);
     try {
       const host = await hosts.acquire("tree", live.ref.key);
@@ -689,10 +709,10 @@ export class PiHarness implements Harness {
           role: "node",
           ...source,
           canopyTools: live.tools.map(toDescriptor),
-          // Absent: the host's default list for the role.
-          ...(deny === undefined
+          deny: [...deny],
+          ...(switches === undefined
             ? {}
-            : { deny: deny.map(({ extension, reason }) => ({ name: extension, reason })) }),
+            : { skills: { modes: { ...switches.skills }, otherwise: DEFAULT_SKILL_MODE } }),
         }),
       ).catch((error: unknown) => {
         hosts.releaseSession(live.ref.key);

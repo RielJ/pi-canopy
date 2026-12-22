@@ -19,7 +19,7 @@ type ReleaseInfo = z.infer<typeof ReleaseInfoSchema>;
 export type BuildInfo = Pick<StatusView, "commit" | "env" | "release">;
 
 /**
- * `<release>/RELEASE`, resolved from this file (`packages/server/src/features/status/`). `just
+ * `<release>/RELEASE`, resolved from this file (`packages/core/src/features/status/`). `just
  * release` writes it (`sha=`, `ref=`, `built=` lines); a working tree has none.
  */
 export const DEFAULT_RELEASE_FILE = fileURLToPath(

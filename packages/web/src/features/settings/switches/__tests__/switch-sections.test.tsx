@@ -28,7 +28,7 @@ function renderPage(tab: "project" | "global", edit?: (state: SettingsMockState)
 
 function row(listName: string, name: string) {
   const list = screen.getByRole("list", { name: listName });
-  const label = within(list).getByText(name, { selector: "label" });
+  const label = within(list).getByText(name, { selector: "label, span" });
   const item = label.closest("li");
   if (item === null) throw new Error(`no row for ${name}`);
   return within(item);
@@ -219,15 +219,37 @@ describe("Skills section", () => {
 });
 
 describe("Extensions section", () => {
-  it("shows each extension's level, its skipped calls, and an off-by-default switch", async () => {
+  it("shows each extension's level, its skipped calls, and an on-by-default switch", async () => {
     renderPage("project");
     const guard = await screen.findByRole("switch", { name: "guard" });
-    expect(guard).not.toBeChecked();
+    expect(guard).toBeChecked();
+    expect(row("Extensions", "guard").getByText("On by default.")).toBeInTheDocument();
     expect(row("Extensions", "guard").getByText("Supported")).toBeInTheDocument();
     expect(row("Extensions", "condensed-milk").getByText("Partial")).toBeInTheDocument();
     expect(row("Extensions", "condensed-milk").getByText("registerShortcut")).toBeInTheDocument();
     expect(row("Extensions", "status-line").getByText("Unsupported")).toBeInTheDocument();
     expect(screen.getByText(/Changes apply to new threads\./)).toBeInTheDocument();
+  });
+
+  it("shows why a denied extension never loads, instead of a switch", async () => {
+    renderPage("project", (state) => {
+      state.extensions = state.extensions.map((extension) =>
+        extension.id === "guard"
+          ? { ...extension, denied: "canopy owns worktrees" }
+          : extension.id === "todo"
+            ? { ...extension, denied: "replaced", builtIn: "pi-canopy's todo tool" }
+            : extension,
+      );
+    });
+    await screen.findByRole("switch", { name: "status-line" });
+    expect(screen.queryByRole("switch", { name: "guard" })).toBeNull();
+    expect(
+      row("Extensions", "guard").getByText("Never loads in threads: canopy owns worktrees."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "todo" })).toBeNull();
+    expect(
+      row("Extensions", "todo").getByText("Built in: threads run pi-canopy's todo tool instead."),
+    ).toBeInTheDocument();
   });
 
   it("tells the user to restart when an enabled extension's tools are not loaded (F19)", async () => {
@@ -273,7 +295,7 @@ describe("Extensions section", () => {
     const { state } = renderPage("project");
     await userEvent.click(await screen.findByRole("switch", { name: "guard" }));
     await waitFor(() =>
-      expect(state.projectSettings.get("p-ship")?.extensions).toEqual({ guard: true }),
+      expect(state.projectSettings.get("p-ship")?.extensions).toEqual({ guard: false }),
     );
   });
 });

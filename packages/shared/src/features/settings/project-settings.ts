@@ -23,7 +23,7 @@ export type SkillMode = z.infer<typeof SkillModeSchema>;
 
 /**
  * On/off switches keyed by extension id. A missing key means "not set here": the next level
- * decides, then the default (off).
+ * decides, then the default (on).
  */
 export const SwitchesSchema = z.record(z.string().min(1), z.boolean());
 export type Switches = z.infer<typeof SwitchesSchema>;
@@ -115,8 +115,8 @@ export type ProjectChecksView = z.infer<typeof ProjectChecksViewSchema>;
 /** A skill with no mode at any level. */
 export const DEFAULT_SKILL_MODE: SkillMode = "manual";
 
-/** An extension with no switch at any level. */
-export const DEFAULT_EXTENSION_ENABLED = false;
+/** An extension with no switch at any level: on, as in pi. */
+export const DEFAULT_EXTENSION_ENABLED = true;
 
 type SkillLevels = {
   readonly name: string;
@@ -137,7 +137,7 @@ type SwitchLevels = {
   readonly project?: { readonly extensions: Readonly<Switches> } | undefined;
 };
 
-/** Whether extension `name` is on: the project switch, else the global switch, else off. */
+/** Whether extension `name` is on: the project switch, else the global switch, else on. */
 export function isExtensionEnabled({ name, global, project }: SwitchLevels): boolean {
   return project?.extensions[name] ?? global.extensions[name] ?? DEFAULT_EXTENSION_ENABLED;
 }

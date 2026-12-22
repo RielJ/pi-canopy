@@ -1,5 +1,5 @@
 /**
- * The installs feature's {@link InstallSwitches} over the projects service: a project target reads
+ * The installs feature's {@link InstallSwitches} over the settings store: a project target reads
  * and writes that project's `settings.skills` / `settings.extensions`, a global target the global
  * settings. A value of `undefined` deletes the key, so the item's default applies again.
  */
@@ -17,10 +17,7 @@ export type SwitchWriteFailure = {
   readonly message: string;
 };
 
-/**
- * The settings reader and writer the switches use. Injected: the settings store (CP6) provides it;
- * the projects service of the old server satisfied it.
- */
+/** The settings reader and writer the switches use; `store-switches.ts` makes one. */
 export type SwitchSettings = {
   projectSettings(id: string): Promise<ProjectSettings | undefined>;
   putProjectSettings(

@@ -25,9 +25,10 @@ const LEVELS = {
 >;
 
 /**
- * Extensions (FR-E1–E3, FR-E8): each detected extension with its switch (off by default), its
- * support level and the calls the recorder skipped. An enabled extension whose tools the server
- * did not load at start says a restart loads them (F19).
+ * Extensions (FR-E1–E3, FR-E8): each detected extension with its switch (on by default), its
+ * support level and the calls the recorder skipped. One on the deny list says why it never loads
+ * instead. An enabled extension whose tools the server did not load at start says a restart loads
+ * them (F19).
  */
 export function ExtensionsSection({
   projectId,
@@ -59,7 +60,7 @@ export function ExtensionsSection({
       title="Extensions"
       description={
         <>
-          pi CLI extensions, off until you switch them on.
+          pi CLI extensions, on until you switch them off.
           {project === undefined ? " A project can override each switch." : null} Changes apply to
           new threads.
         </>
@@ -101,11 +102,6 @@ export function ExtensionsSection({
                 }
                 details={
                   <>
-                    {extension.builtIn === undefined ? null : (
-                      <p className="text-xs text-muted-foreground">
-                        Built in: threads run {extension.builtIn} instead.
-                      </p>
-                    )}
                     <Skipped extension={extension} />
                     {extension.toolsNeedRestart ? (
                       <p className="text-xs text-foreground">
@@ -115,6 +111,7 @@ export function ExtensionsSection({
                   </>
                 }
                 actions={<RowActions {...managed} update={updates.updateFor(managed)} />}
+                blocked={blockedLabel(extension)}
                 state={switchState({ name: extension.id, global, project })}
                 onChange={(value) => onSet({ kind: "extensions", name: extension.id, value })}
                 onReset={
@@ -131,6 +128,14 @@ export function ExtensionsSection({
       <WriteError error={error} />
     </SettingsSection>
   );
+}
+
+/** Why the extension never loads in a thread, and what runs instead when something does. */
+function blockedLabel({ denied, builtIn }: ExtensionView): string | undefined {
+  if (denied === undefined) return undefined;
+  return builtIn === undefined
+    ? `Never loads in threads: ${denied}.`
+    : `Built in: threads run ${builtIn} instead.`;
 }
 
 /**

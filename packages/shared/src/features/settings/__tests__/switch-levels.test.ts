@@ -18,7 +18,7 @@ describe("isExtensionEnabled", () => {
     const own = { extensions: { b: false } };
     expect(isExtensionEnabled({ name: "b", global, project: own })).toBe(false);
     expect(isExtensionEnabled({ name: "a", global, project: own })).toBe(true);
-    expect(isExtensionEnabled({ name: "c", global, project: own })).toBe(false);
+    expect(isExtensionEnabled({ name: "c", global, project: own })).toBe(true);
   });
 });
 

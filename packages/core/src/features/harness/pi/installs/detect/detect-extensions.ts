@@ -1,11 +1,13 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
+import { type DenyEntry, NODE_DENY_LIST } from "@pi-canopy/host/protocol/deny-defaults";
 import { z } from "zod";
 import type { DetectedExtension } from "@/features/harness/port/extensions";
 import { builtInReplacement } from "./built-in";
 import { packageExtensionId } from "../packages/package-id";
 import { listScopedPackages } from "../packages/packages";
+import { denyReason } from "../switches/session-deny";
 
 const EXTENSION_FILE = new Set([".ts", ".js"]);
 const MAX_DESCRIPTION = 200;
@@ -149,14 +151,16 @@ async function listPackages(homeDir: string, projectPath: string): Promise<Detec
 /**
  * Lists the extensions in `~/.pi/agent/extensions`, `<project>/.pi/extensions`, and the pi
  * packages named in `~/.pi/agent/settings.json` and `<project>/.pi/settings.json` (FR-E1, install
- * FR-32). Reads directories and settings only.
+ * FR-32). Reads directories and settings only. One on `deny`, the node deny list, says why.
  */
 export async function detectExtensions({
   homeDir,
   projectPath,
+  deny = NODE_DENY_LIST,
 }: {
   homeDir: string;
   projectPath: string;
+  deny?: readonly Pick<DenyEntry, "name" | "reason">[] | undefined;
 }): Promise<DetectedExtension[]> {
   const agentDir = join(homeDir, ".pi", "agent");
   const [global, project, packages] = await Promise.all([
@@ -165,7 +169,9 @@ export async function detectExtensions({
     listPackages(homeDir, projectPath),
   ]);
   return [...global, ...project, ...packages].map((found) => {
+    const denied = denyReason({ extension: found, deny });
+    if (denied === undefined) return found;
     const builtIn = builtInReplacement(found.id);
-    return builtIn === undefined ? found : { ...found, builtIn };
+    return { ...found, denied, ...(builtIn === undefined ? {} : { builtIn }) };
   });
 }

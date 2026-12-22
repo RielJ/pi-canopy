@@ -1,7 +1,6 @@
 /**
- * One server per data dir. Two servers on one `harness.sqlite` would each run the same
- * conversations, so `runServer` takes this lock before the harness opens and keeps it until it
- * exits.
+ * One server per data dir. Two servers on one `canopy.sqlite` would each run the same threads, so
+ * `runServer` takes this lock before the store opens and keeps it until it exits.
  *
  * The lock is a `proper-lockfile` lock directory, `<dataDir>/server.lock`. Its owner refreshes the
  * mtime every `staleMs / 2`; a lock that has not been refreshed for `staleMs` (its owner crashed)
@@ -10,7 +9,7 @@
  * which signals that pid after it swaps the release.
  *
  * A stale lock does not prove a crash: an owner whose event loop stopped for `staleMs` (the
- * laptop slept, the process was suspended) is alive and still has the harness open. So an acquire
+ * laptop slept, the process was suspended) is alive and still has the store open. So an acquire
  * is refused while `server.json` names a live process that started when `startedAt` says, however
  * old the lock is. `startedAt` is what tells the owner from an unrelated process that got its pid
  * after a reboot.

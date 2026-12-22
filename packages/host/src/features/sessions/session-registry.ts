@@ -286,6 +286,7 @@ export class SessionRegistry {
           cwd,
           sessionManager,
           deny: params.deny ?? this.denyList(params.role),
+          ...(params.skills ? { skills: params.skills } : {}),
           ...(params.model ? { model: params.model } : {}),
           ...(params.thinking ? { thinking: params.thinking } : {}),
           ...(params.activeTools

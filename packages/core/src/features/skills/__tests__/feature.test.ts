@@ -47,16 +47,17 @@ async function fakeSkills({
   }));
 }
 
-/** A stand-in for a harness: every `*.ts` in `<home>/.pi/agent/extensions` is a global extension. */
+/** A stand-in for a harness: every `*.ts` in `<home>/.pi/agent/extensions` is a global extension, `pi-notify` a denied one. */
 async function fakeExtensions(homeDir: string): Promise<DetectedExtension[]> {
   const root = join(homeDir, ".pi", "agent", "extensions");
   const files = await readdir(root).catch(() => []);
-  return files.map((file) => ({
+  return files.toSorted().map((file) => ({
     id: `global:${file.replace(/\.ts$/, "")}`,
     path: join(root, file),
     source: "global",
     scope: "global",
     installedBy: "local",
+    ...(file === "pi-notify.ts" ? { denied: "does nothing without a terminal" } : {}),
   }));
 }
 
@@ -193,16 +194,17 @@ describe("readSkillFile", () => {
 });
 
 describe("listExtensions", () => {
-  it("lists extensions with the effective switch, level unknown, and builtIn", async () => {
+  it("lists extensions with the effective switch, on by default, and why a denied one never loads", async () => {
     const id = addProject();
     const agentDir = join(home, ".pi", "agent");
     await mkdir(join(agentDir, "extensions"), { recursive: true });
     await writeFile(join(agentDir, "extensions", "guard.ts"), "export default () => {};\n");
     await writeFile(join(agentDir, "extensions", "off.ts"), "export default () => {};\n");
+    await writeFile(join(agentDir, "extensions", "pi-notify.ts"), "export default () => {};\n");
     const store = settings.settings();
     store.putGlobalSettings({
       ...store.globalSettings(),
-      extensions: { "global:guard": true, "global:off": true },
+      extensions: { "global:off": true },
     });
     const current = store.projectSettings(id);
     if (current === undefined) throw new Error("project missing");
@@ -215,9 +217,10 @@ describe("listExtensions", () => {
 
     expect(res.status).toBe(200);
     const extensions = ListExtensionsResponseSchema.parse(res.json).extensions;
-    expect(extensions.map((e) => [e.id, e.enabled, e.level, e.skipped])).toEqual([
-      ["global:guard", true, "unknown", []],
-      ["global:off", false, "unknown", []],
+    expect(extensions.map((e) => [e.id, e.enabled, e.denied, e.level, e.skipped])).toEqual([
+      ["global:guard", true, undefined, "unknown", []],
+      ["global:off", false, undefined, "unknown", []],
+      ["global:pi-notify", true, expect.stringMatching(/without a terminal/), "unknown", []],
     ]);
   });
 });

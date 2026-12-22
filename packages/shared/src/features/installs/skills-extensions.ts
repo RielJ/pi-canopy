@@ -85,8 +85,9 @@ export type ExtensionLevel = z.infer<typeof ExtensionLevelSchema>;
  *   otherwise.
  * - `scope`: which settings own it.
  * - `installedBy`: `canopy` when pi-canopy installed the package; `local` otherwise.
- * - `builtIn`: what pi-canopy runs in its place. The extension itself never loads in a thread, so
- *   its switch has no effect. Absent for every other extension.
+ * - `denied`: why it never loads in a thread, whatever its switch says: it is on the deny list.
+ *   Absent for every other extension.
+ * - `builtIn`: what pi-canopy runs in the place of a denied extension. Absent when nothing does.
  */
 export const ExtensionViewSchema = z.object({
   id: ExtensionIdSchema,
@@ -98,6 +99,7 @@ export const ExtensionViewSchema = z.object({
   level: ExtensionLevelSchema,
   skipped: z.array(z.string()),
   toolsNeedRestart: z.literal(true).optional(),
+  denied: z.string().min(1).optional(),
   builtIn: z.string().optional(),
 });
 export type ExtensionView = z.infer<typeof ExtensionViewSchema>;

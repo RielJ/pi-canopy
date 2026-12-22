@@ -10,6 +10,19 @@ import { DenyEntrySchema } from "./deny-defaults";
 
 // ── Shared pieces ──────────────────────────────────────────────────────────
 
+/**
+ * `auto`: the system prompt lists the skill, unless it opts out itself. `manual`: only
+ * `/skill:name` loads it. `off`: the session does not have it.
+ */
+export const SkillMode = z.enum(["off", "manual", "auto"]);
+export const SkillModes = z.object({
+  /** By skill name. */
+  modes: z.record(z.string().min(1), SkillMode),
+  /** The mode of every other skill. */
+  otherwise: SkillMode,
+});
+export type SkillModes = z.infer<typeof SkillModes>;
+
 /** The server's handle for a session: a node id (`pt_…`) or `terminal:<tabId>`. */
 export const SessionKey = z.string().min(1);
 /** Idempotency key for a mutating request; the host records it in the session file. */
@@ -273,6 +286,11 @@ export const ServerToHost = {
       policy: NodePolicy.optional(),
       /** Extensions to leave out (Settings' deny-list); omit for the role's default list. */
       deny: z.array(DenyEntrySchema).optional(),
+      /**
+       * How the agent gets each skill (Settings); omit to load skills as pi does. Added within
+       * protocol 3: a host older than it ignores the field.
+       */
+      skills: SkillModes.optional(),
     }),
     z.object({
       file: z.string().min(1),

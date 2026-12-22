@@ -87,6 +87,6 @@ export function sourceLabel(state: SwitchState): string {
     case "global":
       return `Global setting: ${onOff}.`;
     case "default":
-      return "Off by default.";
+      return `${state.enabled ? "On" : "Off"} by default.`;
   }
 }

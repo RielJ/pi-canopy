@@ -150,6 +150,7 @@ export function createSkillsFeature({
             enabled: isExtensionEnabled({ name: found.id, global, project: projectSettings }),
             level: "unknown",
             skipped: [],
+            ...(found.denied === undefined ? {} : { denied: found.denied }),
             ...(found.builtIn === undefined ? {} : { builtIn: found.builtIn }),
           }));
           return { extensions };

@@ -23,9 +23,8 @@ export type DetectedExtension = {
    * top of its file. Absent when neither exists.
    */
   readonly description?: string;
-  /**
-   * What pi-canopy runs in the extension's place. The extension itself never loads in a thread, so
-   * its switch has no effect. Absent for every other extension.
-   */
+  /** Why it never loads in a thread, whatever its switch says. Absent: its switch decides. */
+  readonly denied?: string;
+  /** What pi-canopy runs in the place of a denied extension. Absent when nothing does. */
   readonly builtIn?: string;
 };

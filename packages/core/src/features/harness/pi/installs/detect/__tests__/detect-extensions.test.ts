@@ -164,19 +164,37 @@ describe("detectExtensions", () => {
     expect(found.find((e) => e.id === "global:bare")).not.toHaveProperty("description");
   });
 
-  it("names what runs in place of a ported package (builtIn)", async () => {
+  it("says why a denied extension never loads, and what runs in its place", async () => {
     const home = join(tmp, "home-builtin");
     const agentDir = join(home, ".pi", "agent");
-    await writePackage(join(agentDir, "npm", "node_modules", "@sting8k", "pi-vcc"));
-    await writeFile(
-      join(agentDir, "settings.json"),
-      JSON.stringify({ packages: ["npm:@sting8k/pi-vcc"] }),
-    );
+    const ask = "@juicesharp/rpiv-ask-user-question";
+    const modules = join(agentDir, "npm", "node_modules");
+    await writePackage(join(modules, ask));
+    await writePackage(join(modules, "pi-vim"));
+    await writePackage(join(modules, "@sting8k", "pi-vcc"));
+    const packages = [`npm:${ask}`, "npm:pi-vim", "npm:@sting8k/pi-vcc"];
+    await writeFile(join(agentDir, "settings.json"), JSON.stringify({ packages }));
+    const detect = async (deny?: { name: string; reason: string }[]) =>
+      (await detectExtensions({ homeDir: home, projectPath: join(tmp, "nope"), deny })).map((e) => [
+        e.id,
+        e.denied,
+        e.builtIn,
+      ]);
 
-    const found = await detectExtensions({ homeDir: home, projectPath: join(tmp, "nope") });
-
-    expect(found.map((e) => [e.id, e.builtIn])).toEqual([
-      ["package:user:npm:@sting8k/pi-vcc", expect.stringMatching(/vcc_recall/)],
+    expect(await detect()).toEqual([
+      [
+        `package:user:npm:${ask}`,
+        expect.stringMatching(/ask card/),
+        expect.stringMatching(/ask_user/),
+      ],
+      ["package:user:npm:pi-vim", expect.stringMatching(/terminal/), undefined],
+      ["package:user:npm:@sting8k/pi-vcc", undefined, undefined],
+    ]);
+    // The user's own list replaces canopy's.
+    expect(await detect([{ name: "@sting8k/pi-vcc", reason: "mine" }])).toEqual([
+      [`package:user:npm:${ask}`, undefined, undefined],
+      ["package:user:npm:pi-vim", undefined, undefined],
+      ["package:user:npm:@sting8k/pi-vcc", "mine", undefined],
     ]);
   });
 

@@ -37,6 +37,7 @@ export const PROTOCOL_SAMPLES = {
         sessionDir: "/tmp/sessions",
         model: { provider: "openai-codex", modelId: "gpt-5.6" },
         thinking: "high",
+        skills: { modes: { tdd: "auto", design: "off" }, otherwise: "manual" },
         canopyTools: [
           {
             name: "report",
