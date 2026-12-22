@@ -126,16 +126,18 @@ export async function addWorktree(input: {
 
 /**
  * `git worktree remove --force`, then `git worktree prune`. A folder that is already gone only
- * gets the prune. The branch stays.
+ * gets the prune. The branch stays. `force: false`: git itself refuses a folder with changed or
+ * untracked files.
  */
 export async function removeWorktree(input: {
   readonly repoPath: string;
   readonly path: string;
+  readonly force?: boolean;
 }): Promise<GitStep<{ readonly removed: boolean }>> {
-  const { repoPath, path } = input;
+  const { repoPath, path, force = true } = input;
   const present = await isDirectory(path);
   if (present) {
-    const args = ["worktree", "remove", "--force", path];
+    const args = ["worktree", "remove", ...(force ? ["--force"] : []), path];
     const removed = await runGit({ cwd: repoPath, args });
     if (removed.kind !== "ok") return { kind: "failed", message: describeFailure(args, removed) };
   }
@@ -168,10 +170,34 @@ export async function commitsSince(path: string, sha: string): Promise<GitStep<{
   return { kind: "ok", count: Number.parseInt(counted.stdout.trim(), 10) || 0 };
 }
 
+/** Commits on `HEAD` made since `baseSha` that no local branch holds; `except` does not count. */
+export async function commitsOnNoBranch(input: {
+  readonly path: string;
+  readonly baseSha: string;
+  readonly except: string | null;
+}): Promise<GitStep<{ count: number }>> {
+  const { path, baseSha, except } = input;
+  const exclude = except === null ? [] : [`--exclude=${except}`];
+  const args = ["rev-list", "--count", "HEAD", "--not", baseSha, ...exclude, "--branches"];
+  const counted = await runGit({ cwd: path, args });
+  if (counted.kind !== "ok") return { kind: "failed", message: describeFailure(args, counted) };
+  return { kind: "ok", count: Number.parseInt(counted.stdout.trim(), 10) || 0 };
+}
+
+/** When `file` changed. One that is gone changed the nearest folder that is still there. */
+async function changedAt(file: string): Promise<number> {
+  try {
+    return (await lstat(file)).ctimeMs;
+  } catch (error) {
+    if (dirname(file) === file) throw error;
+    return changedAt(dirname(file));
+  }
+}
+
 /**
  * Files a person changed after `since` (CL-4): every tracked or untracked file outside ignored
- * paths whose change time is later, and every tracked file that is gone. Ignored folders such as
- * `node_modules` are not listed, so they are not scanned.
+ * paths whose change time is later, and every tracked file that went after it. Ignored folders such
+ * as `node_modules` are not listed, so they are not scanned.
  */
 export async function editedSince(input: {
   readonly path: string;
@@ -182,12 +208,7 @@ export async function editedSince(input: {
   if (listed.kind !== "ok") return { kind: "failed", message: describeFailure(args, listed) };
   const files: string[] = [];
   for (const file of new Set(listed.stdout.split("\0").filter((name) => name !== ""))) {
-    try {
-      const info = await lstat(join(input.path, file));
-      if (info.ctimeMs > input.since) files.push(file);
-    } catch {
-      files.push(file);
-    }
+    if ((await changedAt(join(input.path, file))) > input.since) files.push(file);
   }
   return { kind: "ok", files };
 }
@@ -230,6 +251,11 @@ export async function shelveWorktree(input: {
           kind: "failed",
           message: `${path} has uncommitted changes (${dirty.files.join(", ")}); kept.`,
         };
+      }
+      // A commit on a detached HEAD would be on no branch once the folder is gone.
+      const onBranch = await runGit({ cwd: path, args: ["symbolic-ref", "--quiet", "HEAD"] });
+      if (onBranch.kind !== "ok") {
+        return { kind: "failed", message: `${path} has uncommitted changes and no branch; kept.` };
       }
       for (const args of [
         ["add", "--all"],

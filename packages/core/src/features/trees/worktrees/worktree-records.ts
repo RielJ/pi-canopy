@@ -94,6 +94,12 @@ export interface WorktreeRecords {
     readonly kind: WorktreeKind;
     readonly reason: string;
   }): void;
+  /** Where the branch is cut when the worktree is made again after its branch was deleted. */
+  setBase(args: {
+    readonly threadId: ThreadId;
+    readonly kind: WorktreeKind;
+    readonly baseSha: string;
+  }): void;
 }
 
 export function createWorktreeRecords({ store }: { store: Store }): WorktreeRecords {
@@ -179,6 +185,14 @@ export function createWorktreeRecords({ store }: { store: Store }): WorktreeReco
     markRemoved({ threadId, kind, at }) {
       db.prepare("UPDATE worktrees SET removed_at = ? WHERE thread_id = ? AND kind = ?").run(
         at,
+        threadId,
+        kind,
+      );
+    },
+
+    setBase({ threadId, kind, baseSha }) {
+      db.prepare("UPDATE worktrees SET base_sha = ? WHERE thread_id = ? AND kind = ?").run(
+        baseSha,
         threadId,
         kind,
       );

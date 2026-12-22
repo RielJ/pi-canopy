@@ -22,6 +22,7 @@ import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { shelveWorktrees } from "../worktrees/shelve-worktrees";
 import type { WorktreeRecords } from "../worktrees/worktree-records";
 import type { TreeCloseRecords } from "./close-records";
+import { liveThreads } from "./live-threads";
 
 export type CloseResult =
   | {
@@ -80,24 +81,6 @@ export function createTreeClose({
   const threadsOf = (treeId: TreeId): ThreadRecord[] =>
     records.listThreads({ treeId, archived: true });
 
-  async function liveThreads(tree: { id: TreeId; harness: string }): Promise<LiveThreadRef[]> {
-    const harness = registry.get(tree.harness);
-    if (!harness.ok) return [];
-    const live: LiveThreadRef[] = [];
-    for (const thread of threadsOf(tree.id)) {
-      if (thread.sessionId === null) continue;
-      const activity = await harness.value.activity({ sessionId: thread.sessionId });
-      if (!activity.ok || activity.value.kind === "idle") continue;
-      live.push({
-        id: thread.id,
-        rootId: tree.id,
-        title: thread.title,
-        reason: activity.value.kind === "running" ? "running" : "background_run",
-      });
-    }
-    return live;
-  }
-
   async function stopAll(tree: { id: TreeId; harness: string }): Promise<void> {
     const harness = registry.get(tree.harness);
     if (!harness.ok) return;
@@ -129,7 +112,7 @@ export function createTreeClose({
         }
         if (before.closed === null) {
           if (force !== true) {
-            const live = await liveThreads(before);
+            const live = await liveThreads({ tree: before, records, registry });
             if (live.length > 0) {
               return {
                 kind: "busy",

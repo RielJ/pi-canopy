@@ -8,7 +8,13 @@
  * - an `edit` folder stays until its edits landed or it holds nothing to land (CL-2);
  * - a folder whose node still has a turn running or background work waits, and is checked again
  *   later (CL-7);
- * - a folder with a file a person changed is kept, and the record says why (CL-4);
+ * - a folder with a file changed after the node's last turn is a person's: it is kept, and the
+ *   record says why (CL-4);
+ * - older uncommitted files are the node's own: they are committed to its branch, as Close does,
+ *   and the folder goes. When that fails, or there is no branch, the folder is kept;
+ * - a folder with commits no branch holds stays;
+ * - one whose thread is gone (a start that failed) goes only without changes and commits of its
+ *   own, and not while the server that made it still runs: its thread may be about to be written;
  * - anything else is removed with `git worktree remove` (CL-1). The branch stays.
  *
  * It runs when a thread record changes, after a landing (`settle`), and from `sweep` at startup
@@ -20,14 +26,21 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
-import { commitsSince, editedSince, removeWorktree, uncommittedFiles } from "./worktree-git";
+import {
+  commitsOnNoBranch,
+  commitsSince,
+  editedSince,
+  removeWorktree,
+  shelveWorktree,
+  uncommittedFiles,
+} from "./worktree-git";
 import type { WorktreeKind, WorktreeRecord, WorktreeRecords } from "./worktree-records";
 
 export type CleanupOutcome = {
   readonly threadId: ThreadId;
   readonly kind: WorktreeKind;
   readonly outcome: "removed" | "kept" | "waiting" | "skipped" | "failed";
-  /** Why a folder was kept, is waiting, or failed. */
+  /** Why a folder was kept, is waiting, or failed; where the work of a removed one is. */
   readonly reason?: string;
 };
 
@@ -49,6 +62,11 @@ export interface WorktreeCleanup {
 }
 
 const MAX_FILES_LISTED = 3;
+
+function listed(files: readonly string[]): string {
+  const more = files.length - MAX_FILES_LISTED;
+  return `${files.slice(0, MAX_FILES_LISTED).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
 
 function isSettled(thread: ThreadRecord | undefined): boolean {
   return (
@@ -86,6 +104,7 @@ export function createWorktreeCleanup({
   /** One check at a time per thread. */
   const chains = new Map<ThreadId, Promise<unknown>>();
   const waiting = new Set<ThreadId>();
+  const startedAt = now();
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
 
@@ -137,21 +156,49 @@ export function createWorktreeCleanup({
         return skipped("its commits have not landed");
       }
     }
-    const changed = [...new Set([...dirty.files, ...edited.files])];
-    if (changed.length > 0) {
-      const listed = changed.slice(0, MAX_FILES_LISTED).join(", ");
-      const more = changed.length - MAX_FILES_LISTED;
-      const reason = `Edits in ${record.path}: ${listed}${more > 0 ? ` and ${more} more` : ""}.`;
-      worktrees.markKept({ threadId, kind, reason });
-      log.info({ threadId, kind, path: record.path }, "worktree kept: a person's edits");
-      return { threadId, kind, outcome: "kept", reason };
+    if (edited.files.length > 0) {
+      return keep(record, `Edits in ${record.path}: ${listed(edited.files)}.`);
     }
+    const branch = thread === undefined ? null : record.branch;
+    if (dirty.files.length > 0 && branch === null) {
+      return keep(record, `Uncommitted files in ${record.path}: ${listed(dirty.files)}.`);
+    }
+    const loose = await commitsOnNoBranch({
+      path: record.path,
+      baseSha: record.baseSha,
+      except: thread === undefined ? record.branch : null,
+    });
+    if (loose.kind === "failed") {
+      return { threadId, kind, outcome: "failed", reason: loose.message };
+    }
+    if (loose.count > 0) return skipped("its commits are on no other branch");
+    if (thread === undefined && record.touchedAt > startedAt) return skipped("it was just made");
 
-    const removed = await removeWorktree({ repoPath: record.repoPath, path: record.path });
-    if (removed.kind === "failed") {
-      return { threadId, kind, outcome: "failed", reason: removed.message };
+    const shelved = await shelveWorktree({
+      repoPath: record.repoPath,
+      path: record.path,
+      commitWip: branch !== null,
+    });
+    if (shelved.kind === "failed") {
+      const left = await uncommittedFiles(record.path);
+      if (left.kind === "ok" && left.files.length > 0) {
+        return keep(
+          record,
+          `Uncommitted files in ${record.path} could not be committed: ${shelved.message}`,
+        );
+      }
+      return { threadId, kind, outcome: "failed", reason: shelved.message };
     }
-    return finish(record, thread);
+    const outcome = finish(record, thread);
+    return shelved.wip === undefined
+      ? outcome
+      : { ...outcome, reason: `its uncommitted files are on ${branch}, in ${shelved.wip}` };
+  }
+
+  function keep({ threadId, kind, path }: WorktreeRecord, reason: string): CleanupOutcome {
+    worktrees.markKept({ threadId, kind, reason });
+    log.info({ threadId, kind, path, reason }, "worktree kept");
+    return { threadId, kind, outcome: "kept", reason };
   }
 
   function finish(record: WorktreeRecord, thread: ThreadRecord | undefined): CleanupOutcome {

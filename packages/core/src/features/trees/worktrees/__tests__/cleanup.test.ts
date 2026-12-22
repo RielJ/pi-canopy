@@ -1,5 +1,6 @@
 /** CL-1 to CL-7 on a temp git repo, a real `canopy.sqlite` and the fake harness. */
 import { existsSync } from "node:fs";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -180,14 +181,74 @@ describe("CL-4: a person's edits", () => {
     expect(await cl.settle(fx.headId)).toEqual([]);
   });
 
-  it("keeps a folder with a changed tracked file", async () => {
+  it("keeps a folder whose uncommitted file changed after the last turn", async () => {
+    fx.clock.now = Date.now() - 60_000;
     const path = await folder("edit");
-    const { writeFile } = await import("node:fs/promises");
     await writeFile(join(path, "README.md"), "changed\n");
+    // Everything canopy made is older than the last turn; only this file is newer.
     const cl = makeCleanup();
     settle();
     expect((await cl.settle(fx.headId)).map((outcome) => outcome.outcome)).toEqual(["kept"]);
+    expect(await readFile(join(path, "README.md"), "utf8")).toBe("changed\n");
+  });
+
+  it("keeps a folder where a file was deleted after the last turn", async () => {
+    const path = await folder("edit");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fx.worktreeRecords.markRemoved({ threadId: fx.headId, kind: "edit", at: 1 });
+    fx.clock.now = Date.now();
+    await folder("edit");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await rm(join(path, "README.md"));
+    settle();
+    const [outcome] = await makeCleanup().settle(fx.headId);
+    expect(outcome).toMatchObject({ outcome: "kept" });
+    expect(outcome?.reason).toContain("README.md");
     expect(existsSync(path)).toBe(true);
+  });
+
+  it("commits the node's own uncommitted files to its branch, then removes the folder", async () => {
+    const made = await fx.worktrees.ensure({ threadId: fx.headId, kind: "edit" });
+    if (made.kind !== "ready") throw new Error(made.message);
+    await writeFile(join(made.path, "new.ts"), "own\n");
+    await rm(join(made.path, "README.md"));
+    settle();
+    const [outcome] = await makeCleanup().settle(fx.headId);
+    expect(outcome).toMatchObject({ outcome: "removed" });
+    expect(outcome?.reason).toContain(made.branch);
+    expect(existsSync(made.path)).toBe(false);
+    expect(fx.repo.git("show", `${made.branch}:new.ts`)).toBe("own\n");
+    expect(fx.repo.git("ls-tree", "--name-only", `${made.branch}`)).not.toContain("README.md");
+  });
+
+  it("keeps the folder and says why when that commit fails", async () => {
+    const path = await folder("edit");
+    await writeFile(join(path, "new.ts"), "own\n");
+    const lock = fx.repo.git(
+      "-C",
+      path,
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-path",
+      "index.lock",
+    );
+    await writeFile(lock.trim(), "");
+    settle();
+    const [outcome] = await makeCleanup().settle(fx.headId);
+    expect(outcome).toMatchObject({ outcome: "kept" });
+    expect(await readFile(join(path, "new.ts"), "utf8")).toBe("own\n");
+    const record = fx.worktreeRecords.get({ threadId: fx.headId, kind: "edit" });
+    expect(record?.keptReason).toContain("could not be committed");
+    expect(record?.removedAt).toBeNull();
+  });
+
+  it("keeps uncommitted files and commits of a folder that left its branch", async () => {
+    const path = await folder("edit");
+    fx.repo.git("-C", path, "checkout", "--quiet", "--detach");
+    await writeFile(join(path, "new.ts"), "own\n");
+    settle();
+    expect(await makeCleanup().settle(fx.headId)).toMatchObject([{ outcome: "kept" }]);
+    expect(await readFile(join(path, "new.ts"), "utf8")).toBe("own\n");
   });
 
   it("does not count ignored files", async () => {
@@ -261,6 +322,56 @@ describe("CL-5: the startup sweep", () => {
     settle();
     expect((await makeCleanup().sweep()).map((outcome) => outcome.outcome)).toEqual(["removed"]);
     expect(fx.worktreeRecords.list()).toEqual([]);
+  });
+});
+
+describe("the startup sweep, for a start that failed after its worktree was made", () => {
+  /** A worktree whose thread was never written. */
+  async function orphan() {
+    const tree = fx.records.getTree(fx.headId);
+    if (tree === undefined) throw new Error("no tree");
+    const made = await fx.worktrees.ensure({
+      threadId: "t-orphan",
+      kind: "edit",
+      context: { treeId: tree.id, title: "Orphan", repo: tree.repo },
+    });
+    if (made.kind !== "ready" || made.branch === null) throw new Error("no worktree");
+    return { path: made.path, branch: made.branch };
+  }
+  const sweep = async () => (await makeCleanup().sweep()).map(({ outcome }) => outcome);
+
+  it("removes one without changes", async () => {
+    const { path } = await orphan();
+    expect(await sweep()).toEqual(["removed"]);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("keeps one with uncommitted files", async () => {
+    const { path } = await orphan();
+    await writeFile(join(path, "new.ts"), "own\n");
+    expect(await sweep()).toEqual(["kept"]);
+    expect(await readFile(join(path, "new.ts"), "utf8")).toBe("own\n");
+  });
+
+  it("keeps one with commits until another branch holds them", async () => {
+    const { path, branch } = await orphan();
+    await writeFile(join(path, "new.ts"), "own\n");
+    fx.repo.git("-C", path, "add", "-A");
+    fx.repo.git("-C", path, "commit", "--quiet", "--no-gpg-sign", "-m", "own");
+    expect(await sweep()).toEqual(["skipped"]);
+    expect(existsSync(join(path, "new.ts"))).toBe(true);
+
+    fx.repo.git("branch", "saved", branch);
+    expect(await sweep()).toEqual(["removed"]);
+    expect(fx.repo.git("show", "saved:new.ts")).toBe("own\n");
+  });
+
+  it("leaves one made by the running server: its thread may come", async () => {
+    const cl = makeCleanup();
+    fx.clock.now += 1;
+    const { path } = await orphan();
+    expect((await cl.sweep()).map(({ outcome }) => outcome)).toEqual(["skipped"]);
+    expect(existsSync(path)).toBe(true);
   });
 });
 

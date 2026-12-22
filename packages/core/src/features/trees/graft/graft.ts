@@ -31,6 +31,8 @@ export type GraftFailure = {
 
 export interface Graft {
   mergeFeature(treeId: TreeId): Promise<MergeFeatureResult | GraftFailure>;
+  /** Runs `work` while no merge of the tree runs. */
+  between<T>(treeId: TreeId, work: () => Promise<T>): Promise<T>;
 }
 
 export function createGraft({
@@ -173,5 +175,5 @@ export function createGraft({
     }
   }
 
-  return { mergeFeature: (treeId) => serial(treeId, () => merge(treeId)) };
+  return { mergeFeature: (treeId) => serial(treeId, () => merge(treeId)), between: serial };
 }

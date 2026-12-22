@@ -1,11 +1,13 @@
 /**
  * Worktrees, cleanup, Close, Reopen and graft wired together (CP6c), and their routes:
- * `POST /threads/:id/close-tree`, `POST /threads/:id/reopen-tree`, `POST /roots/:id/merge-feature`.
+ * `POST /threads/:id/close-tree`, `POST /threads/:id/reopen-tree`, `POST /roots/:id/merge-feature`,
+ * `POST /roots/:id/cleanup`.
  *
  * `createTreeLifecycle` is the wiring; the trees feature calls it from its `routes` hook so
  * `POST /roots` can put a head that edits into its worktree (`lifecycle.worktrees`).
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
 import { contractRoutes } from "@pi-canopy/shared/routes";
 import type { Hono } from "hono";
 import type { Logger } from "pino";
@@ -14,6 +16,7 @@ import type { ApiEnv } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { Store } from "@/features/store/store";
+import { createFeatureCleanup, type FeatureCleanup } from "../graft/feature-cleanup";
 import { createGraft, type Graft } from "../graft/graft";
 import { createGraftRecords } from "../graft/graft-records";
 import type { ThreadRecords } from "../records/thread-records";
@@ -29,6 +32,7 @@ export type TreeLifecycle = {
   readonly cleanup: WorktreeCleanup;
   readonly close: TreeClose;
   readonly graft: Graft;
+  readonly cleanUpFeature: FeatureCleanup;
   /**
    * Commits what is uncommitted in the nodes' worktrees and removes the folders, also those kept
    * for a person's edits. The branches stay.
@@ -80,10 +84,11 @@ export function createTreeLifecycle({
     log,
     now,
   });
+  const grafts = createGraftRecords({ store });
   const graft = createGraft({
     records,
     worktrees: worktreeRecords,
-    grafts: createGraftRecords({ store }),
+    grafts,
     log,
     now,
     onLanded: (threadId) => {
@@ -97,6 +102,16 @@ export function createTreeLifecycle({
     cleanup,
     close,
     graft,
+    cleanUpFeature: createFeatureCleanup({
+      records,
+      worktrees: worktreeRecords,
+      grafts,
+      registry,
+      graft,
+      cleanup,
+      log,
+      now,
+    }),
     shelve: (threadIds) =>
       shelveWorktrees(
         { records, worktrees: worktreeRecords, now },
@@ -127,6 +142,14 @@ const conflict = (message: string, files?: readonly string[]): ApiRouteError =>
     ...(files === undefined ? {} : { details: { files: [...files] } }),
   });
 
+const treeBusy = ({
+  message,
+  liveThreads,
+}: {
+  readonly message: string;
+  readonly liveThreads: LiveThreadRef[];
+}): ApiRouteError => new ApiRouteError({ status: 409, code: "tree_busy", message, liveThreads });
+
 export function registerLifecycleRoutes({
   api,
   lifecycle,
@@ -154,12 +177,7 @@ export function registerLifecycleRoutes({
             worktreeFailures: [...result.worktreeFailures],
           };
         case "busy":
-          throw new ApiRouteError({
-            status: 409,
-            code: "tree_busy",
-            message: result.message,
-            liveThreads: result.liveThreads,
-          });
+          throw treeBusy(result);
         case "not_found":
           throw notFound(result.message);
         case "conflict":
@@ -198,6 +216,25 @@ export function registerLifecycleRoutes({
           throw conflict(result.message, result.files);
         case "failed":
           throw new ApiRouteError({ status: 500, code: "internal", message: result.message });
+      }
+    },
+  );
+  registerRoute<typeof contractRoutes.cleanupFeature, ApiEnv>(
+    api,
+    contractRoutes.cleanupFeature,
+    async ({ params, body }) => {
+      const result = await lifecycle.cleanUpFeature({
+        treeId: params.id,
+        keep: body.keep === true,
+      });
+      if (!("kind" in result)) return result;
+      switch (result.kind) {
+        case "not_found":
+          throw notFound(result.message);
+        case "conflict":
+          throw conflict(result.message);
+        case "busy":
+          throw treeBusy(result);
       }
     },
   );
