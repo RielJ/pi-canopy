@@ -1,6 +1,7 @@
 /** What a node's last turn left for the user (F134). It parks nothing: only an open card or ask does. */
 import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
+import { isAwaited } from "../children/child-state";
 import type { ThreadRecord } from "../records/thread-records";
 
 const DEFAULT_MODE = defaultRunSettingsView().needsYouMode;
@@ -18,7 +19,7 @@ export type TurnResult =
 function isUsersMove(thread: ThreadRecord, hasOpenChildren: () => boolean): boolean {
   if ((thread.runSettings.needsYouMode ?? DEFAULT_MODE) !== "text") return false;
   if (thread.reportedAt !== null) return false;
-  if (thread.parentId !== null && thread.brief !== null && thread.role !== "discuss") return false;
+  if (isAwaited(thread) && thread.role !== "discuss") return false;
   if (thread.role === "lead" && thread.lastTurn?.by === "node") return false;
   return !hasOpenChildren();
 }

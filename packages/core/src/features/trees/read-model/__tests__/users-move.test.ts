@@ -22,6 +22,7 @@ it("is the user's move only when nobody else acts next", () => {
   expect(result({})).toBe("finished");
   expect(result({ parentId: "p", role: "build", lastTurn: byNode })).toBe("finished");
   expect(result({ ...child, role: "discuss", lastTurn: byNode })).toBe("finished");
+  expect(result({ ...child, kind: "side_quest" })).toBe("finished");
 
   expect(result({}, true)).toBeUndefined();
   expect(result(child)).toBeUndefined();

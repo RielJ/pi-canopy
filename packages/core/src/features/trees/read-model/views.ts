@@ -227,9 +227,14 @@ function nodeLabel(thread: ThreadRecord): TreeNode["label"] {
   return "THREAD";
 }
 
-/** The user's forks of one node are a group. Children a node proposed have a brief and are in none. */
+/**
+ * The user's forks of one node are a group. Children a node proposed have a brief and are in none,
+ * nor is a side quest: its parent goes on without it.
+ */
 export function forkGroupId(thread: ThreadRecord): string | null {
-  return thread.parentId === null || thread.brief !== null ? null : `fg-${thread.parentId}`;
+  return thread.parentId === null || thread.brief !== null || thread.kind === "side_quest"
+    ? null
+    : `fg-${thread.parentId}`;
 }
 
 /** A node's runs with a member still running. */

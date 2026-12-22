@@ -46,13 +46,15 @@ describe("treeNode", () => {
     return treeNode({ summary, thread: node, tree, threads: [node] }).forkGroupId;
   };
 
-  it("groups the user's forks of one node, and not a head or a proposed child", () => {
+  it("groups the user's forks of one node, and not a head, a proposed child or a side quest", () => {
     const fork = { kind: "fork", parentId: "t1" } as const;
     const group = groupOf({ ...fork, id: "f1" });
     expect(group).not.toBeNull();
     expect(groupOf({ ...fork, id: "f2" })).toBe(group);
     expect(groupOf({ ...fork, id: "f3", parentId: "f1" })).not.toBe(group);
     expect(groupOf({ ...fork, id: "c1", brief: "Do it." })).toBeNull();
+    // Its brief is still being written.
+    expect(groupOf({ ...fork, id: "q1", kind: "side_quest" })).toBeNull();
     expect(groupOf({})).toBeNull();
   });
 });
