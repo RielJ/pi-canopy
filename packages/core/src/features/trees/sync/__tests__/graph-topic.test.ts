@@ -105,7 +105,11 @@ describe("graph topic", () => {
     createRoot({ id: "b", projectId: "p2" });
 
     const graph = await subscribe({ projectId: "p1" });
-    expect(graph.messages.map((message) => message.type)).toEqual(["tree.patch", "trees.patch"]);
+    expect(graph.messages.map((message) => message.type)).toEqual([
+      "tree.patch",
+      "trees.patch",
+      "next.rows",
+    ]);
     const [patch] = graph.of("tree.patch");
     expect(patch).toMatchObject({ reset: true, removeNodeIds: [], removeEdgeIds: [] });
     expect(patch?.upsertNodes.map((node) => node.id).sort()).toEqual(["a", "a-child"]);

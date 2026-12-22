@@ -11,11 +11,13 @@ import type { ApiEnv, ServerFeature } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { SettingsFeature } from "@/features/settings/feature";
+import type { TopicRegistry } from "@/features/sync/topics";
 import { createRequestReplays } from "@/features/trees/create/request-replays";
 import type { TreesFeature } from "@/features/trees/feature";
 import { addProject, repoInvalid } from "./add-project";
 import { browseFs, type FsResult, gitInit } from "./fs-browse";
 import { liveThreads } from "./live-work";
+import { needsYouCounts, registerProjectsTopic } from "./needs-you-topic";
 import { listBranches, readRepoState, resolveBaseBranch } from "./project-repo";
 
 const projectNotFound = (id: ProjectId): ApiRouteError =>
@@ -30,11 +32,14 @@ export function createProjectsFeature({
   settings: settingsFeature,
   trees,
   registry,
+  topics,
   now = Date.now,
 }: {
   settings: Pick<SettingsFeature, "settings">;
   trees: Pick<TreesFeature, "parts">;
   registry: HarnessRegistry;
+  /** The sync socket's topics; the feature registers `projects`. Absent: no live counts. */
+  topics?: TopicRegistry;
   now?: () => number;
 }): ServerFeature {
   return {
@@ -49,21 +54,18 @@ export function createProjectsFeature({
         return project;
       };
 
-      /** The threads whose status needs the user, counted per project. */
-      const needsYouCounts = async (): Promise<ReadonlyMap<ProjectId, number>> => {
-        const { records, readModel } = trees.parts();
-        const projectOf = new Map(records.listTrees().map((tree) => [tree.id, tree.projectId]));
-        const counts = new Map<ProjectId, number>();
-        for (const chat of await readModel.listChats({})) {
-          const projectId = projectOf.get(chat.rootId);
-          if (chat.status.kind !== "needs_you" || projectId == null) continue;
-          counts.set(projectId, (counts.get(projectId) ?? 0) + 1);
-        }
-        return counts;
-      };
+      if (topics !== undefined) {
+        registerProjectsTopic({
+          topics,
+          trees,
+          registry,
+          listProjects: () => settings.listProjects(),
+          log,
+        });
+      }
 
       const views = async (projects: readonly Project[]): Promise<ProjectView[]> => {
-        const counts = await needsYouCounts();
+        const counts = await needsYouCounts(trees.parts());
         return Promise.all(
           projects.map(async (project) => ({
             ...project,

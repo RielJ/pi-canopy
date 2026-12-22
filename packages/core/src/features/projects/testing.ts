@@ -5,6 +5,7 @@ import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { FakeHarness, type FakeHarnessOptions } from "@/features/harness/fake/fake-harness";
 import { createHarnessRegistry, type HarnessRegistry } from "@/features/harness/registry/registry";
 import { createSettingsFeature, type SettingsFeature } from "@/features/settings/feature";
+import { createTopicRegistry, type TopicRegistry } from "@/features/sync/topics";
 import { createTreesFeature, type TreesFeature } from "@/features/trees/feature";
 import { createProjectsFeature } from "./feature";
 import { createTreeProjectResolver } from "./tree-project";
@@ -14,6 +15,7 @@ export type ProjectsTestServer = {
   readonly fake: FakeHarness;
   readonly settings: SettingsFeature;
   readonly trees: TreesFeature;
+  readonly topics: TopicRegistry;
   call(
     method: string,
     path: string,
@@ -51,10 +53,12 @@ export async function bootProjects({
     harness: fake.id,
     resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
   });
+  const topics = createTopicRegistry();
   const projects = createProjectsFeature({
     settings,
     trees,
     registry,
+    topics,
     ...(now === undefined ? {} : { now }),
   });
   const server = await bootTestServer({
@@ -67,6 +71,7 @@ export async function bootProjects({
     fake,
     settings,
     trees,
+    topics,
     async call(method, path, body) {
       const res = await server.app.request(`${TEST_ORIGIN}/api${path}`, {
         method,

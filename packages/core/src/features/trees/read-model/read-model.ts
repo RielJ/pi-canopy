@@ -8,6 +8,7 @@ import type { ProjectId, ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { NeedsYouView } from "@pi-canopy/shared/needs-you/needs-you";
 import type { ComposerState } from "@pi-canopy/shared/transcript/composer";
 import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
+import type { NextRow } from "@pi-canopy/shared/sync/next-rows";
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
 import type { ThreadSummary } from "@pi-canopy/shared/threads/thread-summary";
@@ -17,6 +18,7 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { treeHarnessView } from "@/features/harness/registry/tree-harness";
 import type { NodeWaits } from "../cards/node-waits";
 import type { NeedsYou } from "../needs-you/needs-you";
+import { nextRows } from "../next/next-rows";
 import type { PullRecords } from "../pulls/pull-records";
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
 import {
@@ -47,6 +49,11 @@ export interface ReadModel {
   cards(id: ThreadId): DecisionCard[];
   /** What the thread and the ones below it ask the user; undefined for an unknown thread. */
   needsYou(id: ThreadId): NeedsYouView | undefined;
+  /** The Your-turn rows of one tree, one project or everything, in display order. */
+  nextRows(args: {
+    readonly rootId?: TreeId | undefined;
+    readonly projectId?: ProjectId | undefined;
+  }): Promise<NextRow[]>;
   treeNodes(id: TreeId): Promise<TreeNode[] | undefined>;
   /** Includes archived threads, like `treeNodes`. */
   treeEdges(id: TreeId): TreeEdge[] | undefined;
@@ -173,6 +180,16 @@ export function createReadModel({
     },
 
     cards: (id) => waits?.cardsOf(id) ?? [],
+
+    async nextRows({ rootId, projectId }) {
+      const built = await summaries(
+        records.listThreads({ treeId: rootId, projectId, archived: true }),
+      );
+      return nextRows({
+        summaries: built.map(({ summary }) => summary),
+        cardsOf: (id) => waits?.cardsOf(id) ?? [],
+      });
+    },
 
     needsYou: (id) => (needsYou === undefined ? { open: [], answered: [] } : needsYou.view(id)),
 

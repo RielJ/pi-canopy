@@ -13,6 +13,7 @@ import {
   ProjectResponseSchema,
   StopAllProjectResponseSchema,
 } from "@pi-canopy/shared/projects/project-requests";
+import { ProjectsNeedsYouMessageSchema } from "@pi-canopy/shared/sync/sync";
 import { CreateTreeResponseSchema } from "@pi-canopy/shared/tree/tree-routes";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FakeHarnessOptions } from "@/features/harness/fake/fake-harness";
@@ -253,6 +254,40 @@ describe("GET /projects", () => {
       },
     ]);
     await vi.waitFor(async () => expect((await listed())[0]?.needsYou).toBe(1));
+  });
+
+  it("sends every project's count on the projects topic, and again when one changes", async () => {
+    await boot();
+    const { id } = await added(repo.path);
+    const quiet = await added((await createTempRepo(join(work, "quiet"))).path);
+    const sent: Record<string, number>[] = [];
+    const stop = await app.topics.start({ topic: "projects" }, (message) => {
+      const { projects } = ProjectsNeedsYouMessageSchema.parse(message);
+      sent.push(Object.fromEntries(projects.map((each) => [each.projectId, each.needsYou])));
+    });
+    expect(sent).toEqual([{ [id]: 0, [quiet.id]: 0 }]);
+
+    const tree = await startTree(id, [
+      {
+        kind: "toolCall",
+        name: "ask_user",
+        toolKind: "other",
+        paths: [],
+        args: { question: "Which one?" },
+        output: "",
+      },
+    ]);
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ [id]: 1, [quiet.id]: 0 }));
+
+    const { records } = app.trees.parts();
+    records.updateThread({ id: tree.id, patch: { archived: true } });
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ [id]: 0, [quiet.id]: 0 }));
+    expect(sent).toHaveLength(3);
+
+    stop?.();
+    records.updateThread({ id: tree.id, patch: { archived: false } });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toHaveLength(3);
   });
 
   it("marks a project whose folder is gone", async () => {

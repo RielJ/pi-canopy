@@ -1,6 +1,7 @@
 /**
- * The `graph` sync topic (§5): one `tree.patch` with `reset: true` and one `trees.patch` reset for
- * the roots in scope, then upserts and removals as threads, trees and session activity change.
+ * The `graph` sync topic (§5): one `tree.patch` with `reset: true`, one `trees.patch` reset and the
+ * Your-turn rows (`next.rows`) for the roots in scope, then upserts, removals and new rows as
+ * threads, trees and session activity change.
  *
  * Scope: `rootId` alone, or every root of `projectId`, or every root. Each change rebuilds the
  * affected tree's nodes and edges through the read model and sends only what differs from what
@@ -10,13 +11,12 @@ import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { GraphTopic, ServerMessage, TreePatchMessage } from "@pi-canopy/shared/sync/sync";
 import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
 import type { Logger } from "pino";
-import type { HarnessEvent } from "@/features/harness/port/events";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry, Unsubscribe } from "@/features/sync/topics";
 import type { ReadModel } from "../read-model/read-model";
 import type { ThreadRecords, TreeRecord } from "../records/thread-records";
-import { createSerial, gate } from "./serial";
-import { isActivityEvent, watchSession, type WatchedSession } from "./session-watch";
+import { createActivityWatch } from "./activity-watch";
+import { coalesced, createSerial, gate } from "./serial";
 
 export type GraphTopicDeps = {
   readonly records: ThreadRecords;
@@ -59,7 +59,8 @@ async function subscribeGraph(args: {
 
   let closed = false;
   const sent = new Map<TreeId, SentTree>();
-  const sessions = new Map<ThreadId, WatchedSession>();
+  /** The JSON of the `next.rows` rows last sent. */
+  let sentRows: string | undefined;
   const snapshotSent = gate();
   const serial = createSerial({
     ready: snapshotSent.ready,
@@ -72,25 +73,15 @@ async function subscribeGraph(args: {
     return tree !== undefined && inScope(params, tree) ? tree : undefined;
   };
 
-  /** Listens to every session of the tree not listened to yet, for status changes. */
-  const watchTree = (treeId: TreeId): void => {
-    for (const thread of records.listThreads({ treeId, archived: true })) {
-      if (sessions.has(thread.id)) continue;
-      const watched = watchSession({
-        records,
-        registry,
-        thread,
-        listener: (event: HarnessEvent) => {
-          if (!closed && isActivityEvent(event)) serial(() => refresh(treeId));
-        },
-      });
-      if (watched !== null) sessions.set(thread.id, watched);
-    }
-  };
+  const activity = createActivityWatch({
+    records,
+    registry,
+    onActivity: (treeId) => changed(treeId),
+  });
 
   const view = async (treeId: TreeId): Promise<TreeView | undefined> => {
     if (treeOfScope(treeId) === undefined) return undefined;
-    watchTree(treeId);
+    activity.watchTree(treeId);
     const [nodes, summary] = await Promise.all([
       readModel.treeNodes(treeId),
       readModel.treeSummary(treeId),
@@ -131,12 +122,27 @@ async function subscribeGraph(args: {
     }
   };
 
+  /** Sends the Your-turn rows unless this subscriber has them. */
+  const sendRows = async (): Promise<void> => {
+    const { rootId, projectId } = params;
+    const rows = await readModel.nextRows({ rootId, projectId });
+    const json = JSON.stringify(rows);
+    if (closed || json === sentRows) return;
+    sentRows = json;
+    send({ type: "next.rows", ...(rootId === undefined ? {} : { rootId }), rows });
+  };
+  const refreshRows = coalesced(serial, sendRows);
+
+  const changed = (treeId: TreeId): void => {
+    serial(() => refresh(treeId));
+    refreshRows();
+  };
+
   const close = (): void => {
     if (closed) return;
     closed = true;
     stopChanges();
-    for (const watched of sessions.values()) watched.unsubscribe();
-    sessions.clear();
+    activity.close();
   };
 
   const stopChanges = records.onChange((change) => {
@@ -144,7 +150,7 @@ async function subscribeGraph(args: {
     if (treeId === undefined) return;
     // A tree that left the scope is still refreshed once, to remove it.
     if (treeOfScope(treeId) === undefined && !sent.has(treeId)) return;
-    serial(() => refresh(treeId));
+    changed(treeId);
   });
 
   try {
@@ -174,6 +180,7 @@ async function subscribeGraph(args: {
       upsert: shown.map(([, now]) => now.summary),
       remove: [],
     });
+    await sendRows();
     snapshotSent.open();
     return close;
   } catch (error) {

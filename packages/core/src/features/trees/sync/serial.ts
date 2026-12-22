@@ -20,6 +20,19 @@ export function createSerial(args: {
   };
 }
 
+/** Queues `task` on `serial`, once for all the calls that come before it starts. */
+export function coalesced(serial: Serial, task: () => Promise<void>): () => void {
+  let isQueued = false;
+  return () => {
+    if (isQueued) return;
+    isQueued = true;
+    serial(() => {
+      isQueued = false;
+      return task();
+    });
+  };
+}
+
 /** A promise and the function that resolves it. */
 export function gate(): { readonly ready: Promise<void>; readonly open: () => void } {
   let open = (): void => {};
