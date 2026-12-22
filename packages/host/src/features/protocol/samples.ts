@@ -154,6 +154,19 @@ export const PROTOCOL_SAMPLES = {
         warnings: [],
       },
     },
+    "extensions.support": {
+      params: {},
+      result: {
+        extensions: [
+          {
+            path: "/home/u/.pi/agent/extensions/todo.ts",
+            loadedAt: 1_760_000_000_000,
+            level: "partial",
+            skipped: ["registerShortcut(ctrl+k)"],
+          },
+        ],
+      },
+    },
     "host.drain": { params: {}, result: ok },
     "host.shutdown": { params: { graceful: true }, result: ok },
   },

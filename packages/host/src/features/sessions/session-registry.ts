@@ -39,6 +39,7 @@ import {
 import { EventStream } from "./event-stream";
 import { DIALOG_HOLD_MS, HostDialogs, type SendDialog } from "./dialogs/host-dialogs";
 import { createUiContext } from "./dialogs/ui-context";
+import { extensionSupport } from "./extension-support";
 import * as controls from "./session-controls";
 import {
   createPiSession,
@@ -521,6 +522,15 @@ export class SessionRegistry {
 
   models(params: Params<"models.list">): Promise<Result<"models.list">> {
     return controls.listModels(this.require(params.sessionKey).opened.session);
+  }
+
+  /** What the open sessions' extensions can do here; loads nothing. */
+  extensionSupport(): Result<"extensions.support"> {
+    return {
+      extensions: [...this.sessions.values()].flatMap(({ opened }) =>
+        extensionSupport(opened.session.resourceLoader.getExtensions(), opened.loadedAt),
+      ),
+    };
   }
 
   /** The models a new session in a folder could use; opens no session here. */

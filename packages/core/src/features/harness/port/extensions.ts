@@ -2,7 +2,7 @@
  * What the skills feature reads from a harness's extension detection. Detection lists and reads
  * files only; it never runs extension code.
  */
-import type { ExtensionSource } from "@pi-canopy/shared/installs/skills-extensions";
+import type { ExtensionLevel, ExtensionSource } from "@pi-canopy/shared/installs/skills-extensions";
 import type { InstallScope, InstalledBy } from "@pi-canopy/shared/installs/install";
 
 /** One extension a harness found on disk. */
@@ -27,4 +27,10 @@ export type DetectedExtension = {
   readonly denied?: string;
   /** What pi-canopy runs in the place of a denied extension. Absent when nothing does. */
   readonly builtIn?: string;
+  /** How much of it works, from a session that loaded it. Absent: none has, so it is unknown. */
+  readonly support?: {
+    readonly level: Exclude<ExtensionLevel, "unknown">;
+    /** The calls that do nothing, such as `registerShortcut(ctrl+k)`. */
+    readonly skipped: readonly string[];
+  };
 };

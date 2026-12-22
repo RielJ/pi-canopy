@@ -39,6 +39,8 @@ export interface OpenedSession {
   sessionManager: SessionManager;
   denied: DeniedExtension[];
   warnings: string[];
+  /** When its extensions began to load, in ms. */
+  loadedAt: number;
 }
 
 /**
@@ -89,14 +91,18 @@ export async function loadExtensions(
         }
       : {}),
   });
-  await factory.loads.run(() => resourceLoader.reload());
+  let loadedAt = 0;
+  await factory.loads.run(() => {
+    loadedAt = Date.now();
+    return resourceLoader.reload();
+  });
   const extensions = resourceLoader.getExtensions();
   const warnings = extensions.errors.map((error) => `${error.path}: ${error.error}`);
   // pi's CLI registers extension providers before it picks the session's model
   // (`createAgentSessionServices`), so a settings default on an extension's provider resolves.
   // Without this, that model is found only at bindExtensions, after the pick, with no auth.
   warnings.push(...registerPendingProviders(modelRuntime, extensions.runtime));
-  return { settingsManager, resourceLoader, denied, warnings };
+  return { settingsManager, resourceLoader, denied, warnings, loadedAt };
 }
 
 export async function createPiSession(
@@ -120,7 +126,7 @@ export async function createPiSession(
 ): Promise<OpenedSession> {
   const { sdk, agentDir, modelRuntime } = factory;
   const { cwd, sessionManager } = request;
-  const { settingsManager, resourceLoader, denied, warnings } = await loadExtensions(
+  const { settingsManager, resourceLoader, denied, warnings, loadedAt } = await loadExtensions(
     factory,
     request,
   );
@@ -155,7 +161,7 @@ export async function createPiSession(
     await disposePiSession(session);
     throw error;
   }
-  return { session, sessionManager, denied, warnings };
+  return { session, sessionManager, denied, warnings, loadedAt };
 }
 
 type ExtensionRuntime = ReturnType<ResourceLoader["getExtensions"]>["runtime"];

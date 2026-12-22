@@ -65,6 +65,7 @@ import type {
   Unsubscribe,
 } from "../port/harness";
 import type { HarnessEvent, HarnessEventListener } from "../port/events";
+import type { DetectedExtension } from "../port/extensions";
 import {
   type AskId,
   BackgroundRunIdSchema,
@@ -91,6 +92,7 @@ import { nodePolicy } from "./guard/node-policy";
 import { checkInstalled, checkLoggedIn } from "./health";
 import { HostClient } from "./hosts/host-client";
 import { HostManager, type HostLostReason } from "./hosts/host-manager";
+import { withSupport } from "./extension-support";
 import { snapshotsDir } from "./hosts/release-snapshot";
 import { SessionRouter } from "./hosts/session-router";
 import { createDeferred, type Deferred } from "@/lib/deferred";
@@ -199,6 +201,9 @@ const NEW_KEY = /^pi-[0-9a-f-]{36}$/;
 /** The session key `health` reserves a host slot under while it checks a host starts. */
 const HEALTH_PROBE_KEY = "pi-health-probe";
 
+/** The extension list does not wait longer than this for a host. */
+const SUPPORT_TIMEOUT_MS = 2_000;
+
 export class PiHarness implements Harness {
   readonly id = "pi" as const;
   readonly capabilities: CapabilityGrants = {
@@ -301,6 +306,26 @@ export class PiHarness implements Harness {
     const listed = await this.listedByHost(folder);
     if (listed !== undefined) return ok(await withPiDefault(listed.models, this.agentDir));
     return listPiModels({ models: await this.piAi(), agentDir: this.agentDir });
+  }
+
+  /**
+   * `detected` with how much of each extension works, from the sessions running hosts have open.
+   * Starts no host and loads nothing.
+   */
+  async withExtensionSupport(detected: readonly DetectedExtension[]): Promise<DetectedExtension[]> {
+    const hosts = (await this.hosts()).list();
+    const reports = await Promise.all(
+      hosts.map(({ connection }) =>
+        connection
+          .request("extensions.support", {}, { signal: AbortSignal.timeout(SUPPORT_TIMEOUT_MS) })
+          // A host from before the request, or one that is stopping: its extensions stay unknown.
+          .catch(() => ({ extensions: [] })),
+      ),
+    );
+    return withSupport(
+      detected,
+      reports.flatMap(({ extensions }) => extensions),
+    );
   }
 
   /** Undefined when no host answered yet, and in a test that brings its own models. */

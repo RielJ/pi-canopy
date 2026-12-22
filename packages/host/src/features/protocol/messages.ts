@@ -60,6 +60,17 @@ export type SessionHolder = z.infer<typeof SessionHolder>;
 export const ModelRef = z.object({ provider: z.string().min(1), modelId: z.string().min(1) });
 export type ModelRef = z.infer<typeof ModelRef>;
 
+export const ExtensionSupport = z.object({
+  /** Its entry file. */
+  path: z.string().min(1),
+  /** When the session began to load it, in ms. A file changed later may differ from this. */
+  loadedAt: z.number(),
+  level: z.enum(["supported", "partial", "unsupported"]),
+  /** The calls that do nothing here, such as `registerShortcut(ctrl+k)`. */
+  skipped: z.array(z.string()),
+});
+export type ExtensionSupport = z.infer<typeof ExtensionSupport>;
+
 /** A model in a model list. `thinkingLevels` is what it supports, `["off"]` without reasoning. */
 const ListedModel = ModelRef.extend({
   name: z.string().optional(),
@@ -430,6 +441,11 @@ export const ServerToHost = {
     z.object({ cwd: z.string().min(1), deny: z.array(DenyEntrySchema).optional() }),
     z.object({ models: z.array(ListedModel), warnings: z.array(z.string()).default([]) }),
   ),
+  /**
+   * How much of each extension the open sessions loaded works here; loads nothing. An extension two
+   * sessions loaded is listed twice. A host from before this request answers `MethodNotFound`.
+   */
+  "extensions.support": request(Empty, z.object({ extensions: z.array(ExtensionSupport) })),
   "host.drain": request(Empty, Ok),
   "host.shutdown": request(z.object({ graceful: z.boolean() }), Ok),
 } as const;
