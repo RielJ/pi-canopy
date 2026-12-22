@@ -544,6 +544,14 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // A node's last report. The nodes that waited for it get it with their brief.
+    id: 27,
+    name: "thread_report",
+    up: (db) => {
+      db.exec("ALTER TABLE threads ADD COLUMN report TEXT");
+    },
+  },
 ];
 
 export class MigrationError extends Error {

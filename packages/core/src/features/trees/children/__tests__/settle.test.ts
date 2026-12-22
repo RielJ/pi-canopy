@@ -91,7 +91,12 @@ describe("report", () => {
     fx.fake.finishBackground({ sessionId: sessionOf("a"), runId: "bg-1" });
     await becomes("a", "completed");
     expect(state("b")).toBe("active");
-    await vi.waitFor(() => expect(messagesTo(fx, child("b").id)).toEqual(["Do b."]));
+    // It gets the report of the node it waited for with its brief.
+    await vi.waitFor(() =>
+      expect(messagesTo(fx, child("b").id)).toEqual([
+        `Do b.\n\n[canopy] What the nodes you waited for reported:\n\n"a" (${child("a").id}):\n\nDid **a**.`,
+      ]),
+    );
   });
 
   it("settles a child whose turn ended during a compaction once that ends", async () => {

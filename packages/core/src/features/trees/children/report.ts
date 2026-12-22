@@ -41,7 +41,7 @@ export function createReportTool({
       const me = records.getThread(threadId);
       const parent = me?.parentId == null ? undefined : records.getThread(me.parentId);
       if (me === undefined || parent === undefined) return toolError("This node has no parent.");
-      records.updateThread({ id: me.id, patch: { reportedAt: now() } });
+      records.updateThread({ id: me.id, patch: { reportedAt: now(), report: text } });
       outbox.post({
         key: `report:${key}`,
         threadId: parent.id,

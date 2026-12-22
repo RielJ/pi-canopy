@@ -9,6 +9,7 @@
  */
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { NodeWaits } from "../cards/node-waits";
+import { briefText } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import { isAwaited, isOpen } from "./child-state";
@@ -28,20 +29,32 @@ export function openDeps(
     .filter((thread) => waitsOn.has(thread.id) && isOpen(thread));
 }
 
-/** Marks one draft started and posts its brief, whatever it waits for. Runs inside a batch. */
+/**
+ * Marks one draft started and posts its brief, whatever it waits for, with the reports of the nodes
+ * it waited for that are done. Runs inside a batch.
+ */
 export function startChild(
   {
     records,
     outbox,
   }: {
-    readonly records: Pick<ThreadRecords, "updateThread">;
+    readonly records: Pick<ThreadRecords, "getThread" | "updateThread">;
     readonly outbox: Pick<NodeOutbox, "post">;
   },
   child: ThreadRecord,
 ): void {
   records.updateThread({ id: child.id, patch: { lifecycle: "active" } });
   if (child.brief !== null) {
-    outbox.post({ key: `child-start:${child.id}`, threadId: child.id, text: child.brief });
+    const reports = child.dependsOn.flatMap((id) => {
+      const from = records.getThread(id);
+      if (from === undefined || from.report === null || from.lifecycle !== "completed") return [];
+      return [{ from, text: from.report }];
+    });
+    outbox.post({
+      key: `child-start:${child.id}`,
+      threadId: child.id,
+      text: briefText(child.brief, reports),
+    });
   }
 }
 
@@ -55,7 +68,7 @@ export function startReady({
   waits,
   treeId,
 }: {
-  readonly records: Pick<ThreadRecords, "getTree" | "listThreads" | "updateThread">;
+  readonly records: Pick<ThreadRecords, "getThread" | "getTree" | "listThreads" | "updateThread">;
   readonly outbox: Pick<NodeOutbox, "post">;
   readonly waits: Pick<NodeWaits, "isParked">;
   readonly treeId: TreeId;

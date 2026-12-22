@@ -68,7 +68,11 @@ describe("complete", () => {
     expect(fx.thread("a").lifecycle).toBe("completed");
     expect(await readFile(join(folder(fx.headId), "a.txt"), "utf8")).toBe("a\n");
     await headHears("Reply of a.");
-    await eventually(() => expect(fx.messages("b")).toContain("Do b."));
+    await eventually(() =>
+      expect(fx.messages("b")).toContain(
+        'Do b.\n\n[canopy] What the nodes you waited for reported:\n\n"a" (a):\n\nReply of a.',
+      ),
+    );
     await eventually(() => expect(existsSync(path)).toBe(false));
     expect(await git(fx.repo.path, "show", `${branch}:a.txt`)).toBe("a");
     // Again: nothing changes, with the same request and with a new one.

@@ -160,6 +160,7 @@ export function createCompleteNode(
         records.updateThread({ id: threadId, patch: { reportedAt: now() } });
       }
       if (word !== undefined) {
+        records.updateThread({ id: threadId, patch: { report: word } });
         outbox.post({
           key: `complete:${threadId}:${requestId}`,
           threadId: child.parentId,
