@@ -94,7 +94,8 @@ import { SessionRouter } from "./hosts/session-router";
 import { createDeferred, type Deferred } from "@/lib/deferred";
 import { createKeyedLock } from "@/lib/keyed-lock";
 import { runOneShot } from "./models/one-shot";
-import { listPiModels } from "./models/pi-model-list";
+import { agentDirStamp, HostModelList } from "./models/host-model-list";
+import { hostModelOption, listPiModels, withPiDefault } from "./models/pi-model-list";
 import { loadPiModels } from "./models/pi-models";
 import { decodeSessionId, encodeSessionId, type PiSessionRef } from "./session-id";
 import { switchedOff } from "./installs/switches/session-deny";
@@ -236,9 +237,16 @@ export class PiHarness implements Harness {
   private readonly background: BackgroundRuns;
   private readonly agentDir: string;
   private readonly turnWrites = new Map<string, Promise<void>>();
+  private readonly hostModels: HostModelList;
 
   constructor(private readonly options: PiHarnessOptions) {
     this.agentDir = options.agentDir ?? defaultAgentDir(options.env);
+    this.hostModels = new HostModelList({
+      read: () => this.readHostModels(),
+      inputs: async () =>
+        `${JSON.stringify(this.denyInAgentDir())}\n${await agentDirStamp(this.agentDir)}`,
+      log: options.log,
+    });
     this.background = new BackgroundRuns({ dataDir: options.dataDir, log: options.log });
     this.background.onBadgesChange((key) => this.backgroundChanged(key));
     this.router = new SessionRouter({ log: options.log, background: this.background });
@@ -261,6 +269,7 @@ export class PiHarness implements Harness {
     const loggedOut = await checkLoggedIn({
       models: await this.piAi(),
       agentDir: this.agentDir,
+      listedByHost: () => this.listedByHost(),
     });
     if (loggedOut !== undefined) return loggedOut;
     try {
@@ -279,7 +288,47 @@ export class PiHarness implements Harness {
   }
 
   async models(): Promise<Result<HarnessModels, StartFailure>> {
+    const listed = await this.listedByHost();
+    if (listed !== undefined) return ok(await withPiDefault(listed.models, this.agentDir));
     return listPiModels({ models: await this.piAi(), agentDir: this.agentDir });
+  }
+
+  /** Undefined when no host answered yet, and in a test that brings its own models. */
+  private async listedByHost() {
+    return this.options.models === undefined ? this.hostModels.get() : undefined;
+  }
+
+  /**
+   * The port's model list belongs to no project, so this reads it in pi's agent dir: the user's own
+   * extensions and packages load, and no project's. A host from before `models.forFolder` rejects.
+   */
+  private async readHostModels() {
+    const slot = `pi-model-list-${randomUUID()}`;
+    const hosts = await this.hosts();
+    const { connection } = await hosts.acquire("tree", slot);
+    try {
+      const { models, warnings } = await connection.request("models.forFolder", {
+        cwd: this.agentDir,
+        deny: this.denyInAgentDir(),
+      });
+      for (const warning of warnings) this.options.log.warn({ warning }, "pi model list warning");
+      return models.map(hostModelOption);
+    } finally {
+      hosts.releaseSession(slot);
+    }
+  }
+
+  private denyInAgentDir(): DenyEntry[] {
+    return this.denyWith(this.options.switches?.(this.agentDir).extensions);
+  }
+
+  /** The extensions a session leaves out: the deny list, and those switched off. */
+  private denyWith(extensions: Switches = {}): DenyEntry[] {
+    const list = this.options.denyLists?.().tree;
+    return [
+      ...(list?.map(({ extension, reason }) => ({ name: extension, reason })) ?? NODE_DENY_LIST),
+      ...switchedOff(extensions),
+    ];
   }
 
   async start(request: StartRequest): Promise<Result<SessionId, StartFailure>> {
@@ -751,11 +800,6 @@ export class PiHarness implements Harness {
   ): Promise<string> {
     const hosts = await this.hosts();
     const switches = this.options.switches?.(source.cwd);
-    const list = this.options.denyLists?.().tree;
-    const deny: readonly DenyEntry[] = [
-      ...(list?.map(({ extension, reason }) => ({ name: extension, reason })) ?? NODE_DENY_LIST),
-      ...switchedOff(switches?.extensions ?? {}),
-    ];
     const unregister = this.register(live, entries);
     try {
       const host = await hosts.acquire("tree", live.ref.key);
@@ -767,7 +811,7 @@ export class PiHarness implements Harness {
           ...source,
           canopyTools: live.tools.map(toDescriptor),
           policy: this.policyOf(live),
-          deny: [...deny],
+          deny: this.denyWith(switches?.extensions),
           ...(switches === undefined
             ? {}
             : { skills: { modes: { ...switches.skills }, otherwise: DEFAULT_SKILL_MODE } }),

@@ -10,6 +10,7 @@ import {
   type Model,
   type Models,
 } from "@earendil-works/pi-ai";
+import type { ResultOut, ServerToHost } from "@pi-canopy/host/protocol/messages";
 import type { ModelOption } from "@pi-canopy/shared/settings/models";
 import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import { z } from "zod";
@@ -34,6 +35,19 @@ function toOption(model: Model<Api>): ModelOption {
   };
 }
 
+/** A model as a pi host lists it, extensions' models included. */
+export function hostModelOption(
+  model: ResultOut<typeof ServerToHost, "models.forFolder">["models"][number],
+): ModelOption {
+  return {
+    provider: model.provider,
+    id: model.modelId,
+    name: model.name ?? model.modelId,
+    shortName: shortNameOf(model.modelId),
+    thinkingLevels: model.reasoning ? model.thinkingLevels : [],
+  };
+}
+
 /** `undefined` when pi's settings name none or cannot be read. */
 async function piDefaultModel(agentDir: string): Promise<ModelRef | undefined> {
   try {
@@ -45,6 +59,19 @@ async function piDefaultModel(agentDir: string): Promise<ModelRef | undefined> {
   }
 }
 
+/** `models` with the default from pi's settings, when it is one of them. */
+export async function withPiDefault(
+  models: readonly ModelOption[],
+  agentDir: string,
+): Promise<HarnessModels> {
+  const wanted = await piDefaultModel(agentDir);
+  const listed = models.some(
+    ({ provider, id }) => provider === wanted?.provider && id === wanted.id,
+  );
+  return { models, defaultModel: listed && wanted !== undefined ? wanted : null };
+}
+
+/** The models pi has outside a host: no extension's. Used when no host can list them. */
 export async function listPiModels({
   models,
   agentDir,
@@ -53,15 +80,8 @@ export async function listPiModels({
   agentDir: string;
 }): Promise<Result<HarnessModels, StartFailure>> {
   try {
-    const [available, wanted] = await Promise.all([
-      models.getAvailable(),
-      piDefaultModel(agentDir),
-    ]);
-    const options = available.map(toOption);
-    const listed = options.some(
-      (option) => option.provider === wanted?.provider && option.id === wanted.id,
-    );
-    return ok({ models: options, defaultModel: listed && wanted !== undefined ? wanted : null });
+    const available = await models.getAvailable();
+    return ok(await withPiDefault(available.map(toOption), agentDir));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return err({
