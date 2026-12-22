@@ -223,8 +223,9 @@ function assistantParts(args: {
   readonly content: readonly Block[];
   readonly cwd: string;
   readonly outcomes: ReadonlyMap<string, ToolOutcome>;
+  readonly isRunning: (callId: string) => boolean;
 }): AssistantPart[] {
-  const { content, cwd, outcomes } = args;
+  const { content, cwd, outcomes, isRunning } = args;
   return content.flatMap((block): AssistantPart[] => {
     const text = TextBlock.safeParse(block);
     if (text.success) return [{ type: "text", markdown: text.data.text }];
@@ -248,7 +249,7 @@ function assistantParts(args: {
         name: call.data.name,
         args: args.success ? args.data : {},
         cwd,
-        pending: "unanswered",
+        pending: isRunning(call.data.id) ? "running" : "unanswered",
         ...(outcome === undefined ? {} : { outcome }),
       }),
     ];
@@ -313,12 +314,15 @@ function bashNotice(entry: Entry, message: z.infer<typeof BashExecutionMessage>)
 export const USAGE_KEY = ":usage";
 
 /**
- * The transcript of one session file's entries. `cwd` makes tool paths repo-relative.
+ * The transcript of one session file's entries. `cwd` makes tool paths repo-relative. The file does
+ * not say whether a call without a result still runs, so `isRunning` does; without it none does.
  */
 export function transcriptFromEntries(args: {
   readonly entries: readonly OrdinalEntry[];
   readonly cwd: string;
+  readonly isRunning?: (callId: string) => boolean;
 }): TranscriptEntry[] {
+  const { isRunning = () => false } = args;
   const branch = activeBranch(args.entries);
   const outcomes = outcomesOf(branch);
   const out: TranscriptEntry[] = [];
@@ -356,7 +360,7 @@ export function transcriptFromEntries(args: {
           kind: "assistant",
           key: key(entry.id),
           ...(at === undefined ? {} : { at }),
-          parts: assistantParts({ content: reply.content, cwd: args.cwd, outcomes }),
+          parts: assistantParts({ content: reply.content, cwd: args.cwd, outcomes, isRunning }),
           ...(elapsedMs === undefined ? {} : { elapsedMs }),
           ...(ended === undefined ? {} : { end: ended }),
           ...(ended === "error"

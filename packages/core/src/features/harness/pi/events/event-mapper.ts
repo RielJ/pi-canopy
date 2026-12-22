@@ -166,10 +166,30 @@ export class PiEventMapper {
 
   /**
    * Takes over a run that was already going (a reattach). `turnStarted` went out before; the
-   * listeners of this harness see the rest of the turn.
+   * listeners of this harness see the rest of the turn. The last saved reply's calls without a
+   * result started before too, so they are taken from the file.
    */
   adopt(turn: Turn): void {
     this.turn = turn;
+    const last = this.transcript().findLast((entry) => entry.kind !== "usage");
+    if (last?.kind !== "assistant") return;
+    for (const part of last.parts) {
+      if (part.type !== "toolCall" || part.status !== "unanswered") continue;
+      this.calls.set(part.id, { name: part.name, args: part.args, output: "" });
+    }
+  }
+
+  /** The call was asked for in this turn and has not ended. */
+  isRunning(callId: string): boolean {
+    return this.calls.has(callId);
+  }
+
+  private transcript(): TranscriptEntry[] {
+    return transcriptFromEntries({
+      entries: this.entries,
+      cwd: this.options.cwd,
+      isRunning: (callId) => this.isRunning(callId),
+    });
   }
 
   /** The turn `begin` opened never reached pi: end it failed. */
@@ -416,7 +436,7 @@ export class PiEventMapper {
     const added = fresh.filter((entry) => entry.ordinal > known);
     if (added.length === 0) return;
     this.entries.push(...added);
-    const transcript = transcriptFromEntries({ entries: this.entries, cwd: this.options.cwd });
+    const transcript = this.transcript();
     // The same rule as `transcriptFromEntries`: tool results stay in a run of replies, any other
     // entry closes it, and the closed run's usage goes out then.
     for (const { entry } of added) {
@@ -447,19 +467,12 @@ export class PiEventMapper {
       return;
     }
     this.usageDue = id;
-    // The file has no results for this reply's calls yet, so it reads them `unanswered`; pi runs
-    // them right after the reply, so on screen they are `running` until `toolCallEnded`.
-    const parts = entry.parts.map((part) =>
-      part.type === "toolCall" && part.status === "unanswered" && this.calls.has(part.id)
-        ? { ...part, status: "running" as const }
-        : part,
-    );
     this.options.emit({
       type: "replyEnded",
       sessionId: this.options.sessionId(),
       turnId: turn.turnId,
       replyId,
-      entry: { ...entry, parts },
+      entry,
     });
   }
 
@@ -505,8 +518,7 @@ export class PiEventMapper {
     const { turn } = this;
     this.usageDue = undefined;
     if (due === undefined || turn === undefined) return;
-    const entries =
-      transcript ?? transcriptFromEntries({ entries: this.entries, cwd: this.options.cwd });
+    const entries = transcript ?? this.transcript();
     const usage = entries.find((entry) => entry.key === `${due}:usage`);
     if (usage?.kind !== "usage") return;
     this.options.emit({

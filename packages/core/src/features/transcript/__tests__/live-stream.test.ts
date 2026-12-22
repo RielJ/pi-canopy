@@ -475,6 +475,71 @@ describe("LiveStream: a turn of several replies, in pi's event order", () => {
   });
 });
 
+type ToolCallPart = Extract<AssistantPart, { type: "toolCall" }>;
+
+describe("LiveStream: a subscriber that joins while a call runs", () => {
+  const call = {
+    type: "toolCall",
+    id: "c1",
+    name: "read",
+    kind: "read",
+    paths: ["src/a.ts"],
+    argsSummary: "src/a.ts",
+    args: { path: "src/a.ts" },
+  } satisfies Omit<ToolCallPart, "status">;
+  const done: ToolCallPart = { ...call, status: "done", result: { text: "x", images: [] } };
+  const user = {
+    kind: "user",
+    key: EntryKeySchema.parse("u1"),
+    parts: [{ type: "text", markdown: "go" }],
+  } as const;
+  const reply = { kind: "assistant", key: EntryKeySchema.parse("a1") } as const;
+
+  function joined(status: "running" | "unanswered") {
+    const replica = new Replica();
+    const capabilities = capabilitiesWith([]);
+    const saved = [user, { ...reply, parts: [{ ...call, status }] }];
+    const rows = rowsFromEntries({ entries: saved, capabilities });
+    replica.apply({ type: "thread.rows", id: "t1", upsert: rows, remove: [] });
+    const stream = new LiveStream({
+      threadId: "t1",
+      capabilities,
+      nextSeq: saved.length,
+      saved,
+      emit: (message) => replica.apply(message),
+    });
+    return { replica, stream, capabilities };
+  }
+
+  // `unanswered`: the call ended between the read of the file and the check of what runs.
+  it.each(["running", "unanswered"] as const)(
+    "puts the result into the saved reply that read %s",
+    (status) => {
+      const { replica, stream } = joined(status);
+      stream.handle({ type: "toolCallEnded", ...base, call: done });
+      expect(replica.shown("a1")).toEqual([done]);
+      expect(replica.sorted()).toHaveLength(2);
+    },
+  );
+
+  it("ends as the saved transcript does", () => {
+    const { replica, stream, capabilities } = joined("running");
+    const last = {
+      kind: "assistant",
+      key: EntryKeySchema.parse("a2"),
+      parts: [{ type: "text", markdown: "Done." }],
+    } as const;
+    expect(replica.rows.get("a1")).toMatchObject({ turnEnd: false });
+    stream.handle({ type: "toolCallEnded", ...base, call: done });
+    stream.handle({ type: "replyStarted", ...base, replyId });
+    stream.handle({ type: "replyEnded", ...base, replyId, entry: last });
+    stream.handle({ type: "turnEnded", ...base, outcome: { kind: "completed" } });
+    expect(replica.sorted()).toEqual(
+      rowsFromEntries({ entries: [user, { ...reply, parts: [done] }, last], capabilities }),
+    );
+  });
+});
+
 describe("LiveStream: replay of a fake harness turn", () => {
   const usage = { model: "fake", input: 10, output: 5, cacheRead: null, cacheWrite: null };
   const read = {

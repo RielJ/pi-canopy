@@ -602,7 +602,11 @@ export class PiHarness implements Harness {
     if (file === "") return ok([]);
     const contents = await readSessionFile(file);
     return ok(
-      transcriptFromEntries({ entries: contents.entries, cwd: contents.header?.cwd ?? cwd }),
+      transcriptFromEntries({
+        entries: contents.entries,
+        cwd: contents.header?.cwd ?? cwd,
+        isRunning: (callId) => live?.mapper?.isRunning(callId) ?? false,
+      }),
     );
   }
 

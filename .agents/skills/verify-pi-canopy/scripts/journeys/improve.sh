@@ -39,10 +39,10 @@ journey_improve() {
   # 2. Yes launches the tree. The driver hears of it and proposes the feature as complete.
   if need start propose; then
     click_el "return all('button', $IMPROVE_STEPPER).find((b) => txt(b) === 'Yes');" || true
-    if wait_jsf "const c = $COMPLETE_CARD; return !$IMPROVE_STEPPER && !!c && txt(c).includes('Dark mode shipped in one tree.');" 45; then
+    if wait_jsf "const c = $COMPLETE_CARD; return !$IMPROVE_STEPPER && !!c && txt(c).includes('Dark mode shipped in one tree.') && !txt(document.querySelector('main')).includes('No result');" 45; then
       record propose PASS "the chat shows: $(jsf "return txt($COMPLETE_CARD).replace(/\\s+/g, ' ');")"
     else
-      record propose FAIL "no Feature complete card: $(jsf 'return txt(document.querySelector("main")).replace(/\s+/g, " ").slice(-400);' 2>/dev/null)"
+      record propose FAIL "no Feature complete card, or a call lost its result: $(jsf 'return txt(document.querySelector("main")).replace(/\s+/g, " ").slice(-400);' 2>/dev/null)"
     fi
     shot 03-propose
   fi

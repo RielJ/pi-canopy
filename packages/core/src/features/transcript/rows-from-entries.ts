@@ -54,13 +54,17 @@ export function noticeRowFrom(args: {
   };
 }
 
+export function hasRunningCall(entry: AssistantEntry): boolean {
+  return entry.parts.some((part) => part.type === "toolCall" && part.status === "running");
+}
+
 /**
  * The rows a saved transcript shows (CT-2). A row's `seq` is its entry's position, so a usage entry
  * takes a number it never shows; `firstSeq` is the position of `entries[0]`.
  *
  * A turn's last reply is an assistant entry no assistant entry follows. The usage entry right after
  * it, if any, is that reply's usage. The port has no turn marker on entries, so a turn a steer split
- * ends its first part at the steer.
+ * ends its first part at the steer. A reply with a running call is never the last: another follows.
  */
 export function rowsFromEntries(args: {
   readonly entries: readonly TranscriptEntry[];
@@ -78,7 +82,7 @@ export function rowsFromEntries(args: {
         return;
       case "assistant": {
         const next = entries[index + 1];
-        const turnEnd = next?.kind !== "assistant";
+        const turnEnd = next?.kind !== "assistant" && !hasRunningCall(entry);
         const usage = next?.kind === "usage" ? next.usage : null;
         rows.push(assistantRowFrom({ entry, seq, capabilities, turnEnd, usage }));
         return;

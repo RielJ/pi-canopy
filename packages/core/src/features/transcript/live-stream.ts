@@ -14,7 +14,7 @@ import type { UsageView } from "@pi-canopy/shared/usage";
 import type { HarnessEvent } from "@/features/harness/port/events";
 import type { ReplyId } from "@/features/harness/port/ids";
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
-import { assistantRowFrom } from "./rows-from-entries";
+import { assistantRowFrom, hasRunningCall } from "./rows-from-entries";
 import { userRowsFrom, type ViewOf } from "./user-rows";
 
 /** What the stream sends a thread's subscribers. */
@@ -160,6 +160,33 @@ export class LiveStream {
     this.savedSeqs = new Map(
       this.saved.map((entry, index) => [entry.key, this.firstSavedSeq + index]),
     );
+    this.takeOpenCalls();
+  }
+
+  /**
+   * The stream can start while a saved reply's calls run: it never saw that reply end, so it takes
+   * the calls from the read. `unanswered` counts too: a call can end between the read of the
+   * transcript and the check of what runs. A next turn clears them.
+   */
+  private takeOpenCalls(): void {
+    const turnStart = this.saved.findLastIndex((entry) => entry.kind === "user") + 1;
+    this.saved.slice(turnStart).forEach((entry, index) => {
+      if (entry.kind !== "assistant") return;
+      const reply: SavedReply = {
+        entry,
+        seq: this.firstSavedSeq + turnStart + index,
+        turnEnd: false,
+        usage: null,
+      };
+      for (const part of entry.parts) {
+        if (part.type !== "toolCall") continue;
+        if (part.status === "running" || part.status === "unanswered") {
+          this.savedCalls.set(part.id, reply);
+        }
+      }
+      // Its row went out without `turnEnd`, which it gets if the turn stops here.
+      if (hasRunningCall(entry)) this.lastReply = reply;
+    });
   }
 
   /** The position of a new entry: its saved one, or the next free one. */
