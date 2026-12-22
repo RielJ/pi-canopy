@@ -19,36 +19,38 @@ afterEach(() => {
 
 it("keeps a node's cards, and ties each card to one owner", async () => {
   store = await openStore({ path, migrations: MIGRATIONS.filter(({ id }) => id < 19) });
-  const { tree } = createThreadRecords({ store }).createTree({
-    tree: {
-      harness: "pi",
-      projectId: null,
-      repo: { path: "/w", baseBranch: "main", baseSha: "a" },
-      title: "T",
-      createdAt: 1,
-    },
-    head: {
-      id: "11111111-1111-4111-8111-111111111111",
-      title: "T",
-      mode: "discuss",
-      lifecycle: "active",
-      worktreePath: null,
-      sessionId: null,
-      createdAt: 1,
-    },
-  });
-  const nodeCard = createCardStore({ store, records: createThreadRecords({ store }) }).open({
-    threadId: tree.id,
-    sourceKey: "node",
-    content: { kind: "prompt", origin: "harness", prompt: { kind: "input", title: "Node?" } },
-    purpose: { kind: "askUser", callKey: "k", question: "Node?" },
-  });
-  if (nodeCard === undefined) throw new Error("no card");
+  // Raw SQL: today's stores write columns that later migrations add.
+  const treeId = "11111111-1111-4111-8111-111111111111";
+  const nodeCard = "card1";
+  store.db.exec(`
+    INSERT INTO trees (id, harness, repo_path, base_branch, base_sha, title, created_at)
+      VALUES ('${treeId}', 'pi', '/w', 'main', 'a', 'T', 1);
+    INSERT INTO threads (id, tree_id, kind, title, mode, lifecycle, created_at, last_activity_at)
+      VALUES ('${treeId}', '${treeId}', 'head', 'T', 'discuss', 'active', 1, 1);
+  `);
+  store.db
+    .prepare(
+      `INSERT INTO cards (id, thread_id, source_key, card, purpose, state, created_at)
+       VALUES (?, ?, 'node', ?, ?, 'open', 1)`,
+    )
+    .run(
+      nodeCard,
+      treeId,
+      JSON.stringify({
+        id: nodeCard,
+        key: `card:${nodeCard}`,
+        kind: "prompt",
+        origin: "harness",
+        createdAt: 1,
+        prompt: { kind: "input", title: "Node?" },
+      }),
+      JSON.stringify({ kind: "askUser", callKey: "k", question: "Node?" }),
+    );
   store.close();
 
   store = await openStore({ path });
   const nodes = createCardStore({ store, records: createThreadRecords({ store }) });
-  expect(nodes.get(nodeCard)).toMatchObject({ threadId: tree.id, state: { kind: "open" } });
+  expect(nodes.get(nodeCard)).toMatchObject({ threadId: treeId, state: { kind: "open" } });
 
   const rows = createTabRows({ store });
   rows.insert({
@@ -82,10 +84,10 @@ it("keeps a node's cards, and ties each card to one owner", async () => {
       )
       .run(threadId, tabId);
   expect(own(null, null)).toThrow(/CHECK/);
-  expect(own(tree.id, "tab1")).toThrow(/CHECK/);
+  expect(own(treeId, "tab1")).toThrow(/CHECK/);
   expect(own(null, "no-tab")).toThrow(/FOREIGN KEY/);
 
   rows.remove("tab1");
   expect(tabs.listOpen("p1")).toEqual([]);
-  expect(nodes.list({ threadId: tree.id })).toHaveLength(1);
+  expect(nodes.list({ threadId: treeId })).toHaveLength(1);
 });
