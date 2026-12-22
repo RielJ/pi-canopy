@@ -10,7 +10,12 @@ import { type DropNodes, nodesWithin } from "../finish/drop-nodes";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeRuntime } from "../sessions/node-runtime";
 
-export type DeleteThread = (threadId: ThreadId, confirm: string) => Promise<void>;
+export type DeleteThread = (args: {
+  readonly threadId: ThreadId;
+  readonly confirm: string;
+  /** Runs in the transaction that removes the records. */
+  readonly onDeleted: () => void;
+}) => Promise<void>;
 
 export function createDeleteThread({
   records,
@@ -32,14 +37,18 @@ export function createDeleteThread({
     return thread;
   }
 
-  return async (threadId, confirm) => {
+  return async ({ threadId, confirm, onDeleted }) => {
     const { treeId } = confirmed(threadId, confirm);
     await outbox.between(treeId, async () => {
       const ids = nodesWithin(records, confirmed(threadId, confirm)).map(({ id }) => id);
       const { wipCommits, worktreeFailures } = await dropNodes({
         ids,
         // Its siblings that waited for it start on this change.
-        onShelved: () => records.deleteThreads({ treeId, ids }),
+        onShelved: () =>
+          records.batch(() => {
+            records.deleteThreads({ treeId, ids });
+            onDeleted();
+          }),
       });
       log.info({ threadId, nodes: ids.length, wipCommits, worktreeFailures }, "node deleted");
     });

@@ -46,7 +46,7 @@ export function registerThreadEditRoutes({
         route: "deleteThread",
         threadId: id,
         requestId,
-        work: () => deleteThread(id, confirm),
+        work: (saveReply) => deleteThread({ threadId: id, confirm, onDeleted: saveReply }),
       }),
   );
 }

@@ -1,4 +1,6 @@
 /** Compacting a session and running a turn again over HTTP, on the fake harness. */
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
 import {
   createRouteFixture,
@@ -27,6 +29,19 @@ it("compacts a session once per requestId", async () => {
   fx = await createRouteFixture();
   expect((await compact(fx.headId, { requestId: "same" })).status).toBe(200);
   expect((await compact(fx.headId, { requestId: "same" })).status).toBe(200);
+  expect(compactions(fx.headId)).toHaveLength(1);
+});
+
+// Known gap (F111): the harness gets no `requestId` for a compaction, so it cannot tell a repeat.
+it.fails("compacts once when a crash came before the reply was saved", async () => {
+  fx = await createRouteFixture();
+  expect((await compact(fx.headId, { requestId: "same" })).status).toBe(200);
+  // What a crash right after the work leaves: the compaction, and no saved reply.
+  const db = new DatabaseSync(join(fx.dir, "data", "canopy.sqlite"));
+  const { changes } = db.prepare("DELETE FROM request_replays WHERE request_id = 'same'").run();
+  db.close();
+  if (changes !== 1) return; // Passing here makes `it.fails` fail: the setup is wrong.
+  await compact(fx.headId, { requestId: "same" });
   expect(compactions(fx.headId)).toHaveLength(1);
 });
 

@@ -55,6 +55,24 @@ it("deletes a node and what is below it, and keeps their work on their branches"
   expect((await remove("a", "a")).status).toBe(404);
 });
 
+it("answers a repeated delete that a crash cut off right after the node was gone", async () => {
+  fx = await createRouteFixture();
+  await working("a");
+  // A listener runs once the delete is committed; nothing after its throw runs, as in a crash.
+  let crashes = 0;
+  fx.records.onChange(({ id }) => {
+    if (id !== "a" || fx.records.getThread("a") !== undefined) return;
+    crashes += 1;
+    throw new Error("crash");
+  });
+  expect((await remove("a", "a", { requestId: "same" })).status).toBe(500);
+  expect(crashes).toBe(1);
+  expect(fx.records.getThread("a")).toBeUndefined();
+
+  expect((await remove("a", "a", { requestId: "same" })).status).toBe(200);
+  expect((await remove("a", "a")).status).toBe(404);
+});
+
 it("changes nothing when the title does not match", async () => {
   fx = await createRouteFixture();
   const { path } = await working("a");

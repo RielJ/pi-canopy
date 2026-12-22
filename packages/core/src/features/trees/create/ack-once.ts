@@ -2,6 +2,9 @@
  * A write that answers `{ ok: true }` and is safe to repeat: the same `requestId` on the same
  * route and thread does the work once. A repeat that comes while the first still runs waits for it.
  * A write that failed is not remembered, so the user can try again.
+ *
+ * The reply is saved after the work, so after a crash between the two a repeat does the work again.
+ * Work that cannot be repeated calls `saveReply` in the transaction that commits it.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import { type AckResponse, AckResponseSchema } from "@pi-canopy/shared/route";
@@ -11,7 +14,7 @@ export type AckOnce = (args: {
   readonly route: string;
   readonly threadId: ThreadId;
   readonly requestId: string;
-  readonly work: () => void | Promise<void>;
+  readonly work: (saveReply: () => void) => void | Promise<void>;
 }) => Promise<AckResponse>;
 
 export function createAckOnce({ replays }: { replays: RequestReplays }): AckOnce {
@@ -24,9 +27,10 @@ export function createAckOnce({ replays }: { replays: RequestReplays }): AckOnce
     const run = async (): Promise<AckResponse> => {
       const saved = replays.find({ route, requestId, schema: AckResponseSchema });
       if (saved !== undefined) return saved;
-      await work();
       const response: AckResponse = { ok: true };
-      replays.save({ route, requestId, response });
+      const saveReply = () => replays.save({ route, requestId, response });
+      await work(saveReply);
+      saveReply();
       return response;
     };
     const next = run().finally(() => running.delete(key));
