@@ -19,7 +19,7 @@ import type { WipCommit, WorktreeFailure } from "@pi-canopy/shared/tree/tree-req
 import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
-import { shelveWorktree } from "../worktrees/worktree-git";
+import { shelveWorktrees } from "../worktrees/shelve-worktrees";
 import type { WorktreeRecords } from "../worktrees/worktree-records";
 import type { TreeCloseRecords } from "./close-records";
 
@@ -111,33 +111,6 @@ export function createTreeClose({
     }
   }
 
-  async function shelveAll(
-    treeId: TreeId,
-  ): Promise<{ wipCommits: WipCommit[]; worktreeFailures: WorktreeFailure[] }> {
-    const wipCommits: WipCommit[] = [];
-    const worktreeFailures: WorktreeFailure[] = [];
-    for (const record of worktrees.list({ treeId })) {
-      const shelved = await shelveWorktree({
-        repoPath: record.repoPath,
-        path: record.path,
-        commitWip: record.branch !== null,
-      });
-      if (shelved.kind === "failed") {
-        worktreeFailures.push({ threadId: record.threadId, message: shelved.message });
-        continue;
-      }
-      worktrees.markRemoved({ threadId: record.threadId, kind: record.kind, at: now() });
-      const thread = records.getThread(record.threadId);
-      if (thread?.worktreePath === record.path) {
-        records.updateThread({ id: record.threadId, patch: { worktreePath: null } });
-      }
-      if (shelved.wip !== undefined && record.branch !== null) {
-        wipCommits.push({ threadId: record.threadId, branch: record.branch, sha: shelved.wip });
-      }
-    }
-    return { wipCommits, worktreeFailures };
-  }
-
   return {
     close({ threadId, requestId, outcome, reason, force }) {
       const tree = records.getTree(threadId);
@@ -177,7 +150,10 @@ export function createTreeClose({
           return { kind: "conflict", message: "This tree is already closed." };
 
         await stopAll(before);
-        const shelved = await shelveAll(tree.id);
+        const shelved = await shelveWorktrees(
+          { records, worktrees, now },
+          worktrees.list({ treeId: tree.id }),
+        );
         const known = new Set(prior.wipCommits.map((wip) => wip.sha));
         const done = {
           requestId: prior.requestId,

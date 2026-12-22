@@ -163,6 +163,11 @@ export interface ThreadRecords {
     readonly id: ThreadId;
     readonly patch: ThreadPatch;
   }): ThreadRecord | undefined;
+  /**
+   * Deletes these threads of one tree with all that belongs to them; name every thread below them
+   * too. Without its head the tree goes as well.
+   */
+  deleteThreads(args: { readonly treeId: TreeId; readonly ids: readonly ThreadId[] }): void;
   /** Tells the listeners that something the thread shows changed outside its record: its cards. */
   touch(id: ThreadId): void;
   /**
@@ -486,6 +491,20 @@ export function createThreadRecords({
       });
       if (updated !== undefined) emit([{ kind: "thread", id }]);
       return updated;
+    },
+
+    deleteThreads({ treeId, ids }) {
+      store.transaction(() => {
+        if (ids.includes(treeId)) {
+          db.prepare("DELETE FROM trees WHERE id = ?").run(treeId);
+        } else {
+          // One statement: `parent_id` is checked at its end, so the order does not matter.
+          db.prepare(
+            "DELETE FROM threads WHERE tree_id = ? AND id IN (SELECT value FROM json_each(?))",
+          ).run(treeId, JSON.stringify(ids));
+        }
+      });
+      emit([...ids.map((id) => ({ kind: "thread" as const, id })), { kind: "tree", id: treeId }]);
     },
 
     touch: (id) => emit([{ kind: "thread", id }]),

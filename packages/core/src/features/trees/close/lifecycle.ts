@@ -5,6 +5,7 @@
  * `createTreeLifecycle` is the wiring; the trees feature calls it from its `routes` hook so
  * `POST /roots` can put a head that edits into its worktree (`lifecycle.worktrees`).
  */
+import type { ThreadId } from "@pi-canopy/shared/keys";
 import { contractRoutes } from "@pi-canopy/shared/routes";
 import type { Hono } from "hono";
 import type { Logger } from "pino";
@@ -17,6 +18,7 @@ import { createGraft, type Graft } from "../graft/graft";
 import { createGraftRecords } from "../graft/graft-records";
 import type { ThreadRecords } from "../records/thread-records";
 import { createWorktreeCleanup, type WorktreeCleanup } from "../worktrees/cleanup";
+import { type Shelved, shelveWorktrees } from "../worktrees/shelve-worktrees";
 import { createWorktreeRecords } from "../worktrees/worktree-records";
 import { createWorktrees, type Worktrees } from "../worktrees/worktrees";
 import { createTreeCloseRecords } from "./close-records";
@@ -27,6 +29,11 @@ export type TreeLifecycle = {
   readonly cleanup: WorktreeCleanup;
   readonly close: TreeClose;
   readonly graft: Graft;
+  /**
+   * Commits what is uncommitted in the nodes' worktrees and removes the folders, also those kept
+   * for a person's edits. The branches stay.
+   */
+  shelve(threadIds: readonly ThreadId[]): Promise<Shelved>;
   /** Starts cleanup on record changes and runs the startup sweep (CL-5). Resolves after it. */
   start(): Promise<void>;
   stop(): void;
@@ -90,6 +97,15 @@ export function createTreeLifecycle({
     cleanup,
     close,
     graft,
+    shelve: (threadIds) =>
+      shelveWorktrees(
+        { records, worktrees: worktreeRecords, now },
+        threadIds.flatMap((threadId) =>
+          worktreeRecords
+            .list({ threadId, all: true })
+            .filter(({ removedAt }) => removedAt === null),
+        ),
+      ),
     async start() {
       cleanup.start();
       const outcomes = await cleanup.sweep();

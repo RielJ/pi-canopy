@@ -1,16 +1,19 @@
 /**
- * The user talks to a node: sends it a message, stops its turn, or starts a draft now.
+ * The user talks to a node: sends it a message, stops its turn, starts a draft now, compacts its
+ * session, or runs its last turn again.
  *
- * - A message to a draft starts it with its brief first. One to a done node makes it active again,
- *   so its new work lands and it reports again.
+ * - A message to a draft starts it with its brief first. One to a done node, or a retry of
+ *   its turn, makes it active again, so its new work lands and it reports again.
  * - A node that waits for an answer gets the message, and its question stays open.
  * - The text is not stored: when the node cannot be reached the request fails, and the web keeps it.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { SendMessageRequest } from "@pi-canopy/shared/threads/message-requests";
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
-import { ApiRouteError } from "@/app/errors";
+import { ApiRouteError, unsupported } from "@/app/errors";
+import type { CompactFailure, RetryFailure } from "@/features/harness/port/capabilities";
 import { RequestIdSchema } from "@/features/harness/port/ids";
+import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { badRequest, conflict, notFound } from "../cards/answer-card";
 import type { ChildNotes } from "../children/child-notes";
 import { reactivate } from "../children/reactivate";
@@ -27,6 +30,10 @@ export interface NodeMessages {
   abort(threadId: ThreadId): Promise<void>;
   /** Starts a draft, also when the wave is full. */
   start(threadId: ThreadId): void;
+  /** Resolves once the session's summary is saved. */
+  compact(threadId: ThreadId, instructions: string | undefined): Promise<void>;
+  /** Runs the node's last turn again. */
+  retry(threadId: ThreadId, requestId: string): Promise<void>;
 }
 
 /** What a failed session means for the request. */
@@ -46,6 +53,26 @@ export function sessionError({ kind, message }: SessionFailure): ApiRouteError {
   }
 }
 
+function turnError(failure: CompactFailure | RetryFailure): ApiRouteError {
+  switch (failure.kind) {
+    case "busy":
+      return conflict("This node is still running. Stop it first, or wait until its turn ends.");
+    case "unknown_session":
+      return sessionError({
+        kind: "session_gone",
+        message: "The harness does not know this node's session.",
+      });
+    case "compact_failed":
+      return conflict(failure.reason);
+    case "nothing_to_retry":
+      return conflict("This node has no turn to run again.");
+    default: {
+      const _exhaustive: never = failure;
+      return _exhaustive;
+    }
+  }
+}
+
 function messageParts({ text, images = [] }: SendMessageRequest): UserPart[] {
   return [
     ...(text.length === 0 ? [] : [{ type: "text" as const, markdown: text }]),
@@ -55,6 +82,7 @@ function messageParts({ text, images = [] }: SendMessageRequest): UserPart[] {
 
 export function createNodeMessages({
   records,
+  registry,
   outbox,
   sessions,
   scheduler,
@@ -62,8 +90,9 @@ export function createNodeMessages({
   cleanup,
 }: {
   records: ThreadRecords;
+  registry: Pick<HarnessRegistry, "capabilities">;
   outbox: NodeOutbox;
-  sessions: Pick<NodeSessions, "applySettings" | "stopRun">;
+  sessions: Pick<NodeSessions, "applySettings" | "ensureSession" | "stopRun">;
   scheduler: Pick<ChildScheduler, "kick" | "wentQuiet">;
   notes: Pick<ChildNotes, "clear">;
   cleanup: Pick<WorktreeCleanup, "whileIdle">;
@@ -98,6 +127,39 @@ export function createNodeMessages({
     });
   }
 
+  /** The node when its harness can do this and it has a session to do it on. */
+  function withSession(threadId: ThreadId, capability: "compact" | "retry"): ThreadRecord {
+    const thread = runnable(threadId);
+    const harness = records.getTree(thread.treeId)?.harness ?? "";
+    const flags = registry.capabilities(harness);
+    const flag = flags.ok ? flags.value[capability] : undefined;
+    if (flag !== undefined && !flag.on) throw unsupported({ capability, message: flag.reason });
+    if (thread.sessionId === null) throw conflict("This node has not started yet.");
+    return thread;
+  }
+
+  /** Runs `work`, which says whether the node got new work. A done node is active for it. */
+  async function awake(thread: ThreadRecord, work: () => Promise<boolean>): Promise<void> {
+    const { id } = thread;
+    const undo =
+      thread.lifecycle === "completed"
+        ? await reactivate({ records, notes, cleanup }, id)
+        : undefined;
+    let isTaken = false;
+    try {
+      if (undo !== undefined) {
+        // They can have changed while it was done and its session was left alone.
+        const applied = await sessions.applySettings(id);
+        if (!applied.ok) throw sessionError(applied.error);
+      }
+      isTaken = await work();
+    } finally {
+      if (!isTaken) undo?.();
+      // A settle that ran meanwhile left the node alone, and a short turn can be over already.
+      scheduler.wentQuiet(id);
+    }
+  }
+
   return {
     async send(threadId, message) {
       const { treeId, mode } = runnable(threadId);
@@ -112,17 +174,7 @@ export function createNodeMessages({
           if (message.startAnyway !== true) refuseWaiting(thread);
           records.batch(() => startChild({ records, outbox }, thread));
         }
-        const undo =
-          thread.lifecycle === "completed"
-            ? await reactivate({ records, notes, cleanup }, threadId)
-            : undefined;
-        let isTaken = false;
-        try {
-          if (undo !== undefined) {
-            // They can have changed while it was done and its session was left alone.
-            const applied = await sessions.applySettings(threadId);
-            if (!applied.ok) throw sessionError(applied.error);
-          }
+        await awake(thread, async () => {
           const sent = await outbox.deliver(threadId, {
             requestId: RequestIdSchema.parse(message.requestId),
             parts: messageParts(message),
@@ -133,12 +185,8 @@ export function createNodeMessages({
           if (sent.value === "dropped") {
             throw conflict("This node was removed before it got the message.");
           }
-          isTaken = sent.value === "delivered";
-        } finally {
-          if (!isTaken) undo?.();
-          // A settle that ran meanwhile left the node alone, and a short turn can be over already.
-          scheduler.wentQuiet(threadId);
-        }
+          return sent.value === "delivered";
+        });
       });
     },
 
@@ -153,6 +201,40 @@ export function createNodeMessages({
       refuseWaiting(thread);
       records.batch(() => startChild({ records, outbox }, thread));
       scheduler.kick(thread.treeId);
+    },
+
+    async compact(threadId, instructions) {
+      if (instructions !== undefined) {
+        throw badRequest("instructions: compacting with instructions is not supported yet.");
+      }
+      withSession(threadId, "compact");
+      // Not in `between`: a summary takes long, and would hold up the messages of the whole tree.
+      // Cleanup waits, because the session of a done node gets its folder back for this.
+      await cleanup.whileIdle([threadId], async () => {
+        const session = await sessions.ensureSession(threadId);
+        if (!session.ok) throw sessionError(session.error);
+        const { sessionId, harness } = session.value;
+        const { compact } = harness.capabilities;
+        if (!compact.on) throw unsupported({ capability: "compact", message: compact.reason });
+        const done = await compact.compact({ sessionId });
+        if (!done.ok) throw turnError(done.error);
+      });
+    },
+
+    async retry(threadId, requestId) {
+      const { treeId } = withSession(threadId, "retry");
+      await outbox.between(treeId, () =>
+        awake(withSession(threadId, "retry"), async () => {
+          const session = await sessions.ensureSession(threadId);
+          if (!session.ok) throw sessionError(session.error);
+          const { sessionId, harness } = session.value;
+          const { retry } = harness.capabilities;
+          if (!retry.on) throw unsupported({ capability: "retry", message: retry.reason });
+          const run = await retry.retry({ sessionId, requestId: RequestIdSchema.parse(requestId) });
+          if (!run.ok) throw turnError(run.error);
+          return true;
+        }),
+      );
     },
   };
 }

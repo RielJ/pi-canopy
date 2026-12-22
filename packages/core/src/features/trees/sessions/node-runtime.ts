@@ -46,6 +46,8 @@ export interface NodeRuntime {
   readonly answers: CardAnswers;
   readonly asks: Asks;
   readonly waits: NodeWaits;
+  /** Ends what removed nodes wait on, and passes on what they had to answer. Use inside a batch. */
+  readonly endWaits: (ids: readonly ThreadId[]) => void;
   readonly needsYou: NeedsYou;
   /** Picks up what a stopped server left behind. Does not wait for it. */
   start(): void;
@@ -87,6 +89,8 @@ export function createNodeRuntime({
     toolsFor: ({ threadId, ...node }) =>
       toolNamesFor(node).map((name) => calls.bind({ tool: tools[name], threadId })),
     onEvent(threadId, event) {
+      // The last events of a deleted node: there is nothing left to write them to.
+      if (records.getThread(threadId) === undefined) return;
       // First: a card its harness stopped waiting for must not keep the node parked below.
       harnessCards.onEvent(threadId, event);
       if (event.type === "turnStarted") notes.setAborted(threadId, false);
@@ -144,16 +148,17 @@ export function createNodeRuntime({
     worktrees,
     log,
   });
+  const endWaits = (ids: readonly ThreadId[]): void => {
+    for (const id of ids) cards.withdraw(id);
+    asks.dropped(ids);
+  };
   const removal = createNodeRemoval({
     records,
     cards,
     outbox,
     scheduler,
     sessions,
-    onDropped(ids) {
-      for (const id of ids) cards.withdraw(id);
-      asks.dropped(ids);
-    },
+    onDropped: endWaits,
   });
   const answers = createCardAnswers({
     records,
@@ -193,6 +198,7 @@ export function createNodeRuntime({
     answers,
     asks,
     waits,
+    endWaits,
     needsYou: createNeedsYou({ records, cards, asks: askStore }),
     start: () => scheduler.start(),
     async stop() {

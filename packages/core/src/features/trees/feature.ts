@@ -32,6 +32,7 @@ import { createThreadRecords, type ThreadRecords } from "./records/thread-record
 import { createNodeRuntime, type NodeRuntime } from "./sessions/node-runtime";
 import { registerGraphTopic } from "./sync/graph-topic";
 import { registerThreadTopic } from "./sync/thread-topic";
+import { createDeleteThread } from "./thread-edits/delete-thread";
 import { createPatchThread } from "./thread-edits/patch-thread";
 import { registerThreadEditRoutes } from "./thread-edits/thread-edit-routes";
 
@@ -138,10 +139,11 @@ export function createTreesFeature({
       registerNeedsYouRoutes({ api, needsYou });
       const once = createAckOnce({ replays });
       const { cleanup } = lifecycle;
-      const messages = createNodeMessages({ records, ...nodes, cleanup });
+      const messages = createNodeMessages({ records, registry, ...nodes, cleanup });
       registerMessageRoutes({ api, once, messages });
       const patchThread = createPatchThread({ records, ...nodes, cleanup });
-      registerThreadEditRoutes({ api, once, patchThread, readModel });
+      const deleteThread = createDeleteThread({ records, nodes, lifecycle, log });
+      registerThreadEditRoutes({ api, once, patchThread, deleteThread, readModel });
 
       registerRoute<typeof contractRoutes.listTrees, ApiEnv>(
         api,
