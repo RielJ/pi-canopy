@@ -547,6 +547,20 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
       });
     });
 
+    describe("required: models", () => {
+      it("models lists each model once, and the default is null or listed", async () => {
+        const { harness } = await make();
+        const result = await harness.models();
+        if (!result.ok) throw new Error(result.error.reason);
+        const keys = result.value.models.map((model) => `${model.provider}/${model.id}`);
+        expect(new Set(keys).size).toBe(keys.length);
+        const { defaultModel } = result.value;
+        expect([null, ...keys]).toContain(
+          defaultModel === null ? null : `${defaultModel.provider}/${defaultModel.id}`,
+        );
+      });
+    });
+
     describe("required: capabilities", () => {
       it("capabilities declare every flag, with the required ones on", async () => {
         const { harness } = await make();

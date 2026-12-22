@@ -1,8 +1,7 @@
 /**
  * What Settings shows about pi (F33): health, the small model, and the engine panel (the release new
  * hosts load, the extension-cache fix, each running host, the deny-lists). Copied from the server's
- * `engine/status/engine-status.ts`. Core has no deny-list store yet, so the lists in effect are
- * canopy's defaults.
+ * `engine/status/engine-status.ts`. A host class without a saved deny-list uses canopy's default.
  */
 import {
   type DenyEntry as HostDenyEntry,
@@ -12,7 +11,13 @@ import {
 import type { ReleaseChoice } from "@pi-canopy/host/protocol/release";
 import { TESTED_PI_RANGE } from "@pi-canopy/host/protocol/versions";
 import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-settings";
-import type { CacheFix, DenyEntry, HostView, PiRelease } from "@pi-canopy/shared/settings/pi-panel";
+import type {
+  CacheFix,
+  DenyEntry,
+  DenyLists,
+  HostView,
+  PiRelease,
+} from "@pi-canopy/shared/settings/pi-panel";
 import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import type { HealthReport } from "../../port/harness";
 import type { HostClient } from "../hosts/host-client";
@@ -24,6 +29,8 @@ export async function piSettingsView(args: {
   readonly installed: boolean;
   readonly health: HealthReport;
   readonly smallModel: ModelRef | undefined;
+  /** The saved lists. */
+  readonly denyLists: Partial<DenyLists>;
   readonly release: ReleaseChoice;
   readonly hosts: readonly HostClient[];
 }): Promise<HarnessSettingsView> {
@@ -46,7 +53,10 @@ export async function piSettingsView(args: {
       testedRange: TESTED_PI_RANGE,
       cacheFix: cacheFix(release, hosts),
       hosts: await Promise.all(hosts.map(hostView)),
-      denyLists: defaults,
+      denyLists: {
+        interactive: args.denyLists.interactive ?? defaults.interactive,
+        tree: args.denyLists.tree ?? defaults.tree,
+      },
       defaultDenyLists: defaults,
     },
   };

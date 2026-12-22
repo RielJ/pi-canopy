@@ -317,6 +317,19 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Each harness's small model and deny lists (CP8b, `features/settings/settings-store.ts`).
+    id: 13,
+    name: "harness-settings",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE harness_settings (
+          harness TEXT PRIMARY KEY,
+          settings TEXT NOT NULL
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

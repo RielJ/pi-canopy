@@ -1,3 +1,5 @@
+import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-settings";
+import type { ModelOption } from "@pi-canopy/shared/settings/models";
 import type {
   AssistantPart,
   ToolCallView,
@@ -23,8 +25,10 @@ import type {
   Delivery,
   DeliveryOutcome,
   Harness,
+  HarnessModels,
   HealthReport,
   SessionActivity,
+  StartFailure,
   StartRequest,
 } from "../port/harness";
 import {
@@ -62,7 +66,22 @@ export interface FakeHarnessOptions {
   readonly health?: HealthReport;
   /** `false`: no small model, so `oneShot` fails with `no_small_model`. */
   readonly smallModel?: boolean;
+  /** What `models` answers; default {@link FAKE_MODELS} with the first as the default. */
+  readonly models?: Result<HarnessModels, StartFailure>;
+  /** Turns the settings panel on with this view. */
+  readonly settingsView?: () => Promise<HarnessSettingsView>;
 }
+
+export const FAKE_MODELS: readonly [ModelOption, ...ModelOption[]] = [
+  {
+    provider: "fake",
+    id: "large",
+    name: "Fake Large",
+    shortName: "large",
+    thinkingLevels: ["off", "low", "high"],
+  },
+  { provider: "fake", id: "small", name: "Fake Small", shortName: "small", thinkingLevels: [] },
+];
 
 /** The settings panel view is per harness (`HarnessSettingsView`), and the fake has none. */
 const NO_SETTINGS_PANEL: CapabilityOff = {
@@ -126,12 +145,15 @@ export class FakeHarness implements Harness {
   private readonly live = new Map<SessionId, LiveSession>();
   private readonly healthReport: HealthReport;
   private readonly smallModel: boolean;
+  private readonly modelList: Result<HarnessModels, StartFailure>;
   private clock = 1_700_000_000_000;
 
   constructor(options: FakeHarnessOptions = {}) {
     this.store = options.store ?? createFakeStore();
     this.healthReport = options.health ?? { kind: "available" };
     this.smallModel = options.smallModel ?? true;
+    const [{ provider, id }] = FAKE_MODELS;
+    this.modelList = options.models ?? ok({ models: FAKE_MODELS, defaultModel: { provider, id } });
     const off = options.off ?? {};
     const grant = <C extends Exclude<OptionalCapability, "settingsPanel">>(
       capability: C,
@@ -174,7 +196,10 @@ export class FakeHarness implements Harness {
           },
         ],
       }),
-      settingsPanel: NO_SETTINGS_PANEL,
+      settingsPanel:
+        options.settingsView === undefined
+          ? NO_SETTINGS_PANEL
+          : { on: true, settingsView: options.settingsView },
       toolApprovals: grant("toolApprovals", {
         resolveApproval: async ({ sessionId, callId, decision }) => {
           const live = this.live.get(sessionId);
@@ -228,6 +253,10 @@ export class FakeHarness implements Harness {
 
   async health(): Promise<HealthReport> {
     return this.healthReport;
+  }
+
+  async models(): Promise<Result<HarnessModels, StartFailure>> {
+    return this.modelList;
   }
 
   async start(request: StartRequest): Promise<Result<SessionId, never>> {

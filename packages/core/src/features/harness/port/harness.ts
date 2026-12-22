@@ -3,6 +3,7 @@ import type { BackgroundRunKind } from "@pi-canopy/shared/background-runs/backgr
 import type { JsonObject } from "@pi-canopy/shared/json";
 import type { WhenBusy } from "@pi-canopy/shared/transcript/composer";
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
+import type { ModelOption } from "@pi-canopy/shared/settings/models";
 import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import type { CapabilityGrants } from "./capabilities";
 import type { HarnessEventListener } from "./events";
@@ -51,6 +52,13 @@ export type StartFailure = {
   readonly reason: string;
   readonly fixHint: string;
 };
+
+/** The models the harness can use now. */
+export interface HarnessModels {
+  readonly models: readonly ModelOption[];
+  /** The harness's own default, one of `models`; null when it has none it can use. */
+  readonly defaultModel: ModelRef | null;
+}
 
 export interface AttachRequest {
   readonly sessionId: SessionId;
@@ -117,6 +125,8 @@ export interface Harness {
   readonly capabilities: CapabilityGrants;
 
   health(): Promise<HealthReport>;
+  /** For the model pickers. Read each time, so a login shows without a restart. */
+  models(): Promise<Result<HarnessModels, StartFailure>>;
 
   /** A new node session. Its id is what core persists to `attach` later. */
   start(request: StartRequest): Promise<Result<SessionId, StartFailure>>;

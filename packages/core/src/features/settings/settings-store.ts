@@ -1,7 +1,7 @@
 /**
- * Projects and settings in `canopy.sqlite`: the project records with their settings, and the global
- * settings. The one module that reads and writes these tables. Every read is synchronous, so a
- * caller always sees the last write.
+ * Projects and settings in `canopy.sqlite`: the project records with their settings, the global
+ * settings, and each harness's settings. The one module that reads and writes these tables. Every
+ * read is synchronous, so a caller always sees the last write.
  */
 import type { HarnessId } from "@pi-canopy/shared/harness";
 import type { ProjectId } from "@pi-canopy/shared/keys";
@@ -12,6 +12,12 @@ import {
   type ProjectSettingsView,
   ProjectSettingsViewSchema,
 } from "@pi-canopy/shared/settings/project-settings";
+import {
+  type DenyEntry,
+  DenyListSchema,
+  type HostClass,
+} from "@pi-canopy/shared/settings/pi-panel";
+import { ModelRefSchema, type ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import { z } from "zod";
 import type { Store } from "@/features/store/store";
 
@@ -22,6 +28,16 @@ export type ProjectPatch = {
   /** `null` restores a removed project. */
   readonly removedAt?: number | null | undefined;
 };
+
+const HarnessSettingsSchema = z.object({
+  /** Absent: none picked. */
+  smallModel: ModelRefSchema.optional(),
+  /** A host class without a list uses the harness's default. */
+  denyLists: z
+    .object({ interactive: DenyListSchema.optional(), tree: DenyListSchema.optional() })
+    .default({}),
+});
+export type HarnessSettings = z.infer<typeof HarnessSettingsSchema>;
 
 export interface SettingsStore {
   /** Runs `fn` in one store transaction. */
@@ -48,6 +64,14 @@ export interface SettingsStore {
   }): ProjectSettingsView | undefined;
   globalSettings(): GlobalSettingsView;
   putGlobalSettings(settings: GlobalSettingsView): GlobalSettingsView;
+  harnessSettings(harness: HarnessId): HarnessSettings;
+  /** `null` clears it. */
+  putSmallModel(args: { readonly harness: HarnessId; readonly smallModel: ModelRef | null }): void;
+  putDenyList(args: {
+    readonly harness: HarnessId;
+    readonly hostClass: HostClass;
+    readonly entries: readonly DenyEntry[];
+  }): void;
 }
 
 const ProjectRowSchema = z
@@ -135,6 +159,25 @@ export function createSettingsStore({
     });
   };
 
+  const harnessSettings = (harness: HarnessId): HarnessSettings => {
+    const row = db.prepare("SELECT settings FROM harness_settings WHERE harness = ?").get(harness);
+    return HarnessSettingsSchema.parse(
+      row === undefined ? {} : SettingsRowSchema.parse(row).settings,
+    );
+  };
+
+  const changeHarness = (
+    harness: HarnessId,
+    change: (current: HarnessSettings) => HarnessSettings,
+  ): void =>
+    store.transaction(() => {
+      const next = HarnessSettingsSchema.parse(change(harnessSettings(harness)));
+      db.prepare(
+        `INSERT INTO harness_settings (harness, settings) VALUES (?, ?)
+         ON CONFLICT (harness) DO UPDATE SET settings = excluded.settings`,
+      ).run(harness, JSON.stringify(next));
+    });
+
   return {
     transaction: (fn) => store.transaction(() => fn()),
     listProjects: () =>
@@ -182,5 +225,13 @@ export function createSettingsStore({
       ).run(JSON.stringify(checked));
       return globalSettings();
     },
+    harnessSettings,
+    putSmallModel: ({ harness, smallModel }) =>
+      changeHarness(harness, (current) => ({ ...current, smallModel: smallModel ?? undefined })),
+    putDenyList: ({ harness, hostClass, entries }) =>
+      changeHarness(harness, (current) => ({
+        ...current,
+        denyLists: { ...current.denyLists, [hostClass]: entries },
+      })),
   };
 }

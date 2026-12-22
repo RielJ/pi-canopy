@@ -28,6 +28,7 @@ import {
 } from "@pi-canopy/host/protocol/release";
 import { JsonObjectSchema } from "@pi-canopy/shared/json";
 import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-settings";
+import type { DenyLists } from "@pi-canopy/shared/settings/pi-panel";
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -43,6 +44,7 @@ import type {
   Delivery,
   DeliveryOutcome,
   Harness,
+  HarnessModels,
   HealthReport,
   SessionActivity,
   StartFailure,
@@ -69,6 +71,7 @@ import { HostManager, type HostLostReason } from "./hosts/host-manager";
 import { SessionRouter } from "./hosts/session-router";
 import { createKeyedLock } from "@/lib/keyed-lock";
 import { runOneShot } from "./models/one-shot";
+import { listPiModels } from "./models/pi-model-list";
 import { createPiModels } from "./models/pi-models";
 import { decodeSessionId, encodeSessionId, type PiSessionRef } from "./session-id";
 import { piSettingsView } from "./settings/settings-view";
@@ -88,6 +91,11 @@ export interface PiHarnessOptions {
   readonly resolveRelease?: () => ReleaseChoice;
   /** The small model of the pi section in Settings (SC-4); absent: a one-shot has none to use. */
   readonly smallModel?: () => ModelRef | undefined;
+  /**
+   * The deny lists saved in Settings, read when a session opens. A host class without one uses
+   * canopy's default list.
+   */
+  readonly denyLists?: () => Partial<DenyLists>;
   /** Tests: replaces the pi-ai models built on `agentDir`'s `auth.json`. */
   readonly models?: Pick<Models, "getAvailable" | "getModel" | "completeSimple">;
 }
@@ -183,7 +191,7 @@ export class PiHarness implements Harness {
     const release = (this.options.resolveRelease ?? (() => resolveRelease(this.agentDir)))();
     const missing = checkInstalled(release);
     if (missing !== undefined) return missing;
-    const loggedOut = await checkLoggedIn({ models: this.models(), agentDir: this.agentDir });
+    const loggedOut = await checkLoggedIn({ models: this.piAi(), agentDir: this.agentDir });
     if (loggedOut !== undefined) return loggedOut;
     try {
       const hosts = await this.hosts();
@@ -198,6 +206,10 @@ export class PiHarness implements Harness {
         fixHint: `Check the host log in ${this.options.logsDir}, then run \`pi\` in a terminal to see whether pi itself starts.`,
       };
     }
+  }
+
+  models(): Promise<Result<HarnessModels, StartFailure>> {
+    return listPiModels({ models: this.piAi(), agentDir: this.agentDir });
   }
 
   async start(request: StartRequest): Promise<Result<SessionId, StartFailure>> {
@@ -375,7 +387,7 @@ export class PiHarness implements Harness {
 
   oneShot(request: OneShotRequest): Promise<OneShotResult> {
     return runOneShot({
-      models: this.models(),
+      models: this.piAi(),
       model: this.options.smallModel?.(),
       request,
     });
@@ -409,7 +421,7 @@ export class PiHarness implements Harness {
 
   // Sessions.
 
-  private models(): Pick<Models, "getAvailable" | "getModel" | "completeSimple"> {
+  private piAi(): Pick<Models, "getAvailable" | "getModel" | "completeSimple"> {
     this.piModels ??=
       this.options.models ??
       createPiModels({ agentDir: this.agentDir, env: this.options.env ?? process.env });
@@ -493,6 +505,7 @@ export class PiHarness implements Harness {
     entries: readonly OrdinalEntry[],
   ): Promise<string> {
     const hosts = await this.hosts();
+    const deny = this.options.denyLists?.().tree;
     const unregister = this.register(live, entries);
     try {
       const host = await hosts.acquire("tree", live.ref.key);
@@ -503,6 +516,10 @@ export class PiHarness implements Harness {
           role: "node",
           ...source,
           canopyTools: live.tools.map(toDescriptor),
+          // Absent: the host's default list for the role.
+          ...(deny === undefined
+            ? {}
+            : { deny: deny.map(({ extension, reason }) => ({ name: extension, reason })) }),
         }),
       ).catch((error: unknown) => {
         hosts.releaseSession(live.ref.key);
@@ -635,6 +652,7 @@ export class PiHarness implements Harness {
       installed: checkInstalled(release) === undefined,
       health,
       smallModel: this.options.smallModel?.(),
+      denyLists: this.options.denyLists?.() ?? {},
       release: hosts.release(),
       hosts: hosts.list(),
     });

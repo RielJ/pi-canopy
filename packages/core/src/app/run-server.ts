@@ -12,6 +12,7 @@ import { createCatalogsFeature } from "@/features/harness/pi/installs/catalogs/f
 import { createInstallsPendingFeature } from "@/features/harness/pi/installs/pending-feature";
 import { PiHarness } from "@/features/harness/pi/pi-harness";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
+import { createHarnessSettingsFeature } from "@/features/harness/settings/feature";
 import { createProjectsFeature } from "@/features/projects/feature";
 import { createSettingsFeature } from "@/features/settings/feature";
 import { createSyncFeature } from "@/features/sync/feature";
@@ -52,15 +53,17 @@ export function composeFeatures({
   paths: ServerPaths;
   log: Logger;
 }): readonly ServerFeature[] {
+  const settings = createSettingsFeature({ defaultHarness: "pi" });
   const pi = new PiHarness({
     dataDir: join(paths.dataDir, "pi"),
     logsDir: paths.logsDir,
     log: log.child({ harness: "pi" }),
+    smallModel: () => settings.settings().harnessSettings("pi").smallModel,
+    denyLists: () => settings.settings().harnessSettings("pi").denyLists,
   });
   const registry = createHarnessRegistry([{ harness: pi, shutdown: () => pi.shutdown() }]);
   // One topic registry: the sync socket routes subscribes to it, the trees feature fills it.
   const topics = createTopicRegistry();
-  const settings = createSettingsFeature({ defaultHarness: "pi" });
   const trees = createTreesFeature({ registry, harness: "pi", topics });
   return [
     createPairLinkFeature(),
@@ -69,6 +72,7 @@ export function composeFeatures({
     settings,
     trees,
     createProjectsFeature({ settings, trees, registry }),
+    createHarnessSettingsFeature({ settings, registry }),
     createCatalogsFeature(),
     // Needs the settings store (CP6) for its switches and project folders.
     createInstallsPendingFeature(),
