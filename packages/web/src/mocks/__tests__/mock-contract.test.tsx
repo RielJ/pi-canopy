@@ -53,6 +53,7 @@ describe("the mock's handler list", () => {
     // deleteThread, compact: no delete or compact control in the web yet.
     // listHarnesses, setSmallModel, setDenyList: Settings does not read or write them yet.
     // listProjectCards: the project cards are not on a page yet.
+    // needsYou: the Needs-you dock is not on a page yet.
     // Add the handler with the page that first calls the route, and drop its name here.
     expect(missing).toEqual([
       "threadHeader",
@@ -63,6 +64,7 @@ describe("the mock's handler list", () => {
       "setSmallModel",
       "setDenyList",
       "listProjectCards",
+      "needsYou",
     ]);
   });
 

@@ -51,7 +51,7 @@ const featureRoutes = {
   projectSetupRoutes,
 };
 
-/** The pi-kit routes (CP3b-K0), all deferred until their slice ships. */
+/** The pi-kit routes (CP3b-K0), each deferred until its slice ships. */
 const PI_KIT_ROUTE_NAMES = [
   "approveReview",
   "changes",
@@ -210,9 +210,9 @@ describe("contractRoutes", () => {
     );
   });
 
-  it("marks every pi-kit route deferred", () => {
+  it("marks every pi-kit route deferred, bar the built ones", () => {
     const built = PI_KIT_ROUTE_NAMES.filter((name) => !("deferred" in contractRoutes[name]));
-    expect(built).toEqual([]);
+    expect(built).toEqual(["needsYou"]);
   });
 
   it("gives every mutating route a body", () => {

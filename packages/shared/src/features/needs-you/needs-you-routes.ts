@@ -9,6 +9,5 @@ export const needsYouRoutes = {
     path: "/threads/:id/needs-you",
     params: ThreadParamsSchema,
     response: NeedsYouViewSchema,
-    deferred: true,
   },
 } as const satisfies Record<string, ContractRoute>;
