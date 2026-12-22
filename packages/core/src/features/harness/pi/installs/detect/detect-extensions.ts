@@ -4,8 +4,8 @@ import { basename, extname, join } from "node:path";
 import { z } from "zod";
 import type { DetectedExtension } from "@/features/harness/port/extensions";
 import { builtInReplacement } from "./built-in";
-import { packageExtensionId } from "./package-id";
-import { listScopedPackages } from "./packages";
+import { packageExtensionId } from "../packages/package-id";
+import { listScopedPackages } from "../packages/packages";
 
 const EXTENSION_FILE = new Set([".ts", ".js"]);
 const MAX_DESCRIPTION = 200;

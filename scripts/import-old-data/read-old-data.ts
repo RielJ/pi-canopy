@@ -27,7 +27,7 @@ import {
 import { type Task, TaskIdSchema, TaskSchema } from "@pi-canopy/shared/tasks/task";
 import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import { z } from "zod";
-import { migrateExtensionSwitches } from "@/features/harness/pi/installs/package-id";
+import { migrateExtensionSwitches } from "@/features/harness/pi/installs/packages/package-id";
 
 export type Skipped = {
   readonly what:

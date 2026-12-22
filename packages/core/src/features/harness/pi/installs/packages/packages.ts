@@ -9,7 +9,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { InstallScope, InstalledBy } from "@pi-canopy/shared/installs/install";
-import { listPackageRecords, scopeDirs, unversionedSource } from "./records";
+import { listPackageRecords, scopeDirs, unversionedSource } from "../records";
 import { piScopeOf } from "./package-id";
 
 type SettingsStorage = Parameters<typeof SettingsManager.fromStorage>[0];

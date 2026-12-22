@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   settingsSwitches,
   type SwitchSettings,
-} from "@/features/harness/pi/installs/settings-switches";
+} from "@/features/harness/pi/installs/switches/settings-switches";
 
 function fakeService(
   project: Partial<ProjectSettingsView> = {},

@@ -46,7 +46,10 @@ import { type TabChange, TabSession } from "./tab-session";
 
 const NEW_TAB_TITLE = "New tab";
 const TITLE_MAX = 60;
-/** A killed host's lock on a session file counts as held for 10 s (`LOCK_OPTIONS.stale`). */
+/**
+ * A killed host's lock is free at once (the host's `session-lock.ts`), except when it has no owner
+ * record, as from an older host: then it counts as held for 10 s.
+ */
 const DEAD_LOCK_MS = 12_000;
 const LOCK_RETRY_MS = 500;
 

@@ -1,6 +1,6 @@
 /**
  * Skill detection (loop factory FR-S1) with pi's own loader, `loadSkillsFromDir` from
- * `@earendil-works/pi-coding-agent` 1.6.0 (`dist/core/skills.js:121`).
+ * `@earendil-works/pi-coding-agent` 1.10.0 (`dist/core/skills.js:121`).
  *
  * pi's `loadSkills` merges every directory first-wins and reads only `~/.pi/agent/skills` and
  * `<cwd>/.pi/skills` by default, so it cannot express "a project skill shadows a global one". This
@@ -23,8 +23,8 @@ import { join } from "node:path";
 import { loadSkills, loadSkillsFromDir, type Skill } from "@earendil-works/pi-coding-agent";
 import type { DuplicateSkill, SkillScope } from "@pi-canopy/shared/installs/skills-extensions";
 import type { DetectedSkill as PortDetectedSkill } from "@/features/harness/port/skills";
-import { listPackageSkills, type PackageSkillPath } from "./packages";
-import { readSkillRecord } from "./records";
+import { listPackageSkills, type PackageSkillPath } from "../packages/packages";
+import { readSkillRecord } from "../records";
 
 /** One detected skill: the port's fields plus pi's `Skill`. */
 export type DetectedSkill = PortDetectedSkill & {

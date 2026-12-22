@@ -31,7 +31,7 @@ import {
   type PackageInstaller,
   type ResolvedTarget,
   type Staged,
-} from "./installer";
+} from "../installer";
 import {
   type FetchLike,
   fetchVersionDoc,
@@ -53,7 +53,7 @@ import {
   scopeDirs,
   setPackageRecord,
   unversionedSource,
-} from "./records";
+} from "../records";
 
 const run = promisify(execFile);
 

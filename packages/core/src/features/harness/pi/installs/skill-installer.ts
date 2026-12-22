@@ -28,7 +28,7 @@ import type {
 } from "@pi-canopy/shared/installs/install";
 import { createTwoFilesPatch } from "diff";
 import { installSkills, resolveSource, type SkillSource } from "skills";
-import { detectSkills, skillDirs } from "./detect-skills";
+import { detectSkills, skillDirs } from "./detect/detect-skills";
 import {
   InstallError,
   type InstallOutcome,

@@ -5,15 +5,12 @@
  */
 import { readdir, realpath, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { check } from "proper-lockfile";
 import type { ResultIn, ServerToHost, SessionHolder } from "@/features/protocol/messages";
 import type { Sdk } from "@/features/sdk/load-sdk";
+import { isSessionLocked } from "../session-lock";
 import { claimFiles, findTerminalPis, type TerminalPi } from "./terminal-pis";
 
 type ListedSession = ResultIn<typeof ServerToHost, "sessions.list">["sessions"][number];
-
-/** proper-lockfile treats a lock this old as abandoned; matches the registry's `stale`. */
-export const LOCK_STALE_MS = 10_000;
 
 export interface SessionListDeps {
   sdk: Pick<Sdk, "SessionManager">;
@@ -22,9 +19,6 @@ export interface SessionListDeps {
   /** Whether a canopy host holds the file's lock; tests pass a stub. */
   lockedByCanopy?: (file: string) => Promise<boolean>;
 }
-
-const canopyLock = (file: string) =>
-  check(file, { realpath: false, stale: LOCK_STALE_MS }).catch(() => false);
 
 /** The sessions for `cwd` in `sessionDir` (default: pi's folder for it), newest first. */
 export async function listSessions(
@@ -45,7 +39,7 @@ export async function listSessions(
       modifiedAt: info.modified.getTime(),
     })),
   );
-  const locked = deps.lockedByCanopy ?? canopyLock;
+  const locked = deps.lockedByCanopy ?? isSessionLocked;
   const sessions = await Promise.all(
     infos.map(async (info): Promise<ListedSession> => {
       const busy = await holderOf(info.path, claims, locked);

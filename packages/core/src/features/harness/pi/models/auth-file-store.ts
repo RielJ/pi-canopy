@@ -12,7 +12,7 @@ import writeFileAtomic from "write-file-atomic";
 import { z } from "zod";
 
 /**
- * Stale age of the `auth.json` lock, the same value the pi CLI uses (pi-coding-agent 1.6.0
+ * Stale age of the `auth.json` lock, the same value the pi CLI uses (pi-coding-agent 1.10.0
  * `dist/core/auth-storage.js:83,93-97`: `lockfile.lock(authPath, { retries: 0, stale: 30_000, onCompromised })`).
  * A lock directory older than this is taken over.
  */
@@ -55,7 +55,7 @@ export type AuthFileCredentialStoreOptions = {
   readonly lockWaitMs?: number;
 };
 
-// Shapes of pi-ai 1.6.0 `Credential` (dist/auth/types.d.ts:15-32). Loose objects keep extra fields such as
+// Shapes of pi-ai 1.10.0 `Credential` (dist/auth/types.d.ts:15-32). Loose objects keep extra fields such as
 // `accountId`, so a round trip never drops data another tool wrote.
 const ApiKeyCredentialSchema = z.looseObject({
   type: z.literal("api_key"),

@@ -8,10 +8,10 @@ import {
   type PackageInstaller,
   type ResolvedTarget,
   type Staged,
-} from "../installer";
+} from "../../installer";
 import { type FixtureRegistry, startFixtureRegistry } from "../package-fixtures/registry";
 import { createPackageInstaller } from "../package-installer";
-import { listPackageRecords, scopeDirs } from "../records";
+import { listPackageRecords, scopeDirs } from "../../records";
 
 const SKILL = "---\nname: demo-skill\ndescription: A demo skill.\n---\n\nBody.\n";
 const EXTENSION = "export default function (pi) {}\n";

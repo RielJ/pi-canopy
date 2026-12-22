@@ -9,7 +9,7 @@ import type {
   ProjectSettingsView as ProjectSettings,
   SkillMode,
 } from "@pi-canopy/shared/settings/project-settings";
-import type { InstallSwitches } from "./feature";
+import type { InstallSwitches } from "../feature";
 
 /** Why a project settings write failed. */
 export type SwitchWriteFailure = {

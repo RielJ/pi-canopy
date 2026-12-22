@@ -1,5 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,20 +29,15 @@ function bundledSdkDir(): string {
 describe("loadSdk in a fresh process", () => {
   it("loads an installed release in range from its release folder", () => {
     const agentDir = mkdtempSync(join(tmpdir(), "canopy-load-sdk-"));
-    const scope = join(
-      agentDir,
-      "install",
-      "releases",
-      "1.10.0",
-      "node_modules",
-      "@earendil-works",
-    );
+    const sdkDir = bundledSdkDir();
+    const { version } = JSON.parse(readFileSync(join(sdkDir, "package.json"), "utf8"));
+    const scope = join(agentDir, "install", "releases", version, "node_modules", "@earendil-works");
     mkdirSync(scope, { recursive: true });
-    symlinkSync(bundledSdkDir(), join(scope, "pi-coding-agent"));
-    writeFileSync(join(agentDir, "install", "current-version"), "1.10.0\n");
+    symlinkSync(sdkDir, join(scope, "pi-coding-agent"));
+    writeFileSync(join(agentDir, "install", "current-version"), `${version}\n`);
     expect(runChild(agentDir)).toEqual({
       source: "installed",
-      version: "1.10.0",
+      version,
       extensionCache: "already-patched",
       patched: true,
       hasSdk: true,

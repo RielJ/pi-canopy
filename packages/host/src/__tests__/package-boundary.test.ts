@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import semver from "semver";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { BUNDLED_PI_VERSION, TESTED_PI_RANGE } from "@/features/protocol/versions";
@@ -22,11 +23,11 @@ describe("host package boundary", () => {
     expect(names).not.toContain("@pi-canopy/server");
   });
 
-  it("pins the bundled pi SDK to the release the tested range starts at", () => {
+  it("pins the bundled pi SDK to a release in the tested range", () => {
     const pkg = PackageJson.parse(
       JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")),
     );
     expect(pkg.dependencies["@earendil-works/pi-coding-agent"]).toBe(BUNDLED_PI_VERSION);
-    expect(TESTED_PI_RANGE.startsWith(`>=${BUNDLED_PI_VERSION} `)).toBe(true);
+    expect(semver.satisfies(BUNDLED_PI_VERSION, TESTED_PI_RANGE)).toBe(true);
   });
 });

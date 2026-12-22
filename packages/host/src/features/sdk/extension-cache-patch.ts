@@ -1,5 +1,5 @@
 /**
- * pi 1.10.0 clears its extension-factory cache whenever a session opens in a different cwd
+ * pi (1.10.0 and 1.11.0) clears its extension-factory cache whenever a session opens in a different cwd
  * (`useExtensionCacheCwd` in `dist/core/extensions/loader.js`). A host that opens sessions in
  * many worktrees then re-evaluates every extension per session: about 550 ms instead of 135 ms
  * (spikes/sp10.md). The cache is keyed by extension path, so keeping it across cwds is safe for

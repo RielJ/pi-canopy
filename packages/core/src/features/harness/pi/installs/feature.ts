@@ -44,7 +44,7 @@ import {
   type ResolvedTarget,
   type SkillInstaller,
 } from "./installer";
-import { packageExtensionId } from "./package-id";
+import { packageExtensionId } from "./packages/package-id";
 import { createPreviewStore, PREVIEW_TTL_MS, type PreviewEntry } from "./previews";
 import { listPackageRecords } from "./records";
 import { createScopeQueue, INSTALL_TIMEOUT_MS, withTimeout } from "./queue";

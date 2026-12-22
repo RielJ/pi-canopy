@@ -11,7 +11,6 @@ import type {
   ModelRuntime,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
-import { lock } from "proper-lockfile";
 import { INVALID_PARAMS, ProtocolError } from "@/features/protocol/connection";
 import {
   HOST_ERROR,
@@ -50,6 +49,7 @@ import {
 import { listSessions, type SessionListDeps, terminalPiFor } from "./listing/session-list";
 import { RequestMarkers } from "./requests";
 import { ChildTracker } from "./child-tracker";
+import { isLockedError, lockSession } from "./session-lock";
 import { SessionScope } from "./session-scope";
 import { canopyNodeExtension } from "@/features/canopy-node/canopy-node-extension";
 import { createProxyTools, type ProxyRetry } from "@/features/canopy-node/proxy-tools";
@@ -156,9 +156,6 @@ interface LiveSession {
   unsubscribe: () => void;
   release: () => Promise<void>;
 }
-
-/** proper-lockfile refreshes the lock's mtime this often; another host takes it over after `stale`. */
-const LOCK_OPTIONS = { realpath: false, stale: 10_000, update: 5_000, retries: 0 } as const;
 
 export class SessionRegistry {
   private readonly sessions = new Map<string, LiveSession>();
@@ -554,12 +551,9 @@ export class SessionRegistry {
 
   private async takeLock(sessionKey: string, file: string): Promise<() => Promise<void>> {
     try {
-      return await lock(file, {
-        ...LOCK_OPTIONS,
-        onCompromised: (error) => {
-          const live = this.sessions.get(sessionKey);
-          if (live) this.setStatus(live, "error", `session file lock lost: ${error.message}`);
-        },
+      return await lockSession(file, (error) => {
+        const live = this.sessions.get(sessionKey);
+        if (live) this.setStatus(live, "error", `session file lock lost: ${error.message}`);
       });
     } catch (error) {
       if (isLockedError(error)) {
@@ -644,10 +638,6 @@ function withCanopyTools(
     .map((tool) => tool.name)
     .filter((name) => !activeTools.includes(name));
   return [...activeTools, ...missing];
-}
-
-function isLockedError(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ELOCKED";
 }
 
 function errorText(error: unknown): string {

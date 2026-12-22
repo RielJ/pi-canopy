@@ -22,23 +22,26 @@ function agentDir(current: string | null, sdkVersion: string | null = current) {
 }
 
 describe("resolveRelease", () => {
-  it("picks the installed release inside the tested range", () => {
-    const dir = agentDir("1.10.3");
-    const releaseDir = join(dir, "install", "releases", "1.10.3");
-    expect(resolveRelease(dir)).toEqual({
-      source: "installed",
-      version: "1.10.3",
-      releaseDir,
-      entry: sdkEntry(releaseDir),
-    });
-  });
+  it.each(["1.10.3", "1.11.0"])(
+    "picks the installed release %s inside the tested range",
+    (version) => {
+      const dir = agentDir(version);
+      const releaseDir = join(dir, "install", "releases", version);
+      expect(resolveRelease(dir)).toEqual({
+        source: "installed",
+        version,
+        releaseDir,
+        entry: sdkEntry(releaseDir),
+      });
+    },
+  );
 
   it("runs bundled for a release outside the tested range and says why", () => {
-    expect(resolveRelease(agentDir("1.11.0"))).toEqual({
+    expect(resolveRelease(agentDir("1.12.0"))).toEqual({
       source: "bundled",
       version: BUNDLED_PI_VERSION,
       reason: "untested",
-      note: `pi 1.11.0 is untested by canopy (tested: >=1.10.0 <1.11.0); running bundled ${BUNDLED_PI_VERSION}.`,
+      note: `pi 1.12.0 is untested by canopy (tested: >=1.10.0 <1.12.0); running bundled ${BUNDLED_PI_VERSION}.`,
     });
   });
 
