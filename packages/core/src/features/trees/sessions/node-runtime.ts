@@ -99,7 +99,11 @@ export function createNodeRuntime({
       // First: a card its harness stopped waiting for must not keep the node parked below.
       harnessCards.onEvent(threadId, event);
       const lastTurn = lastTurnAfter(thread.lastTurn, event, { isFromUser, now });
-      if (lastTurn !== thread.lastTurn) records.updateThread({ id: threadId, patch: { lastTurn } });
+      // Not for an archived node: Your turn does not show it, and a record change makes the cleanup
+      // remove its folder right when archiving stops its turn, before the user can unarchive it.
+      if (lastTurn !== thread.lastTurn && !thread.archived) {
+        records.updateThread({ id: threadId, patch: { lastTurn } });
+      }
       if (event.type === "turnStarted") notes.setAborted(threadId, false);
       if (event.type === "turnEnded") {
         // Close stops the turns of a tree it already marked closed. That is not the user's Stop, so
