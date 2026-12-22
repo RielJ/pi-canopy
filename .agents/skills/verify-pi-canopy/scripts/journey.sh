@@ -40,9 +40,8 @@
 #
 # Output: one line per step, `PASS|FAIL|SKIP  <journey>/<step>: <detail>`. Each journey writes
 # RUN_DIR/<journey>/results.tsv (step, result, detail) and its screenshots RUN_DIR/<journey>/NN-*.png;
-# RUN_DIR/summary.tsv collects every row. SKIP means the UI for the step is not in this build,
-# not on this instance; it is never a pass. A step whose earlier step
-# failed is a FAIL. Never stops at the first failure.
+# RUN_DIR/summary.tsv collects every row. SKIP means the UI for the step is not in this build;
+# it is never a pass. A step whose earlier step failed is a FAIL. Never stops at the first failure.
 # Exit: 0 no FAIL, 1 a step failed, 2 usage error (unknown journey, bad RUN_DIR).
 set -uo pipefail
 
