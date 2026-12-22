@@ -21,7 +21,7 @@ import { createProposeChildrenTool } from "../children/propose-children";
 import { createNodeRemoval } from "../children/remove-node";
 import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
-import { createEditing } from "../editing/start-editing";
+import { createEditing, type Editing } from "../editing/start-editing";
 import { createChildLanding } from "../landing/land-child";
 import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
 import { createOwnsCheck } from "../owns/owns-check";
@@ -41,6 +41,7 @@ export interface NodeRuntime {
   readonly scheduler: ChildScheduler;
   /** What canopy told each child; cleared when its work changes. */
   readonly notes: ChildNotes;
+  readonly editing: Editing;
   /** The user's answers to what nodes wait on. */
   readonly answers: CardAnswers;
   readonly asks: Asks;
@@ -188,6 +189,7 @@ export function createNodeRuntime({
     outbox,
     scheduler,
     notes,
+    editing,
     answers,
     asks,
     waits,

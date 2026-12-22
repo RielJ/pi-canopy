@@ -79,7 +79,10 @@ function move(
 }
 
 /** The sibling ids a waiting node will depend on. */
-function newDeps({ tree, target }: OpenTarget, refs: readonly string[]): Found<readonly string[]> {
+export function siblingDeps(
+  { tree, target }: OpenTarget,
+  refs: readonly string[],
+): Found<readonly string[]> {
   const ids: string[] = [];
   for (const ref of refs) {
     const dep = tree.below(ref);
@@ -119,7 +122,7 @@ function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string)
     if (started) {
       return toolError(`"${target.title}" already started; dependsOn only gates the start.`);
     }
-    const dependsOn = newDeps(edit, args.dependsOn);
+    const dependsOn = siblingDeps(edit, args.dependsOn);
     if (!dependsOn.ok) return toolError(dependsOn.error);
     patch = { ...patch, dependsOn: dependsOn.value };
     changed.push("dependsOn");

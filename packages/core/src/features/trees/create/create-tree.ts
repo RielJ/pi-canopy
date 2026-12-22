@@ -5,7 +5,9 @@
  */
 import { randomUUID } from "node:crypto";
 import type { HarnessId } from "@pi-canopy/shared/harness";
+import type { ProjectId } from "@pi-canopy/shared/keys";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import type { CreateRootRequest } from "@pi-canopy/shared/tree/tree-requests";
 import {
   type CreateTreeResponse,
@@ -44,6 +46,11 @@ function firstMessageParts(body: CreateRootRequest): UserPart[] | undefined {
   return [{ type: "text", markdown: body.message }, ...images];
 }
 
+/** What a project's new trees start with. */
+export type TreeDefaults = (
+  projectId: ProjectId | null,
+) => Promise<{ readonly model?: ModelRef; readonly mode?: ThreadMode }>;
+
 export type CreateTree = (body: CreateRootRequest) => Promise<CreateTreeResponse>;
 
 export function createTreeHandler({
@@ -54,6 +61,7 @@ export function createTreeHandler({
   harness: harnessId,
   sessions,
   headMode = "discuss",
+  defaults,
   now = Date.now,
 }: {
   records: ThreadRecords;
@@ -65,6 +73,8 @@ export function createTreeHandler({
   sessions: Pick<NodeSessions, "startHead">;
   /** The head's mode. A `build` head's session cwd is its worktree. Default `discuss`. */
   headMode?: ThreadMode;
+  /** For what the request leaves out. */
+  defaults?: TreeDefaults;
   now?: () => number;
 }): CreateTree {
   return async (body) => {
@@ -80,15 +90,20 @@ export function createTreeHandler({
       throw new ApiRouteError({ status: 400, code: "repo_invalid", message: resolved.message });
     }
     const treeHarness = body.harness ?? harnessId;
-    const model = body.settings?.model;
+    const projectId = body.projectId ?? null;
+    const preset = await defaults?.(projectId);
+    const model = body.settings?.model ?? preset?.model;
+    const thinkingLevel = body.settings?.thinkingLevel;
+    const mode = preset?.mode ?? headMode;
     const headId = randomUUID();
     const started = await sessions.startHead({
       id: headId,
       title: titleFrom(body),
       harness: treeHarness,
       repo: resolved.repo,
-      mode: headMode,
+      mode,
       ...(model === undefined ? {} : { model }),
+      ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
     });
     if (!started.ok) {
       const { kind, message } = started.error;
@@ -102,7 +117,7 @@ export function createTreeHandler({
     const { tree } = records.createTree({
       tree: {
         harness: treeHarness,
-        projectId: body.projectId ?? null,
+        projectId,
         repo: resolved.repo,
         title: titleFrom(body),
         createdAt,
@@ -110,16 +125,14 @@ export function createTreeHandler({
       head: {
         id: headId,
         title: titleFrom(body),
-        mode: headMode,
+        mode,
         lifecycle: "active",
         worktreePath,
         sessionId,
         createdAt,
         runSettings: {
           ...(model === undefined ? {} : { model }),
-          ...(body.settings?.thinkingLevel === undefined
-            ? {}
-            : { thinkingLevel: body.settings.thinkingLevel }),
+          ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
         },
       },
     });

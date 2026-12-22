@@ -35,13 +35,18 @@ const ROLE_TEXT: Record<ThreadRole, string> = {
 export function systemPromptFor({
   role,
   isHead,
+  extraInstructions,
 }: {
   readonly role: ThreadRole;
   /** The tree's head has no parent: it answers to the user. */
   readonly isHead: boolean;
+  /** The user's own, from the node's settings. */
+  readonly extraInstructions?: string | undefined;
 }): string {
   const place = isHead
     ? "You are the tree's HEAD: you talk to the user and own the tree's result."
     : REPORTING;
-  return [TREE, ROLE_TEXT[role], ASKING, place].join("\n\n");
+  const extra =
+    extraInstructions === undefined ? [] : [`Instructions from the user:\n\n${extraInstructions}`];
+  return [TREE, ROLE_TEXT[role], ASKING, place, ...extra].join("\n\n");
 }

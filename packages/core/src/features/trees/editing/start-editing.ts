@@ -32,8 +32,17 @@ import type { EnsureWorktreeResult, Worktrees } from "../worktrees/worktrees";
  */
 export type MoveResult = "none" | "waiting" | "told";
 
+/** `not_discuss`: only an open discuss node below the head moves. */
+export type MoveRefusal =
+  | { readonly kind: "not_discuss" }
+  | { readonly kind: "unsupported"; readonly reason: string };
+
 export interface Editing {
   readonly tool: NodeTool;
+  /** Why the node cannot move into a worktree of its own; undefined when it can. */
+  refusal(threadId: ThreadId): MoveRefusal | undefined;
+  /** Puts the move on record. `moveIfPending` does it when the node is quiet. */
+  request(threadId: ThreadId): void;
   /** Call it when the node may be quiet, before deciding that it is done. */
   moveIfPending(threadId: ThreadId): Promise<MoveResult>;
 }
@@ -86,6 +95,23 @@ export function createEditing({
     if (thread === undefined || !isStarted(thread)) return undefined;
     return records.getTree(thread.treeId)?.closed === null ? thread : undefined;
   };
+
+  function refusal(threadId: ThreadId): MoveRefusal | undefined {
+    const node = startedNode(threadId);
+    if (node?.role !== "discuss") return { kind: "not_discuss" };
+    const tree = records.getTree(node.treeId);
+    const capabilities = tree === undefined ? undefined : registry.capabilities(tree.harness);
+    return capabilities?.ok === true && !capabilities.value.fork.on
+      ? { kind: "unsupported", reason: capabilities.value.fork.reason }
+      : undefined;
+  }
+
+  function request(threadId: ThreadId): void {
+    db.prepare("INSERT OR IGNORE INTO editing_moves (thread_id, requested_at) VALUES (?, ?)").run(
+      threadId,
+      now(),
+    );
+  }
 
   function giveUp(threadId: ThreadId, asked: number, problem: string): MoveResult {
     log.warn({ threadId, problem }, "a node did not move into a worktree of its own");
@@ -150,20 +176,17 @@ export function createEditing({
       args: z.strictObject({}),
       execute(_args, { threadId }) {
         const node = startedNode(threadId);
-        if (node?.role !== "discuss") {
-          return toolError("Only an open discuss node below the HEAD starts editing.");
-        }
-        const tree = records.getTree(node.treeId);
-        const capabilities = tree === undefined ? undefined : registry.capabilities(tree.harness);
-        if (capabilities?.ok === true && !capabilities.value.fork.on) {
+        const refused = refusal(threadId);
+        if (refused?.kind === "unsupported") {
           return toolError(
-            `You cannot move into a worktree: ${capabilities.value.fork.reason} Describe the ` +
-              "change in your report instead.",
+            `You cannot move into a worktree: ${refused.reason} Describe the change in your ` +
+              "report instead.",
           );
         }
-        db.prepare(
-          "INSERT OR IGNORE INTO editing_moves (thread_id, requested_at) VALUES (?, ?)",
-        ).run(threadId, now());
+        if (node === undefined || refused !== undefined) {
+          return toolError("Only an open discuss node below the HEAD starts editing.");
+        }
+        request(threadId);
         return {
           ...toolText(
             "Canopy gives you a worktree of your own. End your turn now without changing any " +
@@ -179,6 +202,8 @@ export function createEditing({
         };
       },
     }),
+    refusal,
+    request,
     async moveIfPending(threadId) {
       const thread = records.getThread(threadId);
       if (thread === undefined || requestedAt(threadId) === undefined) return "none";

@@ -39,6 +39,7 @@ export interface ReadModel {
     readonly projectId?: ProjectId;
     readonly archived?: boolean;
   }): Promise<ChatRow[]>;
+  chat(id: ThreadId): Promise<ChatRow | undefined>;
   header(id: ThreadId): Promise<ThreadHeader | undefined>;
   composer(id: ThreadId): Promise<ComposerState | undefined>;
   /** The open cards of the thread, oldest first. */
@@ -137,6 +138,13 @@ export function createReadModel({
       });
       const built = await summaries(threads);
       return built.map(chatRow);
+    },
+
+    async chat(id) {
+      const thread = records.getThread(id);
+      if (thread === undefined) return undefined;
+      const [built] = await summaries([thread]);
+      return built === undefined ? undefined : chatRow(built);
     },
 
     async header(id) {

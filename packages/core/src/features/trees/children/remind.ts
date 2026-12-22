@@ -18,7 +18,7 @@ export async function remindWhenQuiet(
     if (child === undefined || child.reportedAt !== null || child.role === "discuss") {
       return undefined;
     }
-    if (child.brief === null) return undefined;
+    if (child.brief === null || child.archived) return undefined;
     // Without a session its brief has not reached it.
     if (child.sessionId === null || notes.count(threadId, "aborted") > 0) return undefined;
     return notes.count(threadId, "silence_told") > 0 ? undefined : child;

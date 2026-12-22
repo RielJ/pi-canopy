@@ -88,12 +88,13 @@ export function createNodeOutbox({
     ).run(message.key, message.threadId, message.text, now());
   }
 
+  /** Not those to an archived node: a message would start it. They wait until it is unarchived. */
   const waiting = (treeId: TreeId): OutboxRow[] =>
     db
       .prepare(
         `SELECT node_outbox.key, thread_id, text FROM node_outbox
            JOIN threads ON threads.id = thread_id
-           WHERE threads.tree_id = ? ORDER BY node_outbox.rowid`,
+           WHERE threads.tree_id = ? AND threads.archived = 0 ORDER BY node_outbox.rowid`,
       )
       .all(treeId)
       .map((row) => OutboxRowSchema.parse(row));

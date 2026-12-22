@@ -63,7 +63,7 @@ export function createNodeMessages({
 }: {
   records: ThreadRecords;
   outbox: NodeOutbox;
-  sessions: Pick<NodeSessions, "stopRun">;
+  sessions: Pick<NodeSessions, "applySettings" | "stopRun">;
   scheduler: Pick<ChildScheduler, "kick" | "wentQuiet">;
   notes: Pick<ChildNotes, "clear">;
   cleanup: Pick<WorktreeCleanup, "whileIdle">;
@@ -118,6 +118,11 @@ export function createNodeMessages({
             : undefined;
         let isTaken = false;
         try {
+          if (undo !== undefined) {
+            // They can have changed while it was done and its session was left alone.
+            const applied = await sessions.applySettings(threadId);
+            if (!applied.ok) throw sessionError(applied.error);
+          }
           const sent = await outbox.deliver(threadId, {
             requestId: RequestIdSchema.parse(message.requestId),
             parts: messageParts(message),

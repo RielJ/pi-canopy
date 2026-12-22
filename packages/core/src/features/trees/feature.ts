@@ -13,7 +13,7 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry } from "@/features/sync/topics";
 import { registerCardRoutes } from "./cards/card-routes";
 import { createAckOnce } from "./create/ack-once";
-import { createTreeHandler } from "./create/create-tree";
+import { createTreeHandler, type TreeDefaults } from "./create/create-tree";
 import { createRequestReplays } from "./create/request-replays";
 import { type ResolveRepo, resolveRepo as gitResolveRepo } from "./create/resolve-repo";
 import { createForkThread } from "./forks/fork-thread";
@@ -32,6 +32,8 @@ import { createThreadRecords, type ThreadRecords } from "./records/thread-record
 import { createNodeRuntime, type NodeRuntime } from "./sessions/node-runtime";
 import { registerGraphTopic } from "./sync/graph-topic";
 import { registerThreadTopic } from "./sync/thread-topic";
+import { createPatchThread } from "./thread-edits/patch-thread";
+import { registerThreadEditRoutes } from "./thread-edits/thread-edit-routes";
 
 const threadNotFound = (id: string): ApiRouteError =>
   new ApiRouteError({ status: 404, code: "not_found", message: `No thread ${id}` });
@@ -57,6 +59,7 @@ export function createTreesFeature({
   topics,
   now = Date.now,
   retryMs,
+  defaults,
 }: {
   registry: HarnessRegistry;
   /** The harness `POST /roots` starts a tree on. */
@@ -68,6 +71,8 @@ export function createTreesFeature({
   now?: () => number;
   /** How often a worktree waiting on a running node is checked again. */
   retryMs?: number;
+  /** What `POST /roots` uses for the model and mode a request leaves out. */
+  defaults?: TreeDefaults;
 }): TreesFeature {
   let wired: TreesParts | undefined;
   return {
@@ -126,6 +131,7 @@ export function createTreesFeature({
         resolveRepo,
         harness,
         sessions: nodes.sessions,
+        ...(defaults === undefined ? {} : { defaults }),
       });
       registerLifecycleRoutes({ api, lifecycle });
       registerCardRoutes({ api, answers: nodes.answers, asks: nodes.asks });
@@ -134,6 +140,8 @@ export function createTreesFeature({
       const { cleanup } = lifecycle;
       const messages = createNodeMessages({ records, ...nodes, cleanup });
       registerMessageRoutes({ api, once, messages });
+      const patchThread = createPatchThread({ records, ...nodes, cleanup });
+      registerThreadEditRoutes({ api, once, patchThread, readModel });
 
       registerRoute<typeof contractRoutes.listTrees, ApiEnv>(
         api,

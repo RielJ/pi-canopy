@@ -34,7 +34,7 @@ export async function createRouteFixture({
   readonly harness?: FakeHarnessOptions;
   /** Fields of the `POST /roots` body. */
   readonly root?: Readonly<Record<string, unknown>>;
-} & Pick<Parameters<typeof createTreesFeature>[0], "now"> = {}) {
+} & Pick<Parameters<typeof createTreesFeature>[0], "now" | "defaults"> = {}) {
   const dir = await tempDir("pi-canopy-tree-routes-");
   const repo = await createTempRepo(join(dir, "repo"));
   await repo.write("README.md", "one\n");
