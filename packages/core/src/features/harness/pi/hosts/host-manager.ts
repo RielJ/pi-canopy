@@ -16,7 +16,7 @@ import {
   resolveRelease,
 } from "@pi-canopy/host/protocol/release";
 import type { Logger } from "pino";
-import { createKeyedLock } from "../keyed-lock";
+import { createKeyedLock } from "@/lib/keyed-lock";
 import { type HostConnection, HostClient, HostProtocolMismatch } from "./host-client";
 import { pruneSnapshots, snapshotRelease } from "./release-snapshot";
 import { isHostAlive, readHostRecords, removeHostFiles, spawnHost, stopHost } from "./supervisor";

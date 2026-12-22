@@ -92,6 +92,20 @@ describe("findBoundaryViolations", () => {
     ]);
   });
 
+  it("keeps the pi adapter private to itself, terminal and app (AR-1)", () => {
+    const root = makeRoot({
+      "features/harness/pi/pi-harness.ts": `import { x } from "./hosts/host";\n`,
+      "features/harness/fake/fake.ts": `import { x } from "../pi/hosts/host";\n`,
+      "features/trees/landing/land.ts": `import { x } from "@/features/harness/pi/keyed-lock";\n`,
+      "features/trees/records/r.ts": `import { x } from "@/features/harness/port/result";\n`,
+      "app/run-server.ts": `import { x } from "@/features/harness/pi/pi-harness";\n`,
+    });
+    expect(findBoundaryViolations({ root }).map((v) => [v.file, v.rule])).toEqual([
+      ["packages/core/src/features/harness/fake/fake.ts", "AR-1"],
+      ["packages/core/src/features/trees/landing/land.ts", "AR-1"],
+    ]);
+  });
+
   it("finds dynamic imports, re-exports, side-effect imports and require", () => {
     const root = makeRoot({
       "features/a.ts": [

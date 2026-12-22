@@ -5,7 +5,8 @@
  * - MG-2: `@earendil-works/pi-durable`, `@pi-canopy/server`, or a relative path into
  *   `packages/server`, anywhere in core.
  * - AR-1: pi internals (`@pi-canopy/host`, any other `@earendil-works/pi-*`) outside
- *   `features/harness/pi/`, `features/terminal/` and `app/`.
+ *   `features/harness/pi/`, `features/terminal/` and `app/`. The pi adapter itself
+ *   (`features/harness/pi/`) counts as a pi internal: the rest of core uses the harness port.
  *
  * A script, not an oxlint override: an override replaces the `no-restricted-imports` patterns of
  * the files it matches, so it would drop the shared rules.
@@ -20,6 +21,9 @@ const SKIPPED_DIRS = new Set(["node_modules", "dist", "vendor"]);
 
 /** Folders under `packages/core/src` that may import pi internals (AR-1). */
 const PI_ALLOWED_DIRS = ["features/harness/pi/", "features/terminal/", "app/"];
+
+/** Imports the adapter's skill types until they move to the port (F91). Add nothing here. */
+const ADAPTER_IMPORT_EXCEPTIONS = new Set(["features/skills/catalog.ts"]);
 
 /**
  * Module specifiers: `from "x"`, side-effect `import "x"`, `import("x")`, `require("x")`. Lines
@@ -60,6 +64,18 @@ function isPiInternal(specifier: string): boolean {
   );
 }
 
+const PI_ADAPTER_DIR = "features/harness/pi/";
+
+/** True when `specifier` names a file of the pi adapter, by alias or by relative path. */
+function isPiAdapter(specifier: string, fileInSrc: string): boolean {
+  const target = specifier.startsWith("@/")
+    ? specifier.slice("@/".length)
+    : specifier.startsWith(".")
+      ? path.posix.join(path.posix.dirname(fileInSrc), specifier)
+      : undefined;
+  return target?.startsWith(PI_ADAPTER_DIR) ?? false;
+}
+
 /** What `specifier`, imported by `file` (relative to `packages/core/src`), breaks, if anything. */
 function violationOf({
   specifier,
@@ -83,7 +99,16 @@ function violationOf({
     if (target === serverDir || target.startsWith(serverDir + path.sep)) {
       return { rule: "MG-2", message: "core never imports packages/server" };
     }
-    return undefined;
+  }
+  if (
+    isPiAdapter(specifier, fileInSrc) &&
+    !PI_ALLOWED_DIRS.some((dir) => fileInSrc.startsWith(dir)) &&
+    !ADAPTER_IMPORT_EXCEPTIONS.has(fileInSrc)
+  ) {
+    return {
+      rule: "AR-1",
+      message: "use the harness port, or move shared code to lib/; the pi adapter is private",
+    };
   }
   if (isPiInternal(specifier) && !PI_ALLOWED_DIRS.some((dir) => fileInSrc.startsWith(dir))) {
     return {

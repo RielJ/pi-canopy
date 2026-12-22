@@ -3,7 +3,7 @@
  * without one there is no such branch: only a graft may move the tree's base branch, so the child
  * keeps its work on its own.
  */
-import { createKeyedLock } from "@/features/harness/pi/keyed-lock";
+import { createKeyedLock } from "@/lib/keyed-lock";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { type NodeFolders, ownWorktree } from "../sessions/node-folders";
 import { commitsSince } from "../worktrees/worktree-git";

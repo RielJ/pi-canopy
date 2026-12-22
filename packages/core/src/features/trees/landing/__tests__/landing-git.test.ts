@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createKeyedLock } from "@/features/harness/pi/keyed-lock";
+import { createKeyedLock } from "@/lib/keyed-lock";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "@/lib/git/testing/temp-repo";
 import { landBranch, mergeBranches } from "../landing-git";
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createKeyedLock } from "../keyed-lock";
+import { createKeyedLock } from "@/lib/keyed-lock";
 
 function deferred() {
   let resolve = () => {};

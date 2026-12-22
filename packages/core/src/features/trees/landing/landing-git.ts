@@ -14,8 +14,8 @@
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { KeyedLock } from "@/features/harness/pi/keyed-lock";
 import { describeFailure, runGit } from "@/lib/git/run-git";
+import type { KeyedLock } from "@/lib/keyed-lock";
 import { commitOf, registeredWorktrees } from "../worktrees/worktree-git";
 
 /** The branch a child lands on. */

@@ -67,7 +67,7 @@ import { checkInstalled, checkLoggedIn } from "./health";
 import { HostClient } from "./hosts/host-client";
 import { HostManager, type HostLostReason } from "./hosts/host-manager";
 import { SessionRouter } from "./hosts/session-router";
-import { createKeyedLock } from "./keyed-lock";
+import { createKeyedLock } from "@/lib/keyed-lock";
 import { runOneShot } from "./models/one-shot";
 import { createPiModels } from "./models/pi-models";
 import { decodeSessionId, encodeSessionId, type PiSessionRef } from "./session-id";
