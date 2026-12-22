@@ -11,7 +11,6 @@ import {
   type RouteFixture,
   turn,
 } from "../../__tests__/route-testing";
-import type { TreeDefaults } from "../../create/create-tree";
 
 const BIG = { provider: "fake", id: "big" };
 const SMALL = { provider: "fake", id: "small" };
@@ -184,23 +183,5 @@ describe("archived", () => {
     await patch("b", { dependsOn: [] });
     await eventually(() => expect(fx.thread("b").lifecycle).toBe("active"));
     expect(fx.thread("a").lifecycle).toBe("draft");
-  });
-});
-
-describe("project defaults", () => {
-  it("fills in the model and mode a new tree leaves out", async () => {
-    const defaults = vi.fn<TreeDefaults>(async () => ({ model: BIG, mode: "build" }));
-    fx = await createRouteFixture({ defaults });
-    expect(defaults).toHaveBeenCalledWith(null);
-    expect(fx.thread(fx.headId)).toMatchObject({ mode: "build", runSettings: { model: BIG } });
-    expect(fx.session(fx.headId).model).toEqual(BIG);
-    const own = await fx.write("POST", "/roots", {
-      repoPath: fx.repo.path,
-      title: "Own",
-      settings: { model: SMALL },
-    });
-    expect(own.json).toMatchObject({ tree: {} });
-    const other = fx.records.listThreads({}).find(({ title }) => title === "Own");
-    expect(other?.runSettings.model).toEqual(SMALL);
   });
 });

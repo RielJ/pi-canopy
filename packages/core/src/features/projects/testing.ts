@@ -7,6 +7,7 @@ import { createHarnessRegistry, type HarnessRegistry } from "@/features/harness/
 import { createSettingsFeature, type SettingsFeature } from "@/features/settings/feature";
 import { createTreesFeature, type TreesFeature } from "@/features/trees/feature";
 import { createProjectsFeature } from "./feature";
+import { createTreeProjectResolver } from "./tree-project";
 
 export type ProjectsTestServer = {
   readonly server: CanopyServer;
@@ -41,7 +42,11 @@ export async function bootProjects({
     defaultHarness: fake.id,
     piCheckBin: () => piCheckBin,
   });
-  const trees = createTreesFeature({ registry, harness: fake.id });
+  const trees = createTreesFeature({
+    registry,
+    harness: fake.id,
+    resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
+  });
   const projects = createProjectsFeature({
     settings,
     trees,

@@ -13,7 +13,7 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry } from "@/features/sync/topics";
 import { registerCardRoutes } from "./cards/card-routes";
 import { createAckOnce } from "./create/ack-once";
-import { createTreeHandler, type TreeDefaults } from "./create/create-tree";
+import { createTreeHandler, type ResolveTreeProject } from "./create/create-tree";
 import { createRequestReplays } from "./create/request-replays";
 import { type ResolveRepo, resolveRepo as gitResolveRepo } from "./create/resolve-repo";
 import { createForkThread } from "./forks/fork-thread";
@@ -60,7 +60,7 @@ export function createTreesFeature({
   topics,
   now = Date.now,
   retryMs,
-  defaults,
+  resolveProject,
 }: {
   registry: HarnessRegistry;
   /** The harness `POST /roots` starts a tree on. */
@@ -72,8 +72,8 @@ export function createTreesFeature({
   now?: () => number;
   /** How often a worktree waiting on a running node is checked again. */
   retryMs?: number;
-  /** What `POST /roots` uses for the model and mode a request leaves out. */
-  defaults?: TreeDefaults;
+  /** Finds the project of a `POST /roots` and its defaults. */
+  resolveProject?: ResolveTreeProject;
 }): TreesFeature {
   let wired: TreesParts | undefined;
   return {
@@ -132,7 +132,7 @@ export function createTreesFeature({
         resolveRepo,
         harness,
         sessions: nodes.sessions,
-        ...(defaults === undefined ? {} : { defaults }),
+        ...(resolveProject === undefined ? {} : { resolveProject }),
       });
       registerLifecycleRoutes({ api, lifecycle });
       registerCardRoutes({ api, answers: nodes.answers, asks: nodes.asks });

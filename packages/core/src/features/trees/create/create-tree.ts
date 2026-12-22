@@ -46,10 +46,19 @@ function firstMessageParts(body: CreateRootRequest): UserPart[] | undefined {
   return [{ type: "text", markdown: body.message }, ...images];
 }
 
-/** What a project's new trees start with. */
-export type TreeDefaults = (
-  projectId: ProjectId | null,
-) => Promise<{ readonly model?: ModelRef; readonly mode?: ThreadMode }>;
+/**
+ * The project a new tree belongs to, with what its trees start with when the request does not say.
+ * Throws an `ApiRouteError` when the request fits no project.
+ */
+export type ResolveTreeProject = (
+  request: Pick<CreateRootRequest, "projectId" | "repoPath">,
+) => Promise<{
+  readonly projectId: ProjectId;
+  readonly repoPath: string;
+  readonly harness?: HarnessId;
+  readonly model?: ModelRef;
+  readonly mode?: ThreadMode;
+}>;
 
 export type CreateTree = (body: CreateRootRequest) => Promise<CreateTreeResponse>;
 
@@ -61,20 +70,20 @@ export function createTreeHandler({
   harness: harnessId,
   sessions,
   headMode = "discuss",
-  defaults,
+  resolveProject,
   now = Date.now,
 }: {
   records: ThreadRecords;
   readModel: ReadModel;
   replays: RequestReplays;
   resolveRepo: ResolveRepo;
-  /** The harness a new tree runs on when the request names none. */
+  /** The harness a new tree runs on when neither the request nor the project names one. */
   harness: HarnessId;
   sessions: Pick<NodeSessions, "startHead">;
   /** The head's mode. A `build` head's session cwd is its worktree. Default `discuss`. */
   headMode?: ThreadMode;
-  /** For what the request leaves out. */
-  defaults?: TreeDefaults;
+  /** Absent: a tree has the project its request names, unchecked. */
+  resolveProject?: ResolveTreeProject;
   now?: () => number;
 }): CreateTree {
   return async (body) => {
@@ -85,16 +94,19 @@ export function createTreeHandler({
     });
     if (replay !== undefined) return replay;
 
-    const resolved = await resolveRepo({ path: body.repoPath, baseBranch: body.baseBranch });
+    const project = await resolveProject?.(body);
+    const resolved = await resolveRepo({
+      path: project?.repoPath ?? body.repoPath,
+      baseBranch: body.baseBranch,
+    });
     if (resolved.kind === "invalid") {
       throw new ApiRouteError({ status: 400, code: "repo_invalid", message: resolved.message });
     }
-    const treeHarness = body.harness ?? harnessId;
-    const projectId = body.projectId ?? null;
-    const preset = await defaults?.(projectId);
-    const model = body.settings?.model ?? preset?.model;
+    const treeHarness = body.harness ?? project?.harness ?? harnessId;
+    const projectId = project?.projectId ?? body.projectId ?? null;
+    const model = body.settings?.model ?? project?.model;
     const thinkingLevel = body.settings?.thinkingLevel;
-    const mode = preset?.mode ?? headMode;
+    const mode = project?.mode ?? headMode;
     const headId = randomUUID();
     const started = await sessions.startHead({
       id: headId,

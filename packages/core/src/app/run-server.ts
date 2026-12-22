@@ -14,6 +14,7 @@ import { PiHarness } from "@/features/harness/pi/pi-harness";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createHarnessSettingsFeature } from "@/features/harness/settings/feature";
 import { createProjectsFeature } from "@/features/projects/feature";
+import { createTreeProjectResolver } from "@/features/projects/tree-project";
 import { createSettingsFeature } from "@/features/settings/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createTopicRegistry } from "@/features/sync/topics";
@@ -64,7 +65,12 @@ export function composeFeatures({
   const registry = createHarnessRegistry([{ harness: pi, shutdown: () => pi.shutdown() }]);
   // One topic registry: the sync socket routes subscribes to it, the trees feature fills it.
   const topics = createTopicRegistry();
-  const trees = createTreesFeature({ registry, harness: "pi", topics });
+  const trees = createTreesFeature({
+    registry,
+    harness: "pi",
+    topics,
+    resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
+  });
   return [
     createPairLinkFeature(),
     createSyncFeature({ registry: topics }),

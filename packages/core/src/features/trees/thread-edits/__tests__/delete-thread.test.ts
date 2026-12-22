@@ -108,3 +108,17 @@ it("deletes a node whose worktree cannot be removed, and keeps the folder's reco
   const record = fx.lifecycle.worktrees.recordOf({ threadId: "a", kind: "edit" });
   expect(record).toMatchObject({ removedAt: null });
 });
+
+it("keeps a folder whose work could not be committed, also at the next startup sweep", async () => {
+  fx = await createRouteFixture();
+  const { path } = await working("a");
+  // `git status` still reads the worktree, but `git add` cannot write.
+  await writeFile(await git(path, "rev-parse", "--git-path", "index.lock"), "");
+  expect((await remove("a", "a")).status).toBe(200);
+  await fx.lifecycle.cleanup.sweep();
+  expect(fx.lifecycle.worktrees.recordOf({ threadId: "a", kind: "edit" })).toMatchObject({
+    removedAt: null,
+    keptReason: expect.stringContaining("a.txt"),
+  });
+  expect(existsSync(join(path, "a.txt"))).toBe(true);
+});
