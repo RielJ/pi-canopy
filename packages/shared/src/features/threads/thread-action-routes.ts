@@ -148,16 +148,15 @@ export const threadActionRoutes = {
     body: RequestOnlySchema,
     response: AgentResolveIntegrationResponseSchema,
   },
-  // ---- deferred: designed and schematized, not built yet ----
-  /** P3 side quest, split and add branch. */
+  /** A fresh conversation below the thread, with a brief written from it. */
   sideQuest: {
     method: "POST",
     path: "/threads/:id/side-quest",
     params: ThreadParamsSchema,
     body: SideQuestRequestSchema,
     response: CreatedThreadResponseSchema,
-    deferred: true,
   },
+  /** P3, deferred: designed and schematized, not built yet. */
   split: {
     method: "POST",
     path: "/threads/:id/split",
@@ -166,12 +165,12 @@ export const threadActionRoutes = {
     response: AckResponseSchema,
     deferred: true,
   },
+  /** A child of the thread with the user's own brief. */
   addBranch: {
     method: "POST",
     path: "/threads/:id/branches",
     params: ThreadParamsSchema,
     body: AddBranchRequestSchema,
     response: CreatedThreadResponseSchema,
-    deferred: true,
   },
 } as const satisfies Record<string, ContractRoute>;

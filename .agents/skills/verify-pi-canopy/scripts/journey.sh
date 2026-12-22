@@ -281,7 +281,7 @@ not_built() {
   [[ "${2:-POST}" == GET ]] && init="{}"
   [[ "$(js "fetch('/api/$1', $init).then(async (r) => r.status + ' ' + (await r.json()).error?.code)" 2>/dev/null)" == "501 not_built" ]]
 }
-DEFERRED_P3="deferred to after the switch (rewrite-route.md, P3: side quest, split, add branch); the route answers 501 not_built"
+DEFERRED_P3="deferred to after the switch (rewrite-route.md, P3: split); the route answers 501 not_built"
 
 # After pairing, the legacy /chats opens the project's Chats page, or Add project when the
 # instance has no project yet (FR-P4).
@@ -713,11 +713,9 @@ return !!d && ["Multi-branch", "Side quest"].every((t) => all("[role=tab]", d).s
   fi
   shot 04-split-with-ai
 
-  # 5. Side quest: the brief writer seeds the new thread; the toast's Open goes there. Deferred; the
-  # brief below is the old faux model's, so script the brief when the route is built.
-  if not_built threads/none/side-quest; then
-    record side-quest SKIP "$DEFERRED_P3"
-  elif need setup side-quest; then
+  # 5. Side quest: the toast's Open goes to the new draft, which shows its brief. This instance has
+  # no small model to write one, so the brief is the user's own words.
+  if need setup side-quest; then
     menu_item "Spin off a side quest"
     rc=$?
     if ((rc == 2)); then
@@ -729,10 +727,10 @@ return !!d && txt(d.querySelector("[role=tab][aria-selected=true]")) === "Side q
       ab find role button click --name "Start side quest" >/dev/null &&
       wait_jsf 'return document.body.innerText.includes("Started side quest “Verify side quest”");' 20; then
       if click_el 'return all("[data-sonner-toast] button").find((b) => txt(b) === "Open");' &&
-        wait_jsf 'return conversation().includes("Faux brief. Goal: Verify side quest");' 30; then
-        record side-quest PASS "toast Open went to $(js 'location.pathname'); the thread holds the faux brief"
+        wait_jsf 'return flat().includes("Goal: Verify side quest. check the README");' 30; then
+        record side-quest PASS "toast Open went to $(js 'location.pathname'); the thread shows its brief"
       else
-        record side-quest FAIL "side quest started but its thread never showed Faux brief. Goal: Verify side quest"
+        record side-quest FAIL "side quest started but its thread never showed the brief Goal: Verify side quest. check the README"
       fi
     else
       record side-quest FAIL "no Started side quest toast (or the Side quest tab did not open)"
