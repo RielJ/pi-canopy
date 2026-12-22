@@ -122,15 +122,16 @@ export async function loadSessionSettings(options: {
   // pi loads one copy of a package both settings files list: the project's. With only that one
   // switched off, its entry goes, so that the user's copy loads.
   const userPackages = (plain.getGlobalSettings().packages ?? []).map(sourceOf);
+  const isSamePackage = (user: string, project: string): boolean => {
+    if (!isLocalPath(user) || !isLocalPath(project))
+      return packageKey(user) === packageKey(project);
+    // A relative path starts at its own settings file's folder.
+    const path = packageManager.getInstalledPath(project, "project");
+    return path !== undefined && path === packageManager.getInstalledPath(user, "user");
+  };
   const userCopyLoads = (source: string): boolean =>
     userPackages.some(
-      (other) =>
-        (other === source ||
-          (other.startsWith("npm:") &&
-            source.startsWith("npm:") &&
-            packageName(other) === packageName(source))) &&
-        !isLocalPath(source) &&
-        list.ofPackage("global", other) === undefined,
+      (other) => isSamePackage(other, source) && list.ofPackage("global", other) === undefined,
     );
   const withoutDenied = (
     scope: Scope,
@@ -170,13 +171,16 @@ class DenyIndex {
       const { only, name } = entry;
       if (only === undefined) this.byName.set(name, entry);
       else if (only.kind === "package") {
-        this.byCopy.set(`package:${only.scope}:${only.source}`, entry);
+        this.byCopy.set(`package:${only.scope}:${packageKey(only.source)}`, entry);
       } else this.byCopy.set(`folder:${only.scope}:${name}`, entry);
     }
   }
 
   ofPackage(scope: Scope, source: string): DenyEntry | undefined {
-    return this.byName.get(packageName(source)) ?? this.byCopy.get(`package:${scope}:${source}`);
+    return (
+      this.byName.get(packageName(source)) ??
+      this.byCopy.get(`package:${scope}:${packageKey(source)}`)
+    );
   }
 
   /** An extension that is no package: in `extensions/`, or a path the settings list. */
@@ -201,6 +205,11 @@ function nameOfPath(path: string): string {
 
 function sourceOf(pkg: string | { source: string }): string {
   return typeof pkg === "string" ? pkg : pkg.source;
+}
+
+/** An npm source without its version, so a switch outlives an update; any other source as it is. */
+function packageKey(source: string): string {
+  return source.startsWith("npm:") ? `npm:${packageName(source)}` : source;
 }
 
 /** A relative source names another folder in each settings file. */

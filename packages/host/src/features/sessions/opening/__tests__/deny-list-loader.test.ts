@@ -130,6 +130,31 @@ describe("loadSessionSettings", () => {
       expect(await load([ownOff])).toEqual([join(user, "ext.ts")]);
       expect(await load([userOff, ownOff])).toEqual([]);
     });
+
+    it("keeps an npm package off whatever version either side names", async () => {
+      writePackage(join(agentDir, "npm", "node_modules"), "@acme/kit", "user_kit");
+      const withVersion = "npm:@acme/kit@1.0.0";
+      const without = "npm:@acme/kit";
+      writeSettings(agentDir, { packages: [withVersion] });
+      expect(await load([pkg("@acme/kit", "global", without)])).toEqual([]);
+      writeSettings(agentDir, { packages: [without] });
+      expect(await load([pkg("@acme/kit", "global", withVersion)])).toEqual([]);
+    });
+
+    it("loads the user's copy of a local package when the project's is off", async () => {
+      const dir = writePackage(join(root, "pkgs"), "kit", "kit_tool");
+      const other = writePackage(join(agentDir, "pkgs"), "kit", "other_kit");
+      const fromProject = "../../pkgs/kit";
+      writeSettings(join(cwd, ".pi"), { packages: [fromProject] });
+      const ownOff = pkg("kit", "project", fromProject);
+
+      writeSettings(agentDir, { packages: ["../pkgs/kit"] });
+      expect(await load([ownOff])).toEqual([join(dir, "ext.ts")]);
+      expect(await load([ownOff, pkg("kit", "global", "../pkgs/kit")])).toEqual([]);
+      // Another folder of the same name is another package.
+      writeSettings(agentDir, { packages: ["./pkgs/kit"] });
+      expect(await load([ownOff])).toEqual([join(other, "ext.ts")]);
+    });
   });
 
   it("loads everything when nothing is denied", async () => {
