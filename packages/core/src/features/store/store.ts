@@ -358,6 +358,24 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Which nodes' results the user pulled into a node (CP8c2, `features/trees/pulls/pull-records.ts`).
+    // `request_id` and `digest` are the last pull's: its request and its text's hash.
+    id: 15,
+    name: "pulls",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE pulls (
+          target_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          source_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          request_id TEXT NOT NULL,
+          digest TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (target_id, source_id)
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

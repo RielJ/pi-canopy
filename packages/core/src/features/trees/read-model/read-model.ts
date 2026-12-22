@@ -17,6 +17,7 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { treeHarnessView } from "@/features/harness/registry/tree-harness";
 import type { NodeWaits } from "../cards/node-waits";
 import type { NeedsYou } from "../needs-you/needs-you";
+import type { PullRecords } from "../pulls/pull-records";
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
 import {
   chatRow,
@@ -57,6 +58,7 @@ export function createReadModel({
   registry,
   waits,
   needsYou,
+  pulls,
 }: {
   records: ThreadRecords;
   registry: HarnessRegistry;
@@ -64,6 +66,8 @@ export function createReadModel({
   waits?: NodeWaits;
   /** Absent: every Needs-you view is empty. */
   needsYou?: NeedsYou;
+  /** Absent: no header names a pulled node. */
+  pulls?: Pick<PullRecords, "pulledFrom">;
 }): ReadModel {
   const treeHarness = (tree: TreeRecord): TreeHarness =>
     treeHarnessView({ registry, harness: tree.harness, archived: false });
@@ -152,7 +156,11 @@ export function createReadModel({
       if (thread === undefined) return undefined;
       const [built] = await summaries([thread]);
       if (built === undefined) return undefined;
-      return threadHeader({ ...built, harness: treeHarness(built.tree) });
+      return threadHeader({
+        ...built,
+        harness: treeHarness(built.tree),
+        pulledFrom: pulls?.pulledFrom(id) ?? [],
+      });
     },
 
     async composer(id) {

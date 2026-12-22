@@ -35,6 +35,10 @@ import {
 import type { ReadModel } from "./read-model/read-model";
 import { createThreadRecords, type ThreadRecords } from "./records/thread-records";
 import { createNodeRuntime, type NodeRuntime } from "./sessions/node-runtime";
+import { createPullRecords } from "./pulls/pull-records";
+import { registerPullRoutes } from "./pulls/pull-routes";
+import { createPullSummary } from "./pulls/pull-summary";
+import { createReadTranscript } from "./side-panel/node-overview";
 import { registerSidePanelRoutes } from "./side-panel/side-panel-routes";
 import { registerGraphTopic } from "./sync/graph-topic";
 import { registerThreadTopic } from "./sync/thread-topic";
@@ -115,7 +119,8 @@ export function createTreesFeature({
         now,
       });
       const { waits, needsYou } = nodes;
-      const readModel = createReadModel({ records, registry, waits, needsYou });
+      const pulls = createPullRecords({ store, now });
+      const readModel = createReadModel({ records, registry, waits, needsYou, pulls });
       if (topics !== undefined) {
         registerThreadTopic({ topics, records, registry, readModel, log, clock: now });
         registerGraphTopic({ topics, records, registry, readModel, log });
@@ -152,13 +157,23 @@ export function createTreesFeature({
       const deleteThread = createDeleteThread({ records, nodes, dropNodes, log });
       const summaryOf = createSummaryOf({ records, sessions: nodes.sessions });
       const { worktrees } = lifecycle;
+      const dropNode = createDropNode({ records, nodes, dropNodes, log });
       registerFinishRoutes({
         api,
         once,
         completeNode: createCompleteNode({ records, ...nodes, worktrees, summaryOf, log, now }),
-        dropNode: createDropNode({ records, nodes, dropNodes, log }),
+        dropNode,
         reopenNode: createReopenNode({ records, ...nodes, cleanup }),
       });
+      const pullSummary = createPullSummary({
+        records,
+        pulls,
+        outbox: nodes.outbox,
+        scheduler: nodes.scheduler,
+        readTranscript: createReadTranscript({ records, registry }),
+        dropNode,
+      });
+      registerPullRoutes({ api, once, pullSummary });
       registerThreadEditRoutes({ api, once, patchThread, deleteThread, readModel });
       registerSidePanelRoutes({
         api,
