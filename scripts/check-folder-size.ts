@@ -4,7 +4,7 @@
  * call (which sub-feature folders to create), so it never blocks a check. Skips `vendor/`
  * folders: vendored code keeps its upstream layout.
  *
- * Run: `node scripts/check-folder-size.ts [repoRoot]` (or `just folder-size`).
+ * Run: `bun scripts/check-folder-size.ts [repoRoot]` (or `just folder-size`).
  */
 import { readdirSync } from "node:fs";
 import path from "node:path";

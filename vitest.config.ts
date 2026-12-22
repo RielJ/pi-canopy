@@ -5,7 +5,7 @@ import { scopeGuard } from "./scripts/vitest-scope-guard.ts";
 
 /**
  * Timing budgets (AC-9, the §6.7 layout budget, F20 projection startup) live in
- * `*.bench.test.ts(x)`. `pnpm test` skips them; `just bench` runs them with
+ * `*.bench.test.ts(x)`. `bun run test` skips them; `just bench` runs them with
  * `vitest.bench.config.ts`, so machine load cannot fail `just check`.
  */
 export const BENCH_FILES = "**/*.bench.test.{ts,tsx}";

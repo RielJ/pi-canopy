@@ -1,8 +1,17 @@
 import { spawn } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { basename, delimiter } from "node:path";
 import { describe, expect, it } from "vitest";
 import { claimFiles, findTerminalPis, parseElapsed, type TerminalPi } from "../terminal-pis";
+
+/** `bun --bun vitest` puts a `bun-node-*` folder first on PATH, whose `node` is Bun. */
+function pathWithRealNode(): string {
+  return (process.env.PATH ?? "")
+    .split(delimiter)
+    .filter((dir) => !basename(dir).startsWith("bun-node-"))
+    .join(delimiter);
+}
 
 describe("parseElapsed", () => {
   it("reads every ps etime form", () => {
@@ -59,9 +68,10 @@ describe("findTerminalPis", () => {
     async () => {
       const cwd = await realpath(tmpdir());
       const child = spawn(
-        process.execPath,
+        // A terminal's pi runs on Node; Bun does not show `process.title` to `ps`.
+        "node",
         ["-e", "process.title = 'pi'; setInterval(() => {}, 1000)"],
-        { cwd, stdio: "ignore" },
+        { cwd, stdio: "ignore", env: { ...process.env, PATH: pathWithRealNode() } },
       );
       try {
         const pid = child.pid;
@@ -78,5 +88,7 @@ describe("findTerminalPis", () => {
         child.kill();
       }
     },
+    // The search alone may take 5 s on a busy machine.
+    20_000,
   );
 });

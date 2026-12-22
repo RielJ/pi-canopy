@@ -61,7 +61,7 @@ off globally or per project in **Settings**.
 
 You need:
 
-- Node 26 (the repo uses [fnm](https://github.com/Schniz/fnm)) and pnpm,
+- [Bun](https://bun.sh) 1.5,
 - [`just`](https://github.com/casey/just) and git,
 - a logged-in `pi` CLI (`pi auth login <provider>`, for example `pi auth login anthropic`).
   pi-canopy reads `~/.pi/agent/auth.json` and `~/.pi/agent/settings.json`. Without a login, the
@@ -134,7 +134,7 @@ You need Tailscale on this machine and on the phone, signed in to the same tailn
 5. From the repo, print a pairing link.
 
    ```sh
-   pnpm canopy pair
+   bun canopy pair
    ```
 
    In a terminal, the command prints the link, its expiry time, and a QR code:
@@ -149,15 +149,15 @@ You need Tailscale on this machine and on the phone, signed in to the same tailn
    dialog shows a new link as a QR code, with a Copy button and the time it has left.
 
 6. Scan the QR code with the phone's camera and open the link. The link works once and expires
-   after 5 minutes, so run `pnpm canopy pair` again for each device.
+   after 5 minutes, so run `bun canopy pair` again for each device.
 
 The browser on this machine must pair again too. With an `https` `publicUrl`, the server renames
 its session cookie, so the session from `http://127.0.0.1:7420` no longer signs you in. Open the
 app at `publicUrl` and pair it with a new link.
 
-`pnpm canopy pair` mints links for the server that uses `~/.local/share/pi-canopy`, the release's
+`bun canopy pair` mints links for the server that uses `~/.local/share/pi-canopy`, the release's
 data dir. Set `PI_CANOPY_DATA_DIR` to pick another one. The command works whether the server is
-running or stopped. When you pipe it, it prints only the URL, so `pnpm canopy pair | pbcopy`
+running or stopped. When you pipe it, it prints only the URL, so `bun canopy pair | pbcopy`
 copies the link.
 
 ### Sign in with Tailscale instead of a pairing link
@@ -215,7 +215,7 @@ included. A tailnet IP is safer than a LAN IP, because Tailscale encrypts traffi
 
 3. Restart `just canopy`. The server now listens only on that address, so open the app at
    `http://192.168.1.20:7420` on this machine too.
-4. Run `pnpm canopy pair`, and scan the QR code with the phone. The link points at
+4. Run `bun canopy pair`, and scan the QR code with the phone. The link points at
    `http://192.168.1.20:7420`.
 
 To reach the server by a name instead of the IP, such as the machine's MagicDNS name, add the name
@@ -228,13 +228,13 @@ To sign out one device, open **Settings** and revoke its session in the **Device
 To sign out every device from the terminal, run:
 
 ```sh
-pnpm canopy sessions revoke --all
+bun canopy sessions revoke --all
 ```
 
 It prints `Revoked 3 device sessions. Every device must pair again.` and works whether the server
 is running or stopped. A revoked device gets a 401 on its next request, and its live connection
 closes at the next heartbeat. Unused pairing links stop working too. The command also signs out
-the browser on this machine, so pair it again with `pnpm canopy pair`.
+the browser on this machine, so pair it again with `bun canopy pair`.
 
 To stop proxying, run `tailscale serve reset`. It removes every Tailscale Serve setting on this
 machine.
@@ -242,7 +242,7 @@ machine.
 ## Network settings in config.json
 
 `~/.config/pi-canopy/config.json` holds the network keys below. The server reads them at startup,
-so restart it after a change. `pnpm canopy pair` and `pnpm canopy sessions revoke --all` read them
+so restart it after a change. `bun canopy pair` and `bun canopy sessions revoke --all` read them
 too. If a value is invalid, the server refuses to start and names the key.
 
 | Key               | Default       | What it does                                                                                                                                                                                                                                                                                                 |
@@ -271,7 +271,7 @@ just release <ref>    # builds any commit, branch or tag
 
 `just release` exports the committed tree with `git archive` (uncommitted files never ship) into
 `~/.local/share/pi-canopy/releases/<shortsha>-<YYYYMMDDHHMM>`. It then runs
-`pnpm install --frozen-lockfile`, the web build and the typecheck there, writes a `RELEASE` file,
+`bun install --frozen-lockfile`, the web build and the typecheck there, writes a `RELEASE` file,
 and points `~/.local/share/pi-canopy/current` at the new release. If any step fails, it deletes the
 half-built release and leaves `current` unchanged. It keeps the 3 newest releases, plus the current
 one and any release a running process uses.
@@ -324,7 +324,7 @@ its pairing links point at the release behind `tailscale serve`. To pair a dev s
 
 ## Develop
 
-The repo is a pnpm workspace with three packages:
+The repo is a Bun workspace. Its main packages:
 
 | Package           | Contents                                                                                      |
 | ----------------- | --------------------------------------------------------------------------------------------- |

@@ -1,0 +1,5 @@
+[install]
+# Like pnpm: a package can import only what its own package.json declares.
+linker = "isolated"
+# Seconds. Refuse versions published less than a day ago.
+minimumReleaseAge = 86400

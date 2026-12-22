@@ -1,7 +1,7 @@
 /**
  * Host process entry. The server starts it detached, in its own process group:
  *
- *   node --import tsx packages/host/src/app/main.ts --id <id> --class <tree|interactive> --data-dir <dir>
+ *   bun packages/host/src/app/main.ts --id <id> --class <tree|interactive> --data-dir <dir>
  *     [--release <releaseDir|bundled>]
  *
  * `--release` is the server's pick (a snapshot under `<dataDir>/pi-runtime/`); without it the

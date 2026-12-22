@@ -1,20 +1,19 @@
-// Child process for extension-cache.test.ts, started with `node --import tsx`. Load hooks are
+// Child process for extension-cache.test.ts, started with `bun`. Load hooks are
 // process-wide, so each mode gets a fresh process. Prints one JSON line: the hook state and how
 // often the counting extension was evaluated across two sessions in two cwds.
 //
 // Modes:
-// - bundled: no hooks; the bundled SDK carries the pnpm patch.
-// - hook: a first hook undoes the pnpm patch (standing in for an installed, unpatched release),
-//   then the canopy hook patches it again.
+// - bundled: no hooks; the bundled SDK carries the bun patch.
+// - hook: the canopy hook reads the loader without the bun patch (standing in for an installed,
+//   unpatched release) and patches it.
 // - control: the undo hook only. Proves the test sees the bug.
 // - changed: the loader's code differs from both snippets; the canopy hook must leave it alone.
-import { mkdtempSync } from "node:fs";
-import { registerHooks } from "node:module";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LOADER_URL_SUFFIX, ORIGINAL_SNIPPET, PATCHED_SNIPPET } from "../extension-cache-patch";
-import { installLoaderHook, sourceText } from "../loader-hook";
+import { LOADER_PATH, ORIGINAL_SNIPPET, PATCHED_SNIPPET } from "../extension-cache-patch";
+import { installLoaderHook } from "../loader-hook";
 
 const CHANGED_SNIPPET = `    if (extensionCacheCwd !== undefined && !pathsEqual(resolvedCwd, extensionCacheCwd)) clearExtensionCache();
 `;
@@ -26,18 +25,25 @@ const unpatchWith =
     : mode === "changed"
       ? CHANGED_SNIPPET
       : undefined;
-if (unpatchWith !== undefined) {
-  registerHooks({
-    load(url, context, nextLoad) {
-      const result = nextLoad(url, context);
-      const text = url.endsWith(LOADER_URL_SUFFIX) ? sourceText(result.source) : undefined;
-      if (text === undefined) return result;
-      if (!text.includes(PATCHED_SNIPPET)) throw new Error("bundled SDK is not patched");
-      return { ...result, source: text.replace(PATCHED_SNIPPET, unpatchWith) };
+/** The bundled loader's source with the bun patch swapped for the mode's snippet. */
+function readUnpatched(path: string): string {
+  const text = readFileSync(path, "utf8");
+  if (unpatchWith === undefined) return text;
+  if (!text.includes(PATCHED_SNIPPET)) throw new Error("bundled SDK is not patched");
+  return text.replace(PATCHED_SNIPPET, unpatchWith);
+}
+if (mode === "control") {
+  Bun.plugin({
+    name: "undo the bun patch",
+    setup(build) {
+      build.onLoad({ filter: LOADER_PATH }, ({ path }) => ({
+        contents: readUnpatched(path),
+        loader: "js",
+      }));
     },
   });
 }
-const hook = mode === "hook" || mode === "changed" ? installLoaderHook() : undefined;
+const hook = mode === "hook" || mode === "changed" ? installLoaderHook(readUnpatched) : undefined;
 
 const sdk = await import("@earendil-works/pi-coding-agent");
 const extension = fileURLToPath(new URL("./counting-extension.ts", import.meta.url));

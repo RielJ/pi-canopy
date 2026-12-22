@@ -30,10 +30,9 @@ export function hostLaunch(options: {
 }): HostLaunch {
   const main = fileURLToPath(new URL("../../app/main.ts", import.meta.url));
   return {
-    command: process.execPath,
+    // The host needs Bun (`sdk/loader-hook.ts`). Under Bun, use the very same one.
+    command: process.versions.bun === undefined ? "bun" : process.execPath,
     args: [
-      "--import",
-      import.meta.resolve("tsx"),
       main,
       "--id",
       options.hostId,
@@ -44,8 +43,6 @@ export function hostLaunch(options: {
       ...(options.release ? ["--release", options.release] : []),
     ],
     env: {
-      // tsx resolves the host's `@/` paths from this tsconfig, not from the cwd's.
-      TSX_TSCONFIG_PATH: fileURLToPath(new URL("../../../tsconfig.json", import.meta.url)),
       // superpowers keeps only its newest 20 runs in this dir, shared with the terminal's pi
       // otherwise; the server copies delivered runs out of it (option1-rewrite.md S42a).
       PI_MULTI_RUNS_DIR: multiRunsDir(options.dataDir),

@@ -106,7 +106,7 @@ export type OpenedAuth = {
 
 /**
  * How long a connection waits for another one's write lock before failing with SQLITE_BUSY. The
- * server and the CLI (`pnpm canopy pair`, `sessions revoke --all`) open `auth.sqlite` at the same
+ * server and the CLI (`bun canopy pair`, `sessions revoke --all`) open `auth.sqlite` at the same
  * time; each write is one short statement, so a few seconds is plenty.
  */
 export const AUTH_DB_BUSY_TIMEOUT_MS = 5_000;

@@ -28,7 +28,6 @@ import {
   restartSignalHandler,
 } from "@/features/restart/feature";
 import { gracefulShutdown } from "@/features/restart/graceful-shutdown";
-import { touchRestartFile } from "@/features/restart/restart-file";
 import { createRestartTrigger, type RestartTrigger } from "@/features/restart/restart-trigger";
 import { createSettingsFeature } from "@/features/settings/feature";
 import { createSkillsFeature } from "@/features/skills/feature";
@@ -199,13 +198,9 @@ export async function runServer(): Promise<void> {
   log.info({ release: release ?? "working tree" }, "pi-canopy release");
 
   // FR-29: POST /server/restart and SIGUSR2 (sent by `just release`) reuse the one graceful
-  // shutdown below and exit 75. Under `tsx watch` (`just server`) the touched restart file makes
-  // tsx rerun the server.
+  // shutdown below and exit 75. scripts/relaunch.sh starts the server again on that code.
   const restart = createRestartTrigger({
-    exit: (code) => {
-      touchRestartFile();
-      process.exit(code);
-    },
+    exit: (code) => process.exit(code),
   });
   process.on("SIGUSR2", restartSignalHandler({ trigger: restart, log }));
   const server = await createServer({

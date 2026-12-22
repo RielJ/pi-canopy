@@ -5,13 +5,13 @@
  * (spikes/sp10.md). The cache is keyed by extension path, so keeping it across cwds is safe for
  * the factory; per-session state lives in what the factory returns.
  *
- * The same two snippets feed the Node load hook (installed releases) and the `pnpm patch` of the
+ * The same two snippets feed the Bun load hook (installed releases) and the `bun patch` of the
  * bundled SDK (`patches/@earendil-works__pi-coding-agent@1.10.0.patch`). Delete both when pi keys
  * the cache by path upstream (slice 49).
  */
 
-/** The URL suffix of the module the patch applies to. Match the suffix: `~/.pi` may be a symlink. */
-export const LOADER_URL_SUFFIX = "/pi-coding-agent/dist/core/extensions/loader.js";
+/** The path of the module the patch applies to. Match the end: `~/.pi` may be a symlink. */
+export const LOADER_PATH = /[/\\]pi-coding-agent[/\\]dist[/\\]core[/\\]extensions[/\\]loader\.js$/;
 
 export const ORIGINAL_SNIPPET = `    if (extensionCacheCwd !== undefined && !pathsEqual(extensionCacheCwd, resolvedCwd)) {
         clearExtensionCache();
@@ -24,7 +24,7 @@ export const PATCHED_SNIPPET = `    // pi-canopy: keep the extension cache acros
 export type PatchOutcome =
   /** The original snippet was found and replaced. */
   | "applied"
-  /** The source already carries the patch (the bundled SDK after `pnpm patch`). */
+  /** The source already carries the patch (the bundled SDK after `bun patch`). */
   | "already-patched"
   /** Neither snippet was found: pi changed this code. Load unpatched (slow, correct). */
   | "not-found";

@@ -24,6 +24,12 @@ describe("offline guard", () => {
     );
   });
 
+  it.runIf(process.versions.bun !== undefined)("refuses a WebSocket to a public address", () => {
+    expect(() => new WebSocket("wss://example.com/socket")).toThrow(
+      /offline guard.*example\.com:443/,
+    );
+  });
+
   it("refuses a raw socket to a public address", () => {
     expect(() => connect({ host: "1.1.1.1", port: 443 })).toThrow(/offline guard.*1\.1\.1\.1:443/);
   });

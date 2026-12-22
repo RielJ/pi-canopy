@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -p tsconfig.json && vite build",
-    "preview": "vite preview",
+    "dev": "bun --bun vite",
+    "build": "tsc -p tsconfig.json && bun --bun vite build",
+    "preview": "bun --bun vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p scripts",
-    "test": "vitest run"
+    "test": "bun --bun vitest run"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.0",

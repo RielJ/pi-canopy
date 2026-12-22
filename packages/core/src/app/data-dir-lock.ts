@@ -114,7 +114,8 @@ function isLockedError(error: unknown): boolean {
  * Refused at once with {@link DataDirLockedError} when `server.json` names another live process:
  * one proven by its start time, whatever the lock's age, or any live pid while the lock is fresh.
  * A held lock whose owner is gone is a crash leftover: this waits up to `staleMs` for it to go
- * stale, then reclaims it.
+ * stale, then reclaims it. Except a lock this very pid left: `bun --watch` reloads the server in
+ * the same process without waiting for its close, so that one is reclaimed at once.
  *
  * When this process loses the lock (a refresh missed the stale window) it takes the lock again
  * and writes `server.json` again, since a server that started and left meanwhile removed it.
@@ -224,6 +225,7 @@ export async function acquireDataDirLock({
     if (!isLockedError(error)) throw error;
     const owner = await readServerInfo(dataDir);
     if (owner !== undefined && owner.pid !== pid && isAlive(owner.pid)) throw refusal(owner);
+    if (owner?.pid === pid) await rm(target, { recursive: true, force: true });
     // The owner is gone: wait for its lock to go stale. Retries span a little over staleMs.
     try {
       unlock = await take(Math.ceil(staleMs / 500) + 4);

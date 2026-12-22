@@ -28,7 +28,7 @@ export const PiReleaseSchema = z.discriminatedUnion("source", [
 export type PiRelease = z.infer<typeof PiReleaseSchema>;
 
 /**
- * How the extension cache is shared across sessions: `patch` (the bundled SDK's pnpm patch),
+ * How the extension cache is shared across sessions: `patch` (the bundled SDK's bun patch),
  * `hook` (the loader hook applied to an installed release), or `none` (it did not apply, so each
  * session evaluates its extensions again).
  */

@@ -70,6 +70,19 @@ describe("acquireDataDirLock", () => {
     await lock.release();
   });
 
+  it("takes its own pid's fresh lock at once: `bun --watch` reloads in the same process", async () => {
+    await mkdir(join(dataDir, "server.lock"));
+    await writeFile(
+      join(dataDir, "server.json"),
+      JSON.stringify({ pid: process.pid, port: 7999, release: null }),
+    );
+    const started = Date.now();
+    const lock = await acquireDataDirLock({ dataDir, port: 8000, release: null });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect((await readServerInfo(dataDir))?.port).toBe(8000);
+    await lock.release();
+  });
+
   it("waits for a dead owner's fresh lock to go stale, then takes it", async () => {
     const crashed = deadPid();
     await mkdir(join(dataDir, "server.lock"));

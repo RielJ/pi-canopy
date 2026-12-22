@@ -6,15 +6,7 @@ import { ORIGINAL_SNIPPET, PATCHED_SNIPPET, patchLoaderSource } from "../extensi
 const CHILD = fileURLToPath(new URL("../fixtures/extension-cache-child.ts", import.meta.url));
 
 function runChild(mode: "bundled" | "hook" | "control" | "changed") {
-  // Resolve tsx from this package: `--import tsx` resolves from the cwd.
-  const out = execFileSync(
-    process.execPath,
-    ["--import", import.meta.resolve("tsx"), CHILD, mode],
-    {
-      encoding: "utf8",
-      timeout: 30_000,
-    },
-  );
+  const out = execFileSync("bun", [CHILD, mode], { encoding: "utf8", timeout: 30_000 });
   return JSON.parse(out.trim().split("\n").at(-1) ?? "{}");
 }
 
@@ -45,7 +37,7 @@ describe("patchLoaderSource", () => {
 });
 
 describe("one extension evaluation across sessions in two cwds", () => {
-  it("through the pnpm patch of the bundled SDK", () => {
+  it("through the bun patch of the bundled SDK", () => {
     expect(runChild("bundled")).toEqual({ hook: null, evaluations: 1, errors: [] });
   });
 

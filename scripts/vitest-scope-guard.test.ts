@@ -39,7 +39,7 @@ describe("scopeVerdict", () => {
     expect(verdict.kind).toBe("block");
     if (verdict.kind !== "block") return;
     expect(verdict.message).toContain(`${over} test files`);
-    expect(verdict.message).toContain("pnpm exec vitest run <");
+    expect(verdict.message).toContain("bun --bun vitest run <");
     expect(verdict.message).toContain("vitest related --run");
     expect(verdict.message).toContain('request_test({"test": "just test-affected"})');
     expect(verdict.message).toContain('request_test({"test": "just ci"})');

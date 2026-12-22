@@ -26,7 +26,7 @@ start_once='
 release="$(cd "$1/current" && pwd -P)" || { echo "pi-canopy: $1/current is gone" >&2; exit 1; }
 sha="$(sed -n "s/^sha=//p" "$release/RELEASE" 2>/dev/null)"
 echo "pi-canopy: starting release ${release##*/} (sha ${sha:-unknown})" >&2
-cd "$release/packages/server" && exec pnpm start
+cd "$release/packages/server" && exec bun run start
 '
 
 cd "$root"

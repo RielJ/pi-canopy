@@ -13,7 +13,7 @@
 # takes new requests. Each request gets its own driver node under it; list them with
 # `nodes improve:<project>`. `--json` before the command prints raw JSON.
 #
-# No login: the first call mints a session the way `pnpm canopy pair` does and keeps its token in
+# No login: the first call mints a session the way `bun canopy pair` does and keeps its token in
 # <dataDir>/cli-token (mode 0600). It is re-minted when the server rejects it. Revoke it with
 # `sessions revoke --all`. <dataDir> is $PI_CANOPY_DATA_DIR or ~/.local/share/pi-canopy.
 #
@@ -38,7 +38,7 @@ base="http://127.0.0.1:$port"
 mint_token() {
   local server_dir="$data_dir/current/packages/server" url ott headers token
   [[ -d "$server_dir" ]] || die "no release at $data_dir/current. Run: just release"
-  url=$(cd "$server_dir" && ./node_modules/.bin/tsx src/app/main.ts pair 2>/dev/null | tail -1)
+  url=$(cd "$server_dir" && bun src/app/main.ts pair 2>/dev/null | tail -1)
   ott="${url##*ott=}"
   [[ -n "$ott" && "$ott" != "$url" ]] || die "could not mint a pairing token"
   headers=$(curl -sS -D - -o /dev/null -X POST "$base/api/auth/one-time-token/verify" \

@@ -28,9 +28,10 @@ export function PairDeviceScreen({
           <EmptyTitle>Pair this device</EmptyTitle>
           <EmptyDescription>
             {signedOut ? "This device was signed out. " : ""}
-            Open a pair link: the server prints one when it starts, and{" "}
-            <code>pnpm canopy pair</code> prints a new one. Each link works once and expires after 5
-            minutes.
+            Open a pair link: the server prints one when it starts, and <code>
+              bun canopy pair
+            </code>{" "}
+            prints a new one. Each link works once and expires after 5 minutes.
           </EmptyDescription>
         </EmptyHeader>
         {children ? <EmptyContent>{children}</EmptyContent> : null}

@@ -46,7 +46,7 @@ export default function () {
   );
   const launch = hostLaunch({ hostId, hostClass: "tree", dataDir });
   const child = spawn(launch.command, launch.args, {
-    // Outside this package, as the server runs it: tsx must find the host's tsconfig on its own.
+    // Outside this package, as the server runs it: Bun must find the host's tsconfig on its own.
     cwd: root,
     detached: true,
     stdio: ["ignore", "ignore", "pipe"],

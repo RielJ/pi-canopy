@@ -10,6 +10,8 @@ export default defineConfig({
     // No test reaches the network or a model (scripts/vitest-offline-guard.ts).
     setupFiles: [fileURLToPath(new URL("../../scripts/vitest-offline-guard.ts", import.meta.url))],
     environment: "node",
+    // Not `forks`: vitest starts those with an API that Bun lacks.
+    pool: "threads",
     include: ["src/**/*.test.ts"],
   },
 });

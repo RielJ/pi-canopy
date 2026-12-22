@@ -12,8 +12,8 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run",
-    "load-sdk": "tsx src/features/sdk/load-sdk-cli.ts"
+    "test": "bun --bun vitest run",
+    "load-sdk": "bun src/features/sdk/load-sdk-cli.ts"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.10.0",
@@ -26,10 +26,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/bun": "1.5.0",
     "@types/proper-lockfile": "^4.1.4",
     "@types/semver": "^7.8.0",
     "@types/shell-quote": "1.7.5",
-    "tsx": "^4.23.15",
     "typebox": "1.3.27"
   }
 }

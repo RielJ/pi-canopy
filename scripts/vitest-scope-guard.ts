@@ -5,7 +5,7 @@
  * queues it and reuses a recent PASS.
  *
  * Wired in as a plugin in every vitest config (root and each package), so `vitest run`,
- * `pnpm test`, `just test` and a run from inside a package all pass through it. A plugin, not a
+ * `bun run test`, `just test` and a run from inside a package all pass through it. A plugin, not a
  * `reporters` entry: `--reporter=dot` replaces configured reporters, but cannot drop this one.
  *
  * Callers (environment set by the pi subagents extension):
@@ -47,9 +47,9 @@ export function scopeVerdict({ caller, files }: { caller: Caller; files: number 
     message: [
       `Stopped: this run collects ${files} test files; a subagent may run at most ${SUBAGENT_FILE_LIMIT}.`,
       "Run the tests for what you changed:",
-      "  pnpm exec vitest run <path/to/changed.test.ts> ...",
-      "  pnpm exec vitest run <your feature folder>",
-      "  pnpm exec vitest related --run <changed source files>   (if it picks few files)",
+      "  bun --bun vitest run <path/to/changed.test.ts> ...",
+      "  bun --bun vitest run <your feature folder>",
+      "  bun --bun vitest related --run <changed source files>   (if it picks few files)",
       "Your slice's gate, through the coordinator (tests for what changed, or the full suite after a lockfile or config change):",
       '  request_test({"test": "just test-affected"})',
       "The full suite runs once per merge batch, through the coordinator:",

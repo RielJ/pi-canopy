@@ -194,7 +194,7 @@ cmd_launch() {
   mkdir -p "$home/.pi/agent"
   printf '{ "defaultProvider": "faux", "defaultModel": "faux-1" }\n' >"$home/.pi/agent/settings.json"
 
-  # Own process group (set -m), so cleanup can stop just, pnpm, tsx and node together.
+  # Own process group (set -m), so cleanup can stop just and bun together.
   set -m
   (cd "$REPO" && HOME="$home" PI_CANOPY_PORT="$port" exec just start-faux) >"$run/server.log" 2>&1 &
   local pid=$!

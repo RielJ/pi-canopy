@@ -2,29 +2,35 @@
   "name": "pi-canopy",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.16.1",
+  "packageManager": "bun@1.5.0",
   "scripts": {
-    "typecheck": "pnpm -r --filter '!@pi-canopy/server' typecheck && tsc -p scripts",
+    "typecheck": "bun run --filter '!@pi-canopy/server' typecheck && tsc -p scripts",
     "lint": "oxlint --deny-warnings",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "test": "vitest run",
-    "canopy": "pnpm --filter @pi-canopy/server start",
-    "bench": "vitest run --config vitest.bench.config.ts .bench.test",
-    "folder-size": "node scripts/check-folder-size.ts",
-    "no-barrels": "node scripts/check-no-barrels.ts",
-    "tests-location": "node scripts/check-tests-location.ts",
-    "core-boundaries": "node scripts/check-core-boundaries.ts"
+    "test": "bun --bun vitest run",
+    "canopy": "bun run --cwd packages/server start",
+    "bench": "bun --bun vitest run --config vitest.bench.config.ts .bench.test",
+    "folder-size": "bun scripts/check-folder-size.ts",
+    "no-barrels": "bun scripts/check-no-barrels.ts",
+    "tests-location": "bun scripts/check-tests-location.ts",
+    "core-boundaries": "bun scripts/check-core-boundaries.ts"
   },
   "devDependencies": {
+    "@types/bun": "1.5.0",
     "@types/node": "^26.6.11",
     "oxfmt": "^0.79.0",
     "oxlint": "^1.94.0",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.1",
-    "yaml": "2.9.1"
+    "vitest": "^5.1.1"
   },
   "engines": {
-    "node": ">=26"
+    "bun": ">=1.5.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "patchedDependencies": {
+    "@earendil-works/pi-coding-agent@1.10.0": "patches/@earendil-works__pi-coding-agent@1.10.0.patch"
   }
 }

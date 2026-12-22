@@ -9,7 +9,6 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
-const TSX = join(HERE, "../../packages/core/node_modules/.bin/tsx");
 const TIMEOUT_MS = 60_000;
 const run = promisify(execFile);
 
@@ -20,12 +19,7 @@ let to: string;
 
 async function importOldData(...extra: string[]): Promise<string> {
   const args = ["--from-data", fromData, "--from-config", fromConfig, "--to", to, ...extra];
-  const { stdout } = await run(TSX, [
-    "--tsconfig",
-    join(HERE, "tsconfig.json"),
-    join(HERE, "import-old-data.ts"),
-    ...args,
-  ]);
+  const { stdout } = await run("bun", [join(HERE, "import-old-data.ts"), ...args]);
   return stdout;
 }
 

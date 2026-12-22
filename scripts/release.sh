@@ -3,7 +3,7 @@
 #
 #   1. Export <ref> (default main) with `git archive` into
 #      <root>/releases/<shortsha>-<YYYYMMDDHHMM>, so uncommitted files never ship.
-#   2. pnpm install --frozen-lockfile, build the web app, typecheck. On failure: delete the
+#   2. bun install --frozen-lockfile, build the web app, typecheck. On failure: delete the
 #      half-built release, leave `current` alone, exit non-zero.
 #   3. Write RELEASE (sha=, ref=, built= lines).
 #   4. Point <root>/current at it with an atomic rename.
@@ -27,6 +27,10 @@ sha="$(git -C "$repo" rev-parse --verify --quiet "$ref^{commit}")" || {
   exit 2
 }
 short="$(git -C "$repo" rev-parse --short=7 "$sha")"
+if ! git -C "$repo" cat-file -e "$sha:bun.lock" 2>/dev/null; then
+  say "$ref ($short) is from before the move to Bun. Check it out and run its own scripts/release.sh"
+  exit 2
+fi
 name="$short-$(date +%Y%m%d%H%M)"
 # Two releases in the same minute: add seconds rather than reuse a directory.
 [ -e "$releases/$name" ] && name="$short-$(date +%Y%m%d%H%M%S)"
@@ -50,9 +54,9 @@ say "building $ref ($short) in $dir"
 git -C "$repo" archive --format=tar "$sha" | tar -x -C "$dir"
 (
   cd "$dir"
-  pnpm install --frozen-lockfile
-  pnpm --filter @pi-canopy/web build
-  pnpm run typecheck
+  bun install --frozen-lockfile
+  bun run --cwd packages/web build
+  bun run typecheck
 )
 printf 'sha=%s\nref=%s\nbuilt=%s\n' "$sha" "$ref" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$dir/RELEASE"
 
@@ -108,7 +112,7 @@ pid=""
 if [ -f "$root/server.json" ] && [ -d "$root/server.lock" ]; then
   pid="$(sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' "$root/server.json")"
 fi
-if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && ps -o command= -p "$pid" | grep -q node; then
+if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && ps -o command= -p "$pid" | grep -Eq 'node|bun'; then
   kill -USR2 "$pid"
   say "sent SIGUSR2 to the server (pid $pid). It waits for running tool calls to finish"
   say "(at most PI_CANOPY_RESTART_WAIT_MS, default 10 minutes), then restarts onto $name."

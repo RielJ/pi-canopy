@@ -26,7 +26,7 @@ export interface TrackedChild {
 }
 
 /**
- * A pi child doing background work: `pi` (or node running pi's cli) with `--mode json`. A dev
+ * A pi child doing background work: `pi` (or bun or node running pi's cli) with `--mode json`. A dev
  * server from the `service` extension or a shell from `bash` does not hold the session.
  */
 export function isPiChild(argv: readonly string[]): boolean {
@@ -34,7 +34,7 @@ export function isPiChild(argv: readonly string[]): boolean {
   if (command === undefined) return false;
   const runsPi =
     basename(command) === "pi" ||
-    (basename(command) === "node" && script !== undefined && isPiCli(script));
+    (["bun", "node"].includes(basename(command)) && script !== undefined && isPiCli(script));
   return runsPi && argAfter(argv, "--mode") === "json";
 }
 

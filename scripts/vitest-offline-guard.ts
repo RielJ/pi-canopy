@@ -7,8 +7,9 @@
  * guard off.
  *
  * Wired in as a `setupFiles` entry in every vitest project (root config, and the server and shared
- * package configs). It patches `net.Socket.prototype.connect`, which every TCP client in Node goes
- * through: `fetch` (undici), `http`/`https`, provider SDKs, and raw sockets. Loopback and Unix
+ * package configs). It patches `net.Socket.prototype.connect`, which `http`/`https`, `tls` and raw
+ * sockets go through. In Bun, `fetch` and `WebSocket` are native and skip `net.Socket`, so there
+ * the guard wraps those two as well. Loopback and Unix
  * sockets pass, so tests that start a local server keep working. Installing twice is a no-op, since
  * `isolate: false` runs setup files once per test file in a shared worker.
  */
@@ -67,8 +68,43 @@ export function connectTarget(args: readonly unknown[]): Target {
   };
 }
 
+/** Throws when a URL points at another machine. A relative URL has no host, so it passes. */
+function assertLocalUrl(url: string): void {
+  if (!URL.canParse(url)) return;
+  const { hostname, port, protocol } = new URL(url);
+  if (isLoopback(hostname)) return;
+  throw new Error(
+    offlineMessage(hostname, port || (protocol === "https:" || protocol === "wss:" ? 443 : 80)),
+  );
+}
+
+/** Bun's native clients, which never touch `net.Socket`. */
+function guardNativeClients(): void {
+  const originalFetch = globalThis.fetch;
+  if (originalFetch.name !== GUARD_NAME) {
+    const guarded = {
+      async [GUARD_NAME](input: string | URL | Request, init?: RequestInit): Promise<Response> {
+        assertLocalUrl(input instanceof Request ? input.url : String(input));
+        return originalFetch(input, init);
+      },
+    }[GUARD_NAME];
+    globalThis.fetch = Object.assign(guarded, originalFetch);
+  }
+  if (globalThis.WebSocket.name !== GUARD_NAME) {
+    globalThis.WebSocket = new Proxy(globalThis.WebSocket, {
+      construct(target, args, newTarget) {
+        assertLocalUrl(String(args[0]));
+        return Reflect.construct(target, args, newTarget);
+      },
+      get: (target, key, receiver) =>
+        key === "name" ? GUARD_NAME : Reflect.get(target, key, receiver),
+    });
+  }
+}
+
 export function installOfflineGuard(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env[LIVE_ENV] === "1") return false;
+  if (process.versions.bun !== undefined) guardNativeClients();
   const proto = net.Socket.prototype;
   if (proto.connect.name === GUARD_NAME) return true;
   const original = proto.connect;

@@ -3,7 +3,7 @@
  * `__tests__/` folder (AGENTS.md, "Code layout"). `packages/server` is exempt: its tests stay
  * next to their files.
  *
- * Run: `node scripts/check-tests-location.ts [repoRoot]` (or `just tests-location`).
+ * Run: `bun scripts/check-tests-location.ts [repoRoot]` (or `just tests-location`).
  */
 import { readdirSync } from "node:fs";
 import path from "node:path";

@@ -116,6 +116,18 @@ export default defineConfig({
     },
   },
   test: {
+    // Not `forks`: vitest starts those with an API that Bun lacks.
+    pool: "threads",
+    // msw's Node build intercepts sockets, which Bun's native `fetch` never opens. On Bun use its
+    // interceptor that wraps `fetch`; msw is inlined so the alias reaches its imports.
+    ...(process.versions.bun === undefined
+      ? {}
+      : {
+          alias: [
+            { find: /^@mswjs\/interceptors\/fetch$/, replacement: "@mswjs/interceptors/fetch/web" },
+          ],
+          server: { deps: { inline: [/[\\/]msw[\\/]/] } },
+        }),
     name: "web",
     include: ["src/**/*.test.{ts,tsx}"],
     // Timing budgets run only through `just bench` (root `vitest.bench.config.ts`), so a run in

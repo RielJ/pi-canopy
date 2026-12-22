@@ -47,7 +47,7 @@ instance and rerun the journey against it:
    | You changed      | Do this                                                                 |
    | ---------------- | ----------------------------------------------------------------------- |
    | a journey script | nothing                                                                 |
-   | `packages/web`   | `pnpm --dir packages/web run build` (about 8 s); the server serves `dist` from disk |
+   | `packages/web`   | `bun run --cwd packages/web build` (about 8 s); the server serves `dist` from disk |
    | server or host   | `driver.sh cleanup "$RUN"`, then launch again                           |
 
 3. Rerun with `PI_CHECK_FORCE=1 journey.sh "$(cat /tmp/verify.run)" <name>`. The `pi-check`

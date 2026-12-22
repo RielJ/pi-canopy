@@ -11,7 +11,7 @@
  * A script, not an oxlint override: an override replaces the `no-restricted-imports` patterns of
  * the files it matches, so it would drop the shared rules.
  *
- * Run: `node scripts/check-core-boundaries.ts [repoRoot]` (or `just core-boundaries`).
+ * Run: `bun scripts/check-core-boundaries.ts [repoRoot]` (or `just core-boundaries`).
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";

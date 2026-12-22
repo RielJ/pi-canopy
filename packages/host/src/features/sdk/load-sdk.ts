@@ -86,7 +86,7 @@ async function importShellCleanup(entryUrl: string): Promise<(() => void) | unde
   return typeof kill === "function" ? () => void kill() : undefined;
 }
 
-/** One line for logs and `pnpm load-sdk`: `installed 1.10.0 patched=true`. */
+/** One line for logs and `bun load-sdk`: `installed 1.10.0 patched=true`. */
 export function describeLoadedSdk(loaded: LoadedSdk): string {
   const line = `${loaded.release.source} ${loaded.release.version} patched=${loaded.patched} (${loaded.extensionCache}, ${loaded.importMs} ms)`;
   return loaded.release.source === "bundled" ? `${line}\n${loaded.release.note}` : line;

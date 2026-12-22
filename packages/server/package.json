@@ -7,14 +7,14 @@
     "node": ">=26"
   },
   "scripts": {
-    "dev": "tsx watch src/app/main.ts",
-    "start": "tsx src/app/main.ts",
-    "tree-metrics": "tsx src/features/tree-metrics/cli.ts",
-    "replay-compactions": "tsx src/features/context-economy/compaction/replay-cli.ts",
-    "replay-masking": "tsx src/features/context-economy/masking/replay-cli.ts",
-    "check-pi-check": "tsx src/features/checks/pi-check-setup.ts",
+    "dev": "bun --watch src/app/main.ts",
+    "start": "bun src/app/main.ts",
+    "tree-metrics": "bun src/features/tree-metrics/cli.ts",
+    "replay-compactions": "bun src/features/context-economy/compaction/replay-cli.ts",
+    "replay-masking": "bun src/features/context-economy/masking/replay-cli.ts",
+    "check-pi-check": "bun src/features/checks/pi-check-setup.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "bun --bun vitest run"
   },
   "dependencies": {
     "@earendil-works/chord": "1.6.0",
@@ -49,7 +49,6 @@
     "@types/qrcode": "1.5.6",
     "@types/shell-quote": "1.7.5",
     "@types/write-file-atomic": "4.0.3",
-    "@types/ws": "^8.18.2",
-    "tsx": "^4.23.15"
+    "@types/ws": "^8.18.2"
   }
 }

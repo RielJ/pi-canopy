@@ -6,35 +6,32 @@
  * Built on `vitest run --sinceLastRun` (Vitest records each test file's imports and when it last
  * ran; a deleted import or a test file that never ran counts as changed, and a fresh checkout with
  * no cache runs everything). Measured blind spots on Vitest 5.1, each selecting 0 tests:
- * - `pnpm-lock.yaml`, `package.json` and `tsconfig*.json` (path aliases) are never recorded
+ * - `bun.lock`, `package.json` and `tsconfig*.json` (path aliases) are never recorded
  *   imports. A change to one runs whole packages here, not the whole suite (see `scopeOf`):
  *   - a package's own `package.json`, `tsconfig*.json` or Vite config: that package and the
  *     packages that depend on it;
- *   - `pnpm-lock.yaml`: the packages whose resolved dependency closure changed
+ *   - `bun.lock`: the packages whose resolved dependency closure changed
  *     (`lockfileScopes`); adding a dependency to `packages/host` no longer reruns `web`;
- *   - root configs (`tsconfig.base.json`, the root `vitest.config.ts`, `pnpm-workspace.yaml`,
- *     the root importer of the lockfile, `.node-version`): the full suite.
+ *   - root configs (`tsconfig.base.json`, the root `vitest.config.ts`, `bunfig.toml`,
+ *     `patches/`, the root importer of the lockfile): the full suite.
  * - A file a test reads from disk instead of importing (`index.css`, `relaunch.sh`, a source tree
  *   it scans). Those tests always run (`readsFilesFromDisk`); together they take about a second.
  *
  * Trigger files are compared by content hash with the last finished run, so a `touch`, a checkout
- * that restores the same bytes, or a no-op `pnpm install` runs nothing extra.
+ * that restores the same bytes, or a no-op `bun install` runs nothing extra.
  *
- * Run: `node scripts/test-affected.ts` (or `just test-affected`).
+ * Run: `bun scripts/test-affected.ts` (or `just test-affected`).
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { parseAllDocuments } from "yaml";
 
 /** Paths whose change can break tests that never import them. */
 const TRIGGERS: readonly RegExp[] = [
-  /^pnpm-lock\.yaml$/,
-  /^pnpm-workspace\.yaml$/,
-  /^\.npmrc$/,
-  /^\.node-version$/,
-  /^\.nvmrc$/,
+  /^bun\.lock$/,
+  /^bunfig\.toml$/,
+  /^patches\//,
   /(^|\/)tsconfig[\w.-]*\.json$/,
   /(^|\/)package\.json$/,
   /(^|\/)vite(st)?(\.[\w-]+)?\.config\.[cm]?[jt]s$/,
@@ -49,6 +46,7 @@ export const PROJECTS_BY_PACKAGE: Readonly<Record<string, readonly string[]>> = 
   shared: ["shared"],
   server: [], // frozen for the rewrite: not tested
   host: ["host"],
+  core: ["core"],
   web: ["web-unit", "web-dom"],
 };
 
@@ -59,7 +57,7 @@ export type Scope =
 
 /**
  * `packages/<name>/…` → that package; `scripts/tsconfig.json` → the scripts' own tests; anything
- * else (root configs) → the full suite. `pnpm-lock.yaml` is scoped by `lockfileScopes` instead.
+ * else (root configs) → the full suite. `bun.lock` is scoped by `lockfileScopes` instead.
  */
 export function scopeOf(file: string): Scope {
   const inPackage = /^packages\/([^/]+)\//.exec(file);
@@ -72,86 +70,66 @@ export function scopeOf(file: string): Scope {
 
 /**
  * One hash per lockfile scope: `importer:<path>` for each workspace package's resolved dependency
- * closure (following `link:` into other workspace packages, whose source it runs), and `env` for
- * everything else (pnpm's own version, settings). Comparing two runs' maps shows which packages'
- * installed dependencies changed.
+ * closure (following workspace packages, whose source it runs), and `env` for the rest (lockfile
+ * version, overrides, patches). Comparing two runs' maps shows which packages' installed
+ * dependencies changed.
  */
 export function lockfileScopes(lockfileText: string): Record<string, string> {
-  const documents = parseAllDocuments(lockfileText).map((doc) => asRecord(doc.toJS()));
-  // The last document with workspace importers is the project's; earlier ones are pnpm's own.
-  const mainIndex = documents.findLastIndex(
-    (doc) => Object.keys(asRecord(doc.importers)).length > 1,
-  );
-  const main = documents[mainIndex] ?? {};
-  const importers = asRecord(main.importers);
-  const snapshots = asRecord(main.snapshots);
-  const packages = asRecord(main.packages);
+  const { workspaces, packages, ...rest } = asRecord(Bun.JSONC.parse(lockfileText));
+  const importers = asRecord(workspaces);
+  const entries = asRecord(packages);
+  const scopes: Record<string, string> = { env: hash(JSON.stringify(rest)) };
 
-  // `patchedDependencies` is left out: a patch already changes the snapshot keys
-  // (`(patch_hash=…)`) of exactly the importers that use the patched package.
-  const {
-    importers: _i,
-    snapshots: _s,
-    packages: _p,
-    patchedDependencies: _patched,
-    ...mainRest
-  } = main;
-  const env = documents.filter((_, index) => index !== mainIndex);
-  const scopes: Record<string, string> = { env: hash(JSON.stringify([env, mainRest])) };
-
-  for (const importer of Object.keys(importers)) {
-    const seen = new Set<string>();
-    const visitedImporters = new Set<string>();
-    const queue: string[] = [];
-    const addImporter = (name: string) => {
-      if (visitedImporters.has(name)) return;
-      visitedImporters.add(name);
-      for (const [dep, version] of importerDependencies(asRecord(importers[name]))) {
-        if (version.startsWith("link:"))
-          addImporter(path.posix.normalize(path.posix.join(name, version.slice(5))));
-        else queue.push(`${dep}@${version}`);
+  for (const [importer, manifest] of Object.entries(importers)) {
+    const seen = new Map<string, unknown>();
+    const visit = (parentKey: string, dependencies: readonly string[]) => {
+      for (const dependency of dependencies) {
+        const key = resolveKey(entries, parentKey, dependency);
+        if (key === undefined || seen.has(key)) continue;
+        const entry = entries[key];
+        const fields: readonly unknown[] = Array.isArray(entry) ? entry : [];
+        const workspace = /@workspace:(.+)$/.exec(String(fields[0]))?.[1];
+        const own = workspace === undefined ? undefined : importers[workspace];
+        seen.set(key, own ?? entry);
+        visit(key, dependencyNames(own ?? fields.find((field) => isRecord(field))));
       }
     };
-    addImporter(importer);
-    while (queue.length > 0) {
-      const key = queue.pop();
-      if (key === undefined || seen.has(key)) continue;
-      seen.add(key);
-      for (const [dep, version] of snapshotDependencies(asRecord(snapshots[key])))
-        queue.push(`${dep}@${version}`);
-    }
-    const closure = [...seen].sort().map((key) => [key, snapshots[key], packages[baseKey(key)]]);
-    const ownSpecs = [...visitedImporters].sort().map((name) => [name, importers[name]]);
-    scopes[`importer:${importer}`] = hash(JSON.stringify([ownSpecs, closure]));
+    const name = asRecord(manifest).name;
+    visit(typeof name === "string" ? name : "", dependencyNames(manifest));
+    const closure = [...seen].sort(([a], [b]) => (a < b ? -1 : 1));
+    scopes[`importer:${importer === "" ? "." : importer}`] = hash(
+      JSON.stringify([manifest, closure]),
+    );
   }
   return scopes;
 }
 
-/** `name@1.0.0(peer@2)` → `name@1.0.0`: the `packages:` key, without peer and patch suffixes. */
-function baseKey(snapshotKey: string): string {
-  const paren = snapshotKey.indexOf("(");
-  return paren === -1 ? snapshotKey : snapshotKey.slice(0, paren);
+/**
+ * The `packages` key that `dependency` resolves to from `parentKey`. A version that differs from
+ * the shared one sits under its parent (`parent/dependency`), so look there first, then go up.
+ */
+function resolveKey(
+  entries: Record<string, unknown>,
+  parentKey: string,
+  dependency: string,
+): string | undefined {
+  for (let parent = parentKey; parent !== ""; parent = parent.slice(0, parent.lastIndexOf("/"))) {
+    const nested = `${parent}/${dependency}`;
+    if (nested in entries) return nested;
+    if (!parent.includes("/")) break;
+  }
+  return dependency in entries ? dependency : undefined;
 }
 
-function importerDependencies(importer: Record<string, unknown>): Array<[string, string]> {
-  const out: Array<[string, string]> = [];
-  for (const field of ["dependencies", "devDependencies", "optionalDependencies"]) {
-    for (const [name, spec] of Object.entries(asRecord(importer[field]))) {
-      const version = asRecord(spec).version;
-      if (typeof version === "string") out.push([name, version]);
-    }
-  }
-  return out;
+function dependencyNames(manifest: unknown): string[] {
+  const record = asRecord(manifest);
+  return ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"].flatMap(
+    (field) => Object.keys(asRecord(record[field])),
+  );
 }
 
-function snapshotDependencies(snapshot: Record<string, unknown>): Array<[string, string]> {
-  const out: Array<[string, string]> = [];
-  for (const field of ["dependencies", "optionalDependencies"]) {
-    for (const [name, version] of Object.entries(asRecord(snapshot[field]))) {
-      if (typeof version === "string") out.push([name, version]);
-    }
-  }
-  return out;
+function isRecord(value: unknown): boolean {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -215,7 +193,7 @@ export function planRun(input: {
     .filter((file) => previous.triggers[file] !== current.triggers[file])
     .sort();
   for (const file of changedFiles) {
-    if (file === "pnpm-lock.yaml") continue;
+    if (file === "bun.lock") continue;
     const scope = scopeOf(file);
     if (scope.kind === "full") full.push(file);
     else {
@@ -223,7 +201,7 @@ export function planRun(input: {
       reasons.push(file);
     }
   }
-  if (changedFiles.includes("pnpm-lock.yaml")) {
+  if (changedFiles.includes("bun.lock")) {
     const changedScopes = Object.keys({ ...previous.lockfile, ...current.lockfile })
       .filter((key) => previous.lockfile[key] !== current.lockfile[key])
       .sort();
@@ -231,9 +209,9 @@ export function planRun(input: {
       const name = /^importer:packages\/([^/]+)$/.exec(key)?.[1];
       if (name !== undefined && name in PROJECTS_BY_PACKAGE) {
         packages.add(name);
-        reasons.push(`pnpm-lock.yaml (${name})`);
+        reasons.push(`bun.lock (${name})`);
       } else {
-        full.push(`pnpm-lock.yaml (${key})`);
+        full.push(`bun.lock (${key})`);
       }
     }
   }
@@ -330,7 +308,7 @@ function exists(file: string): boolean {
 
 /** Runs vitest; returns its exit code, or null when it was killed (Ctrl-C, a signal). */
 function vitest(root: string, args: readonly string[]): number | null {
-  const run = spawnSync("pnpm", ["exec", "vitest", "run", ...args], {
+  const run = spawnSync("bun", ["--bun", "vitest", "run", ...args], {
     cwd: root,
     stdio: "inherit",
   });
@@ -347,10 +325,10 @@ function main(): number {
     if (text !== null) triggers[file] = hash(text);
   }
   const previous = readStamp(stampPath);
-  const lockText = readIfPresent(path.join(root, "pnpm-lock.yaml"));
+  const lockText = readIfPresent(path.join(root, "bun.lock"));
   // Parse the lockfile (~0.3 s) only when its bytes changed; otherwise carry the scopes forward.
   const lockfile =
-    previous !== null && previous.triggers["pnpm-lock.yaml"] === triggers["pnpm-lock.yaml"]
+    previous !== null && previous.triggers["bun.lock"] === triggers["bun.lock"]
       ? previous.lockfile
       : lockText === null
         ? {}

@@ -3,7 +3,7 @@
  * layout": no barrel files). oxlint's `oxc/no-barrel-file` catches `export *`, but not an
  * index file that re-exports by name, so this check looks for the file itself.
  *
- * Run: `node scripts/check-no-barrels.ts [repoRoot]` (or `just no-barrels`).
+ * Run: `bun scripts/check-no-barrels.ts [repoRoot]` (or `just no-barrels`).
  */
 import { readdirSync } from "node:fs";
 import path from "node:path";

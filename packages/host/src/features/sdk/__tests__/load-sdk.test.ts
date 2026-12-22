@@ -6,19 +6,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const CHILD = fileURLToPath(new URL("../fixtures/load-sdk-child.ts", import.meta.url));
-const HOST_TSCONFIG = fileURLToPath(new URL("../../../../tsconfig.json", import.meta.url));
 
 function runChild(agentDir: string) {
-  const out = execFileSync(
-    process.execPath,
-    ["--import", import.meta.resolve("tsx"), CHILD, agentDir],
-    {
-      encoding: "utf8",
-      timeout: 30_000,
-      // tsx reads `@/` paths from the tsconfig in cwd; vitest may run from the repo root.
-      env: { ...process.env, TSX_TSCONFIG_PATH: HOST_TSCONFIG },
-    },
-  );
+  const out = execFileSync("bun", [CHILD, agentDir], { encoding: "utf8", timeout: 30_000 });
   return JSON.parse(out.trim().split("\n").at(-1) ?? "{}");
 }
 
