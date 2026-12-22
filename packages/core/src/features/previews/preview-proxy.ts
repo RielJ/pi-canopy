@@ -12,6 +12,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import type { Duplex } from "node:stream";
+import { setTimeout as sleep } from "node:timers/promises";
 import { ProxyServer } from "httpxy";
 import type { AppAddress } from "./preview-process";
 
@@ -98,7 +99,7 @@ export async function openPreviewProxy({
     })().catch(() => socket.destroy());
   });
 
-  await listen(server, port);
+  await listenOnceFree(server, port);
   return {
     setTarget(address) {
       target = address;
@@ -112,6 +113,27 @@ export async function openPreviewProxy({
       });
     },
   };
+}
+
+const REBIND_MS = 500;
+
+/**
+ * Tries a busy port again for a moment. A child process that another thread is starting holds a copy
+ * of every open socket until it runs its program, so a port just closed can stay busy for up to
+ * about 50 ms (measured with Bun and Node; vitest runs test files as threads).
+ */
+async function listenOnceFree(server: Server, port: number): Promise<void> {
+  const deadline = Date.now() + REBIND_MS;
+  for (;;) {
+    try {
+      await listen(server, port);
+      return;
+    } catch (error) {
+      const busy = error instanceof Error && "code" in error && error.code === "EADDRINUSE";
+      if (!busy || Date.now() >= deadline) throw error;
+      await sleep(20);
+    }
+  }
 }
 
 function listen(server: Server, port: number): Promise<void> {

@@ -115,6 +115,7 @@ export type ThreadPreviewsResponse = z.infer<typeof ThreadPreviewsResponseSchema
 export const PreviewParamsSchema = z.object({ previewId: z.string().min(1) });
 export type PreviewParams = z.infer<typeof PreviewParamsSchema>;
 
+/** The last 500 lines of stdout and stderr, oldest first, as plain text without ANSI codes. */
 export const PreviewLogResponseSchema = z.object({ lines: z.array(z.string()) });
 export type PreviewLogResponse = z.infer<typeof PreviewLogResponseSchema>;
 

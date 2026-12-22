@@ -7,14 +7,13 @@ import {
   ThreadPreviewsResponseSchema,
 } from "./preview";
 
-/** P2 previews. Designed and schematized, not built yet. */
+/** P2 previews: run a project's app command for a thread. */
 export const previewRoutes = {
   threadPreviews: {
     method: "GET",
     path: "/threads/:id/previews",
     params: ThreadParamsSchema,
     response: ThreadPreviewsResponseSchema,
-    deferred: true,
   },
   startPreview: {
     method: "POST",
@@ -22,7 +21,6 @@ export const previewRoutes = {
     params: ThreadParamsSchema,
     body: StartPreviewRequestSchema,
     response: PreviewViewSchema,
-    deferred: true,
   },
   stopPreview: {
     method: "POST",
@@ -30,7 +28,6 @@ export const previewRoutes = {
     params: PreviewParamsSchema,
     body: RequestOnlySchema,
     response: PreviewViewSchema,
-    deferred: true,
   },
   refreshPreview: {
     method: "POST",
@@ -38,13 +35,11 @@ export const previewRoutes = {
     params: PreviewParamsSchema,
     body: RequestOnlySchema,
     response: PreviewViewSchema,
-    deferred: true,
   },
   previewLog: {
     method: "GET",
     path: "/previews/:previewId/log",
     params: PreviewParamsSchema,
     response: PreviewLogResponseSchema,
-    deferred: true,
   },
 } as const satisfies Record<string, ContractRoute>;

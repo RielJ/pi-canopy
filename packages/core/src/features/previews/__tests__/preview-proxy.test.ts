@@ -7,19 +7,13 @@ import type { AppAddress } from "../preview-process";
 import { openPreviewProxy, type PreviewProxy } from "../preview-proxy";
 
 const SESSION = "__Secure-better-auth.session_token=secret";
+/** Below the ephemeral ports, so no outgoing connection holds it. */
+const PROXY_PORT = 27_441;
 const cleanups: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
 
 /** Records every request that reaches the app, HTTP and WebSocket. */
 async function app(): Promise<{ address: AppAddress; seen: IncomingMessage["headers"][] }> {
@@ -44,7 +38,7 @@ async function app(): Promise<{ address: AppAddress; seen: IncomingMessage["head
 }
 
 async function open(): Promise<{ proxy: PreviewProxy; port: number }> {
-  const port = await freePort();
+  const port = PROXY_PORT;
   const proxy = await openPreviewProxy({
     port,
     hasSession: async (cookie) => cookie.includes(SESSION),
@@ -113,7 +107,7 @@ describe("openPreviewProxy", () => {
     const { proxy, port } = await open();
     const get = () => fetch(`http://127.0.0.1:${port}/`, { headers: { cookie: SESSION } });
     expect((await get()).status).toBe(503);
-    proxy.setTarget({ host: "127.0.0.1", port: await freePort() });
+    proxy.setTarget({ host: "127.0.0.1", port: 1 });
     expect((await get()).status).toBe(502);
   });
 });
