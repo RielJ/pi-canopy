@@ -140,6 +140,42 @@ describe("settings", () => {
     await eventually(() => expect(fx.session("a").model).toEqual(BIG));
   });
 
+  it("keeps settings the harness refuses, and fails the next message with the reason", async () => {
+    fx = await createRouteFixture();
+    await running("a");
+    const { setModel } = fx.fake.capabilities;
+    if (!setModel.on) throw new Error("the fake sets models");
+    const refuse = vi.spyOn(setModel, "setModel").mockRejectedValue(new Error("No key for it."));
+    expect((await patch("a", { settings: { model: BIG } })).status).toBe(200);
+    expect(fx.thread("a").runSettings.model).toEqual(BIG);
+
+    const before = fx.messages("a").length;
+    const refused = await send("a", "More");
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.json)).toContain("No key for it.");
+    expect(fx.messages("a")).toHaveLength(before);
+
+    refuse.mockRestore();
+    expect((await send("a", "More")).status).toBe(200);
+    expect(fx.session("a").model).toEqual(BIG);
+  });
+
+  it("gives a child the head's new model at its next turn, and only once", async () => {
+    fx = await createRouteFixture({ root: { settings: { model: SMALL } } });
+    await running("a");
+    expect(fx.session("a").model).toEqual(SMALL);
+    const { setModel } = fx.fake.capabilities;
+    if (!setModel.on) throw new Error("the fake sets models");
+    const set = vi.spyOn(setModel, "setModel");
+    expect((await patch(fx.headId, { settings: { model: BIG } })).status).toBe(200);
+    expect(fx.session("a").model).toEqual(SMALL);
+    expect((await send("a", "More")).status).toBe(200);
+    expect(fx.session("a").model).toEqual(BIG);
+    expect((await send("a", "And more")).status).toBe(200);
+    // The head and the child, once each.
+    expect(set).toHaveBeenCalledTimes(2);
+  });
+
   it("gives a done node its new model when a message makes it active again", async () => {
     fx = await createRouteFixture();
     fx.child("a");

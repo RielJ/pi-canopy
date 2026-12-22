@@ -21,7 +21,13 @@ import type { Worktrees } from "../worktrees/worktrees";
 import { type NodeFolders, ownWorktree } from "./node-folders";
 
 export type SessionFailure = {
-  readonly kind: "no_thread" | "harness_unavailable" | "session_gone" | "worktree_failed";
+  readonly kind:
+    | "no_thread"
+    | "harness_unavailable"
+    | "session_gone"
+    | "worktree_failed"
+    /** The harness does not run with the node's model or thinking level. */
+    | "settings_refused";
   readonly message: string;
 };
 
@@ -66,6 +72,12 @@ export interface NodeSessions {
    */
   ensureSession(threadId: ThreadId): Promise<Result<NodeSession, SessionFailure>>;
   /**
+   * `ensureSession` for work that starts a turn: the session also has the node's model and thinking
+   * level, which can have changed on the node or on the head it inherits them from. What the harness
+   * cannot change applies from the next session.
+   */
+  sessionForTurn(threadId: ThreadId): Promise<Result<NodeSession, SessionFailure>>;
+  /**
    * Starts a new tree's head. Its records are written after the session exists, so a start that
    * fails leaves no tree behind.
    */
@@ -88,10 +100,7 @@ export interface NodeSessions {
    * node's subagents can still run then.
    */
   isQuiet(threadId: ThreadId): Promise<boolean>;
-  /**
-   * Sets the node's model and thinking level on the session it has. Does nothing without one, or
-   * for what the harness cannot change: that applies from the next session.
-   */
+  /** Gives the session the node has its settings now, not at its next turn. */
   applySettings(threadId: ThreadId): Promise<Result<void, SessionFailure>>;
   /** Stops the node's running turn; does nothing for a node without a session. */
   stopRun(threadId: ThreadId): Promise<void>;
@@ -148,6 +157,8 @@ export function createNodeSessions({
 }): NodeSessions {
   const pending = new Map<ThreadId, Promise<Result<NodeSession, SessionFailure>>>();
   const watched = new Map<SessionId, Unsubscribe>();
+  /** What each session got from this process. Without an entry it gets everything again. */
+  const applied = new Map<SessionId, Pick<RunSettings, "model" | "thinkingLevel">>();
 
   function harnessOf(id: HarnessId): Result<Harness, SessionFailure> {
     const harness = registry.get(id);
@@ -168,6 +179,41 @@ export function createNodeSessions({
     if (subscribed.ok) watched.set(sessionId, subscribed.value);
   }
 
+  /** Sets the model and thinking level the session does not have yet. */
+  async function applyTo(
+    { sessionId, harness }: NodeSession,
+    { model, thinkingLevel: level }: RunSettings,
+  ): Promise<Result<void, SessionFailure>> {
+    const { setModel, setThinking } = harness.capabilities;
+    const has = applied.get(sessionId) ?? {};
+    const isNewModel =
+      model !== undefined && (model.provider !== has.model?.provider || model.id !== has.model.id);
+    try {
+      if (isNewModel && setModel.on) {
+        const set = await setModel.setModel({ sessionId, model });
+        if (!set.ok) return err(sessionGone(harness.id, sessionId));
+        // The model can change the level, so the level is set again.
+        applied.set(sessionId, { model });
+      }
+      if (
+        level !== undefined &&
+        level !== applied.get(sessionId)?.thinkingLevel &&
+        setThinking.on
+      ) {
+        const set = await setThinking.setThinking({ sessionId, level });
+        if (!set.ok) return err(sessionGone(harness.id, sessionId));
+        applied.set(sessionId, { ...applied.get(sessionId), thinkingLevel: level });
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return err({
+        kind: "settings_refused",
+        message: `The ${harness.id} harness refused this node's model or thinking level: ${reason}`,
+      });
+    }
+    return ok(undefined);
+  }
+
   async function start(
     node: NodeIdentity & {
       readonly harness: Harness;
@@ -176,7 +222,7 @@ export function createNodeSessions({
     },
   ): Promise<Result<NodeSession, SessionFailure>> {
     const { harness, cwd, settings, ...who } = node;
-    const { model, thinkingLevel, extraInstructions } = settings;
+    const { model, extraInstructions } = settings;
     const started = await harness.start({
       cwd,
       systemPrompt: systemPromptFor({ ...who, extraInstructions }),
@@ -192,15 +238,9 @@ export function createNodeSessions({
     const session = { sessionId: started.value, harness };
     watch(node.threadId, session);
     // The port's `start` takes a model only.
-    const { setThinking } = harness.capabilities;
-    if (thinkingLevel !== undefined && setThinking.on) {
-      const set = await setThinking.setThinking({
-        sessionId: session.sessionId,
-        level: thinkingLevel,
-      });
-      if (!set.ok) return err(sessionGone(harness.id, session.sessionId));
-    }
-    return ok(session);
+    if (model !== undefined) applied.set(session.sessionId, { model });
+    const set = await applyTo(session, settings);
+    return set.ok ? ok(session) : set;
   }
 
   /** What the node runs with: an unset field inherits the head's (`run-settings.ts`). */
@@ -252,8 +292,19 @@ export function createNodeSessions({
     return next;
   }
 
+  async function sessionForTurn(threadId: ThreadId): Promise<Result<NodeSession, SessionFailure>> {
+    const session = await ensureSession(threadId);
+    if (!session.ok) return session;
+    // Read now: the settings can change while the session opens.
+    const thread = records.getThread(threadId);
+    if (thread === undefined) return session;
+    const set = await applyTo(session.value, settingsOf(thread));
+    return set.ok ? session : set;
+  }
+
   return {
     ensureSession,
+    sessionForTurn,
 
     async forkSession({ source, node, cwd, at }) {
       // A harness only forks a session it knows.
@@ -289,22 +340,9 @@ export function createNodeSessions({
     },
 
     async applySettings(threadId) {
-      const thread = records.getThread(threadId);
-      if (thread === undefined || thread.sessionId === null) return ok(undefined);
-      const session = await ensureSession(threadId);
-      if (!session.ok) return session;
-      const { sessionId, harness } = session.value;
-      const { setModel, setThinking } = harness.capabilities;
-      const { model, thinkingLevel: level } = settingsOf(thread);
-      const gone = err(sessionGone(harness.id, sessionId));
-      if (model !== undefined && setModel.on) {
-        if (!(await setModel.setModel({ sessionId, model })).ok) return gone;
-      }
-      // After the model, which can change the level.
-      if (level !== undefined && setThinking.on) {
-        if (!(await setThinking.setThinking({ sessionId, level })).ok) return gone;
-      }
-      return ok(undefined);
+      if ((records.getThread(threadId)?.sessionId ?? null) === null) return ok(undefined);
+      const session = await sessionForTurn(threadId);
+      return session.ok ? ok(undefined) : session;
     },
 
     async startHead({ id, title, harness: harnessId, repo, mode, model, thinkingLevel }) {

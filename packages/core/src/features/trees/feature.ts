@@ -147,7 +147,7 @@ export function createTreesFeature({
       const { cleanup } = lifecycle;
       const messages = createNodeMessages({ records, registry, ...nodes, cleanup });
       registerMessageRoutes({ api, once, messages });
-      const patchThread = createPatchThread({ records, ...nodes, cleanup });
+      const patchThread = createPatchThread({ records, ...nodes, cleanup, log });
       const dropNodes = createDropNodes({ records, nodes, lifecycle, log });
       const deleteThread = createDeleteThread({ records, nodes, dropNodes, log });
       const summaryOf = createSummaryOf({ records, sessions: nodes.sessions });

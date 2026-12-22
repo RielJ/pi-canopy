@@ -6,8 +6,10 @@
  *   the lead's own tools (`children/edit-tools.ts`).
  * - A draft takes any mode. A started discuss child goes to build by moving into a worktree of its
  *   own when its turn ends (`editing/start-editing.ts`), and shows the new mode from then on.
- * - A new model or thinking level is also set on the session the node has. Extra instructions are
- *   part of the system prompt, so they apply from the node's next session.
+ * - A new model or thinking level is saved, then tried on the session the node has. One the harness
+ *   refuses stays saved and is applied again before the next turn, which fails with the reason when
+ *   it is refused again (`sessions/node-sessions.ts`). Extra instructions are part of the system
+ *   prompt, so they apply from the node's next session.
  * - Archiving stops the node's turn, and canopy sends it nothing while it is archived.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
@@ -15,13 +17,13 @@ import type {
   PatchThreadRequest,
   RunSettingsPatch,
 } from "@pi-canopy/shared/threads/thread-requests";
+import type { Logger } from "pino";
 import { ApiRouteError, unsupported } from "@/app/errors";
 import { badRequest, conflict, notFound } from "../cards/answer-card";
 import { siblingDeps } from "../children/edit-tools";
 import type { ChildScheduler } from "../children/scheduler";
 import { readSubtree } from "../children/subtree";
 import type { Editing } from "../editing/start-editing";
-import { sessionError } from "../messages/send-message";
 import { type RunSettings, RunSettingsSchema } from "../records/run-settings";
 import type { ThreadPatch, ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
@@ -52,13 +54,15 @@ export function createPatchThread({
   scheduler,
   editing,
   cleanup,
+  log,
 }: {
   records: ThreadRecords;
   outbox: Pick<NodeOutbox, "between">;
-  sessions: Pick<NodeSessions, "ensureSession" | "applySettings" | "stopRun">;
+  sessions: Pick<NodeSessions, "applySettings" | "stopRun">;
   scheduler: Pick<ChildScheduler, "kick" | "wentQuiet">;
   editing: Pick<Editing, "refusal" | "request">;
   cleanup: Pick<WorktreeCleanup, "whileIdle">;
+  log: Logger;
 }): PatchThread {
   const isClosed = ({ treeId }: ThreadRecord): boolean => records.getTree(treeId)?.closed !== null;
 
@@ -132,6 +136,17 @@ export function createPatchThread({
     return { thread, patch, isMove, isLive };
   }
 
+  /** The settings are saved: when the session does not take them now, its next turn tries again. */
+  async function tryLiveSession(threadId: ThreadId): Promise<void> {
+    try {
+      const applied = await sessions.applySettings(threadId);
+      if (applied.ok) return;
+      log.warn({ threadId, problem: applied.error }, "a session did not take its new settings");
+    } catch (err) {
+      log.warn({ err, threadId }, "a session did not take its new settings");
+    }
+  }
+
   return async (threadId, body) => {
     const { thread, isLive, isMove } = check(threadId, body);
     const { treeId } = thread;
@@ -156,17 +171,8 @@ export function createPatchThread({
     if (isLive || body.archived === true) {
       // Not while the node moves to another session, or a message is on its way to it.
       await outbox.between(treeId, async () => {
-        // A node whose first session is still to open starts with what is written below. Opening it
-        // here would use the old model, which can be why it did not start.
-        if (isLive && records.getThread(threadId)?.sessionId != null) {
-          const session = await sessions.ensureSession(threadId);
-          if (!session.ok) throw sessionError(session.error);
-        }
         await save();
-        if (isLive) {
-          const applied = await sessions.applySettings(threadId);
-          if (!applied.ok) throw sessionError(applied.error);
-        }
+        if (isLive) await tryLiveSession(threadId);
         if (body.archived === true) await sessions.stopRun(threadId);
       });
     } else {

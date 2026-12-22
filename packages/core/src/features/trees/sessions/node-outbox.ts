@@ -63,7 +63,7 @@ export function createNodeOutbox({
 }: {
   store: Store;
   records: ThreadRecords;
-  sessions: Pick<NodeSessions, "ensureSession">;
+  sessions: Pick<NodeSessions, "sessionForTurn">;
   /** What goes before the node's next message without a message of its own. */
   riderFor?: OwnsCheck["riderFor"];
   log: Logger;
@@ -118,7 +118,7 @@ export function createNodeOutbox({
       settled();
       return ok("dropped");
     }
-    const session = await sessions.ensureSession(threadId);
+    const session = await sessions.sessionForTurn(threadId);
     if (!session.ok) return session;
     // `remove_node` can run while the session starts.
     if (isDropped(threadId)) {

@@ -46,6 +46,8 @@ export function sessionError({ kind, message }: SessionFailure): ApiRouteError {
     case "session_gone":
     case "worktree_failed":
       return new ApiRouteError({ status: 500, code: "internal", message });
+    case "settings_refused":
+      return conflict(message);
     default: {
       const _exhaustive: never = kind;
       return _exhaustive;
@@ -92,7 +94,7 @@ export function createNodeMessages({
   records: ThreadRecords;
   registry: Pick<HarnessRegistry, "capabilities">;
   outbox: NodeOutbox;
-  sessions: Pick<NodeSessions, "applySettings" | "ensureSession" | "stopRun">;
+  sessions: Pick<NodeSessions, "ensureSession" | "sessionForTurn" | "stopRun">;
   scheduler: Pick<ChildScheduler, "kick" | "wentQuiet">;
   notes: Pick<ChildNotes, "clear">;
   cleanup: Pick<WorktreeCleanup, "whileIdle">;
@@ -147,11 +149,6 @@ export function createNodeMessages({
         : undefined;
     let isTaken = false;
     try {
-      if (undo !== undefined) {
-        // They can have changed while it was done and its session was left alone.
-        const applied = await sessions.applySettings(id);
-        if (!applied.ok) throw sessionError(applied.error);
-      }
       isTaken = await work();
     } finally {
       if (!isTaken) undo?.();
@@ -225,7 +222,7 @@ export function createNodeMessages({
       const { treeId } = withSession(threadId, "retry");
       await outbox.between(treeId, () =>
         awake(withSession(threadId, "retry"), async () => {
-          const session = await sessions.ensureSession(threadId);
+          const session = await sessions.sessionForTurn(threadId);
           if (!session.ok) throw sessionError(session.error);
           const { sessionId, harness } = session.value;
           const { retry } = harness.capabilities;

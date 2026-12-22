@@ -53,6 +53,7 @@ function forkError(failure: ForkSessionFailure): ApiRouteError {
     case "unsupported":
       return unsupported({ capability: "fork", message: failure.message });
     case "session_busy":
+    case "settings_refused":
       return conflict(failure.message);
     case "unknown_entry":
       return badAnchor();
