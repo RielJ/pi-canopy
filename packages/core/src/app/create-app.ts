@@ -9,7 +9,7 @@ import { requireSession } from "@/features/auth/session";
 import type { NetworkConfig } from "./config";
 import { apiErrorResponse, handleApiError } from "./errors";
 import type { ApiEnv } from "./feature";
-import { registerDeferred } from "./register-route";
+import { registerNotBuilt } from "./register-route";
 import { version } from "./version";
 import { mountWebApp } from "./web-app";
 
@@ -85,8 +85,8 @@ export async function createApp({
     }),
   );
   await mountRoutes(api);
-  // After the built routes, before the 404: a deferred route answers 501, never a 404 (HP-4).
-  registerDeferred(api);
+  // After the built routes, before the 404: an unbuilt route answers 501, never a 404 (HP-4).
+  registerNotBuilt(api);
   // Last, so it only catches what no feature matched. (A mounted app's `notFound` is never called.)
   api.all("*", () =>
     apiErrorResponse({ status: 404, code: "not_found", message: "No such route" }),

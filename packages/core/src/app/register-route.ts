@@ -108,17 +108,15 @@ export function registerRoute(
 }
 
 /**
- * Registers every `deferred: true` route of `routes` to answer 501 `not_built` (the conformance
- * bar: a deferred feature answers a typed error, never a 404). Register the built routes first
- * (a built route and its deferred twin on one path would shadow each other), and call this before
- * the `/api` 404 fallback.
+ * Answers 501 `not_built` on every contract route that no feature registered (the conformance bar:
+ * a missing feature answers a typed error, never a 404). Call it after the features and before the
+ * `/api` 404 fallback: Hono runs the handler registered first, so a built route always wins.
  */
-export function registerDeferred<E extends Env>(
+export function registerNotBuilt<E extends Env>(
   api: Hono<E>,
   routes: Readonly<Record<string, ContractRoute>> = contractRoutes,
 ): void {
   for (const [key, route] of Object.entries(routes)) {
-    if (route.deferred !== true) continue;
     api.on(route.method, route.path, () => notBuilt({ route: key }));
   }
 }

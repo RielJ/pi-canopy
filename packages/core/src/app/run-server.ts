@@ -4,7 +4,6 @@
  * as they are ported; C1 has the pairing-link route and the sync socket (no topics until CP6).
  */
 import { join } from "node:path";
-import closeWithGrace from "close-with-grace";
 import { type Logger, pino } from "pino";
 import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
 import { writePairQr } from "@/features/auth/pair-link/pair-link";
@@ -26,6 +25,7 @@ import {
   isSupervised,
   restartSignalHandler,
 } from "@/features/restart/feature";
+import { gracefulShutdown } from "@/features/restart/graceful-shutdown";
 import { touchRestartFile } from "@/features/restart/restart-file";
 import { createRestartTrigger, type RestartTrigger } from "@/features/restart/restart-trigger";
 import { createSettingsFeature } from "@/features/settings/feature";
@@ -204,7 +204,7 @@ export async function runServer(): Promise<void> {
   });
 
   let lostLock = false;
-  const grace = closeWithGrace({ delay: 10_000, logger: log }, async ({ signal, err }) => {
+  const grace = gracefulShutdown({ log }, async ({ signal, err }) => {
     restart.shuttingDown();
     if (err instanceof PortUnavailableError) log.error(err.message);
     else if (err !== undefined) log.error({ err }, "shutting down after an error");

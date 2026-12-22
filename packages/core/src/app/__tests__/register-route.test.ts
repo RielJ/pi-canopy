@@ -7,7 +7,7 @@ import pino from "pino";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { handleApiError, unsupported } from "../errors";
-import { registerDeferred, registerRoute } from "../register-route";
+import { registerNotBuilt, registerRoute } from "../register-route";
 
 const echo = {
   method: "POST",
@@ -109,13 +109,11 @@ describe("registerRoute", () => {
   });
 });
 
-describe("registerDeferred", () => {
-  it("answers every deferred contract route with 501 not_built", async () => {
+describe("registerNotBuilt", () => {
+  it("answers every contract route without a handler with 501 not_built", async () => {
     const api = newApi();
-    registerDeferred(api);
-    const deferred = Object.entries(contractRoutes).filter(([, route]) => "deferred" in route);
-    expect(deferred.length).toBeGreaterThan(0);
-    for (const [name, route] of deferred) {
+    registerNotBuilt(api);
+    for (const [name, route] of Object.entries(contractRoutes)) {
       const path = route.path.replace(/:[A-Za-z]+/g, "x");
       const response = await api.request(path, { method: route.method });
       const body = ApiErrorSchema.parse(await response.json());
@@ -128,10 +126,11 @@ describe("registerDeferred", () => {
     }
   });
 
-  it("leaves a route that is not deferred unregistered", async () => {
+  it("leaves a built route to its own handler", async () => {
     const api = newApi();
-    registerDeferred(api);
-    const response = await api.request("/pair-links", { method: "POST" });
-    expect(response.status).toBe(404);
+    registerRoute(api, echo, ({ params, body }) => ({ id: params.id, doubled: body.count * 2 }));
+    registerNotBuilt(api, { echo });
+    const response = await post(api, "/things/a1", { requestId: "r1", count: 1 });
+    expect(response.status).toBe(200);
   });
 });
