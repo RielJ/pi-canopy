@@ -352,6 +352,7 @@ export class FakeHarness implements Harness {
     live.record.entries.push({
       kind: "notice",
       key: nextEntryKey(live.record),
+      notice: "compaction",
       text: "Context compacted.",
     });
     return ok(undefined);

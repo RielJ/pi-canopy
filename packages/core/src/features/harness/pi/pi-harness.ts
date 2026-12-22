@@ -31,7 +31,12 @@ import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-set
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
 import type { Logger } from "pino";
 import { z } from "zod";
-import type { CapabilityGrants, ForkFailure, ForkRequest } from "../port/capabilities";
+import type {
+  CapabilityGrants,
+  CompactFailure,
+  ForkFailure,
+  ForkRequest,
+} from "../port/capabilities";
 import type {
   AttachRequest,
   CanopyTool,
@@ -103,6 +108,8 @@ interface LiveSession {
   readonly busyRuns: Set<string>;
   /** Background changes apply one at a time. */
   backgroundSync: Promise<void>;
+  /** The running compaction; never rejects. pi refuses a prompt while it runs. */
+  compacting: Promise<Result<void, CompactFailure>> | undefined;
   open: { readonly host: HostClient; readonly unregister: () => void } | undefined;
 }
 
@@ -132,7 +139,7 @@ export class PiHarness implements Harness {
     fork: { on: true, fork: (args) => this.fork(args) },
     setModel: { on: true, setModel: (args) => this.setModel(args) },
     setThinking: { on: true, setThinking: (args) => this.setThinking(args) },
-    compact: { on: false, reason: NOT_BUILT },
+    compact: { on: true, compact: (args) => this.compact(args) },
     retry: { on: false, reason: NOT_BUILT },
     backgroundWork: { on: true },
     usage: { on: true },
@@ -269,6 +276,7 @@ export class PiHarness implements Harness {
   }
 
   async deliver(delivery: Delivery): Promise<Result<DeliveryOutcome, UnknownSession>> {
+    await this.known(delivery.sessionId)?.compacting;
     const live = await this.ensureOpen(delivery.sessionId);
     if (live?.open === undefined) return err(UNKNOWN_SESSION);
     const connection = live.open.host.connection;
@@ -277,6 +285,8 @@ export class PiHarness implements Harness {
       requestId: delivery.requestId,
     });
     if (found) return ok({ kind: "duplicate" });
+    // A compaction began since the wait above.
+    if (live.compacting !== undefined) return this.deliver(delivery);
     const message = toMessage(delivery);
     const { mapper } = live;
     if (mapper === undefined) return err(UNKNOWN_SESSION);
@@ -593,6 +603,30 @@ export class PiHarness implements Harness {
     return ok(undefined);
   }
 
+  private async compact(args: {
+    readonly sessionId: SessionId;
+  }): Promise<Result<void, CompactFailure>> {
+    const live = await this.ensureOpen(args.sessionId);
+    if (live?.open === undefined) return err(UNKNOWN_SESSION);
+    // pi would stop the running turn, or the running compaction, to compact.
+    if (live.mapper?.turnId !== undefined || live.compacting !== undefined) {
+      return err(SESSION_BUSY);
+    }
+    live.compacting = live.open.host.connection
+      .request("session.compact", { sessionKey: live.ref.key, requestId: randomUUID() })
+      .then(
+        () => ok(undefined),
+        (error: unknown) => {
+          this.options.log.warn({ err: error, sessionKey: live.ref.key }, "pi did not compact");
+          return err({ kind: "compact_failed", reason: messageOf(error) } as const);
+        },
+      )
+      .finally(() => {
+        live.compacting = undefined;
+      });
+    return live.compacting;
+  }
+
   private async settingsView(): Promise<HarnessSettingsView> {
     const release = (this.options.resolveRelease ?? (() => resolveRelease(this.agentDir)))();
     const health = await this.health();
@@ -687,6 +721,7 @@ function newLive(args: Pick<LiveSession, "ref" | "systemPrompt" | "tools">): Liv
     mapper: undefined,
     busyRuns: new Set(),
     backgroundSync: Promise.resolve(),
+    compacting: undefined,
     open: undefined,
   };
 }

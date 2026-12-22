@@ -43,6 +43,11 @@ export interface ForkRequest {
   /** Absent: the source's. */
   readonly tools?: readonly CanopyTool[];
 }
+/** `compact_failed`: nothing to compact yet, or the summary failed; `reason` is for the user. */
+export type CompactFailure =
+  | UnknownSession
+  | SessionBusy
+  | { readonly kind: "compact_failed"; readonly reason: string };
 export type RetryFailure = UnknownSession | SessionBusy | { readonly kind: "nothing_to_retry" };
 export type PendingFailure = UnknownSession | { readonly kind: "not_pending" };
 
@@ -76,10 +81,9 @@ export interface OptionalMethods {
       readonly level: ThinkingLevel;
     }): Promise<Result<void, UnknownSession>>;
   };
+  /** Resolves once the summary is saved. A delivery made meanwhile waits for it. */
   compact: {
-    compact(args: {
-      readonly sessionId: SessionId;
-    }): Promise<Result<void, UnknownSession | SessionBusy>>;
+    compact(args: { readonly sessionId: SessionId }): Promise<Result<void, CompactFailure>>;
   };
   /** Re-runs the last turn. Idempotent on `requestId`, like delivery. */
   retry: {

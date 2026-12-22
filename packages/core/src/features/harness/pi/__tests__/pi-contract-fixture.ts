@@ -99,7 +99,12 @@ export function piContractFixture(options?: {
   );
   writeFileSync(
     join(agentDir, "settings.json"),
-    JSON.stringify({ defaultProvider: CONTRACT_PROVIDER, defaultModel: CONTRACT_MODEL }),
+    JSON.stringify({
+      defaultProvider: CONTRACT_PROVIDER,
+      defaultModel: CONTRACT_MODEL,
+      // A scripted session is tiny; pi's default would find nothing old enough to compact.
+      compaction: { keepRecentTokens: 1 },
+    }),
   );
   const cwd = join(root, "repo");
   mkdirSync(cwd);

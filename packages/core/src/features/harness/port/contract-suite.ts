@@ -295,10 +295,20 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         });
         session.fixture.release({ sessionId: session.sessionId });
         await session.log.waitFor("turnEnded");
+        const before = await transcriptOf(session.harness, session.sessionId);
         expect(await compact({ sessionId: session.sessionId })).toEqual({
           ok: true,
           value: undefined,
         });
+        expect(await transcriptOf(session.harness, session.sessionId)).toEqual([
+          ...before,
+          expect.objectContaining({ kind: "notice", notice: "compaction" }),
+        ]);
+        expect(await compact({ sessionId: missing })).toEqual(unknownSession);
+
+        session.fixture.script([textTurn("still here")]);
+        const { ended } = await runTurn(session, { requestId: "r2", text: "go on" });
+        expect(ended.outcome).toEqual({ kind: "completed" });
       });
     },
     retry: (when) => {
