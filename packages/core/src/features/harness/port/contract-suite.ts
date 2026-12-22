@@ -949,6 +949,57 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
       });
     });
 
+    describe("required: discard", () => {
+      it("a discarded session is unknown, also after a restart, and others still work", async () => {
+        const session = await open(make);
+        const { harness, fixture } = session;
+        const kept = await harness.start({ cwd: fixture.cwd, systemPrompt: "Kept.", tools: [] });
+        if (!kept.ok) throw new Error(`start failed: ${kept.error.reason}`);
+        const other = forkedSession(session, kept.value);
+        const { sessionId } = session;
+        expect(await harness.discard({ sessionId })).toEqual({ ok: true, value: undefined });
+        const isUnknownTo = async (current: Harness) => {
+          expect(await current.activity({ sessionId })).toEqual(unknownSession);
+          expect(await current.transcript({ sessionId })).toEqual(unknownSession);
+          expect(await current.attach({ sessionId, tools: [] })).toEqual(unknownSession);
+          expect(await current.discard({ sessionId })).toEqual(unknownSession);
+        };
+        await isUnknownTo(harness);
+        fixture.script([textTurn("still here")]);
+        const { ended } = await runTurn(other, { requestId: "r1", text: "hello" });
+        expect(ended.outcome).toEqual({ kind: "completed" });
+
+        const restarted = await fixture.restart();
+        await isUnknownTo(restarted);
+        expect(await restarted.attach({ sessionId: kept.value, tools: [] })).toEqual({
+          ok: true,
+          value: undefined,
+        });
+      });
+
+      it("discards a session while its turn runs", async () => {
+        const session = await open(make);
+        const { harness, sessionId } = session;
+        await holdTurn(session, "r1");
+        expect(await harness.discard({ sessionId })).toEqual({ ok: true, value: undefined });
+        expect(session.log.ofType("turnEnded")).toHaveLength(1);
+        expect(await harness.activity({ sessionId })).toEqual(unknownSession);
+        expect(await harness.attach({ sessionId, tools: [] })).toEqual(unknownSession);
+      });
+
+      it("discards a session nothing attached since a restart", async () => {
+        const { fixture, sessionId } = await open(make);
+        const restarted = await fixture.restart();
+        expect(await restarted.discard({ sessionId })).toEqual({ ok: true, value: undefined });
+        expect(await restarted.attach({ sessionId, tools: [] })).toEqual(unknownSession);
+      });
+
+      it("discarding an unknown session says so", async () => {
+        const { harness } = await make();
+        expect(await harness.discard({ sessionId: missing })).toEqual(unknownSession);
+      });
+    });
+
     describe("required: abort", () => {
       it("abort ends the running turn as aborted and leaves the session idle", async () => {
         const session = await open(make);

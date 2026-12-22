@@ -95,7 +95,7 @@ export function createTreeHandler({
   resolveRepo: ResolveRepo;
   /** The harness a new tree runs on when neither the request nor the project names one. */
   harness: HarnessId;
-  sessions: Pick<NodeSessions, "startHead">;
+  sessions: Pick<NodeSessions, "startHead" | "discardSession">;
   /** The head's mode. A `build` head's session cwd is its worktree. Default `discuss`. */
   headMode?: ThreadMode;
   /** Gives a tree that was sent without a title a better one than its first line, later. */
@@ -210,7 +210,8 @@ export function createTreeHandler({
         return tasks === undefined || taskId === undefined ? write() : writeAndTake(tasks, taskId);
       } catch (error) {
         // Another thread can take the task while the head starts. The caller gets that error, also
-        // when the cleanup fails.
+        // when the cleanup fails. The session goes first: it runs in the worktree.
+        await sessions.discardSession({ sessionId, harness }).catch(() => undefined);
         if (worktreePath !== null) {
           await discardWorktree({ repoPath: resolved.repo.path, path: worktreePath }).catch(
             () => undefined,

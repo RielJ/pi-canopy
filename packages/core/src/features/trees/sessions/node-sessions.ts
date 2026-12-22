@@ -87,6 +87,8 @@ export interface NodeSessions {
   startHead(
     head: NewHead,
   ): Promise<Result<NodeSession & { readonly worktreePath: string | null }, SessionFailure>>;
+  /** Removes a session `startHead` made whose tree was not saved. */
+  discardSession(session: NodeSession): Promise<void>;
   /**
    * A copy of the source node's session, up to and including `at`, with the prompt and the tools of
    * the node that gets it. Saves nothing: the caller puts the session on that node's thread.
@@ -397,6 +399,14 @@ export function createNodeSessions({
         },
       });
       return session.ok ? ok({ ...session.value, worktreePath }) : session;
+    },
+
+    async discardSession({ sessionId, harness }) {
+      watched.get(sessionId)?.();
+      watched.delete(sessionId);
+      applied.delete(sessionId);
+      // Unknown: already gone, which is what the caller wants.
+      await harness.discard({ sessionId });
     },
 
     async stopRun(threadId) {

@@ -134,6 +134,11 @@ export interface Harness {
   start(request: StartRequest): Promise<Result<SessionId, StartFailure>>;
   /** Re-attaches to a session after a canopy restart. Events resume from the attach on. */
   attach(request: AttachRequest): Promise<Result<void, UnknownSession>>;
+  /**
+   * Ends a session and removes what the harness stored for it, its history too. Only for a session
+   * no thread was ever saved for: nothing can bring it back. A running turn is stopped first.
+   */
+  discard(args: { readonly sessionId: SessionId }): Promise<Result<void, UnknownSession>>;
 
   deliver(delivery: Delivery): Promise<Result<DeliveryOutcome, UnknownSession>>;
   /** Stops the current turn; it ends with `aborted`. No-op on a session that is not running. */

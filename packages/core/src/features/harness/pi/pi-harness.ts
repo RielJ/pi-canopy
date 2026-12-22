@@ -6,7 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { isLostConnection, ProtocolError } from "@pi-canopy/host/protocol/connection";
 import {
@@ -158,6 +158,9 @@ type OpenSource = Pick<
   HostRequest<"session.open">,
   "cwd" | "file" | "sessionDir" | "model" | "forkFrom" | "forkLeaf" | "reuseSessionId"
 >;
+
+/** The keys `start` and `fork` make. A decoded id can hold any text, and `discard` deletes by key. */
+const NEW_KEY = /^pi-[0-9a-f-]{36}$/;
 
 /** The session key `health` reserves a host slot under while it checks a host starts. */
 const HEALTH_PROBE_KEY = "pi-health-probe";
@@ -323,6 +326,30 @@ export class PiHarness implements Harness {
     }
     this.sessions.set(ref.key, live);
     return ok(undefined);
+  }
+
+  async discard(args: { readonly sessionId: SessionId }): Promise<Result<void, UnknownSession>> {
+    const ref = decodeSessionId(args.sessionId);
+    if (ref === undefined || !NEW_KEY.test(ref.key)) return err(UNKNOWN_SESSION);
+    const { key, file } = ref;
+    return this.sessionLock(key, async () => {
+      if ((await this.loadPrompt(key)) === undefined) return err(UNKNOWN_SESSION);
+      const live = this.sessions.get(key);
+      await this.closeOnHost(key, live);
+      if (live !== undefined) this.forget(live);
+      await this.turnWrites.get(key);
+      this.turnWrites.delete(key);
+      const sessionsDir = join(this.options.dataDir, "sessions");
+      // `start` uses the shared folder, `fork` one named after the key.
+      if ([sessionsDir, join(sessionsDir, key)].includes(dirname(file))) {
+        await rm(file, { force: true });
+      }
+      const promptsDir = join(this.options.dataDir, "prompts");
+      await rm(join(promptsDir, `${key}.turn.json`), { force: true });
+      // Last: the prompt makes the session known, so a discard that failed can run again.
+      await rm(join(promptsDir, `${key}.md`), { force: true });
+      return ok(undefined);
+    });
   }
 
   async deliver(delivery: Delivery): Promise<Result<DeliveryOutcome, UnknownSession>> {
@@ -580,6 +607,39 @@ export class PiHarness implements Harness {
     for (const dialog of dialogs) {
       if (!this.raiseAsk(live, dialog)) this.refuseDialog(live, dialog.dialogId);
     }
+  }
+
+  /** Ends the session on the host that holds it, if one does. A host that fails is only logged. */
+  private async closeOnHost(key: string, live: LiveSession | undefined): Promise<void> {
+    try {
+      const hosts = await this.hosts();
+      const host = hosts.hostFor(key);
+      if (host === undefined) return;
+      try {
+        if (live?.mapper?.turnId !== undefined) await this.stopRun(live, host.connection);
+        await host.connection.request("session.close", {
+          sessionKey: key,
+          requestId: randomUUID(),
+        });
+      } finally {
+        hosts.releaseSession(key);
+      }
+    } catch (error) {
+      this.options.log.warn({ err: error, key }, "pi session did not close on its host");
+    }
+  }
+
+  /** Drops a session that is closed for good, and ends what still waits for it. */
+  private forget(live: LiveSession): void {
+    this.sessions.delete(live.ref.key);
+    live.open?.unregister();
+    live.open = undefined;
+    live.asks.clear();
+    live.mapper?.failStart("The session was discarded.");
+    live.mapper = undefined;
+    this.setStatus(live, "closed");
+    this.endCompaction(live);
+    live.listeners.clear();
   }
 
   /** Opens a session no one has the id of yet: a start or a fork. */

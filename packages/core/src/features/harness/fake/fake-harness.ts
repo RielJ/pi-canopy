@@ -339,6 +339,22 @@ export class FakeHarness implements Harness {
     return ok(undefined);
   }
 
+  async discard({
+    sessionId,
+  }: {
+    readonly sessionId: SessionId;
+  }): Promise<Result<void, typeof UNKNOWN_SESSION>> {
+    if (!this.store.sessions.has(sessionId)) return err(UNKNOWN_SESSION);
+    const live = this.live.get(sessionId);
+    if (live) {
+      this.endCompaction(live, "aborted");
+      await this.stopTurn(live);
+    }
+    this.live.delete(sessionId);
+    this.store.sessions.delete(sessionId);
+    return ok(undefined);
+  }
+
   async deliver(delivery: Delivery): Promise<Result<DeliveryOutcome, typeof UNKNOWN_SESSION>> {
     const live = this.live.get(delivery.sessionId);
     if (!live) return err(UNKNOWN_SESSION);

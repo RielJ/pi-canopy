@@ -10,6 +10,7 @@ import {
   startThread,
   type TasksTestServer,
 } from "@/features/tasks/testing";
+import type { SessionId } from "@/features/harness/port/ids";
 import { runGit } from "@/lib/git/run-git";
 import { createTempRepo, removeDir, tempDir } from "@/lib/git/testing/temp-repo";
 
@@ -36,23 +37,26 @@ async function git(...args: string[]): Promise<string> {
   return result.stdout;
 }
 
-it("removes the new head's worktree and branch, and answers with the take's error", async () => {
+/** Another thread takes the task while the head's session starts; the request then fails. */
+async function loseTake() {
   const other = await startThread({ app });
+  const worktreesBefore = await git("worktree", "list", "--porcelain");
+  const branchesBefore = await git("branch", "--list");
   const made = await app.call("POST", `/projects/${app.projectId}/tasks`, {
     requestId: nextRequestId(),
     text: "Graph cards overlap",
   });
   const { task } = TaskResponseSchema.parse(made.json);
-  const worktreesBefore = await git("worktree", "list", "--porcelain");
-  const branchesBefore = await git("branch", "--list");
-
   const start = app.fake.start.bind(app.fake);
   let cwd = "";
+  let sessionId: SessionId | undefined;
   vi.spyOn(app.fake, "start").mockImplementation(async (request) => {
     cwd = request.cwd;
     expect(existsSync(cwd)).toBe(true);
     expect(app.tasks.service().takeTask({ taskId: task.id, threadId: other }).kind).toBe("ok");
-    return start(request);
+    const started = await start(request);
+    if (started.ok) sessionId = started.value;
+    return started;
   });
   const res = await app.call("POST", "/roots", {
     requestId: nextRequestId(),
@@ -63,9 +67,28 @@ it("removes the new head's worktree and branch, and answers with the take's erro
 
   expect(res.status).toBe(409);
   expect(ApiErrorSchema.parse(res.json).error.code).toBe("task_taken");
+  if (sessionId === undefined) throw new Error("no session started");
+  return { cwd, sessionId, worktreesBefore, branchesBefore };
+}
+
+it("removes the new head's session, worktree and branch, and answers with the take's error", async () => {
+  const { cwd, sessionId, worktreesBefore, branchesBefore } = await loseTake();
+
+  expect(await app.fake.attach({ sessionId, tools: [] })).toEqual({
+    ok: false,
+    error: { kind: "unknown_session" },
+  });
   expect(cwd).not.toBe(app.repoPath);
   expect(existsSync(cwd)).toBe(false);
   expect(await git("worktree", "list", "--porcelain")).toBe(worktreesBefore);
   expect(await git("branch", "--list")).toBe(branchesBefore);
   expect(app.trees.parts().records.listTrees()).toHaveLength(1);
+});
+
+it("still answers with the take's error, and removes the worktree, when the discard fails", async () => {
+  const discard = vi.spyOn(app.fake, "discard").mockRejectedValue(new Error("host broke"));
+  const { cwd } = await loseTake();
+
+  expect(discard).toHaveBeenCalledOnce();
+  expect(existsSync(cwd)).toBe(false);
 });
