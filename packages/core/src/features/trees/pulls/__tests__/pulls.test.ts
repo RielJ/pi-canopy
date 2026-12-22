@@ -83,7 +83,8 @@ describe("pull", () => {
     await say(a, "Result of A.");
     const path = fx.thread(a).worktreePath ?? "";
     await complete(a);
-    await eventually(() => expect(existsSync(path)).toBe(false));
+    // The folder goes before its record: wait for the record.
+    await eventually(() => expect(fx.thread(a).worktreePath).toBeNull());
     expect((await pull(fx.headId, a)).status).toBe(200);
     await eventually(() => expect(pulledInto(fx.headId)).toHaveLength(1));
     expect(existsSync(path)).toBe(false);
