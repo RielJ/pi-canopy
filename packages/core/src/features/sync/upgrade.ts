@@ -1,9 +1,9 @@
 /**
  * Who may open `/ws` (spec §5.5, §8, AC-8). The checks run on the HTTP upgrade request, before a
  * socket exists, in the order the HTTP app uses: Host (DNS-rebinding guard), then `Origin` against
- * the trusted origins (a browser always sends it on a WebSocket handshake; a missing one is refused
- * too, so a non-browser client must name a trusted origin), then the better-auth session from the
- * cookie or a `Bearer` token.
+ * the trusted origins and the origin the request was sent to (a browser always sends it on a
+ * WebSocket handshake; a missing one is refused too, so a non-browser client must name one), then
+ * the better-auth session from the cookie or a `Bearer` token.
  */
 import type { IncomingMessage } from "node:http";
 import type { CanopyAuth } from "@/features/auth/create-auth";
@@ -64,7 +64,10 @@ export async function decideUpgrade({
     return { kind: "refuse", status: 403, reason: "Host not allowed" };
   }
   const origin = req.headers.origin;
-  if (origin === undefined || !trustedOrigins.has(origin)) {
+  // The origin the request was sent to is this app's own, as in the API's check. On `port: 0` it is
+  // the only way to know it: `trustedOrigins` cannot name the port.
+  const own = `http://${req.headers.host}`;
+  if (origin === undefined || !(trustedOrigins.has(origin) || origin === own)) {
     return { kind: "refuse", status: 403, reason: "Origin not allowed" };
   }
   const { session, setCookie } = await getSessionFromRequest({ auth, headers: headersOf(req) });

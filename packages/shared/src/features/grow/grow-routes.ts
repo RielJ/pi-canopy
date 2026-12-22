@@ -42,6 +42,5 @@ export const growRoutes = {
     params: ThreadParamsSchema,
     body: CleanupFeatureRequestSchema,
     response: CleanupFeatureResultSchema,
-    deferred: true,
   },
 } as const satisfies Record<string, ContractRoute>;

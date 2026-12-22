@@ -95,6 +95,13 @@ describe("sync socket", () => {
     await expect(connect({ origin: "http://evil.example", cookie })).rejects.toThrow("HTTP 403");
   });
 
+  it("accepts the origin the request was sent to, and no other port of this host (F181)", async () => {
+    const { cookie } = await pair(server);
+    await expect(connect({ origin: `http://127.0.0.1:${port}`, cookie })).resolves.toBeDefined();
+    // A preview's page: same host, another port.
+    await expect(connect({ origin: "http://127.0.0.1:7431", cookie })).rejects.toThrow("HTTP 403");
+  });
+
   it("subscribes to a registered topic and relays its messages, parsed by ServerMessageSchema", async () => {
     const stopped: SyncTopic[] = [];
     sync.registry.register("projects", {
