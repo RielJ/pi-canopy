@@ -17,6 +17,9 @@
 # <dataDir>/cli-token (mode 0600). It is re-minted when the server rejects it. Revoke it with
 # `sessions revoke --all`. <dataDir> is $PI_CANOPY_DATA_DIR or ~/.local/share/pi-canopy.
 #
+# It uses the contract routes: GET /roots, /chats, /threads/:id/header, /threads/:id/rows and
+# POST /threads/:id/messages (packages/shared/src/features/**/*-routes.ts).
+#
 # `send` defaults to --when-busy followUp, so a busy node finishes its run first. `interrupt`
 # stops the run and needs --force.
 set -euo pipefail
@@ -36,9 +39,10 @@ port=$(jq -r .port "$data_dir/server.json")
 base="http://127.0.0.1:$port"
 
 mint_token() {
-  local server_dir="$data_dir/current/packages/server" url ott headers token
+  local server_dir="$data_dir/current/packages/core" url ott headers token
   [[ -d "$server_dir" ]] || die "no release at $data_dir/current. Run: just release"
-  url=$(cd "$server_dir" && bun src/app/main.ts pair 2>/dev/null | tail -1)
+  # The data dir is passed on, so `pair` mints in the dir of the server this script talks to.
+  url=$(cd "$server_dir" && PI_CANOPY_DATA_DIR="$data_dir" bun src/app/main.ts pair 2>/dev/null | tail -1)
   ott="${url##*ott=}"
   [[ -n "$ott" && "$ott" != "$url" ]] || die "could not mint a pairing token"
   headers=$(curl -sS -D - -o /dev/null -X POST "$base/api/auth/one-time-token/verify" \
@@ -85,7 +89,7 @@ resolve() {
       ref=${BASH_REMATCH[1]}
     elif [[ "$path" =~ ^/p/([^/]+)/improve ]]; then
       local project_id=${BASH_REMATCH[1]}
-      api GET "/roots?projectId=$project_id" | jq -r '.roots[] | select(.system == "improve") | .id' | head -1 | grep . ||
+      api GET "/roots?projectId=$project_id" | jq -r '.trees[] | select(.system == "improve") | .id' | head -1 | grep . ||
         die "that project has no Improve tree"
       return
     else
@@ -96,15 +100,16 @@ resolve() {
     local name=${ref#improve:} project_id
     project_id=$(api GET /projects | jq -r --arg n "$name" '.projects[] | select(.name == $n) | .id' | head -1)
     [[ -n "$project_id" ]] || die "no project named '$name'"
-    api GET "/roots?projectId=$project_id" | jq -r '.roots[] | select(.system == "improve") | .id' | head -1 | grep . ||
+    api GET "/roots?projectId=$project_id" | jq -r '.trees[] | select(.system == "improve") | .id' | head -1 | grep . ||
       die "project '$name' has no Improve tree"
     return
   fi
-  api GET /threads | jq -r --arg r "$ref" '.threads[] | select(.id == $r or .shortId == $r) | .id' | head -1 | grep . ||
+  api GET "/chats?archived=true" | jq -r --arg r "$ref" '.chats[] | select(.id == $r or .shortId == $r) | .id' | head -1 | grep . ||
     die "no node '$ref'"
 }
 
-thread_row() { api GET /threads | jq -c --arg id "$1" '.threads[] | select(.id == $id)'; }
+# thread_row <id>: the node's summary (id, shortId, rootId, title, status, ...).
+thread_row() { api GET "/threads/$1/header" | jq -c .header; }
 
 cmd_trees() {
   local project="" q=""
@@ -127,7 +132,7 @@ cmd_trees() {
   if ((json)); then echo "$roots"; return; fi
   jq -r --argjson p "$projects" '
     ($p.projects | map({(.id): .name}) | add // {}) as $names
-    | .roots | sort_by(.lastActivityAt) | reverse[]
+    | .trees | sort_by(.lastActivityAt) | reverse[]
     | [.id, ($names[.projectId] // "-"), (.system // "tree"), "\(.threadCount) nodes", .title] | @tsv' <<<"$roots"
 }
 
@@ -136,10 +141,10 @@ cmd_nodes() {
   local id root_id threads
   id=$(resolve "$1")
   root_id=$(thread_row "$id" | jq -r .rootId)
-  threads=$(api GET "/threads?rootId=$root_id")
+  threads=$(api GET "/chats?rootId=$root_id&archived=true")
   if ((json)); then echo "$threads"; return; fi
-  jq -r '.threads | sort_by(.lastActivityAt) | reverse[]
-    | [.id, (if .kind == "head" then "head" elif .driver.featureRootId then "driver" else .mode end),
+  jq -r '.chats | sort_by(.lastActivityAt) | reverse[]
+    | [.id, (if .kind == "head" then "head" else .mode end),
        .status.kind, "parent=\(.parentId // "-")", .title] | @tsv' <<<"$threads"
 }
 
@@ -155,20 +160,24 @@ cmd_read() {
   local id row entries
   id=$(resolve "$ref")
   row=$(thread_row "$id")
-  entries=$(api GET "/threads/$id/entries?order=descending&limit=200")
+  # The newest page of rows, oldest first. Replies are the assistant rows that have text; a
+  # reply of tool calls only is skipped.
+  entries=$(api GET "/threads/$id/rows?limit=200")
+  # shellcheck disable=SC2016 # a jq program; its `$n` is a jq variable
+  local replies='[.rows[] | select(.kind == "assistant")
+    | .parts | map(select(.type == "text").markdown) | join("\n") | select(length > 0)][-$n:]'
   if ((json)); then
-    jq -c --argjson row "$row" --argjson n "$last" '{thread: $row,
-      replies: [.items[] | select(.kind == "pi.assistant")][:$n] | reverse
-        | map(.model[0].content | map(select(.type == "text").text) | join("\n"))}' <<<"$entries"
+    jq -c --argjson row "$row" --argjson n "$last" "{thread: \$row, replies: $replies}" <<<"$entries"
     return
   fi
-  jq -r '"\(.shortId) \(.title)\nstatus: \(.status.kind)\(if .status.kind == "needs_you" then " (\(.status.reason // .status | tostring))" else "" end)"' <<<"$row"
-  jq -r --argjson n "$last" '[.items[] | select(.kind == "pi.assistant")
-      | .model[0].content | map(select(.type == "text").text) | join("\n") | select(length > 0)][:$n]
-    | reverse[] | "---\n\(.)"' <<<"$entries"
+  jq -r '"\(.shortId) \(.title)\nstatus: \(.status.kind)\(if .status.kind == "needs_you" then " (\(.status.cause))" else "" end)"' <<<"$row"
+  jq -r --argjson n "$last" "$replies | .[] | \"---\\n\\(.)\"" <<<"$entries"
 }
 
-busy() { [[ "$1" =~ ^(building|discussing|splitting|completing)$ ]]; }
+# busy <status kind>: the server still works on the node, or its run is parked on an ask. A
+# background run or a compaction shows as building or discussing (threadStatus). Kinds are
+# THREAD_STATUS_PRECEDENCE in packages/shared/src/features/threads/thread-status.ts.
+busy() { [[ "$1" =~ ^(completing|checking|checks_queued|waiting_on_node|waiting_on_parent|building|discussing|splitting|queued)$ ]]; }
 
 cmd_wait() {
   local ref="" timeout=1800

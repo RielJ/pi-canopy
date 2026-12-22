@@ -1,0 +1,231 @@
+/**
+ * `scripts/canopy-cli.sh` against a real core server on a temp data dir and a free port. The server
+ * runs the trees feature on the fake harness, so `send` starts no model run. The script mints its
+ * own token with `bun src/app/main.ts pair` (the CLI of this package) on the same temp folders.
+ */
+import { execFile, spawnSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer as createNetServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ProjectResponseSchema } from "@pi-canopy/shared/projects/project-requests";
+import { ListChatsResponseSchema } from "@pi-canopy/shared/threads/thread-routes";
+import { CreateTreeResponseSchema } from "@pi-canopy/shared/tree/tree-routes";
+import { pino } from "pino";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ensureServerDirs, networkConfigFor, serverPathsFor } from "@/app/config";
+import { type CanopyServer, createServer } from "@/app/create-server";
+import { acquireDataDirLock, type DataDirLock } from "@/app/data-dir-lock";
+import { pair, TEST_ORIGIN } from "@/app/testing";
+import { FakeHarness } from "@/features/harness/fake/fake-harness";
+import type { ScriptedTurn } from "@/features/harness/port/contract-fixture";
+import { createHarnessRegistry } from "@/features/harness/registry/registry";
+import { createProjectsFeature } from "@/features/projects/feature";
+import { createTreeProjectResolver } from "@/features/projects/tree-project";
+import { createSettingsFeature } from "@/features/settings/feature";
+import { createTreesFeature } from "@/features/trees/feature";
+import { createTempRepo, removeDir, tempDir } from "@/lib/git/testing/temp-repo";
+
+const REPO_ROOT = fileURLToPath(new URL("../../../../../../", import.meta.url));
+const SCRIPT = join(REPO_ROOT, "scripts", "canopy-cli.sh");
+const hasJq = spawnSync("jq", ["--version"]).status === 0;
+
+const turn = (text: string): ScriptedTurn => ({ steps: [{ kind: "text", text }], usage: null });
+const HELD: ScriptedTurn = { steps: [{ kind: "hold" }], usage: null };
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createNetServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      if (address === null || typeof address === "string") {
+        reject(new Error("no port"));
+        return;
+      }
+      probe.close(() => resolve(address.port));
+    });
+  });
+}
+
+describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
+  let dir: string;
+  let dataDir: string;
+  let env: NodeJS.ProcessEnv;
+  let server: CanopyServer;
+  let lock: DataDirLock;
+  let fake: FakeHarness;
+  let headId: string;
+  let shortId: string;
+  let projectName: string;
+  let repoDir: string;
+
+  /** Run the script with the temp HOME and data dir; never the user's. */
+  function canopy(...args: string[]) {
+    return new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+      execFile("bash", [SCRIPT, ...args], { env, timeout: 30_000 }, (error, stdout, stderr) => {
+        const code = error === null ? 0 : typeof error.code === "number" ? error.code : -1;
+        resolve({ code, stdout, stderr });
+      });
+    });
+  }
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), "pi-canopy-cli-sh-"));
+    const home = join(dir, "home");
+    dataDir = join(dir, "data");
+    const paths = serverPathsFor({
+      dataDir,
+      configDir: join(home, ".config", "pi-canopy"),
+    });
+    const port = await freePort();
+    await ensureServerDirs(paths);
+    await mkdir(paths.configDir, { recursive: true });
+    await writeFile(paths.configJson, JSON.stringify({ port }));
+    // `mint_token` runs `$data_dir/current/packages/core`: point it at this checkout.
+    await symlink(REPO_ROOT, join(dataDir, "current"));
+    env = {
+      PATH: process.env["PATH"] ?? "",
+      HOME: home,
+      PI_CANOPY_DATA_DIR: dataDir,
+    };
+
+    repoDir = await tempDir("pi-canopy-cli-sh-repo-");
+    const repo = await createTempRepo(join(repoDir, "repo"));
+    await repo.write("README.md", "one\n");
+    repo.commit("first");
+    fake = new FakeHarness();
+    fake.script([turn("On it."), turn("Second reply."), HELD]);
+    const registry = createHarnessRegistry([{ harness: fake }]);
+    await registry.checkHealth("pi");
+    const settings = createSettingsFeature({
+      defaultHarness: fake.id,
+      piCheckBin: () => undefined,
+    });
+    const trees = createTreesFeature({
+      registry,
+      harness: fake.id,
+      resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
+    });
+    const projects = createProjectsFeature({ settings, trees, registry });
+    server = await createServer({
+      paths,
+      network: networkConfigFor({ port, trustedOrigins: [TEST_ORIGIN] }),
+      features: [settings, trees, projects],
+      log: pino({ level: "silent" }),
+      webDistDir: join(dir, "web-dist"),
+    });
+    await server.listen();
+    // `server.json` is what the script reads to find the port.
+    lock = await acquireDataDirLock({ dataDir, port, release: null });
+
+    const { token } = await pair(server);
+    const call = async (method: string, path: string, body?: unknown): Promise<unknown> => {
+      const res = await server.app.request(`${TEST_ORIGIN}/api${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          origin: TEST_ORIGIN,
+          "content-type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return res.json();
+    };
+    const project = ProjectResponseSchema.parse(
+      await call("POST", "/projects", { requestId: "project", path: repo.path }),
+    ).project;
+    projectName = project.name;
+    const tree = CreateTreeResponseSchema.parse(
+      await call("POST", "/roots", {
+        requestId: "root",
+        repoPath: repo.path,
+        title: "Port it",
+        message: "Hello",
+      }),
+    ).tree;
+    headId = tree.id;
+    const chat = ListChatsResponseSchema.parse(await call("GET", "/chats")).chats[0];
+    if (chat === undefined) throw new Error("no chat");
+    shortId = chat.shortId;
+  }, 60_000);
+
+  afterAll(async () => {
+    await lock?.release();
+    await server?.close();
+    if (dir !== undefined) await rm(dir, { recursive: true, force: true });
+    if (repoDir !== undefined) await removeDir(repoDir);
+  });
+
+  it("trees: lists the tree with its project, kind, node count and title", async () => {
+    const { code, stdout, stderr } = await canopy("trees");
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    expect(stdout.trim().split("\n")).toEqual([
+      [headId, projectName, "tree", "1 nodes", "Port it"].join("\t"),
+    ]);
+  });
+
+  it("nodes: lists the nodes of a tree, by id and by short id", async () => {
+    const byId = await canopy("nodes", headId);
+    expect(byId.code).toBe(0);
+    const [line] = byId.stdout.trim().split("\n");
+    expect(line?.split("\t").slice(0, 2)).toEqual([headId, "head"]);
+    expect(line).toContain("parent=-");
+    expect(line).toMatch(/\tPort it$/);
+    expect((await canopy("nodes", shortId)).stdout).toBe(byId.stdout);
+  });
+
+  it("read: prints the node's status and its last reply, as text and as JSON", async () => {
+    // `wait` returns once the first turn finished, then prints `read`.
+    const waited = await canopy("wait", headId, "--timeout", "30");
+    expect(waited.code).toBe(0);
+    expect(waited.stdout).toContain("status: idle");
+    expect(waited.stdout).toContain("---\nOn it.");
+
+    const read = await canopy("read", headId);
+    expect(read.stdout).toMatch(/^\S+ Port it\nstatus: idle\n---\nOn it\.\n$/);
+
+    const json = await canopy("--json", "read", headId, "--last", "5");
+    expect(json.code).toBe(0);
+    const parsed = JSON.parse(json.stdout);
+    expect(parsed.thread.id).toBe(headId);
+    expect(parsed.replies).toEqual(["On it."]);
+  });
+
+  it("an unknown node exits 1 with `no node` on stderr", async () => {
+    const { code, stdout, stderr } = await canopy("read", "nope-123");
+    expect({ code, stdout }).toEqual({ code: 1, stdout: "" });
+    expect(stderr).toBe("canopy: no node 'nope-123'\n");
+    const trees = await canopy("nodes", "improve:nothing");
+    expect(trees.code).toBe(1);
+    expect(trees.stderr).toContain("no project named 'nothing'");
+  });
+
+  it("mints the token again when the server rejects the one it has", async () => {
+    const tokenFile = join(dataDir, "cli-token");
+    const first = await readFile(tokenFile, "utf8");
+    await writeFile(tokenFile, "not-a-session-token\n", { mode: 0o600 });
+    const { code, stdout, stderr } = await canopy("trees");
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    expect(stdout).toContain(headId);
+    const second = await readFile(tokenFile, "utf8");
+    expect(second).not.toBe("not-a-session-token\n");
+    expect(second).not.toBe(first);
+  });
+
+  it("send: delivers the message and `--wait` prints the reply", async () => {
+    const { code, stdout, stderr } = await canopy("send", headId, "Again please", "--wait");
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    expect(stdout).toContain("status: idle");
+    expect(stdout).toContain("---\nSecond reply.");
+  });
+
+  it("wait: a node with a run in progress is busy until the timeout", async () => {
+    const sent = await canopy("send", headId, "Hold on");
+    expect(sent.stdout).toBe(`sent to ${headId}\n`);
+    const { code, stderr } = await canopy("wait", headId, "--timeout", "1");
+    expect(code).toBe(1);
+    expect(stderr).toMatch(/^canopy: timed out after 1s; still (building|discussing)\n$/);
+  }, 40_000);
+});
