@@ -6,7 +6,7 @@
  * the factory; per-session state lives in what the factory returns.
  *
  * The same two snippets feed the Bun load hook (installed releases) and the `bun patch` of the
- * bundled SDK (`patches/@earendil-works__pi-coding-agent@1.10.0.patch`). Delete both when pi keys
+ * bundled SDK (`patches/@earendil-works__pi-coding-agent@1.11.0.patch`). Delete both when pi keys
  * the cache by path upstream (slice 49).
  */
 

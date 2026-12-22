@@ -16,8 +16,8 @@
     "load-sdk": "bun src/features/sdk/load-sdk-cli.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.10.0",
-    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
     "@pi-canopy/shared": "workspace:*",
     "proper-lockfile": "^4.1.2",
     "semver": "^7.8.6",

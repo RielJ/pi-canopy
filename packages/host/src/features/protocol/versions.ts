@@ -12,4 +12,4 @@ export const HOST_PROTOCOL_VERSION = 3;
 export const TESTED_PI_RANGE = ">=1.10.0 <1.12.0";
 
 /** The SDK version in this package's `dependencies`: what a host runs when it cannot use the installed release. */
-export const BUNDLED_PI_VERSION = "1.10.0";
+export const BUNDLED_PI_VERSION = "1.11.0";
