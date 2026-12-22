@@ -16,6 +16,11 @@ import { createAckOnce } from "./create/ack-once";
 import { createTreeHandler, type ResolveTreeProject } from "./create/create-tree";
 import { createRequestReplays } from "./create/request-replays";
 import { type ResolveRepo, resolveRepo as gitResolveRepo } from "./create/resolve-repo";
+import { createCompleteNode } from "./finish/complete-node";
+import { createDropNode, createDropNodes } from "./finish/drop-nodes";
+import { registerFinishRoutes } from "./finish/finish-routes";
+import { createSummaryOf } from "./finish/node-summary";
+import { createReopenNode } from "./finish/reopen-node";
 import { createForkThread } from "./forks/fork-thread";
 import { registerMessageRoutes } from "./messages/message-routes";
 import { createNodeMessages } from "./messages/send-message";
@@ -142,7 +147,17 @@ export function createTreesFeature({
       const messages = createNodeMessages({ records, registry, ...nodes, cleanup });
       registerMessageRoutes({ api, once, messages });
       const patchThread = createPatchThread({ records, ...nodes, cleanup });
-      const deleteThread = createDeleteThread({ records, nodes, lifecycle, log });
+      const dropNodes = createDropNodes({ records, nodes, lifecycle, log });
+      const deleteThread = createDeleteThread({ records, nodes, dropNodes, log });
+      const summaryOf = createSummaryOf({ records, sessions: nodes.sessions });
+      const { worktrees } = lifecycle;
+      registerFinishRoutes({
+        api,
+        once,
+        completeNode: createCompleteNode({ records, ...nodes, worktrees, summaryOf, log, now }),
+        dropNode: createDropNode({ records, nodes, dropNodes, log }),
+        reopenNode: createReopenNode({ records, ...nodes, cleanup }),
+      });
       registerThreadEditRoutes({ api, once, patchThread, deleteThread, readModel });
 
       registerRoute<typeof contractRoutes.listTrees, ApiEnv>(

@@ -3,6 +3,7 @@
  * done the children that reported and went quiet, and reminds the ones that did not report.
  */
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import { createKeyedLock } from "@/lib/keyed-lock";
 import type { Asks } from "../asks/asks";
 import type { Editing } from "../editing/start-editing";
 import type { OwnsCheck } from "../owns/owns-check";
@@ -20,6 +21,8 @@ export interface ChildScheduler {
   startReady(treeId: TreeId): ThreadId[];
   /** Advances the tree without waiting for it. */
   kick(treeId: TreeId): void;
+  /** Runs `work` while the node is not being settled: its work must not land twice at once. */
+  alone<T>(threadId: ThreadId, work: () => Promise<T>): Promise<T>;
   /** The node's turn or background work ended: it may be done now, or need a reminder. */
   wentQuiet(threadId: ThreadId): void;
   /**
@@ -46,6 +49,7 @@ export function createChildScheduler(
   const running = new Set<Promise<void>>();
   /** The children being settled; `again` when one was asked for meanwhile. */
   const settling = new Map<ThreadId, { again: boolean }>();
+  const alone = createKeyedLock();
 
   const inBackground = (work: () => Promise<void>): void => {
     // Not in the caller's stack: a harness starts a queued message right after it emits `turnEnded`.
@@ -92,7 +96,7 @@ export function createChildScheduler(
     try {
       while (mine.again && !stopped) {
         mine.again = false;
-        await settleOnce(threadId);
+        await alone(threadId, () => settleOnce(threadId));
       }
     } finally {
       settling.delete(threadId);
@@ -128,6 +132,7 @@ export function createChildScheduler(
   return {
     startReady: (treeId) => startReady({ records, outbox, waits, treeId }),
     kick,
+    alone,
     wentQuiet: (threadId) => inBackground(() => settle(threadId)),
     start() {
       unsubscribe ??= records.onChange((change) => {

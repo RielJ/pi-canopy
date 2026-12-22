@@ -46,6 +46,17 @@ export type Child = ThreadRecord & { readonly parentId: ThreadId };
 export const isStarted = (thread: ThreadRecord): thread is Child =>
   thread.parentId !== null && thread.lifecycle === "active";
 
+/**
+ * Its open children it waits for. A user's fork has no brief: nobody waits for its report.
+ */
+export const openBelow = (
+  records: Pick<ThreadRecords, "listThreads">,
+  { id, treeId }: ThreadRecord,
+): ThreadRecord[] =>
+  records
+    .listThreads({ treeId, archived: true })
+    .filter((other) => other.parentId === id && other.brief !== null && isOpen(other));
+
 /** The started child when nothing in canopy's records holds it: only its session can be busy. */
 export function unheldChild(
   { records, outbox, waits }: Pick<SettleDeps, "records" | "outbox" | "waits">,
@@ -55,11 +66,7 @@ export function unheldChild(
   if (thread === undefined || !isStarted(thread) || outbox.isPending(threadId)) return undefined;
   if (waits.isParked(threadId)) return undefined;
   if (records.getTree(thread.treeId)?.closed !== null) return undefined;
-  // A user's fork has no brief: nobody waits for its report.
-  const holdsIt = records
-    .listThreads({ treeId: thread.treeId, archived: true })
-    .some((other) => other.parentId === threadId && other.brief !== null && isOpen(other));
-  return holdsIt ? undefined : thread;
+  return openBelow(records, thread).length > 0 ? undefined : thread;
 }
 
 /** Tells the child about its conflict, or its parent once the child had enough notes. */
@@ -107,9 +114,51 @@ function tellFailure(notes: ChildNotes, child: Child, message: string): Settled 
   return "told";
 }
 
+/** Marks the child done, or tells who has to act on what git said. Runs inside a batch. */
+export function applyLanding(
+  {
+    records,
+    outbox,
+    notes,
+    waits,
+    worktrees,
+  }: Pick<SettleDeps, "records" | "outbox" | "notes" | "waits" | "worktrees">,
+  child: Child,
+  landed: ChildLandResult,
+): Settled {
+  const { id: threadId } = child;
+  switch (landed.kind) {
+    case "conflict":
+      return tellConflict(notes, child, landed.files);
+    case "failed":
+      return tellFailure(notes, child, landed.message);
+    case "kept":
+      outbox.post({
+        // The count: a node that was reopened can be done again, with other work.
+        key: `child-branch:${threadId}:${child.messageCount}`,
+        threadId: child.parentId,
+        text: `[canopy] "${child.title}" (${threadId}) is done. ${landed.note}`,
+      });
+      break;
+    case "landed":
+      // Before `completed`, so cleanup removes the folder.
+      worktrees.markLanded(threadId);
+      break;
+    case "nothing":
+      break;
+    default: {
+      const _exhaustive: never = landed;
+      return _exhaustive;
+    }
+  }
+  records.updateThread({ id: threadId, patch: { lifecycle: "completed" } });
+  startReady({ records, outbox, waits, treeId: child.treeId });
+  return "done";
+}
+
 /** Lands the child and marks it done when it reported and is quiet. One call at a time per child. */
 export async function settleWhenQuiet(deps: SettleDeps, threadId: ThreadId): Promise<Settled> {
-  const { records, outbox, sessions, landing, notes, waits, worktrees, log } = deps;
+  const { records, sessions, landing, log } = deps;
   const releasable = (): Child | undefined => {
     const child = unheldChild(deps, threadId);
     return child?.reportedAt == null ? undefined : child;
@@ -134,31 +183,6 @@ export async function settleWhenQuiet(deps: SettleDeps, threadId: ThreadId): Pro
     ) {
       return "open";
     }
-    switch (landed.kind) {
-      case "conflict":
-        return tellConflict(notes, child, landed.files);
-      case "failed":
-        return tellFailure(notes, child, landed.message);
-      case "kept":
-        outbox.post({
-          key: `child-branch:${threadId}`,
-          threadId: child.parentId,
-          text: `[canopy] "${child.title}" (${threadId}) is done. ${landed.note}`,
-        });
-        break;
-      case "landed":
-        // Before `completed`, so cleanup removes the folder.
-        worktrees.markLanded(threadId);
-        break;
-      case "nothing":
-        break;
-      default: {
-        const _exhaustive: never = landed;
-        return _exhaustive;
-      }
-    }
-    records.updateThread({ id: threadId, patch: { lifecycle: "completed" } });
-    startReady({ records, outbox, waits, treeId: child.treeId });
-    return "done";
+    return applyLanding(deps, child, landed);
   });
 }

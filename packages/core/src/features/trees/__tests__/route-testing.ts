@@ -26,6 +26,12 @@ export const eventually = <T>(check: () => T | Promise<T>): Promise<T> =>
 
 export type RouteFixture = Awaited<ReturnType<typeof createRouteFixture>>;
 
+/** A tree whose head builds in a worktree of its own, so the work of its children lands there. */
+export const createBuildFixture = (): Promise<RouteFixture> =>
+  createRouteFixture({
+    resolveProject: async ({ repoPath }) => ({ projectId: "project", repoPath, mode: "build" }),
+  });
+
 export async function createRouteFixture({
   harness = {},
   root = {},
@@ -34,7 +40,7 @@ export async function createRouteFixture({
   readonly harness?: FakeHarnessOptions;
   /** Fields of the `POST /roots` body. */
   readonly root?: Readonly<Record<string, unknown>>;
-} & Pick<Parameters<typeof createTreesFeature>[0], "now"> = {}) {
+} & Pick<Parameters<typeof createTreesFeature>[0], "now" | "resolveProject"> = {}) {
   const dir = await tempDir("pi-canopy-tree-routes-");
   const repo = await createTempRepo(join(dir, "repo"));
   await repo.write("README.md", "one\n");

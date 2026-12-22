@@ -22,9 +22,9 @@ import { createNodeRemoval } from "../children/remove-node";
 import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
 import { createEditing, type Editing } from "../editing/start-editing";
-import { createChildLanding } from "../landing/land-child";
+import { type ChildLanding, createChildLanding } from "../landing/land-child";
 import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
-import { createOwnsCheck } from "../owns/owns-check";
+import { createOwnsCheck, type OwnsCheck } from "../owns/owns-check";
 import type { ThreadRecords } from "../records/thread-records";
 import { createToolCalls } from "../tools/tool-calls";
 import { type NodeToolSet, toolNamesFor } from "../tools/tool-list";
@@ -42,6 +42,8 @@ export interface NodeRuntime {
   /** What canopy told each child; cleared when its work changes. */
   readonly notes: ChildNotes;
   readonly editing: Editing;
+  readonly landing: ChildLanding;
+  readonly owns: OwnsCheck;
   /** The user's answers to what nodes wait on. */
   readonly answers: CardAnswers;
   readonly asks: Asks;
@@ -90,12 +92,16 @@ export function createNodeRuntime({
       toolNamesFor(node).map((name) => calls.bind({ tool: tools[name], threadId })),
     onEvent(threadId, event) {
       // The last events of a deleted node: there is nothing left to write them to.
-      if (records.getThread(threadId) === undefined) return;
+      const thread = records.getThread(threadId);
+      if (thread === undefined) return;
       // First: a card its harness stopped waiting for must not keep the node parked below.
       harnessCards.onEvent(threadId, event);
       if (event.type === "turnStarted") notes.setAborted(threadId, false);
       if (event.type === "turnEnded") {
-        notes.setAborted(threadId, event.outcome.kind === "aborted");
+        // Close stops the turns of a tree it already marked closed. That is not the user's Stop, so
+        // after Reopen the node is reminded like any other (F93).
+        const isClosed = records.getTree(thread.treeId)?.closed !== null;
+        notes.setAborted(threadId, event.outcome.kind === "aborted" && !isClosed);
       }
       if (event.type === "turnEnded" || event.type === "backgroundIdle") {
         // What the folder holds now is the node's own work, not a person's (CL-4).
@@ -135,6 +141,7 @@ export function createNodeRuntime({
     notes,
     advance,
   });
+  const landing = createChildLanding({ records, worktrees, folders });
   const scheduler = createChildScheduler({
     editing,
     owns,
@@ -142,7 +149,7 @@ export function createNodeRuntime({
     records,
     outbox,
     sessions,
-    landing: createChildLanding({ records, worktrees, folders }),
+    landing,
     notes,
     waits,
     worktrees,
@@ -195,6 +202,8 @@ export function createNodeRuntime({
     scheduler,
     notes,
     editing,
+    landing,
+    owns,
     answers,
     asks,
     waits,

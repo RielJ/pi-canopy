@@ -1,0 +1,264 @@
+/** Complete, drop and reopen over HTTP, on a real git repo and the fake harness. */
+import { existsSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { runGit } from "@/lib/git/run-git";
+import {
+  createBuildFixture,
+  createRouteFixture,
+  errorOf,
+  eventually,
+  HOLD,
+  report,
+  type RouteFixture,
+  turn,
+} from "../../__tests__/route-testing";
+import type { NewThread } from "../../records/thread-records";
+
+let fx: RouteFixture;
+afterEach(() => fx.close());
+
+const post = (id: string, action: string, body: Record<string, unknown> = {}) =>
+  fx.write("POST", `/threads/${id}/${action}`, body);
+
+async function git(cwd: string, ...args: string[]): Promise<string> {
+  const result = await runGit({ cwd, args });
+  if (result.kind !== "ok") throw new Error(`git ${args.join(" ")} failed`);
+  return result.stdout.trim();
+}
+
+/** A child whose first turn wrote text and is held, with an uncommitted file. */
+async function working(id: string, fields: Partial<NewThread> = {}) {
+  fx.child(id, fields);
+  fx.fake.script([turn({ kind: "text", text: `Reply of ${id}.` }, HOLD)]);
+  expect((await post(id, "start")).status).toBe(200);
+  await eventually(() => expect(fx.messages(id)).toHaveLength(1));
+  const path = folder(id);
+  await writeFile(join(path, `${id}.txt`), `${id}\n`);
+  return { path, branch: await git(path, "branch", "--show-current") };
+}
+
+/** `working`, then stopped by the user, so it is idle and not reminded. */
+async function idle(id: string, fields: Partial<NewThread> = {}) {
+  const at = await working(id, fields);
+  expect((await post(id, "abort")).status).toBe(200);
+  return at;
+}
+
+function folder(id: string): string {
+  const path = fx.thread(id).worktreePath;
+  if (path === null) throw new Error(`${id} has no worktree`);
+  return path;
+}
+
+const headHears = (text: string) =>
+  eventually(() => expect(fx.messages(fx.headId).join("\n---\n")).toContain(text));
+
+/** Long enough for a wrong reminder to have been sent. */
+const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+describe("complete", () => {
+  it("lands the work, tells the parent the last reply and starts what waited", async () => {
+    fx = await createBuildFixture();
+    const { path, branch } = await idle("a");
+    fx.child("b", { dependsOn: ["a"] });
+    expect((await post("a", "complete", { requestId: "same" })).status).toBe(200);
+
+    expect(fx.thread("a").lifecycle).toBe("completed");
+    expect(await readFile(join(folder(fx.headId), "a.txt"), "utf8")).toBe("a\n");
+    await headHears("Reply of a.");
+    await eventually(() => expect(fx.messages("b")).toContain("Do b."));
+    await eventually(() => expect(existsSync(path)).toBe(false));
+    expect(await git(fx.repo.path, "show", `${branch}:a.txt`)).toBe("a");
+    // Again: nothing changes, with the same request and with a new one.
+    expect((await post("a", "complete", { requestId: "same" })).status).toBe(200);
+    expect((await post("a", "complete")).status).toBe(200);
+  });
+
+  it("sends the user's summary instead of the reply", async () => {
+    fx = await createBuildFixture();
+    await idle("a");
+    expect((await post("a", "complete", { summary: "Good enough." })).status).toBe(200);
+    await headHears("Good enough.");
+    expect(fx.messages(fx.headId).join("\n")).not.toContain("Reply of a.");
+  });
+
+  it("says what holds the node", async () => {
+    fx = await createBuildFixture();
+    await working("a");
+    const running = await post("a", "complete");
+    expect(running.status).toBe(409);
+    expect(errorOf(running.json).message).toContain("turn is still running");
+    await post("a", "abort");
+
+    fx.child("below", { parentId: "a", dependsOn: ["a"] });
+    const open = await post("a", "complete");
+    expect(open.status).toBe(409);
+    expect(errorOf(open.json).message).toContain('"below"');
+    expect((await post("below", "complete")).status).toBe(409);
+    expect((await post(fx.headId, "complete")).status).toBe(409);
+    expect((await post("nope", "complete")).status).toBe(404);
+    expect(fx.thread("a").lifecycle).toBe("active");
+  });
+
+  it("refuses while background work runs", async () => {
+    fx = await createBuildFixture();
+    fx.child("a");
+    fx.fake.script([
+      turn({ kind: "background", runId: "bg", runKind: "subagent", label: "Review" }),
+    ]);
+    await post("a", "start");
+    await eventually(async () => {
+      const { sessionId } = fx.session("a");
+      expect(await fx.fake.activity({ sessionId })).toMatchObject({
+        value: { kind: "background" },
+      });
+    });
+    const refused = await post("a", "complete");
+    expect(refused.status).toBe(409);
+    expect(errorOf(refused.json).message).toContain("background work");
+  });
+
+  it("names the files of a conflict, and the child is done once it resolved them", async () => {
+    fx = await createBuildFixture();
+    const { path } = await idle("a");
+    await writeFile(join(path, "README.md"), "from a\n");
+    const head = folder(fx.headId);
+    await writeFile(join(head, "README.md"), "from head\n");
+    await git(head, "add", "-A");
+    await git(head, "commit", "-m", "head");
+
+    fx.fake.script([turn(HOLD)]);
+    const refused = await post("a", "complete");
+    expect(refused.status).toBe(409);
+    expect(errorOf(refused.json).details).toEqual({ files: ["README.md"] });
+    expect(fx.thread("a").lifecycle).toBe("active");
+    await eventually(() => expect(fx.messages("a").at(-1)).toContain("conflict markers"));
+
+    await writeFile(join(folder("a"), "README.md"), "both\n");
+    fx.fake.release({ sessionId: fx.session("a").sessionId });
+    await eventually(() => expect(fx.thread("a").lifecycle).toBe("completed"));
+    expect(await readFile(join(head, "README.md"), "utf8")).toBe("both\n");
+    expect(await readFile(join(head, "a.txt"), "utf8")).toBe("a\n");
+  });
+});
+
+describe("drop", () => {
+  it("drops the node and what is open below it, and keeps the work on the branches", async () => {
+    fx = await createRouteFixture();
+    const a = await working("a");
+    const below = await working("below", { parentId: "a" });
+    fx.child("b", { dependsOn: ["a"] });
+    const { sessionId } = fx.session("a");
+    expect((await post("a", "drop", { reason: "Wrong idea.", requestId: "same" })).status).toBe(
+      200,
+    );
+
+    for (const id of ["a", "below"]) {
+      expect(fx.thread(id)).toMatchObject({ lifecycle: "dropped", worktreePath: null });
+    }
+    for (const { path } of [a, below]) expect(existsSync(path)).toBe(false);
+    expect(await git(fx.repo.path, "show", `${a.branch}:a.txt`)).toBe("a");
+    expect(await git(fx.repo.path, "show", `${below.branch}:below.txt`)).toBe("below");
+    expect(await fx.fake.activity({ sessionId })).toMatchObject({ value: { kind: "idle" } });
+    await headHears("Wrong idea.");
+    await eventually(() => expect(fx.messages("b")).toContain("Do b."));
+    expect((await post("a", "drop", { requestId: "same" })).status).toBe(200);
+    expect((await post("a", "drop")).status).toBe(200);
+  });
+
+  it("drops a draft, and refuses a head and a done node", async () => {
+    fx = await createBuildFixture();
+    await idle("a");
+    fx.child("b", { dependsOn: ["a"] });
+    expect((await post("b", "drop")).status).toBe(200);
+    expect(fx.thread("b").lifecycle).toBe("dropped");
+    expect((await post("a", "complete")).status).toBe(200);
+    expect((await post("a", "drop")).status).toBe(409);
+    expect((await post(fx.headId, "drop")).status).toBe(409);
+  });
+});
+
+describe("reopen", () => {
+  it("brings a dropped node back with its work, without a message", async () => {
+    fx = await createBuildFixture();
+    await working("a");
+    await post("a", "drop");
+    const heard = fx.messages("a").length;
+    expect((await post("a", "reopen")).status).toBe(200);
+    expect(fx.thread("a").lifecycle).toBe("active");
+    expect(await readFile(join(folder("a"), "a.txt"), "utf8")).toBe("a\n");
+    await pause();
+    expect(fx.messages("a")).toHaveLength(heard);
+    // Open already.
+    expect((await post("a", "reopen")).status).toBe(200);
+  });
+
+  it("lands new work of a done node on top of what it landed", async () => {
+    fx = await createBuildFixture();
+    const { path } = await idle("a");
+    await post("a", "complete");
+    await eventually(() => expect(existsSync(path)).toBe(false));
+    expect((await post("a", "reopen")).status).toBe(200);
+    await writeFile(join(folder("a"), "more.txt"), "more\n");
+    expect((await post("a", "complete")).status).toBe(200);
+    expect(await readFile(join(folder(fx.headId), "a.txt"), "utf8")).toBe("a\n");
+    expect(await readFile(join(folder(fx.headId), "more.txt"), "utf8")).toBe("more\n");
+  });
+
+  it("makes a dropped draft wait again", async () => {
+    fx = await createRouteFixture();
+    await working("a");
+    fx.child("b", { dependsOn: ["a"] });
+    await post("b", "drop");
+    expect((await post("b", "reopen")).status).toBe(200);
+    expect(fx.thread("b").lifecycle).toBe("draft");
+  });
+
+  it("refuses below a dropped node, and in a closed or archived tree", async () => {
+    fx = await createRouteFixture();
+    await working("a");
+    await working("below", { parentId: "a" });
+    await post("a", "drop");
+    expect((await post("below", "reopen")).status).toBe(409);
+    fx.records.updateThread({ id: fx.headId, patch: { archived: true } });
+    expect((await post("a", "reopen")).status).toBe(409);
+    fx.records.updateThread({ id: fx.headId, patch: { archived: false } });
+    expect((await post(fx.headId, "close-tree", { outcome: "done", force: true })).status).toBe(
+      200,
+    );
+    expect((await post("a", "reopen")).status).toBe(409);
+    expect(fx.thread("a").lifecycle).toBe("dropped");
+  });
+});
+
+it("reminds a child that Close stopped after the tree reopens, not one the user stopped", async () => {
+  fx = await createRouteFixture();
+  await working("closed");
+  await idle("stopped");
+  const closed = await post(fx.headId, "close-tree", { outcome: "done", force: true });
+  expect(closed.status).toBe(200);
+  expect((await post(fx.headId, "reopen-tree")).status).toBe(200);
+  await eventually(() =>
+    expect(fx.messages("closed").join("\n")).toContain("Your turn ended without a report"),
+  );
+  await pause();
+  expect(fx.messages("stopped")).toHaveLength(1);
+});
+
+it("does not repeat a report the parent has already", async () => {
+  fx = await createBuildFixture();
+  fx.child("a");
+  // Reported, then stopped: it is held by its background work until the user finishes that.
+  fx.fake.script([
+    turn(report, { kind: "background", runId: "bg", runKind: "subagent", label: "Review" }),
+  ]);
+  await post("a", "start");
+  await headHears("Done.");
+  fx.fake.finishBackground({ sessionId: fx.session("a").sessionId, runId: "bg" });
+  await eventually(() => expect(fx.thread("a").lifecycle).toBe("completed"));
+  expect((await post("a", "complete")).status).toBe(200);
+  await pause();
+  expect(fx.messages(fx.headId).filter((text) => text.includes("Done."))).toHaveLength(1);
+});
