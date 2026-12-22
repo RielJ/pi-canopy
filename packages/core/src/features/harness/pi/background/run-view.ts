@@ -3,6 +3,7 @@
  * `run.json` names member files by their origin path; once archived the run is read from its
  * copy, so every member file is looked up by basename in the dir the run is read from.
  */
+import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type {
@@ -68,6 +69,9 @@ function fileOf(member: RunMember, file: BackgroundMemberFile): string | undefin
   return file === "prompt" ? member.promptFile : member.outputFile;
 }
 
+/** Never through a symlink, which could lead out of the run's dir, and never waiting on a pipe. */
+const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
 /** Up to `MAX_MEMBER_FILE_BYTES` of a member's prompt or output; `text` absent when missing. */
 export async function readMemberFile(
   entry: OwnedRun,
@@ -78,12 +82,14 @@ export async function readMemberFile(
   if (name === undefined) return { truncated: false };
   let handle;
   try {
-    handle = await open(memberPath(entry, name), "r");
+    handle = await open(memberPath(entry, name), READ_FLAGS);
   } catch {
     return { truncated: false };
   }
   try {
-    const size = (await handle.stat()).size;
+    const stat = await handle.stat();
+    if (!stat.isFile()) return { truncated: false };
+    const { size } = stat;
     const length = Math.min(size, MAX_MEMBER_FILE_BYTES);
     const buffer = Buffer.alloc(length);
     await handle.read(buffer, 0, length, 0);

@@ -35,6 +35,7 @@ import {
 } from "./close/lifecycle";
 import type { ReadModel } from "./read-model/read-model";
 import { createThreadRecords, type ThreadRecords } from "./records/thread-records";
+import { type OtherBackgroundRuns, registerBackgroundRoutes } from "./sessions/background-routes";
 import { createNodeRuntime, type NodeRuntime } from "./sessions/node-runtime";
 import { createPullRecords } from "./pulls/pull-records";
 import { registerPullRoutes } from "./pulls/pull-routes";
@@ -76,6 +77,7 @@ export function createTreesFeature({
   resolveProject,
   tasks,
   answerOtherCard,
+  otherBackgroundRuns,
 }: {
   registry: HarnessRegistry;
   /** The harness `POST /roots` starts a tree on. */
@@ -96,6 +98,8 @@ export function createTreesFeature({
   tasks?: () => TaskService;
   /** Answers a card no node has, on the answer route this feature owns. */
   answerOtherCard?: AnswerOtherCard;
+  /** The background runs of threads that are no node, on the routes this feature owns. */
+  otherBackgroundRuns?: OtherBackgroundRuns;
 }): TreesFeature {
   let wired: TreesParts | undefined;
   const closing = new AbortController();
@@ -171,6 +175,7 @@ export function createTreesFeature({
         asks: nodes.asks,
         answerOther: answerOtherCard,
       });
+      registerBackgroundRoutes({ api, records, registry, other: otherBackgroundRuns });
       registerNeedsYouRoutes({ api, needsYou });
       const once = createAckOnce({ replays });
       const { cleanup } = lifecycle;

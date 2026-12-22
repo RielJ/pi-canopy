@@ -8,6 +8,8 @@ import { registerRoute } from "@/app/register-route";
 import type { PiHarness } from "@/features/harness/pi/pi-harness";
 import type { TopicRegistry } from "@/features/sync/topics";
 import type { AnswerOtherCard } from "@/features/trees/cards/card-routes";
+import type { OtherBackgroundRuns } from "@/features/trees/sessions/background-routes";
+import { createTabBackgroundRuns } from "./tab-background-runs";
 import { createTabCards } from "./tab-cards";
 import { createTabRows } from "./tab-rows";
 import { TerminalTabs } from "./terminal-tabs";
@@ -18,6 +20,8 @@ export interface TerminalFeature extends ServerFeature {
   threadTopics(topics: TopicRegistry): TopicRegistry;
   /** For the owner of the answer route: answers a tab's card. */
   readonly answerCard: AnswerOtherCard;
+  /** For the owner of the background-run routes: a tab's runs. */
+  readonly backgroundRuns: OtherBackgroundRuns;
 }
 
 export function createTerminalFeature({
@@ -48,6 +52,7 @@ export function createTerminalFeature({
         tabs: openedTabs,
       }),
     answerCard: (cardId, answer) => openedTabs().answerCard(cardId, answer),
+    backgroundRuns: createTabBackgroundRuns({ tabs: openedTabs, background: access.background }),
     routes({ api, store, log }) {
       const tabs = new TerminalTabs({
         rows: createTabRows({ store }),

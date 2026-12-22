@@ -176,7 +176,19 @@ export class PiHarness implements Harness {
     setThinking: { on: true, setThinking: (args) => this.setThinking(args) },
     compact: { on: true, compact: (args) => this.compact(args) },
     retry: { on: false, reason: NOT_BUILT },
-    backgroundWork: { on: true },
+    backgroundWork: {
+      on: true,
+      backgroundRuns: async ({ sessionId }) => {
+        const key = await this.keyOf(sessionId);
+        return key === undefined ? err(UNKNOWN_SESSION) : ok(await this.background.views(key));
+      },
+      backgroundMemberFile: async ({ sessionId, ...member }) => {
+        const sessionKey = await this.keyOf(sessionId);
+        if (sessionKey === undefined) return err(UNKNOWN_SESSION);
+        const found = await this.background.memberFile({ sessionKey, ...member });
+        return found === undefined ? err({ kind: "unknown_member" }) : ok(found);
+      },
+    },
     usage: { on: true },
     terminal: { on: true },
     setupSteps: { on: false, reason: "pi needs no setup in a project." },
@@ -466,11 +478,15 @@ export class PiHarness implements Harness {
   }
 
   /**
-   * The hosts and the router, for `features/terminal`: its tabs are plain sessions on the
-   * `interactive` host, and only one manager may own the hosts of a data folder.
+   * The hosts, the router and the background runs, for `features/terminal`: its tabs are plain
+   * sessions on the `interactive` host, and only one manager may own the hosts of a data folder.
    */
-  terminalAccess(): { readonly router: SessionRouter; readonly hosts: () => Promise<HostManager> } {
-    return { router: this.router, hosts: () => this.hosts() };
+  terminalAccess(): {
+    readonly router: SessionRouter;
+    readonly hosts: () => Promise<HostManager>;
+    readonly background: Pick<BackgroundRuns, "views" | "memberFile">;
+  } {
+    return { router: this.router, hosts: () => this.hosts(), background: this.background };
   }
 
   // Sessions.
@@ -501,6 +517,13 @@ export class PiHarness implements Harness {
   private known(sessionId: SessionId): LiveSession | undefined {
     const ref = decodeSessionId(sessionId);
     return ref === undefined ? undefined : this.sessions.get(ref.key);
+  }
+
+  /** The key of a session this harness started, attached or not. */
+  private async keyOf(sessionId: SessionId): Promise<string | undefined> {
+    const key = decodeSessionId(sessionId)?.key;
+    if (key === undefined || this.sessions.has(key)) return key;
+    return (await this.loadPrompt(key)) === undefined ? undefined : key;
   }
 
   /** The session, reopened if its host went away since. */

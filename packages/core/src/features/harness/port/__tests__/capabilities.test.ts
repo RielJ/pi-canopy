@@ -16,7 +16,11 @@ const grants: CapabilityGrants = {
   compact: off,
   retry: off,
   terminal: off,
-  backgroundWork: { on: true },
+  backgroundWork: {
+    on: true,
+    backgroundRuns: async () => ({ ok: true, value: [] }),
+    backgroundMemberFile: async () => ({ ok: false, error: { kind: "unknown_member" } }),
+  },
   usage: off,
   setupSteps: off,
   settingsPanel: off,

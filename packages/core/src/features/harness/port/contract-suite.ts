@@ -399,6 +399,53 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
     /** Only a flag: the Terminal has its own tests. */
     terminal: () => {},
     backgroundWork: (when) => {
+      when("backgroundWork lists a session's runs, also after a restart", async (make) => {
+        const session = await open(make);
+        const { sessionId, fixture, log } = session;
+        const grant = session.harness.capabilities.backgroundWork;
+        if (!isOn(grant)) throw new Error("backgroundWork is off");
+        expect(await grant.backgroundRuns({ sessionId })).toEqual({ ok: true, value: [] });
+        fixture.script([
+          {
+            steps: [
+              { kind: "background", runId: "bg-1", runKind: "subagent", label: "Scout" },
+              { kind: "text", text: "spawned" },
+            ],
+            usage: null,
+          },
+        ]);
+        await runTurn(session, { requestId: "r1", text: "spawn" });
+        const { runId } = await log.waitFor("backgroundBusy");
+        const run = { runId, kind: "subagent", task: "Scout" };
+        const listed = await grant.backgroundRuns({ sessionId });
+        expect(listed).toMatchObject({
+          ok: true,
+          value: [{ ...run, members: [{ status: "running" }] }],
+        });
+        const key = (listed.ok ? listed.value[0]?.members[0]?.key : undefined) ?? "";
+        const file = { sessionId, runId, key, file: "output" } as const;
+        expect(await grant.backgroundMemberFile(file)).toEqual({
+          ok: true,
+          value: { truncated: false },
+        });
+        const unknownMember = { ok: false, error: { kind: "unknown_member" } };
+        for (const other of [{ key: "../" + key }, { runId: "../" + runId }]) {
+          expect(await grant.backgroundMemberFile({ ...file, ...other })).toEqual(unknownMember);
+        }
+        expect(await grant.backgroundRuns({ sessionId: missing })).toEqual(unknownSession);
+        expect(await grant.backgroundMemberFile({ ...file, sessionId: missing })).toEqual(
+          unknownSession,
+        );
+
+        fixture.finishBackground({ sessionId, runId: "bg-1" });
+        await log.waitFor("backgroundIdle", (event) => event.runId === runId);
+        const restarted = (await fixture.restart()).capabilities.backgroundWork;
+        if (!isOn(restarted)) throw new Error("backgroundWork is off");
+        expect(await restarted.backgroundRuns({ sessionId })).toMatchObject({
+          ok: true,
+          value: [{ ...run, members: [{ status: "done" }] }],
+        });
+      });
       when(
         "backgroundWork keeps the session busy until the run goes idle (AC-H6)",
         async (make) => {

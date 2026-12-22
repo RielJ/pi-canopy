@@ -191,7 +191,23 @@ export class FakeHarness implements Harness {
       compact: grant("compact", { compact: (args) => this.compact(args) }),
       retry: grant("retry", { retry: (args) => this.retry(args) }),
       terminal: grant("terminal", {}),
-      backgroundWork: grant("backgroundWork", {}),
+      backgroundWork: grant("backgroundWork", {
+        backgroundRuns: async ({ sessionId }) => {
+          const record = this.store.sessions.get(sessionId);
+          return record ? ok([...record.backgroundRuns]) : err(UNKNOWN_SESSION);
+        },
+        backgroundMemberFile: async ({ sessionId, runId, key, file }) => {
+          const record = this.store.sessions.get(sessionId);
+          if (!record) return err(UNKNOWN_SESSION);
+          const run = record.backgroundRuns.find((each) => each.runId === runId);
+          const member = run?.members.find((each) => each.key === key);
+          if (!run || !member) return err({ kind: "unknown_member" });
+          if (file === "prompt") return ok({ text: run.task, truncated: false });
+          return ok(
+            member.hasOutput ? { text: "(output)", truncated: false } : { truncated: false },
+          );
+        },
+      }),
       usage: grant("usage", {}),
       setupSteps: grant("setupSteps", {
         setupSteps: async () => [
@@ -266,6 +282,17 @@ export class FakeHarness implements Harness {
     const live = this.live.get(sessionId);
     const id = BackgroundRunIdSchema.parse(runId);
     if (!live?.background.delete(id)) return;
+    const { backgroundRuns } = live.record;
+    const at = backgroundRuns.findIndex((run) => run.runId === runId);
+    const run = backgroundRuns[at];
+    if (run) {
+      const members = run.members.map((member) => ({
+        ...member,
+        status: "done" as const,
+        hasOutput: true,
+      }));
+      backgroundRuns[at] = { ...run, members };
+    }
     this.emit(live, { type: "backgroundIdle", sessionId, runId: id });
   }
 
@@ -290,6 +317,7 @@ export class FakeHarness implements Harness {
       thinking: null,
       entries: [],
       delivered: new Map(),
+      backgroundRuns: [],
       lastUserParts: null,
       nextKey: 1,
       nextTurn: 1,
@@ -696,6 +724,27 @@ export class FakeHarness implements Harness {
           label: step.label,
         };
         live.background.set(run.runId, run);
+        const now = this.tick();
+        live.record.backgroundRuns.push({
+          runId: run.runId,
+          kind: run.kind,
+          task: run.label,
+          createdAt: now,
+          members: [
+            {
+              key: "A",
+              label: run.label,
+              model: "fake/large",
+              status: "running",
+              followups: 0,
+              tokens: null,
+              cost: null,
+              startedAt: now,
+              updatedAt: now,
+              hasOutput: false,
+            },
+          ],
+        });
         this.emit(live, { type: "backgroundBusy", sessionId, ...run });
         return true;
       }

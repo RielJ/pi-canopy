@@ -1,3 +1,4 @@
+import type { BackgroundRun } from "@pi-canopy/shared/background-runs/background-runs";
 import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import type { ScriptedTurn } from "../port/contract-fixture";
@@ -15,6 +16,8 @@ export interface FakeSessionRecord {
   readonly entries: TranscriptEntry[];
   /** Every delivery applied, by request id, so a retried delivery is not applied twice. */
   readonly delivered: Map<RequestId, DeliveryOutcome>;
+  /** Every background run the session started, oldest first. */
+  readonly backgroundRuns: BackgroundRun[];
   /** Message of the last turn, for `retry`. */
   lastUserParts: readonly UserPart[] | null;
   nextKey: number;

@@ -4,13 +4,14 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BackgroundRuns } from "../background-runs";
-import type { MultiRun } from "../multi-runs-reader";
+import { type MultiRun, MultiRunSchema } from "../multi-runs-reader";
 import { MAX_MEMBER_FILE_BYTES, readMemberFile } from "../run-view";
 
 let root: string;
@@ -182,6 +183,35 @@ describe("background run views", () => {
     const big = await readMemberFile(found.entry, found.member, "output");
     expect(big.truncated).toBe(true);
     expect(big.text).toHaveLength(MAX_MEMBER_FILE_BYTES);
+  });
+
+  it("reads no file outside the run's folder", async () => {
+    const secret = join(root, "secret.md");
+    writeFileSync(secret, "secret");
+    const read = (key: string, runId = "r1") =>
+      runs.memberFile({ sessionKey: OWNER, runId, key, file: "output" });
+    const none = { truncated: false };
+    const point = (outputFile: string) => {
+      const raw = MultiRunSchema.parse(JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")));
+      const members = raw.members.map((member) => ({ ...member, outputFile }));
+      writeFileSync(join(runDir, "run.json"), JSON.stringify({ ...raw, members }));
+    };
+
+    for (const key of ["..", "../A", "../../../secret.md", secret]) {
+      expect(await read(key)).toBeUndefined();
+      expect(await read("A", key)).toBeUndefined();
+    }
+    symlinkSync(secret, join(runDir, "a.md"));
+    expect(await read("A")).toEqual(none);
+    for (const outputFile of [secret, "../../../secret.md", "..", "."]) {
+      point(outputFile);
+      expect(await read("A")).toEqual(none);
+    }
+  });
+
+  it("keeps the runs of a Terminal tab's session", async () => {
+    await runs.children("terminal:t1", [{ pid: 8, sessionFile: join(runDir, "a.session.jsonl") }]);
+    expect((await runs.views("terminal:t1")).map(({ runId }) => runId)).toEqual(["r1"]);
   });
 
   it("lists a live run as one line of its task, and an unknown kind as other", async () => {

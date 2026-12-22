@@ -17,9 +17,9 @@ export function bgRunsDir(dataDir: string): string {
   return join(dataDir, "bg-runs");
 }
 
-/** Owners and run ids become path segments: no separators, no `.` or `..`. */
+/** Owners (`terminal:<tabId>` too) and run ids become path segments: no separators, no `.` or `..`. */
 function segment(value: string): string {
-  if (!/^[\w.-]+$/.test(value) || value === "." || value === "..") {
+  if (!/^[\w.:-]+$/.test(value) || value === "." || value === "..") {
     throw new Error(`not a safe path segment: ${JSON.stringify(value)}`);
   }
   return value;

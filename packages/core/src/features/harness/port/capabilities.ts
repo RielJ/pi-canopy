@@ -1,3 +1,8 @@
+import type {
+  BackgroundMemberFile,
+  BackgroundMemberFileResponse,
+  BackgroundRun,
+} from "@pi-canopy/shared/background-runs/background-runs";
 import type { Capabilities, Capability, CapabilityState } from "@pi-canopy/shared/harness";
 import type { SetupStep } from "@pi-canopy/shared/project-setup/project-setup";
 import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-settings";
@@ -53,8 +58,7 @@ type SignalOnly = Readonly<Record<never, never>>;
 
 /**
  * What each optional capability lets core call. Signal-only capabilities have no
- * method: with `backgroundWork` or `usage` on the adapter emits their events, with it off it never
- * does; `terminal` tells the web to show the Terminal page.
+ * method: with `usage` on the adapter emits its events, with it off it never does; `terminal` tells the web to show the Terminal page.
  */
 export interface OptionalMethods {
   /**
@@ -98,7 +102,25 @@ export interface OptionalMethods {
   };
   /** `features/terminal` can open plain sessions of this harness, outside any tree. */
   terminal: SignalOnly;
-  backgroundWork: SignalOnly;
+  /**
+   * On: the adapter also emits `backgroundBusy` and `backgroundIdle`; off: never. Both methods work
+   * on a session that is not attached.
+   */
+  backgroundWork: {
+    /** Every run the session started, finished ones too, oldest first. */
+    backgroundRuns(args: {
+      readonly sessionId: SessionId;
+    }): Promise<Result<readonly BackgroundRun[], UnknownSession>>;
+    /** `runId` and `key` come from a request: they are looked up, never used as a path. */
+    backgroundMemberFile(args: {
+      readonly sessionId: SessionId;
+      readonly runId: string;
+      readonly key: string;
+      readonly file: BackgroundMemberFile;
+    }): Promise<
+      Result<BackgroundMemberFileResponse, UnknownSession | { readonly kind: "unknown_member" }>
+    >;
+  };
   usage: SignalOnly;
   setupSteps: {
     setupSteps(args: { readonly cwd: string }): Promise<readonly HarnessSetupStep[]>;
