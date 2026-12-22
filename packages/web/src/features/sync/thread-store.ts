@@ -47,18 +47,21 @@ export type ThreadState = {
   readonly loaded: boolean;
   /** A protocol or subscription error for this thread, readable as is. */
   readonly error: string | undefined;
-  /** The latest `thread.forks` groups (FR-8, FR-10); empty until the first one arrives. */
+  /** The thread's fork groups (`thread.snapshot`, `thread.forks`; FR-8, FR-10). */
   readonly forks: readonly ForkGroupView[];
-  /** The latest `thread.plans` (W12), in creation order; empty until the first one arrives. */
+  /** The thread's plans (`thread.snapshot`, `thread.plans`; W12), in creation order. */
   readonly plans: readonly PlanView[];
 };
 
 export type ThreadSync = {
   readonly id: string;
   readonly store: StoreApi<ThreadState>;
-  /** Take a `thread.snapshot`: its rows, composer and cards replace the loaded ones. */
+  /** Take a `thread.snapshot`: everything it carries replaces what was loaded. */
   applySnapshot(
-    message: Pick<ThreadSnapshotMessage, "header" | "rows" | "composer" | "cards">,
+    message: Pick<
+      ThreadSnapshotMessage,
+      "header" | "rows" | "composer" | "cards" | "forks" | "plans"
+    >,
   ): void;
   /** Take a `thread.rows`: upsert by key, delete removed keys. */
   applyRows(message: ThreadRowsMessage): void;
@@ -221,6 +224,8 @@ export function createThreadSync(id: string): ThreadSync {
         header: message.header,
         composer: message.composer,
         cards: message.cards.length === 0 ? NO_CARDS : message.cards,
+        forks: message.forks.length === 0 ? NO_FORKS : message.forks,
+        plans: message.plans.length === 0 ? NO_PLANS : message.plans,
         loaded: true,
         error: undefined,
       });

@@ -1,5 +1,6 @@
 import { applyProjectsNeedsYou, projectsQueryKey } from "@/features/projects/queries";
 import { MOCK_PROJECTS } from "@/mocks/projects-mock";
+import { snapshotMessage, threadView } from "@/mocks/thread-fixtures";
 import type { ListProjectsResponse } from "@pi-canopy/shared/projects/project-requests";
 import { WS_CLOSE, type ClientMessage } from "@pi-canopy/shared/sync/sync";
 import { QueryClient } from "@tanstack/react-query";
@@ -118,6 +119,25 @@ describe("sync client", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(connections).toHaveLength(1);
     expect(onAuthLost).not.toHaveBeenCalled();
+  });
+
+  it("takes the fork groups that a thread.snapshot carries", async () => {
+    const { client, connections } = start();
+    const { thread } = client.subscribeThread("t1");
+    await vi.waitFor(() => expect(connections[0]?.messages).toHaveLength(1));
+    const group = {
+      id: "g1",
+      anchorKey: "a4",
+      state: "open" as const,
+      settled: 0,
+      total: 0,
+      branches: [],
+    };
+    const snapshot = snapshotMessage("t1", threadView({ entries: [] }));
+    connections[0]?.send({ ...snapshot, forks: [group] });
+    await vi.waitFor(() => expect(thread.store.getState().forks).toEqual([group]));
+    connections[0]?.send(snapshot);
+    await vi.waitFor(() => expect(thread.store.getState().forks).toEqual([]));
   });
 
   it("routes thread.forks into the thread store, replacing the list", async () => {
