@@ -1,4 +1,5 @@
 /** What the contract suite cannot see of a pi compaction: calls made while it runs, and a refusal. */
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
@@ -34,7 +35,8 @@ async function open() {
     sessionId,
     log,
     say,
-    compact: (more: { instructions?: string } = {}) => compact.compact({ sessionId, ...more }),
+    compact: (more: { instructions?: string } = {}) =>
+      compact.compact({ sessionId, requestId: RequestIdSchema.parse(randomUUID()), ...more }),
   };
 }
 

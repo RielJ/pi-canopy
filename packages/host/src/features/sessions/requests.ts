@@ -3,7 +3,7 @@
  * carries a `requestId`. When pi accepts the message, the host appends a `canopy.request` custom
  * entry to the session file (pi leaves custom entries out of the model's context). A resend with
  * a known id is then a no-op, so the server's outbox can retry any send whose outcome it never
- * heard, even across a host or server restart.
+ * heard, even across a host or server restart. A finished compaction leaves the same marker.
  */
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
@@ -33,7 +33,7 @@ export class RequestMarkers {
     return this.seen.has(requestId);
   }
 
-  /** Call once pi accepted the message, so a refused message can be sent again. */
+  /** Call once pi accepted the message or compacted, so a refused request can be sent again. */
   mark(requestId: string): void {
     if (this.seen.has(requestId)) return;
     this.seen.add(requestId);

@@ -45,7 +45,7 @@ export function registerMessageRoutes({
         route: "startThread",
         threadId: id,
         requestId: body.requestId,
-        work: () => messages.start(id),
+        work: (saveReply) => messages.start(id, saveReply),
       }),
   );
   registerRoute<typeof contractRoutes.compact, ApiEnv>(
@@ -56,7 +56,7 @@ export function registerMessageRoutes({
         route: "compact",
         threadId: id,
         requestId,
-        work: () => messages.compact(id, instructions),
+        work: () => messages.compact(id, { requestId, instructions }),
       }),
   );
   registerRoute<typeof contractRoutes.retry, ApiEnv>(

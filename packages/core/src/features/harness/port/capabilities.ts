@@ -91,11 +91,13 @@ export interface OptionalMethods {
   };
   /**
    * Resolves once the summary is saved. A delivery made meanwhile waits for it; `abort` stops it,
-   * and it then resolves as `compact_failed`.
+   * and it then resolves as `compact_failed`. Idempotent on `requestId`, like delivery: a repeat of
+   * one whose summary was saved resolves at once.
    */
   compact: {
     compact(args: {
       readonly sessionId: SessionId;
+      readonly requestId: RequestId;
       /** What the summary must keep, in the user's words. */
       readonly instructions?: string;
     }): Promise<Result<void, CompactFailure>>;

@@ -18,6 +18,8 @@ export interface FakeSessionRecord {
   readonly entries: TranscriptEntry[];
   /** Every delivery applied, by request id, so a retried delivery is not applied twice. */
   readonly delivered: Map<RequestId, DeliveryOutcome>;
+  /** Every saved compaction, by request id. */
+  readonly compacted: Set<RequestId>;
   /** Every background run the session started, oldest first. */
   readonly backgroundRuns: BackgroundRun[];
   /** Message of the last turn, for `retry`. */

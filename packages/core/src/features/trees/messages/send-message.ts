@@ -32,10 +32,13 @@ export interface NodeMessages {
   send(threadId: ThreadId, message: SendMessageRequest): Promise<void>;
   /** Stops the node's turn. Does nothing for an idle node. */
   abort(threadId: ThreadId): Promise<void>;
-  /** Starts a draft, also when the wave is full. */
-  start(threadId: ThreadId): void;
-  /** Resolves once the session's summary is saved. */
-  compact(threadId: ThreadId, instructions: string | undefined): Promise<void>;
+  /** Starts a draft, also when the wave is full. `onStarted` runs in the transaction that does it. */
+  start(threadId: ThreadId, onStarted: () => void): void;
+  /** Resolves once the session's summary is saved. A repeat of `requestId` compacts nothing. */
+  compact(
+    threadId: ThreadId,
+    request: { readonly requestId: string; readonly instructions?: string | undefined },
+  ): Promise<void>;
   /** Runs the node's last turn again. */
   retry(threadId: ThreadId, requestId: string): Promise<void>;
 }
@@ -210,15 +213,18 @@ export function createNodeMessages({
       await sessions.stopRun(threadId);
     },
 
-    start(threadId) {
+    start(threadId, onStarted) {
       const thread = runnable(threadId);
       if (thread.lifecycle !== "draft") throw conflict("This node has already started.");
       refuseWaiting(thread);
-      records.batch(() => startChild({ records, outbox }, thread));
+      records.batch(() => {
+        startChild({ records, outbox }, thread);
+        onStarted();
+      });
       scheduler.kick(thread.treeId);
     },
 
-    async compact(threadId, instructions) {
+    async compact(threadId, { requestId, instructions }) {
       withSession(threadId, "compact");
       // Not in `between`: a summary takes long, and would hold up the messages of the whole tree.
       // Cleanup waits, because the session of a done node gets its folder back for this.
@@ -230,6 +236,7 @@ export function createNodeMessages({
         if (!compact.on) throw unsupported({ capability: "compact", message: compact.reason });
         const done = await compact.compact({
           sessionId,
+          requestId: RequestIdSchema.parse(requestId),
           ...(instructions === undefined ? {} : { instructions }),
         });
         if (!done.ok) throw turnError(done.error);

@@ -326,6 +326,7 @@ export class FakeHarness implements Harness {
       thinking: null,
       entries: [],
       delivered: new Map(),
+      compacted: new Set(),
       backgroundRuns: [],
       lastUserParts: null,
       nextKey: 1,
@@ -469,19 +470,25 @@ export class FakeHarness implements Harness {
 
   private async compact({
     sessionId,
+    requestId,
     instructions,
   }: {
     readonly sessionId: SessionId;
+    readonly requestId: RequestId;
     readonly instructions?: string;
   }) {
     const live = this.live.get(sessionId);
     if (!live) return err(UNKNOWN_SESSION);
+    if (live.record.compacted.has(requestId)) return ok(undefined);
     if (live.turn || live.compaction) return err(SESSION_BUSY);
     const { done } = this.beginCompaction(live);
     if (this.isNextCompactionHeld) this.isNextCompactionHeld = false;
     else this.endCompaction(live, "saved", instructions);
-    if ((await done) === "saved") return ok(undefined);
-    return err({ kind: "compact_failed", reason: "The compaction was stopped." } as const);
+    if ((await done) !== "saved") {
+      return err({ kind: "compact_failed", reason: "The compaction was stopped." } as const);
+    }
+    live.record.compacted.add(requestId);
+    return ok(undefined);
   }
 
   private beginCompaction(live: LiveSession): Compaction {

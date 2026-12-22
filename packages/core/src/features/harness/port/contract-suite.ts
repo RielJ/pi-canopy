@@ -319,22 +319,23 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         const session = await open(make);
         const { compact } = grant(session.harness, "compact");
         await holdTurn(session, "r1");
-        expect(await compact({ sessionId: session.sessionId })).toEqual({
+        const once = { sessionId: session.sessionId, requestId: request("c1") };
+        expect(await compact(once)).toEqual({
           ok: false,
           error: { kind: "busy" },
         });
         session.fixture.release({ sessionId: session.sessionId });
         await session.log.waitFor("turnEnded");
         const before = await transcriptOf(session.harness, session.sessionId);
-        expect(await compact({ sessionId: session.sessionId })).toEqual({
-          ok: true,
-          value: undefined,
-        });
+        expect(await compact(once)).toEqual({ ok: true, value: undefined });
+        // The same request again, as after a crash that lost the answer.
+        expect(await compact(once)).toEqual({ ok: true, value: undefined });
+        expect(session.log.ofType("compactionStarted")).toHaveLength(1);
         expect(await transcriptOf(session.harness, session.sessionId)).toEqual([
           ...before,
           expect.objectContaining({ kind: "notice", notice: "compaction" }),
         ]);
-        expect(await compact({ sessionId: missing })).toEqual(unknownSession);
+        expect(await compact({ ...once, sessionId: missing })).toEqual(unknownSession);
 
         session.fixture.script([textTurn("still here")]);
         const { ended } = await runTurn(session, { requestId: "r2", text: "go on" });
@@ -348,13 +349,20 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         fixture.script([textTurn("one")]);
         await runTurn(session, { requestId: "r1", text: "hello" });
         fixture.holdCompaction();
-        const compacting = compact({ sessionId, instructions: "Keep the paths." });
+        const compacting = compact({
+          sessionId,
+          requestId: request("c1"),
+          instructions: "Keep the paths.",
+        });
         await log.waitFor("compactionStarted");
         expect(await harness.activity({ sessionId })).toEqual({
           ok: true,
           value: { kind: "compacting" },
         });
-        expect(await compact({ sessionId })).toEqual({ ok: false, error: { kind: "busy" } });
+        expect(await compact({ sessionId, requestId: request("c2") })).toEqual({
+          ok: false,
+          error: { kind: "busy" },
+        });
         expect(log.ofType("compactionEnded")).toEqual([]);
         fixture.release({ sessionId });
         await log.waitFor("compactionEnded");
@@ -375,7 +383,7 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         await runTurn(session, { requestId: "r1", text: "hello" });
         const before = await transcriptOf(harness, sessionId);
         fixture.holdCompaction();
-        const compacting = compact({ sessionId });
+        const compacting = compact({ sessionId, requestId: request("c1") });
         await log.waitFor("compactionStarted");
         expect(await harness.abort({ sessionId })).toEqual({ ok: true, value: undefined });
         expect(await compacting).toEqual({

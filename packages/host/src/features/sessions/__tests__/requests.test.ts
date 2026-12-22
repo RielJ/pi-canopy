@@ -106,4 +106,29 @@ describe("request markers", () => {
     expect(second.provider.requests).toHaveLength(0);
     expect(await userTexts(opened.file)).toEqual(["do it"]);
   });
+
+  it("compacts once per requestId, also after the session was reopened", async () => {
+    const first = await host();
+    const sessionDir = first.tempDir("sessions");
+    first.provider.push(
+      { kind: "text", text: "one" },
+      { kind: "text", text: "two" },
+      { kind: "text", text: "the summary" },
+    );
+    const opened = await first.registry.open(openParams(first, "n1", sessionDir));
+    await first.registry.prompt({ sessionKey: "n1", text: "do it" });
+    await first.waitForEvent(() => settledCount(first, "n1") >= 1);
+    // pi keeps the last 20,000 tokens as they are, so only what came before this is summarized.
+    await first.registry.prompt({ sessionKey: "n1", text: "word ".repeat(20_000) });
+    await first.waitForEvent(() => settledCount(first, "n1") >= 2);
+    const compact = { sessionKey: "n1", requestId: "compact:c1" };
+    await first.registry.compact(compact);
+    await first.registry.close({ sessionKey: "n1" });
+
+    const second = await host();
+    await second.registry.open(openParams(second, "n1", sessionDir, opened.file));
+    expect(await second.registry.compact(compact)).toEqual({ ok: true });
+    const { entries } = await readSessionFile(opened.file);
+    expect(entries.filter(({ entry }) => entry.type === "compaction")).toHaveLength(1);
+  });
 });

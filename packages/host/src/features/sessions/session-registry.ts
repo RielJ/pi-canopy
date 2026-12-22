@@ -76,15 +76,16 @@ export type SendCanopyHook = (
 export const CHILD_GRACE_MS = 250;
 
 /**
- * Most methods ignore `requestId`. The ones that send a message into the session take it as
- * optional ({@link MessageParams}) and skip a repeat (`requests.ts`); tests may leave it out.
+ * Most methods ignore `requestId`. The ones that send a message into the session, and `compact`,
+ * take it as optional ({@link OnceParams}) and skip a repeat (`requests.ts`); tests may leave it out.
  */
 type Params<M extends keyof typeof ServerToHost> = Omit<
   ParamsOut<typeof ServerToHost, M>,
   "requestId"
 >;
-type MessageParams<M extends "session.prompt" | "session.steer" | "session.followUp"> =
-  Params<M> & { requestId?: string };
+type OnceParams<
+  M extends "session.prompt" | "session.steer" | "session.followUp" | "session.compact",
+> = Params<M> & { requestId?: string };
 type Result<M extends keyof typeof ServerToHost> = ResultIn<typeof ServerToHost, M>;
 
 export interface StatusUpdate {
@@ -371,13 +372,11 @@ export class SessionRegistry {
    * Accepted once pi has started or queued the prompt; the run itself streams as events. A
    * `requestId` pi already accepted is answered `ok` without sending again (`requests.ts`).
    */
-  prompt(params: MessageParams<"session.prompt">): Promise<Result<"session.prompt">> {
+  prompt(params: OnceParams<"session.prompt">): Promise<Result<"session.prompt">> {
     return this.scope.run(params.sessionKey, () => this.promptIn(params));
   }
 
-  private async promptIn(
-    params: MessageParams<"session.prompt">,
-  ): Promise<Result<"session.prompt">> {
+  private async promptIn(params: OnceParams<"session.prompt">): Promise<Result<"session.prompt">> {
     const live = this.require(params.sessionKey);
     await this.once(live, params.requestId, async () => {
       await new Promise<void>((resolve, reject) => {
@@ -401,7 +400,7 @@ export class SessionRegistry {
     return { ok: true };
   }
 
-  async steer(params: MessageParams<"session.steer">): Promise<Result<"session.steer">> {
+  async steer(params: OnceParams<"session.steer">): Promise<Result<"session.steer">> {
     const live = this.require(params.sessionKey);
     return await this.scope.run(live.key, async () => {
       await this.once(live, params.requestId, async () => {
@@ -411,7 +410,7 @@ export class SessionRegistry {
     });
   }
 
-  async followUp(params: MessageParams<"session.followUp">): Promise<Result<"session.followUp">> {
+  async followUp(params: OnceParams<"session.followUp">): Promise<Result<"session.followUp">> {
     const live = this.require(params.sessionKey);
     return await this.scope.run(live.key, async () => {
       await this.once(live, params.requestId, async () => {
@@ -459,14 +458,14 @@ export class SessionRegistry {
     return { ok: true };
   }
 
-  /** Whether pi accepted a message with this id (it may still be waiting in pi's queue). */
+  /** Whether pi accepted a message with this id (it may still wait in pi's queue) or compacted. */
   hasRequest(
     params: ParamsOut<typeof ServerToHost, "session.hasRequest">,
   ): Result<"session.hasRequest"> {
     return { found: this.require(params.sessionKey).markers.has(params.requestId) };
   }
 
-  /** Runs `send` unless `requestId` was accepted before, then marks it accepted. */
+  /** Runs `send` unless `requestId` was done before, then marks it done. */
   private async once(
     live: LiveSession,
     requestId: string | undefined,
@@ -493,11 +492,16 @@ export class SessionRegistry {
     });
   }
 
-  /** Resolves once the compaction finished; its entry arrives as a `canopy_entries` event. */
-  async compact(params: Params<"session.compact">): Promise<Result<"session.compact">> {
+  /**
+   * Resolves once the compaction finished; its entry arrives as a `canopy_entries` event. A
+   * `requestId` that compacted before is answered `ok` without compacting again.
+   */
+  async compact(params: OnceParams<"session.compact">): Promise<Result<"session.compact">> {
     const live = this.require(params.sessionKey);
     return await this.scope.run(live.key, async () => {
-      await live.opened.session.compact(params.instructions);
+      await this.once(live, params.requestId, async () => {
+        await live.opened.session.compact(params.instructions);
+      });
       live.tail.flush();
       return { ok: true };
     });

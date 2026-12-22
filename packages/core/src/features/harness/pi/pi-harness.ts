@@ -68,6 +68,7 @@ import type { HarnessEvent, HarnessEventListener } from "../port/events";
 import {
   type AskId,
   BackgroundRunIdSchema,
+  type RequestId,
   RequestIdSchema,
   type SessionId,
   TurnIdSchema,
@@ -1148,10 +1149,25 @@ export class PiHarness implements Harness {
 
   private async compact(args: {
     readonly sessionId: SessionId;
+    readonly requestId: RequestId;
     readonly instructions?: string;
   }): Promise<Result<void, CompactFailure>> {
     const live = await this.ensureOpen(args.sessionId);
     if (live?.open === undefined) return err(UNKNOWN_SESSION);
+    const { connection } = live.open.host;
+    const sessionKey = live.ref.key;
+    // The host keeps one list of ids per session: a message with the same id is another request.
+    const requestId = `compact:${args.requestId}`;
+    const failed = (error: unknown) => {
+      this.options.log.warn({ err: error, sessionKey }, "pi did not compact");
+      return err({ kind: "compact_failed", reason: messageOf(error) } as const);
+    };
+    try {
+      const { found } = await connection.request("session.hasRequest", { sessionKey, requestId });
+      if (found) return ok(undefined);
+    } catch (error) {
+      return failed(error);
+    }
     // pi would stop the running turn, or the running compaction, to compact.
     if (live.mapper?.turnId !== undefined || live.compaction !== undefined) {
       return err(SESSION_BUSY);
@@ -1159,15 +1175,14 @@ export class PiHarness implements Harness {
     // From here, not from pi's event: a message sent right after must wait too.
     const compaction = this.beginCompaction(live);
     try {
-      await live.open.host.connection.request("session.compact", {
-        sessionKey: live.ref.key,
-        requestId: randomUUID(),
+      await connection.request("session.compact", {
+        sessionKey,
+        requestId,
         ...(args.instructions === undefined ? {} : { instructions: args.instructions }),
       });
       return ok(undefined);
     } catch (error) {
-      this.options.log.warn({ err: error, sessionKey: live.ref.key }, "pi did not compact");
-      return err({ kind: "compact_failed", reason: messageOf(error) });
+      return failed(error);
     } finally {
       if (live.compaction === compaction) this.endCompaction(live);
     }

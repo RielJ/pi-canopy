@@ -32,17 +32,34 @@ it("compacts a session once per requestId", async () => {
   expect(compactions(fx.headId)).toHaveLength(1);
 });
 
-// Known gap (F111): the harness gets no `requestId` for a compaction, so it cannot tell a repeat.
-it.fails("compacts once when a crash came before the reply was saved", async () => {
+it("compacts once when a crash came before the reply was saved", async () => {
   fx = await createRouteFixture();
   expect((await compact(fx.headId, { requestId: "same" })).status).toBe(200);
   // What a crash right after the work leaves: the compaction, and no saved reply.
   const db = new DatabaseSync(join(fx.dir, "data", "canopy.sqlite"));
   const { changes } = db.prepare("DELETE FROM request_replays WHERE request_id = 'same'").run();
   db.close();
-  if (changes !== 1) return; // Passing here makes `it.fails` fail: the setup is wrong.
-  await compact(fx.headId, { requestId: "same" });
+  expect(changes).toBe(1);
+  expect((await compact(fx.headId, { requestId: "same" })).status).toBe(200);
   expect(compactions(fx.headId)).toHaveLength(1);
+});
+
+it("answers a repeated start that a crash cut off right after the node started", async () => {
+  fx = await createRouteFixture();
+  fx.child("a");
+  // A listener runs once the start is committed; nothing after its throw runs, as in a crash.
+  let crashes = 0;
+  fx.records.onChange(({ id }) => {
+    if (id !== "a" || crashes > 0 || fx.thread("a").lifecycle !== "active") return;
+    crashes += 1;
+    throw new Error("crash");
+  });
+  const start = (body: Record<string, unknown> = {}) => fx.write("POST", "/threads/a/start", body);
+  expect((await start({ requestId: "same" })).status).toBe(500);
+  expect(crashes).toBe(1);
+
+  expect((await start({ requestId: "same" })).status).toBe(200);
+  expect((await start()).status).toBe(409);
 });
 
 it("passes the user's instructions to the harness", async () => {
