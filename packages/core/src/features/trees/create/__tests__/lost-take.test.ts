@@ -74,7 +74,9 @@ async function loseTake() {
 it("removes the new head's session, worktree and branch, and answers with the take's error", async () => {
   const { cwd, sessionId, worktreesBefore, branchesBefore } = await loseTake();
 
-  expect(await app.fake.attach({ sessionId, tools: [] })).toEqual({
+  expect(
+    await app.fake.attach({ sessionId, tools: [], guard: { folder: cwd, writes: true } }),
+  ).toEqual({
     ok: false,
     error: { kind: "unknown_session" },
   });

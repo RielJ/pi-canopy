@@ -1,0 +1,158 @@
+/** The guard on real pi's own tools: what asks the user, and what ends the wait for an answer. */
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, expect, it, vi } from "vitest";
+import type { ApprovalDecision } from "../../port/capabilities";
+import { writesIn } from "../../port/contract-fixture";
+import { EventLog } from "../../port/event-log";
+import type { Harness, SessionGuard } from "../../port/harness";
+import { RequestIdSchema, type SessionId } from "../../port/ids";
+import { disposePiFixtures, piContractFixture } from "./pi-contract-fixture";
+
+/** Each test starts real host processes. */
+vi.setConfig({ testTimeout: 60_000 });
+afterAll(disposePiFixtures, 60_000);
+
+type Call = readonly [name: "read" | "write" | "bash", args: Record<string, string>];
+
+const WRITE_OUTSIDE: Call = ["write", { path: "../outside.txt", content: "hi" }];
+
+/** A session on pi's own tools. `run` starts a turn that makes the calls one after another. */
+async function open(guard?: (cwd: string) => SessionGuard) {
+  const fixture = piContractFixture({ realTools: true });
+  const { harness, cwd, root } = fixture;
+  const started = await harness.start({
+    cwd,
+    systemPrompt: "",
+    tools: [],
+    guard: (guard ?? writesIn)(cwd),
+  });
+  if (!started.ok) throw new Error(started.error.reason);
+  const sessionId = started.value;
+  let turns = 0;
+  const run = async (on: Harness, calls: readonly Call[]) => {
+    turns += 1;
+    fixture.script([
+      {
+        steps: calls.map(([name, args]) => ({
+          kind: "toolCall",
+          name,
+          toolKind: "other",
+          paths: [],
+          args,
+          output: "",
+        })),
+        usage: null,
+      },
+    ]);
+    await on.deliver({
+      sessionId,
+      requestId: RequestIdSchema.parse(`r${turns}`),
+      parts: [{ type: "text", markdown: "go" }],
+      whenBusy: "followUp",
+    });
+  };
+  return {
+    fixture,
+    harness,
+    cwd,
+    sessionId,
+    outside: join(root, "outside.txt"),
+    log: new EventLog({ harness, sessionId }),
+    run,
+  };
+}
+
+function decide(
+  harness: Harness,
+  args: { sessionId: SessionId; callId: string; decision: ApprovalDecision },
+) {
+  const { toolApprovals } = harness.capabilities;
+  if (!toolApprovals.on) throw new Error("toolApprovals is off");
+  return toolApprovals.resolveApproval(args);
+}
+
+it("writes outside the folder once approved; a denial gives the model the user's reason", async () => {
+  const { harness, sessionId, outside, log, run } = await open();
+  await run(harness, [WRITE_OUTSIDE]);
+  const asked = await log.waitFor("approvalRequested");
+  expect(asked.reason).toContain("outside.txt, outside the node's worktree");
+  expect(existsSync(outside)).toBe(false);
+  await decide(harness, {
+    sessionId,
+    callId: asked.call.id,
+    decision: { kind: "deny", reason: "Keep it in the repo." },
+  });
+  const denied = await log.waitFor("toolCallEnded");
+  expect(denied.call.status).toBe("error");
+  expect(denied.call.result?.text).toContain("Keep it in the repo.");
+  await log.waitFor("turnEnded");
+  expect(existsSync(outside)).toBe(false);
+
+  await run(harness, [WRITE_OUTSIDE]);
+  const again = await log.waitFor("approvalRequested", ({ call }) => call.id !== asked.call.id);
+  await decide(harness, { sessionId, callId: again.call.id, decision: { kind: "approve" } });
+  await log.waitFor("toolCallEnded", ({ call }) => call.id === again.call.id);
+  expect(existsSync(outside)).toBe(true);
+});
+
+it("stopping the turn ends the wait, and the call does not run", async () => {
+  const { harness, sessionId, outside, log, run } = await open();
+  await run(harness, [WRITE_OUTSIDE]);
+  const { call } = await log.waitFor("approvalRequested");
+  await harness.abort({ sessionId });
+  expect((await log.waitFor("turnEnded")).outcome.kind).toBe("aborted");
+  expect(
+    await decide(harness, { sessionId, callId: call.id, decision: { kind: "approve" } }),
+  ).toEqual({ ok: false, error: { kind: "not_pending" } });
+  expect(existsSync(outside)).toBe(false);
+});
+
+it("discarding the session ends the wait, and the call does not run", async () => {
+  const { harness, sessionId, outside, log, run } = await open();
+  await run(harness, [WRITE_OUTSIDE]);
+  await log.waitFor("approvalRequested");
+  expect(await harness.discard({ sessionId })).toEqual({ ok: true, value: undefined });
+  expect(existsSync(outside)).toBe(false);
+});
+
+it("reads a project skill without asking, and asks for the rest of pi's agent folder", async () => {
+  const { fixture, harness, sessionId, cwd, log, run } = await open((folder) =>
+    writesIn(join(folder, "work")),
+  );
+  const agentDir = join(fixture.root, "agent");
+  const skills = [join(agentDir, "skills"), join(cwd, ".pi", "skills")];
+  for (const folder of skills) {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "SKILL.md"), "a skill");
+  }
+  writeFileSync(join(agentDir, "auth.json"), "{}");
+  await run(harness, [
+    ...skills.map((folder): Call => ["read", { path: join(folder, "SKILL.md") }]),
+    ["read", { path: join(agentDir, "auth.json") }],
+  ]);
+  const { call } = await log.waitFor("approvalRequested");
+  expect(call.args).toMatchObject({ path: join(agentDir, "auth.json") });
+  await decide(harness, { sessionId, callId: call.id, decision: { kind: "deny", reason: "No." } });
+  await log.waitFor("turnEnded");
+  expect(log.ofType("approvalRequested")).toHaveLength(1);
+  const read = log.ofType("toolCallEnded").filter((event) => event.call.id !== call.id);
+  expect(read.map((event) => event.call.result?.text)).toEqual(["a skill", "a skill"]);
+});
+
+it("a new guard applies to a live session, and to one taken back after a restart", async () => {
+  const { fixture, harness, sessionId, cwd, log, run } = await open();
+  const readOnly: SessionGuard = { folder: cwd, writes: false };
+  await harness.attach({ sessionId, tools: [], guard: readOnly });
+  await run(harness, [["write", { path: "a.txt", content: "a" }]]);
+  await log.waitFor("turnEnded");
+  expect(log.ofType("approvalRequested")).toEqual([]);
+  expect(existsSync(join(cwd, "a.txt"))).toBe(false);
+
+  const after = await fixture.restart();
+  await after.attach({ sessionId, tools: [], guard: writesIn(cwd) });
+  const afterLog = new EventLog({ harness: after, sessionId });
+  await run(after, [["write", { path: "a.txt", content: "a" }]]);
+  await afterLog.waitFor("turnEnded");
+  expect(existsSync(join(cwd, "a.txt"))).toBe(true);
+});

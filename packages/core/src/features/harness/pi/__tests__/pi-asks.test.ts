@@ -2,6 +2,7 @@
 import { afterAll, expect, it, vi } from "vitest";
 import { EventLog } from "../../port/event-log";
 import type { Harness } from "../../port/harness";
+import { writesIn } from "../../port/contract-fixture";
 import { AskIdSchema, RequestIdSchema, type SessionId } from "../../port/ids";
 import { ASK_TOOL, type AskDialog } from "./contract-extension";
 import { disposePiFixtures, piContractFixture } from "./pi-contract-fixture";
@@ -17,7 +18,7 @@ const TAKEN = { ok: true, value: undefined };
 async function ask(dialogs: readonly AskDialog[]) {
   const fixture = piContractFixture();
   const { harness, cwd } = fixture;
-  const started = await harness.start({ cwd, systemPrompt: "", tools: [] });
+  const started = await harness.start({ cwd, systemPrompt: "", tools: [], guard: writesIn(cwd) });
   if (!started.ok) throw new Error(started.error.reason);
   const sessionId = started.value;
   const log = new EventLog({ harness, sessionId });
@@ -110,7 +111,7 @@ it("a dialog open over a server restart keeps its id and takes the answer", asyn
   expect(await answer(first.askId, "Yes")).toEqual(TAKEN);
   expect(await answer(first.askId, "Yes")).toEqual(NOT_PENDING);
 
-  expect(await harness.attach({ sessionId, tools: [] })).toEqual(TAKEN);
+  expect(await harness.attach({ sessionId, tools: [], guard: writesIn("/repo") })).toEqual(TAKEN);
   expect(await harness.activity({ sessionId })).toEqual({
     ok: true,
     value: { kind: "running", turnId: second.turnId },

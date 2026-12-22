@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
 import { EventLog } from "../../port/event-log";
+import { writesIn } from "../../port/contract-fixture";
 import { RequestIdSchema } from "../../port/ids";
 import { PiHarness } from "../pi-harness";
 import { decodeSessionId } from "../session-id";
@@ -15,7 +16,7 @@ afterAll(disposePiFixtures, 60_000);
 async function open() {
   const fixture = piContractFixture();
   const { harness, cwd } = fixture;
-  const started = await harness.start({ cwd, systemPrompt: "", tools: [] });
+  const started = await harness.start({ cwd, systemPrompt: "", tools: [], guard: writesIn(cwd) });
   if (!started.ok) throw new Error(started.error.reason);
   const sessionId = started.value;
   const { compact } = harness.capabilities;
@@ -89,7 +90,10 @@ it("a message sent after a server restart waits for the compaction, and runs onc
 
   const harness = await fixture.restart();
   expect((await interrupted).ok).toBe(false);
-  expect(await harness.attach({ sessionId, tools: [] })).toEqual({ ok: true, value: undefined });
+  expect(await harness.attach({ sessionId, tools: [], guard: writesIn("/repo") })).toEqual({
+    ok: true,
+    value: undefined,
+  });
   expect(await harness.activity({ sessionId })).toEqual({
     ok: true,
     value: { kind: "compacting" },

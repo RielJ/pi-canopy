@@ -119,6 +119,8 @@ export type HarnessEvent =
       readonly sessionId: SessionId;
       readonly turnId: TurnId;
       readonly call: ToolCallView;
+      /** Why the harness asks, for the user. */
+      readonly reason?: string;
     }
   | {
       /** Only with `nativeAsks`: the harness's own ask, resumed by `answerAsk`. */

@@ -1,6 +1,6 @@
 /** The worktree fixture's store, repo and tree, with node sessions on the fake harness. */
 import type { JsonObject } from "@pi-canopy/shared/json";
-import { pino } from "pino";
+import { type Logger, pino } from "pino";
 import { type MockInstance, vi } from "vitest";
 import { FakeHarness } from "@/features/harness/fake/fake-harness";
 import type { CanopyTool } from "@/features/harness/port/harness";
@@ -17,6 +17,8 @@ export type NodeFixture = WorktreeFixture & {
   readonly attached: MockInstance<FakeHarness["attach"]>;
   readonly nodes: NodeRuntime;
   readonly registry: HarnessRegistry;
+  /** The runtimes' logger; it prints nothing. */
+  readonly log: Logger;
   /** A second runtime over the same store and harness sessions, as after a server restart. */
   restart(): Promise<Pick<NodeFixture, "fake" | "started" | "attached" | "nodes" | "registry">>;
 };
@@ -24,6 +26,7 @@ export type NodeFixture = WorktreeFixture & {
 export async function createNodeFixture(harness = new FakeHarness()): Promise<NodeFixture> {
   const fx = await createWorktreeFixture();
   const runtimes: NodeRuntime[] = [];
+  const log = pino({ level: "silent" });
   const boot = async (fake: FakeHarness) => {
     const registry = createHarnessRegistry([{ harness: fake }]);
     await registry.checkHealth("pi");
@@ -32,7 +35,7 @@ export async function createNodeFixture(harness = new FakeHarness()): Promise<No
       records: fx.records,
       registry,
       worktrees: fx.worktrees,
-      log: pino({ level: "silent" }),
+      log,
       now: () => fx.clock.now,
     });
     runtimes.push(nodes);
@@ -48,6 +51,7 @@ export async function createNodeFixture(harness = new FakeHarness()): Promise<No
   return {
     ...fx,
     ...first,
+    log,
     restart: () => boot(new FakeHarness({ store: first.fake.store })),
     close: async () => {
       for (const nodes of runtimes) await nodes.stop();

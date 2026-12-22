@@ -433,7 +433,12 @@ describe("CL-6: a reopened node", () => {
 
 describe("CL-7: a running node", () => {
   async function sessionFor(threadId: string): Promise<SessionId> {
-    const started = await fake.start({ cwd: fx.repo.path, systemPrompt: "", tools: [] });
+    const started = await fake.start({
+      cwd: fx.repo.path,
+      systemPrompt: "",
+      tools: [],
+      guard: { folder: fx.repo.path, writes: true },
+    });
     if (!started.ok) throw new Error("no session");
     fx.records.updateThread({ id: threadId, patch: { sessionId: started.value } });
     return started.value;

@@ -2,7 +2,7 @@ import type { BackgroundRun } from "@pi-canopy/shared/background-runs/background
 import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import type { ScriptedTurn } from "../port/contract-fixture";
-import type { DeliveryOutcome } from "../port/harness";
+import type { DeliveryOutcome, SessionGuard } from "../port/harness";
 import { EntryKeySchema, type EntryKey, type RequestId, type SessionId } from "../port/ids";
 import type { TranscriptEntry } from "../port/transcript";
 
@@ -11,6 +11,8 @@ export interface FakeSessionRecord {
   readonly id: SessionId;
   readonly cwd: string;
   readonly systemPrompt: string;
+  /** The last one core gave; the fake runs no tools, so it checks nothing against it. */
+  guard: SessionGuard;
   model: ModelRef | null;
   thinking: string | null;
   readonly entries: TranscriptEntry[];

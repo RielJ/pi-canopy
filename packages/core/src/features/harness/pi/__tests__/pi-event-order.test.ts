@@ -9,6 +9,7 @@ import { afterAll, expect, it, vi } from "vitest";
 import type { PiEvent } from "@pi-canopy/host/protocol/messages";
 import { CANOPY_ENTRIES_EVENT } from "@pi-canopy/host/protocol/session-entries";
 import { PiEventMapper } from "../events/event-mapper";
+import { writesIn } from "../../port/contract-fixture";
 import { RequestIdSchema } from "../../port/ids";
 import { disposePiFixtures, piContractFixture } from "./pi-contract-fixture";
 
@@ -45,7 +46,12 @@ it("pi's event order and bash partial results", async () => {
     },
   ]);
   const { harness } = fixture;
-  const started = await harness.start({ cwd: fixture.cwd, systemPrompt: "x", tools: [] });
+  const started = await harness.start({
+    cwd: fixture.cwd,
+    systemPrompt: "x",
+    tools: [],
+    guard: writesIn(fixture.cwd),
+  });
   if (!started.ok) throw new Error(started.error.reason);
   let ended: () => void = () => {};
   const done = new Promise<void>((resolve) => {

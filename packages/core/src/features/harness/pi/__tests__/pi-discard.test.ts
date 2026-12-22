@@ -3,6 +3,7 @@ import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
 import { EventLog } from "../../port/event-log";
+import { writesIn } from "../../port/contract-fixture";
 import { RequestIdSchema, type SessionId } from "../../port/ids";
 import { PiHarness } from "../pi-harness";
 import { decodeSessionId, encodeSessionId, type PiSessionRef } from "../session-id";
@@ -18,7 +19,12 @@ function setup() {
   if (!(harness instanceof PiHarness)) throw new Error("not the pi harness");
   /** A session with a turn, so pi wrote its file. */
   const prompted = async (): Promise<{ sessionId: SessionId; ref: PiSessionRef }> => {
-    const started = await harness.start({ cwd, systemPrompt: "Be brief.", tools: [] });
+    const started = await harness.start({
+      cwd,
+      systemPrompt: "Be brief.",
+      tools: [],
+      guard: writesIn(cwd),
+    });
     if (!started.ok) throw new Error(started.error.reason);
     const sessionId = started.value;
     const log = new EventLog({ harness, sessionId });
@@ -78,7 +84,7 @@ it("removes the files when the session's host is dead", async () => {
 
   expect(existsSync(ref.file)).toBe(false);
   expect(promptsOf(ref)).toEqual([]);
-  expect(await harness.attach({ sessionId, tools: [] })).toEqual({
+  expect(await harness.attach({ sessionId, tools: [], guard: writesIn("/repo") })).toEqual({
     ok: false,
     error: { kind: "unknown_session" },
   });
@@ -89,7 +95,10 @@ it("removes a fork's file and leaves its source and the folders", async () => {
   const source = await prompted();
   const { fork } = harness.capabilities;
   if (!fork.on) throw new Error("fork is off");
-  const forked = await fork.fork({ sessionId: source.sessionId });
+  const forked = await fork.fork({
+    sessionId: source.sessionId,
+    guard: writesIn("/repo"),
+  });
   if (!forked.ok) throw new Error(forked.error.kind);
   const file = decodeSessionId(forked.value)?.file ?? "";
   expect(existsSync(file)).toBe(true);

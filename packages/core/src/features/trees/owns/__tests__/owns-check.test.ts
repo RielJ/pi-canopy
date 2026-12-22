@@ -148,12 +148,19 @@ describe("changes to files another node owns", () => {
 
   it("do not keep a node open when git fails", async () => {
     await start(build("w"), build("o", { owns: ["src/o"] }));
-    vi.spyOn(fx.worktrees, "recordOf").mockImplementation(({ threadId }) => {
-      throw new Error(`no record of ${threadId}`);
+    const recordOf = fx.worktrees.recordOf.bind(fx.worktrees);
+    vi.spyOn(fx.worktrees, "recordOf").mockImplementation((args) => {
+      const record = recordOf(args);
+      // No such commit, so git cannot tell what changed since.
+      return record === undefined ? undefined : { ...record, baseSha: "0".repeat(40) };
     });
+    const warn = vi.spyOn(fx.log, "warn");
     await report("w");
     release(child("w").id);
     await eventually(() => expect(child("w").lifecycle).toBe("completed"));
+    expect(warn.mock.calls.map(([, message]) => message)).toContain(
+      "checking a node's owns failed",
+    );
   });
 });
 

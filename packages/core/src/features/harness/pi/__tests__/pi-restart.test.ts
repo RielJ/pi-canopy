@@ -2,6 +2,7 @@
 import { afterAll, expect, it, vi } from "vitest";
 import { EventLog } from "../../port/event-log";
 import type { CanopyTool } from "../../port/harness";
+import { writesIn } from "../../port/contract-fixture";
 import { RequestIdSchema } from "../../port/ids";
 import { disposePiFixtures, piContractFixture } from "./pi-contract-fixture";
 
@@ -12,7 +13,12 @@ afterAll(disposePiFixtures, 60_000);
 it("a turn that runs over a restart keeps the turn id its sender got (F52)", async () => {
   const fixture = piContractFixture();
   const before = fixture.harness;
-  const started = await before.start({ cwd: fixture.cwd, systemPrompt: "Be brief.", tools: [] });
+  const started = await before.start({
+    cwd: fixture.cwd,
+    systemPrompt: "Be brief.",
+    tools: [],
+    guard: writesIn(fixture.cwd),
+  });
   if (!started.ok) throw new Error(started.error.reason);
   const sessionId = started.value;
   fixture.script([
@@ -34,7 +40,9 @@ it("a turn that runs over a restart keeps the turn id its sender got (F52)", asy
   await firstLog.waitFor("textDelta");
 
   const after = await fixture.restart();
-  expect(await after.attach({ sessionId, tools: [] })).toMatchObject({ ok: true });
+  expect(await after.attach({ sessionId, tools: [], guard: writesIn(fixture.cwd) })).toMatchObject({
+    ok: true,
+  });
   expect(await after.activity({ sessionId })).toEqual({
     ok: true,
     value: { kind: "running", turnId },
@@ -64,6 +72,7 @@ it("a canopy tool called before the new server attached the session runs once it
     cwd: fixture.cwd,
     systemPrompt: "Be brief.",
     tools: [note],
+    guard: writesIn(fixture.cwd),
   });
   if (!started.ok) throw new Error(started.error.reason);
   const sessionId = started.value;
@@ -93,7 +102,9 @@ it("a canopy tool called before the new server attached the session runs once it
   const transcript = async () => JSON.stringify(await after.transcript({ sessionId }));
   await vi.waitFor(async () => expect(await transcript()).toContain('"name":"note"'), 20_000);
 
-  expect(await after.attach({ sessionId, tools: [note] })).toMatchObject({ ok: true });
+  expect(
+    await after.attach({ sessionId, tools: [note], guard: writesIn(fixture.cwd) }),
+  ).toMatchObject({ ok: true });
   await vi.waitFor(async () => expect(await transcript()).toContain("noted"), 20_000);
   expect(ran).toHaveLength(1);
 });

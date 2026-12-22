@@ -10,6 +10,7 @@ import { LiveStream, type LiveStreamMessage } from "@/features/transcript/live-s
 import { rowsFromEntries } from "@/features/transcript/rows-from-entries";
 import { capabilityFlags } from "../../port/capabilities";
 import type { HarnessEvent } from "../../port/events";
+import { writesIn } from "../../port/contract-fixture";
 import { RequestIdSchema } from "../../port/ids";
 import { disposePiFixtures, piContractFixture } from "./pi-contract-fixture";
 
@@ -70,7 +71,12 @@ async function replayToolTurn() {
       usage,
     },
   ]);
-  const started = await harness.start({ cwd: fixture.cwd, systemPrompt: "Be brief.", tools: [] });
+  const started = await harness.start({
+    cwd: fixture.cwd,
+    systemPrompt: "Be brief.",
+    tools: [],
+    guard: writesIn(fixture.cwd),
+  });
   if (!started.ok) throw new Error(started.error.reason);
   const sessionId = started.value;
   const capabilities = capabilityFlags(harness.capabilities);

@@ -37,12 +37,29 @@ export interface CanopyTool {
   }): Promise<CanopyToolResult>;
 }
 
+/**
+ * What a node's tool calls may touch. A harness with `toolApprovals` asks the user before a call
+ * reaches outside `folder`. Required on every request that opens a session.
+ */
+export interface SessionGuard {
+  /** The folder the node works in. */
+  readonly folder: string;
+  /** False: the node only reads, and every write is refused. */
+  readonly writes: boolean;
+  /**
+   * Set when `folder` is the node's own worktree: the node stays on `branch`, leaves `baseBranch`
+   * alone and never pushes.
+   */
+  readonly git?: { readonly branch: string; readonly baseBranch: string };
+}
+
 export interface StartRequest {
   /** The node's working directory (its worktree). */
   readonly cwd: string;
   readonly systemPrompt: string;
   /** Canopy's tools for the node's role. */
   readonly tools: readonly CanopyTool[];
+  readonly guard: SessionGuard;
   /** Absent: the harness's default model. */
   readonly model?: ModelRef;
 }
@@ -64,6 +81,8 @@ export interface AttachRequest {
   readonly sessionId: SessionId;
   /** Tool handlers are in-process closures, so a restart passes them again. */
   readonly tools: readonly CanopyTool[];
+  /** Replaces the one the session has. */
+  readonly guard: SessionGuard;
 }
 
 /**

@@ -3,7 +3,7 @@ import type { JsonObject } from "@pi-canopy/shared/json";
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
 import type { ToolKind } from "@pi-canopy/shared/transcript/transcript-parts";
 import type { UsageView } from "@pi-canopy/shared/usage";
-import type { Harness } from "./harness";
+import type { Harness, SessionGuard } from "./harness";
 import type { SessionId } from "./ids";
 
 /**
@@ -43,6 +43,9 @@ export interface ScriptedTurn {
   /** `null`: the harness does not report usage for this turn (US-2). */
   readonly usage: UsageView | null;
 }
+
+/** The guard of a test session that may write in `folder`. */
+export const writesIn = (folder: string): SessionGuard => ({ folder, writes: true });
 
 /** What the contract suite needs from a harness under test. */
 export interface ContractFixture {

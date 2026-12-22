@@ -55,7 +55,7 @@ export function createHarnessCards({
             kind: "approval",
             callId: call.id,
             tool: call.name,
-            reason: "The agent needs your approval to run this call.",
+            reason: clipCardText(event.reason ?? "The agent needs your approval to run this call."),
             detail: call.argsSummary,
             grants: [],
           },

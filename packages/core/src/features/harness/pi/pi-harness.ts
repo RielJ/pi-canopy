@@ -6,6 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { isLostConnection, ProtocolError } from "@pi-canopy/host/protocol/connection";
@@ -42,6 +43,7 @@ import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-r
 import type { Logger } from "pino";
 import { z } from "zod";
 import type {
+  ApprovalDecision,
   CapabilityGrants,
   CompactFailure,
   ForkFailure,
@@ -57,6 +59,7 @@ import type {
   HarnessModels,
   HealthReport,
   SessionActivity,
+  SessionGuard,
   StartFailure,
   StartRequest,
   Unsubscribe,
@@ -82,6 +85,8 @@ import type { TranscriptEntry } from "../port/transcript";
 import { askOf, dialogAnswer, type OpenAsk } from "./asks/dialog-asks";
 import { BackgroundRuns } from "./background/background-runs";
 import { PiEventMapper } from "./events/event-mapper";
+import { HeldApprovals } from "./guard/held-approvals";
+import { nodePolicy } from "./guard/node-policy";
 import { checkInstalled, checkLoggedIn } from "./health";
 import { HostClient } from "./hosts/host-client";
 import { HostManager, type HostLostReason } from "./hosts/host-manager";
@@ -96,6 +101,7 @@ import { switchedOff } from "./installs/switches/session-deny";
 import { piSettingsView } from "./settings/settings-view";
 import { forkPath } from "./transcript/fork-path";
 import { transcriptFromEntries } from "./transcript/pi-transcript";
+import { toolCallView } from "./transcript/tool-calls";
 
 export interface PiHarnessOptions {
   /** Host records, sockets, release snapshots, session files and prompts live under it. */
@@ -132,6 +138,7 @@ interface LiveSession {
   ref: PiSessionRef;
   readonly systemPrompt: string;
   tools: readonly CanopyTool[];
+  guard: SessionGuard;
   /** The host session's status, as the host last reported it. */
   status: SessionStatus;
   readonly listeners: Set<HarnessEventListener>;
@@ -149,6 +156,9 @@ interface LiveSession {
   compactionsEnded: number;
   /** The extension dialogs that wait for an answer, by ask id. */
   readonly asks: Map<string, OpenAsk>;
+  readonly approvals: HeldApprovals;
+  /** `stopRun` waits for the run to end, so no call may wait for the user. */
+  isStopping: boolean;
   /** Set while a session is taken back from its host: until it resolves, the turn is not known. */
   adopting: Promise<void> | undefined;
   open: { readonly host: HostClient; readonly unregister: () => void } | undefined;
@@ -165,6 +175,10 @@ const SavedTurn = z.object({ turnId: TurnIdSchema, requestId: RequestIdSchema })
 
 const NOT_BUILT = "The pi adapter does not offer this yet.";
 
+type ApprovalHook = Extract<
+  ParamsOut<typeof HostToServer, "canopy.hook">,
+  { readonly hook: "approval" }
+>;
 type HostConnection = HostClient["connection"];
 type HostRequest<M extends keyof typeof ServerToHost> = ParamsIn<typeof ServerToHost, M>;
 
@@ -208,7 +222,7 @@ export class PiHarness implements Harness {
     terminal: { on: true },
     setupSteps: { on: false, reason: "pi needs no setup in a project." },
     settingsPanel: { on: true, settingsView: () => this.settingsView() },
-    toolApprovals: { on: false, reason: "pi runs tools without asking." },
+    toolApprovals: { on: true, resolveApproval: (args) => this.resolveApproval(args) },
     nativeAsks: { on: true, answerAsk: (args) => this.answerAsk(args) },
   };
   private readonly router: SessionRouter;
@@ -275,6 +289,7 @@ export class PiHarness implements Harness {
       ref: { key, file: "", cwd: request.cwd },
       systemPrompt: request.systemPrompt,
       tools: request.tools,
+      guard: request.guard,
     });
     return this.openNew(live, {
       cwd: request.cwd,
@@ -301,7 +316,7 @@ export class PiHarness implements Harness {
     await this.savePrompt(key, systemPrompt);
     const leaf = path.at(-1);
     return this.openNew(
-      newLive({ ref: { key, file: "", cwd }, systemPrompt, tools }),
+      newLive({ ref: { key, file: "", cwd }, systemPrompt, tools, guard: request.guard }),
       {
         cwd,
         // A folder of its own: the host reopens the fork of this source it finds in `sessionDir`.
@@ -328,11 +343,12 @@ export class PiHarness implements Harness {
     const known = this.sessions.get(ref.key);
     if (known !== undefined) {
       known.tools = request.tools;
+      await this.replaceGuard(known, request.guard);
       return ok(undefined);
     }
     const systemPrompt = await this.loadPrompt(ref.key);
     if (systemPrompt === undefined) return err(UNKNOWN_SESSION);
-    const live = newLive({ ref, systemPrompt, tools: request.tools });
+    const live = newLive({ ref, systemPrompt, tools: request.tools, guard: request.guard });
     try {
       await this.reopen(live);
     } catch (error) {
@@ -604,6 +620,8 @@ export class PiHarness implements Harness {
 
   /** Learns from the host what the session does now: its run, compaction, children and dialogs. */
   private async adopt(live: LiveSession, holder: HostClient): Promise<void> {
+    // First: the host still checks calls against the guard of the server before this one.
+    await this.sendGuard(live, holder);
     const { compactionsEnded } = live;
     const now = await holder.connection.request("session.replay", {
       sessionKey: live.ref.key,
@@ -627,6 +645,40 @@ export class PiHarness implements Harness {
     for (const dialog of dialogs) {
       if (!this.raiseAsk(live, dialog)) this.refuseDialog(live, dialog.dialogId);
     }
+  }
+
+  /** An open or reopen of the session that runs now sends the old guard, so this waits for it. */
+  private replaceGuard(live: LiveSession, guard: SessionGuard): Promise<void> {
+    return this.sessionLock(live.ref.key, async () => {
+      if (isDeepStrictEqual(live.guard, guard)) return;
+      const previous = live.guard;
+      live.guard = guard;
+      if (live.open === undefined) return;
+      try {
+        await this.sendGuard(live, live.open.host);
+      } catch (error) {
+        // A lost host drops the session, and its next open carries the new guard.
+        if (isLostConnection(error)) return;
+        live.guard = previous;
+        throw error;
+      }
+    });
+  }
+
+  private async sendGuard(live: LiveSession, host: HostClient): Promise<void> {
+    await host.connection.request("session.setPolicy", {
+      sessionKey: live.ref.key,
+      policy: this.policyOf(live),
+    });
+  }
+
+  private policyOf(live: LiveSession) {
+    return nodePolicy({
+      guard: live.guard,
+      cwd: live.ref.cwd,
+      agentDir: this.agentDir,
+      homeDir: (this.options.env ?? process.env)["HOME"] ?? homedir(),
+    });
   }
 
   /** Ends the session on the host that holds it, if one does. A host that fails is only logged. */
@@ -655,6 +707,7 @@ export class PiHarness implements Harness {
     live.open?.unregister();
     live.open = undefined;
     live.asks.clear();
+    live.approvals.denyAll("The session was discarded.");
     live.mapper?.failStart("The session was discarded.");
     live.mapper = undefined;
     this.setStatus(live, "closed");
@@ -709,6 +762,7 @@ export class PiHarness implements Harness {
           role: "node",
           ...source,
           canopyTools: live.tools.map(toDescriptor),
+          policy: this.policyOf(live),
           deny: [...deny],
           ...(switches === undefined
             ? {}
@@ -739,7 +793,10 @@ export class PiHarness implements Harness {
         for (const listener of live.listeners) listener(event);
       },
       onTurn: (turn) => {
-        if (turn === undefined) this.dropAsks(live);
+        if (turn === undefined) {
+          this.dropAsks(live);
+          live.approvals.denyAll("The run ended.");
+        }
         this.persistTurn(live.ref.key, turn);
         for (const wake of live.statusWaiters) wake();
       },
@@ -760,10 +817,16 @@ export class PiHarness implements Harness {
       lost: (reason) => this.onLost(live, reason),
       dialog: (request, signal) => this.holdDialog(live, request, signal),
       tool: (request, signal) => runTool(live.tools, request, signal),
-      hook: async (request) =>
-        request.hook === "before_agent_start"
-          ? { systemPromptAppend: live.systemPrompt, messages: [] }
-          : { messages: [] },
+      hook: async (request, signal) => {
+        if (request.hook === "before_agent_start") {
+          return { systemPromptAppend: live.systemPrompt, messages: [] };
+        }
+        if (request.hook !== "approval") return { messages: [] };
+        const decision = await this.holdCall(live, request, signal);
+        return decision.kind === "approve"
+          ? { approved: true, messages: [] }
+          : { approved: false, blockReason: decision.reason, messages: [] };
+      },
     });
   }
 
@@ -777,10 +840,54 @@ export class PiHarness implements Harness {
     live.open?.unregister();
     live.open = undefined;
     live.asks.clear();
+    live.approvals.denyAll("The pi host went away.");
     live.mapper?.failStart(`The pi host went away (${reason}).`);
     live.mapper = undefined;
     this.setStatus(live, "closed");
     this.endCompaction(live);
+  }
+
+  // Tool calls the guard asks about.
+
+  private async holdCall(
+    live: LiveSession,
+    request: ApprovalHook,
+    signal: AbortSignal,
+  ): Promise<ApprovalDecision> {
+    await live.adopting;
+    const turnId = live.mapper?.turnId;
+    if (turnId === undefined || live.isStopping) {
+      return { kind: "deny", reason: `${request.reason}; no one can approve it now` };
+    }
+    const args = JsonObjectSchema.safeParse(request.input);
+    const call = toolCallView({
+      id: request.toolCallId,
+      name: request.toolName,
+      args: args.success ? args.data : {},
+      cwd: live.ref.cwd,
+      pending: "running",
+    });
+    const decision = live.approvals.hold(request.toolCallId, signal);
+    this.emit(live, {
+      type: "approvalRequested",
+      sessionId: encodeSessionId(live.ref),
+      turnId,
+      call: { ...call, status: "waiting" },
+      reason: request.reason,
+    });
+    return decision;
+  }
+
+  private async resolveApproval(args: {
+    readonly sessionId: SessionId;
+    readonly callId: string;
+    readonly decision: ApprovalDecision;
+  }): Promise<Result<void, PendingFailure>> {
+    const live = this.known(args.sessionId);
+    if (live === undefined) return err(UNKNOWN_SESSION);
+    return live.approvals.resolve(args.callId, args.decision)
+      ? ok(undefined)
+      : err({ kind: "not_pending" });
   }
 
   // Extension dialogs, as asks.
@@ -911,8 +1018,16 @@ export class PiHarness implements Harness {
       };
       live.statusWaiters.add(check);
     });
-    await connection.request("session.abort", { sessionKey: live.ref.key });
-    await ended;
+    live.isStopping = true;
+    try {
+      // Sent first, so the denied call does not let the run go on.
+      const aborted = connection.request("session.abort", { sessionKey: live.ref.key });
+      live.approvals.denyAll("The run was stopped.");
+      await aborted;
+      await ended;
+    } finally {
+      live.isStopping = false;
+    }
   }
 
   private async setModel(args: {
@@ -1084,7 +1199,7 @@ export class PiHarness implements Harness {
   }
 }
 
-function newLive(args: Pick<LiveSession, "ref" | "systemPrompt" | "tools">): LiveSession {
+function newLive(args: Pick<LiveSession, "ref" | "systemPrompt" | "tools" | "guard">): LiveSession {
   return {
     ...args,
     status: "idle",
@@ -1096,6 +1211,8 @@ function newLive(args: Pick<LiveSession, "ref" | "systemPrompt" | "tools">): Liv
     compaction: undefined,
     compactionsEnded: 0,
     asks: new Map(),
+    approvals: new HeldApprovals(),
+    isStopping: false,
     adopting: undefined,
     open: undefined,
   };

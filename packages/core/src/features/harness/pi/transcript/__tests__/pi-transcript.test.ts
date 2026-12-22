@@ -1,6 +1,6 @@
 import type { OrdinalEntry } from "@pi-canopy/host/protocol/session-entries";
 import { describe, expect, it } from "vitest";
-import { transcriptFromEntries } from "../pi-transcript";
+import { liveToolOutcome, transcriptFromEntries } from "../pi-transcript";
 
 let ordinal = 0;
 let previous: string | null = null;
@@ -207,4 +207,9 @@ describe("transcriptFromEntries", () => {
     const branch = transcriptFromEntries({ entries: [root, abandoned, live], cwd: "/repo" });
     expect(branch.map((e) => e.key)).toEqual(["u1", "u3"]);
   });
+});
+
+it("keeps the text of a live result without details, as pi's `read` sends it", () => {
+  const result = { content: [{ type: "text", text: "contents" }], structuredContent: "contents" };
+  expect(liveToolOutcome({ result, isError: false }).text).toBe("contents");
 });

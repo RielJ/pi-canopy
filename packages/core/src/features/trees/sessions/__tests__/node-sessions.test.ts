@@ -1,5 +1,9 @@
 /** Where a node's session runs, which prompt and tools it gets, and how it is attached again. */
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Harness } from "@/features/harness/port/harness";
+import { runGit } from "@/lib/git/run-git";
 import type { RunSettings } from "../../records/run-settings";
 import type { ThreadRole } from "../../roles/roles";
 import { toolNamesFor } from "../../tools/tool-list";
@@ -112,6 +116,73 @@ describe("startHead", () => {
   });
 });
 
+describe("a head that fails to start leaves nothing behind (F151)", () => {
+  const git = async (...args: string[]): Promise<string> => {
+    const result = await runGit({ cwd: fx.repo.path, args });
+    if (result.kind !== "ok") throw new Error(`git ${args.join(" ")} failed`);
+    return result.stdout;
+  };
+  const places = async () => [
+    await git("worktree", "list", "--porcelain"),
+    await git("branch", "--list"),
+  ];
+  const startHead = () =>
+    fx.nodes.sessions.startHead({
+      id: "t-new",
+      title: "New",
+      harness: "pi",
+      repo: { path: fx.repo.path, baseBranch: "main", baseSha: fx.baseSha },
+      mode: "build",
+      thinkingLevel: "high",
+    });
+  const refuseLevel = () => {
+    const { setThinking } = fx.fake.capabilities;
+    if (!setThinking.on) throw new Error("the fake sets the level");
+    vi.spyOn(setThinking, "setThinking").mockRejectedValue(new Error("no such level"));
+  };
+
+  it("removes the session and the worktree when the harness refuses the settings", async () => {
+    const before = await places();
+    refuseLevel();
+    expect(await startHead()).toMatchObject({ ok: false, error: { kind: "settings_refused" } });
+    expect(fx.started.mock.calls[0]?.[0].cwd).not.toBe(fx.repo.path);
+    expect(fx.fake.store.sessions.size).toBe(0);
+    expect(await places()).toEqual(before);
+  });
+
+  it("removes the worktree when the session does not start", async () => {
+    const before = await places();
+    // The fake's own `start` cannot fail.
+    const harness: Harness = fx.fake;
+    vi.spyOn(harness, "start").mockResolvedValueOnce({
+      ok: false,
+      error: { kind: "unavailable", reason: "No pi.", fixHint: "Install it." },
+    });
+    expect(await startHead()).toMatchObject({ ok: false, error: { kind: "harness_unavailable" } });
+    expect(await places()).toEqual(before);
+
+    fx.started.mockRejectedValueOnce(new Error("the host broke"));
+    await expect(startHead()).rejects.toThrow("the host broke");
+    expect(await places()).toEqual(before);
+  });
+
+  it("logs each cleanup that fails, and still answers with the start's error", async () => {
+    const warn = vi.spyOn(fx.log, "warn");
+    refuseLevel();
+    vi.spyOn(fx.fake, "discard").mockImplementation(async () => {
+      // Git keeps a worktree with a file it does not know.
+      writeFileSync(join(fx.started.mock.calls[0]?.[0].cwd ?? "", "kept.txt"), "mine");
+      throw new Error("the host broke");
+    });
+    expect(await startHead()).toMatchObject({ ok: false, error: { kind: "settings_refused" } });
+    expect(existsSync(fx.started.mock.calls[0]?.[0].cwd ?? "")).toBe(true);
+    expect(warn.mock.calls.map(([, message]) => message)).toEqual([
+      "discarding a session failed",
+      "removing the worktree of a head that did not start failed",
+    ]);
+  });
+});
+
 describe("ensureSession", () => {
   it("starts the head with the lead's prompt and tools, in its worktree", async () => {
     const session = await fx.nodes.sessions.ensureSession(fx.headId);
@@ -171,5 +242,74 @@ describe("ensureSession", () => {
       ok: false,
       error: { kind: "session_gone" },
     });
+  });
+});
+
+describe("the guard of a session", () => {
+  /** What the harness was last told the node's calls may touch. */
+  const guardOf = (id: string, fake = fx.fake) => {
+    const sessionId = fx.records.getThread(id)?.sessionId ?? null;
+    return sessionId === null ? undefined : fake.store.sessions.get(sessionId)?.guard;
+  };
+  const own = (id: string, kind: "build" | "edit") => {
+    const record = fx.worktreeRecords.get({ threadId: id, kind });
+    return {
+      folder: record?.path,
+      writes: true,
+      git: { branch: record?.branch, baseBranch: "main" },
+    };
+  };
+  const headFolder = () => fx.records.getThread(fx.headId)?.worktreePath;
+
+  it("lets a node write in its own worktree, on its branch, also after a restart", async () => {
+    addChild("t-build", "build");
+    await fx.nodes.sessions.ensureSession(fx.headId);
+    await fx.nodes.sessions.ensureSession("t-build");
+    expect(own("t-build", "edit").git.branch).toEqual(expect.any(String));
+    expect(guardOf(fx.headId)).toEqual(own(fx.headId, "build"));
+    expect(guardOf("t-build")).toEqual(own("t-build", "edit"));
+
+    const after = await fx.restart();
+    await after.nodes.sessions.ensureSession("t-build");
+    expect(after.attached.mock.lastCall?.[0].guard).toEqual(own("t-build", "edit"));
+  });
+
+  it("lets a head without a worktree write in the project folder", async () => {
+    const head = await fx.nodes.sessions.startHead({
+      id: "t-new",
+      title: "New",
+      harness: "pi",
+      repo: { path: fx.repo.path, baseBranch: "main", baseSha: fx.baseSha },
+      mode: "discuss",
+    });
+    if (!head.ok) throw new Error(head.error.message);
+    expect(fx.fake.store.sessions.get(head.value.sessionId)?.guard).toEqual({
+      folder: fx.repo.path,
+      writes: true,
+    });
+  });
+
+  it("only lets a child read in its parent's folder, and a fork too", async () => {
+    addChild("t-talk", "discuss");
+    await fx.nodes.sessions.ensureSession("t-talk");
+    const reads = { folder: headFolder(), writes: false };
+    expect(guardOf("t-talk")).toEqual(reads);
+    const fork = await fx.nodes.sessions.forkSession({
+      source: fx.headId,
+      node: { threadId: "t-fork", role: "discuss", isHead: false },
+      cwd: headFolder() ?? "",
+    });
+    if (!fork.ok) throw new Error(fork.error.message);
+    expect(fx.fake.store.sessions.get(fork.value.sessionId)?.guard).toEqual(reads);
+  });
+
+  it("follows a node into its own worktree", async () => {
+    addChild("t-talk", "discuss");
+    fx.records.updateThread({ id: "t-talk", patch: { lifecycle: "active" } });
+    await fx.nodes.sessions.ensureSession("t-talk");
+    expect(guardOf("t-talk")).toMatchObject({ writes: false });
+    expect(await fx.nodes.editing.moveNow("t-talk")).toEqual({ ok: true, value: undefined });
+    expect(guardOf("t-talk")).toEqual(own("t-talk", "edit"));
+    expect(guardOf("t-talk")?.folder).not.toBe(headFolder());
   });
 });

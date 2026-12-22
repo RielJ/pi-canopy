@@ -159,7 +159,7 @@ function endOf(reason: z.infer<typeof StopReason> | undefined): ReplyEnd | undef
   }
 }
 
-const ToolResult = z.looseObject({ content: Content.catch([]), details: z.unknown() });
+const ToolResult = z.looseObject({ content: Content.catch([]), details: z.unknown().optional() });
 
 /**
  * A live tool result (`tool_execution_end`'s `result`), shaped the way the saved tool result entry

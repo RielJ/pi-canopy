@@ -82,7 +82,12 @@ afterEach(async () => {
 });
 
 async function startSession(): Promise<SessionId> {
-  const started = await fake.start({ cwd: dir, systemPrompt: "", tools: [] });
+  const started = await fake.start({
+    cwd: dir,
+    systemPrompt: "",
+    tools: [],
+    guard: { folder: dir, writes: true },
+  });
   if (!started.ok) throw new Error("fake start failed");
   return started.value;
 }

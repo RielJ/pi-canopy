@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
 import { EventLog } from "../../port/event-log";
 import type { Harness } from "../../port/harness";
+import { writesIn } from "../../port/contract-fixture";
 import { RequestIdSchema, type SessionId } from "../../port/ids";
 import { disposePiFixtures, piContractFixture } from "./pi-contract-fixture";
 
@@ -27,7 +28,12 @@ async function say(harness: Harness, sessionId: SessionId, requestId: string): P
 it("a fork runs in its folder with its prompt, and is known again after a restart", async () => {
   const fixture = piContractFixture({ realTools: true });
   const { harness, cwd, root } = fixture;
-  const started = await harness.start({ cwd, systemPrompt: "PROMPT-SOURCE", tools: [] });
+  const started = await harness.start({
+    cwd,
+    systemPrompt: "PROMPT-SOURCE",
+    tools: [],
+    guard: writesIn(cwd),
+  });
   if (!started.ok) throw new Error(started.error.reason);
   const pwd = {
     steps: [
@@ -54,6 +60,7 @@ it("a fork runs in its folder with its prompt, and is known again after a restar
     sessionId: started.value,
     cwd: other,
     systemPrompt: "PROMPT-FORK",
+    guard: writesIn(other),
   });
   if (!forked.ok) throw new Error(forked.error.kind);
   await say(harness, forked.value, "in the fork");
@@ -62,7 +69,9 @@ it("a fork runs in its folder with its prompt, and is known again after a restar
   const before = await harness.transcript({ sessionId: forked.value });
   const restarted = await fixture.restart();
   expect(await restarted.transcript({ sessionId: forked.value })).toEqual(before);
-  expect(await restarted.attach({ sessionId: forked.value, tools: [] })).toEqual({
+  expect(
+    await restarted.attach({ sessionId: forked.value, tools: [], guard: writesIn(other) }),
+  ).toEqual({
     ok: true,
     value: undefined,
   });
@@ -84,7 +93,7 @@ it("a fork runs in its folder with its prompt, and is known again after a restar
 it("a fork the host cannot open is a failure to show, not a throw", async () => {
   const fixture = piContractFixture();
   const { harness, cwd, root } = fixture;
-  const started = await harness.start({ cwd, systemPrompt: "", tools: [] });
+  const started = await harness.start({ cwd, systemPrompt: "", tools: [], guard: writesIn(cwd) });
   if (!started.ok) throw new Error(started.error.reason);
   await say(harness, started.value, "first");
   const { fork } = harness.capabilities;
@@ -92,10 +101,10 @@ it("a fork the host cannot open is a failure to show, not a throw", async () => 
   // The fork's own folder cannot be made here.
   const sessions = join(root, "data", "sessions");
   chmodSync(sessions, 0o500);
-  const forked = await fork.fork({ sessionId: started.value });
+  const forked = await fork.fork({ sessionId: started.value, guard: writesIn(cwd) });
   chmodSync(sessions, 0o700);
   expect(forked).toMatchObject({ ok: false, error: { kind: "unavailable" } });
-  expect((await fork.fork({ sessionId: started.value })).ok).toBe(true);
+  expect((await fork.fork({ sessionId: started.value, guard: writesIn(cwd) })).ok).toBe(true);
 });
 
 async function shellOutputs(harness: Harness, sessionId: SessionId): Promise<string[]> {

@@ -11,7 +11,12 @@ export const say = (markdown: string): UserPart[] => [{ type: "text", markdown }
 /** A fake harness with one started session and a log of everything it emits. */
 export async function fakeSession(options?: FakeHarnessOptions) {
   const harness = new FakeHarness(options);
-  const started = await harness.start({ cwd: "/repo", systemPrompt: "You are a node.", tools: [] });
+  const started = await harness.start({
+    cwd: "/repo",
+    systemPrompt: "You are a node.",
+    tools: [],
+    guard: { folder: "/repo", writes: true },
+  });
   if (!started.ok) throw new Error("start failed");
   const sessionId: SessionId = started.value;
   const capabilities: Capabilities = capabilityFlags(harness.capabilities);

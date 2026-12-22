@@ -1,6 +1,7 @@
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import { describe, expect, it } from "vitest";
 import { EventLog } from "../../port/event-log";
+import { writesIn } from "../../port/contract-fixture";
 import { RequestIdSchema, type SessionId } from "../../port/ids";
 import { FakeHarness, type FakeHarnessOptions } from "../fake-harness";
 
@@ -9,7 +10,12 @@ const request = (id: string) => RequestIdSchema.parse(id);
 
 async function started(options?: FakeHarnessOptions) {
   const harness = new FakeHarness(options);
-  const result = await harness.start({ cwd: "/repo", systemPrompt: "You are a node.", tools: [] });
+  const result = await harness.start({
+    cwd: "/repo",
+    systemPrompt: "You are a node.",
+    tools: [],
+    guard: writesIn("/repo"),
+  });
   if (!result.ok) throw new Error("start failed");
   const sessionId: SessionId = result.value;
   return { harness, sessionId, log: new EventLog({ harness, sessionId }) };
@@ -145,7 +151,7 @@ describe("FakeHarness", () => {
       ok: false,
       error: { kind: "unknown_session" },
     });
-    expect(await restarted.attach({ sessionId, tools: [] })).toEqual({
+    expect(await restarted.attach({ sessionId, tools: [], guard: writesIn("/repo") })).toEqual({
       ok: true,
       value: undefined,
     });

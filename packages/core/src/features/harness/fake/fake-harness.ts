@@ -313,6 +313,7 @@ export class FakeHarness implements Harness {
       id,
       cwd: request.cwd,
       systemPrompt: request.systemPrompt,
+      guard: request.guard,
       model: request.model ?? null,
       thinking: null,
       entries: [],
@@ -327,14 +328,20 @@ export class FakeHarness implements Harness {
     return ok(id);
   }
 
-  async attach({ sessionId, tools }: AttachRequest): Promise<Result<void, typeof UNKNOWN_SESSION>> {
+  async attach({
+    sessionId,
+    tools,
+    guard,
+  }: AttachRequest): Promise<Result<void, typeof UNKNOWN_SESSION>> {
     const live = this.live.get(sessionId);
     if (live) {
       live.tools = tools;
+      live.record.guard = guard;
       return ok(undefined);
     }
     const record = this.store.sessions.get(sessionId);
     if (!record) return err(UNKNOWN_SESSION);
+    record.guard = guard;
     this.attachRecord(record, tools);
     return ok(undefined);
   }
@@ -445,6 +452,7 @@ export class FakeHarness implements Harness {
       cwd: request.cwd ?? live.record.cwd,
       systemPrompt: request.systemPrompt ?? live.record.systemPrompt,
       tools: request.tools ?? live.tools,
+      guard: request.guard,
     });
     if (!started.ok) return started;
     this.store.sessions.get(started.value)?.entries.push(...history);

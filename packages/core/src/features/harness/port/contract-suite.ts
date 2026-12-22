@@ -9,7 +9,7 @@ import {
   type CapabilityGrants,
   type OptionalCapability,
 } from "./capabilities";
-import type { ContractFixture, ScriptedTurn } from "./contract-fixture";
+import { type ContractFixture, type ScriptedTurn, writesIn } from "./contract-fixture";
 import { EventLog } from "./event-log";
 import type { HarnessEvent } from "./events";
 import type { CanopyTool, Harness } from "./harness";
@@ -46,6 +46,7 @@ async function open(make: () => Promise<ContractFixture>): Promise<Session> {
     cwd: fixture.cwd,
     systemPrompt: "You are a contract test.",
     tools: [],
+    guard: writesIn(fixture.cwd),
   });
   if (!started.ok) throw new Error(`start failed: ${started.error.reason}`);
   return {
@@ -143,7 +144,11 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         const at = source[1];
         if (!at) throw new Error("no assistant entry to fork at");
         const fork = grant(session.harness, "fork");
-        const forked = await fork.fork({ sessionId: session.sessionId, at: at.key });
+        const forked = await fork.fork({
+          sessionId: session.sessionId,
+          at: at.key,
+          guard: writesIn(session.fixture.cwd),
+        });
         if (!forked.ok) throw new Error(`fork failed: ${forked.error.kind}`);
         expect(forked.value).not.toBe(session.sessionId);
         const copy = await transcriptOf(session.harness, forked.value);
@@ -152,25 +157,37 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         const unknown = await fork.fork({
           sessionId: session.sessionId,
           at: EntryKeySchema.parse("no-such-entry"),
+          guard: writesIn(session.fixture.cwd),
         });
         expect(unknown).toEqual({ ok: false, error: { kind: "unknown_entry" } });
-        expect(await fork.fork({ sessionId: missing })).toEqual(unknownSession);
+        expect(
+          await fork.fork({ sessionId: missing, guard: writesIn(session.fixture.cwd) }),
+        ).toEqual(unknownSession);
       });
 
       when("fork without an entry copies the whole transcript, each time anew", async (make) => {
         const session = await open(make);
         const { fork } = grant(session.harness, "fork");
-        const empty = await fork({ sessionId: session.sessionId });
+        const empty = await fork({
+          sessionId: session.sessionId,
+          guard: writesIn(session.fixture.cwd),
+        });
         if (!empty.ok) throw new Error(`fork failed: ${empty.error.kind}`);
         expect(await transcriptOf(session.harness, empty.value)).toEqual([]);
 
         session.fixture.script([textTurn("one"), textTurn("in the first fork")]);
         await runTurn(session, { requestId: "r1", text: "first" });
         const source = await transcriptOf(session.harness, session.sessionId);
-        const first = await fork({ sessionId: session.sessionId });
+        const first = await fork({
+          sessionId: session.sessionId,
+          guard: writesIn(session.fixture.cwd),
+        });
         if (!first.ok) throw new Error(`fork failed: ${first.error.kind}`);
         await runTurn(forkedSession(session, first.value), { requestId: "f1", text: "go on" });
-        const second = await fork({ sessionId: session.sessionId });
+        const second = await fork({
+          sessionId: session.sessionId,
+          guard: writesIn(session.fixture.cwd),
+        });
         if (!second.ok) throw new Error(`fork failed: ${second.error.kind}`);
 
         expect(new Set([session.sessionId, first.value, second.value]).size).toBe(3);
@@ -208,6 +225,7 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
           cwd,
           systemPrompt: "You are a fork.",
           tools: [note],
+          guard: writesIn(cwd),
         });
         if (!forked.ok) throw new Error(`fork failed: ${forked.error.kind}`);
         const copy = forkedSession(session, forked.value);
@@ -252,7 +270,9 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         const session = await open(make);
         const { fork } = grant(session.harness, "fork");
         await holdTurn(session, "r1");
-        expect(await fork({ sessionId: session.sessionId })).toEqual({
+        expect(
+          await fork({ sessionId: session.sessionId, guard: writesIn(session.fixture.cwd) }),
+        ).toEqual({
           ok: false,
           error: { kind: "busy" },
         });
@@ -929,8 +949,20 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         await runTurn(session, { requestId: "r1", text: "hello" });
         const before = await transcriptOf(session.harness, session.sessionId);
         const restarted = await session.fixture.restart();
-        expect(await restarted.attach({ sessionId: missing, tools: [] })).toEqual(unknownSession);
-        expect(await restarted.attach({ sessionId: session.sessionId, tools: [] })).toEqual({
+        expect(
+          await restarted.attach({
+            sessionId: missing,
+            tools: [],
+            guard: writesIn(session.fixture.cwd),
+          }),
+        ).toEqual(unknownSession);
+        expect(
+          await restarted.attach({
+            sessionId: session.sessionId,
+            tools: [],
+            guard: writesIn(session.fixture.cwd),
+          }),
+        ).toEqual({
           ok: true,
           value: undefined,
         });
@@ -953,7 +985,12 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
       it("a discarded session is unknown, also after a restart, and others still work", async () => {
         const session = await open(make);
         const { harness, fixture } = session;
-        const kept = await harness.start({ cwd: fixture.cwd, systemPrompt: "Kept.", tools: [] });
+        const kept = await harness.start({
+          cwd: fixture.cwd,
+          systemPrompt: "Kept.",
+          tools: [],
+          guard: writesIn(fixture.cwd),
+        });
         if (!kept.ok) throw new Error(`start failed: ${kept.error.reason}`);
         const other = forkedSession(session, kept.value);
         const { sessionId } = session;
@@ -963,7 +1000,9 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
           expect(await current.isHeld({ sessionId })).toBe(false);
           expect(await current.activity({ sessionId })).toEqual(unknownSession);
           expect(await current.transcript({ sessionId })).toEqual(unknownSession);
-          expect(await current.attach({ sessionId, tools: [] })).toEqual(unknownSession);
+          expect(
+            await current.attach({ sessionId, tools: [], guard: writesIn(fixture.cwd) }),
+          ).toEqual(unknownSession);
           expect(await current.discard({ sessionId })).toEqual(unknownSession);
         };
         await isUnknownTo(harness);
@@ -973,7 +1012,13 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
 
         const restarted = await fixture.restart();
         await isUnknownTo(restarted);
-        expect(await restarted.attach({ sessionId: kept.value, tools: [] })).toEqual({
+        expect(
+          await restarted.attach({
+            sessionId: kept.value,
+            tools: [],
+            guard: writesIn(fixture.cwd),
+          }),
+        ).toEqual({
           ok: true,
           value: undefined,
         });
@@ -981,19 +1026,23 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
 
       it("discards a session while its turn runs", async () => {
         const session = await open(make);
-        const { harness, sessionId } = session;
+        const { harness, sessionId, fixture } = session;
         await holdTurn(session, "r1");
         expect(await harness.discard({ sessionId })).toEqual({ ok: true, value: undefined });
         expect(session.log.ofType("turnEnded")).toHaveLength(1);
         expect(await harness.activity({ sessionId })).toEqual(unknownSession);
-        expect(await harness.attach({ sessionId, tools: [] })).toEqual(unknownSession);
+        expect(
+          await harness.attach({ sessionId, tools: [], guard: writesIn(fixture.cwd) }),
+        ).toEqual(unknownSession);
       });
 
       it("discards a session nothing attached since a restart", async () => {
         const { fixture, sessionId } = await open(make);
         const restarted = await fixture.restart();
         expect(await restarted.discard({ sessionId })).toEqual({ ok: true, value: undefined });
-        expect(await restarted.attach({ sessionId, tools: [] })).toEqual(unknownSession);
+        expect(
+          await restarted.attach({ sessionId, tools: [], guard: writesIn(fixture.cwd) }),
+        ).toEqual(unknownSession);
       });
 
       it("discarding an unknown session says so", async () => {

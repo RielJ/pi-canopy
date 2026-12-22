@@ -41,6 +41,7 @@ export async function disposePiFixtures(): Promise<void> {
 /** A scripted turn as the replies pi's model plays: each tool call ends a reply. */
 export function repliesOf(turn: ScriptedTurn): ScriptedReply[] {
   const replies: ScriptedReply[] = [];
+  let isNextHeld = false;
   let current: ScriptedReply = { blocks: [], calls: [] };
   const flush = () => {
     replies.push(current);
@@ -69,15 +70,20 @@ export function repliesOf(turn: ScriptedTurn): ScriptedReply[] {
         fails: false,
       });
     } else if (step.kind === "toolCall") {
+      // pi runs no call of a reply before all its approvals are answered.
+      if (isNextHeld && current.calls.length > 0) flush();
       current.calls.push({
         id: `call-${randomUUID().slice(0, 8)}`,
         name: step.name,
-        args: step.args,
+        // The guard asks about a path outside the session's folder.
+        args: isNextHeld ? { ...step.args, path: "../outside.txt" } : step.args,
         output: step.output,
         fails: step.fails === true,
       });
+      isNextHeld = false;
+    } else {
+      isNextHeld = true;
     }
-    // `requireApproval` needs a capability this adapter leaves off; it plays as nothing.
   }
   flush();
   if ((replies.at(-1)?.calls.length ?? 0) > 0) replies.push({ blocks: [], calls: [] });

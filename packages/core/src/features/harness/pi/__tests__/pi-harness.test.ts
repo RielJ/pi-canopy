@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { writesIn } from "../../port/contract-fixture";
 import { RequestIdSchema, type SessionId, SessionIdSchema } from "../../port/ids";
 import { BACKGROUND_TASK } from "@pi-canopy/host/testing/scripted-background-run";
 import { PiHarness, type PiHarnessOptions } from "../pi-harness";
@@ -68,7 +69,12 @@ function fixture() {
 }
 
 async function started(harness: PiHarness, cwd: string): Promise<SessionId> {
-  const result = await harness.start({ cwd, systemPrompt: "Be brief.", tools: [] });
+  const result = await harness.start({
+    cwd,
+    systemPrompt: "Be brief.",
+    tools: [],
+    guard: writesIn(cwd),
+  });
   if (!result.ok) throw new Error(result.error.reason);
   return result.value;
 }
@@ -169,7 +175,10 @@ describe("PiHarness on a scripted pi host", () => {
 
       const after = harness();
       expect(await activityOf(after, sessionId)).toBe("unknown_session");
-      expect(await after.attach({ sessionId, tools: [] })).toEqual({ ok: true, value: undefined });
+      expect(await after.attach({ sessionId, tools: [], guard: writesIn(cwd) })).toEqual({
+        ok: true,
+        value: undefined,
+      });
       expect(await say(after, sessionId, "r1", "say hello")).toEqual({
         ok: true,
         value: { kind: "duplicate" },
@@ -209,7 +218,7 @@ describe("PiHarness on a scripted pi host", () => {
       ok: false,
       error: { kind: "unknown_session" },
     });
-    expect(await pi.attach({ sessionId: unknown, tools: [] })).toEqual({
+    expect(await pi.attach({ sessionId: unknown, tools: [], guard: writesIn("/repo") })).toEqual({
       ok: false,
       error: { kind: "unknown_session" },
     });
@@ -256,7 +265,7 @@ describe("PiHarness reads", () => {
       before.detach();
       const after = harness();
       expect(await after.transcript({ sessionId })).toEqual(first);
-      await after.attach({ sessionId, tools: [] });
+      await after.attach({ sessionId, tools: [], guard: writesIn(cwd) });
       expect(await after.transcript({ sessionId })).toEqual(first);
     },
     HOST_TIMEOUT,

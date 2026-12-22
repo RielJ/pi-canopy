@@ -96,6 +96,7 @@ export function createNodeRuntime({
     registry,
     worktrees,
     folders,
+    log,
     toolsFor: ({ threadId, ...node }) =>
       toolNamesFor(node).map((name) => calls.bind({ tool: tools[name], threadId })),
     onEvent(threadId, event) {

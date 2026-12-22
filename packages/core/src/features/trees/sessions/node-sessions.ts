@@ -7,6 +7,7 @@ import type { HarnessId } from "@pi-canopy/shared/harness";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { Repo, ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
+import type { Logger } from "pino";
 import type { ApprovalDecision, ForkFailure } from "@/features/harness/port/capabilities";
 import type { HarnessEventListener } from "@/features/harness/port/events";
 import type { CanopyTool, Harness, Unsubscribe } from "@/features/harness/port/harness";
@@ -17,8 +18,10 @@ import type { RunSettings } from "../records/run-settings";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { systemPromptFor } from "../roles/prompts";
 import type { ThreadRole } from "../roles/roles";
+import { discardWorktree } from "../worktrees/discard-worktree";
 import type { Worktrees } from "../worktrees/worktrees";
 import { type NodeFolders, ownWorktree } from "./node-folders";
+import { guardFor } from "./node-guard";
 
 export type SessionFailure = {
   readonly kind:
@@ -49,6 +52,9 @@ export type NodeIdentity = {
 };
 
 export type NodeSession = { readonly sessionId: SessionId; readonly harness: Harness };
+
+/** `worktreePath` null: the head works in the project folder. */
+export type StartedHead = NodeSession & { readonly worktreePath: string | null };
 
 /** The user's answer to a call the harness holds. */
 export type HeldAnswer =
@@ -82,13 +88,14 @@ export interface NodeSessions {
   sessionForTurn(threadId: ThreadId): Promise<Result<NodeSession, SessionFailure>>;
   /**
    * Starts a new tree's head. Its records are written after the session exists, so a start that
-   * fails leaves no tree behind.
+   * fails leaves no tree, session or worktree behind.
    */
-  startHead(
-    head: NewHead,
-  ): Promise<Result<NodeSession & { readonly worktreePath: string | null }, SessionFailure>>;
-  /** Removes a session `startHead` made whose tree was not saved. */
-  discardSession(session: NodeSession): Promise<void>;
+  startHead(head: NewHead): Promise<Result<StartedHead, SessionFailure>>;
+  /**
+   * Removes the session and the worktree `startHead` made for a tree that was not saved. Never
+   * throws: what stays behind is logged.
+   */
+  discardHead(head: StartedHead & { readonly repo: Repo }): Promise<void>;
   /**
    * A copy of the source node's session, up to and including `at`, with the prompt and the tools of
    * the node that gets it. Saves nothing: the caller puts the session on that node's thread.
@@ -158,13 +165,15 @@ export function createNodeSessions({
   worktrees,
   folders,
   toolsFor,
+  log,
   onEvent,
 }: {
   records: ThreadRecords;
   registry: HarnessRegistry;
-  worktrees: Pick<Worktrees, "ensure">;
+  worktrees: Pick<Worktrees, "ensure" | "recordOf">;
   folders: Pick<NodeFolders, "folderOf">;
   toolsFor: (node: NodeIdentity) => readonly CanopyTool[];
+  log: Logger;
   /** Every event of a session this module started or attached. */
   onEvent?: (threadId: ThreadId, event: Parameters<HarnessEventListener>[0]) => void;
 }): NodeSessions {
@@ -228,15 +237,35 @@ export function createNodeSessions({
     return ok(undefined);
   }
 
+  /** Removes a session no thread has. */
+  async function discardSession({ sessionId, harness }: NodeSession): Promise<void> {
+    watched.get(sessionId)?.();
+    watched.delete(sessionId);
+    applied.delete(sessionId);
+    try {
+      // Unknown: already gone, which is what the caller wants.
+      await harness.discard({ sessionId });
+    } catch (error) {
+      log.warn({ err: error, sessionId }, "discarding a session failed");
+    }
+  }
+
+  async function removeHeadWorktree(args: { repoPath: string; path: string }): Promise<void> {
+    const problem = await discardWorktree(args).catch((error: unknown) => String(error));
+    if (problem === undefined) return;
+    log.warn({ ...args, problem }, "removing the worktree of a head that did not start failed");
+  }
+
   async function start(
     node: NodeIdentity & {
       readonly harness: Harness;
       readonly cwd: string;
+      readonly repo: Repo;
       readonly settings: RunSettings;
       readonly startInstructions?: string | undefined;
     },
   ): Promise<Result<NodeSession, SessionFailure>> {
-    const { harness, cwd, settings, startInstructions, ...who } = node;
+    const { harness, cwd, repo, settings, startInstructions, ...who } = node;
     const { model, extraInstructions } = settings;
     const started = await harness.start({
       cwd,
@@ -245,6 +274,7 @@ export function createNodeSessions({
         ...(startInstructions === undefined ? [] : [startInstructions]),
       ].join("\n\n"),
       tools: toolsFor(who),
+      guard: guardFor({ worktrees, ...who, folder: cwd, repo }),
       ...(model === undefined ? {} : { model }),
     });
     if (!started.ok) {
@@ -258,7 +288,9 @@ export function createNodeSessions({
     // The port's `start` takes a model only; the level is the harness's default for it.
     applied.set(session.sessionId, { model: model ?? null, level: null });
     const set = await applyTo(session, settings);
-    return set.ok ? ok(session) : set;
+    if (set.ok) return ok(session);
+    await discardSession(session);
+    return set;
   }
 
   /** What the node runs with: an unset field inherits the head's (`run-settings.ts`). */
@@ -281,7 +313,11 @@ export function createNodeSessions({
 
     if (thread.sessionId !== null) {
       const { sessionId } = thread;
-      const attached = await harness.value.attach({ sessionId, tools: toolsFor(who) });
+      const attached = await harness.value.attach({
+        sessionId,
+        tools: toolsFor(who),
+        guard: guardFor({ worktrees, ...who, folder: cwd.value, repo: tree.repo }),
+      });
       if (!attached.ok) {
         return err(sessionGone(tree.harness, sessionId));
       }
@@ -294,6 +330,7 @@ export function createNodeSessions({
       ...who,
       harness: harness.value,
       cwd: cwd.value,
+      repo: tree.repo,
       settings: settingsOf(thread),
     });
     if (session.ok) {
@@ -333,13 +370,17 @@ export function createNodeSessions({
       if (!fork.on) return err({ kind: "unsupported", message: fork.reason });
       // The copy runs with the source's settings: a fork's thread gets them too.
       const thread = records.getThread(source);
-      const extraInstructions =
-        thread === undefined ? undefined : settingsOf(thread).extraInstructions;
+      const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
+      if (thread === undefined || tree === undefined) {
+        return err({ kind: "no_thread", message: `No thread ${source}.` });
+      }
+      const { extraInstructions } = settingsOf(thread);
       const forked = await fork.fork({
         sessionId,
         cwd,
         systemPrompt: systemPromptFor({ ...node, extraInstructions }),
         tools: toolsFor(node),
+        guard: guardFor({ worktrees, ...node, folder: cwd, repo: tree.repo }),
         ...(at === undefined ? {} : { at }),
       });
       if (!forked.ok) return err(forkFailure(forked.error));
@@ -397,27 +438,37 @@ export function createNodeSessions({
         }
         worktreePath = folder.path;
       }
-      const session = await start({
-        threadId: id,
-        role: "lead",
-        isHead: true,
-        harness: harness.value,
-        cwd: worktreePath ?? repo.path,
-        startInstructions,
-        settings: {
-          ...(model === undefined ? {} : { model }),
-          ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
-        },
-      });
-      return session.ok ? ok({ ...session.value, worktreePath }) : session;
+      let started: StartedHead | undefined;
+      try {
+        const session = await start({
+          threadId: id,
+          role: "lead",
+          isHead: true,
+          harness: harness.value,
+          cwd: worktreePath ?? repo.path,
+          repo,
+          startInstructions,
+          settings: {
+            ...(model === undefined ? {} : { model }),
+            ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+          },
+        });
+        if (!session.ok) return session;
+        started = { ...session.value, worktreePath };
+        return ok(started);
+      } finally {
+        if (started === undefined && worktreePath !== null) {
+          await removeHeadWorktree({ repoPath: repo.path, path: worktreePath });
+        }
+      }
     },
 
-    async discardSession({ sessionId, harness }) {
-      watched.get(sessionId)?.();
-      watched.delete(sessionId);
-      applied.delete(sessionId);
-      // Unknown: already gone, which is what the caller wants.
-      await harness.discard({ sessionId });
+    async discardHead({ repo, worktreePath, ...session }) {
+      // The session goes first: it runs in the worktree.
+      await discardSession(session);
+      if (worktreePath !== null) {
+        await removeHeadWorktree({ repoPath: repo.path, path: worktreePath });
+      }
     },
 
     async stopRun(threadId) {

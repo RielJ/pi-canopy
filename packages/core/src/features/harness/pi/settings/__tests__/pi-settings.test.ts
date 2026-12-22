@@ -155,7 +155,12 @@ it(
   async () => {
     const start = async () => {
       rmSync(marker, { force: true });
-      const started = await pi.start({ cwd: dir, systemPrompt: "Be brief.", tools: [] });
+      const started = await pi.start({
+        cwd: dir,
+        systemPrompt: "Be brief.",
+        tools: [],
+        guard: { folder: dir, writes: true },
+      });
       if (!started.ok) throw new Error(started.error.reason);
       return existsSync(marker);
     };

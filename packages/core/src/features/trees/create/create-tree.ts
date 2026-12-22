@@ -24,7 +24,6 @@ import type { ThreadRecords } from "../records/thread-records";
 import type { NodeSessions } from "../sessions/node-sessions";
 import type { NameTree } from "../titles/name-tree";
 import { firstLineTitle } from "../titles/thread-title";
-import { discardWorktree } from "./discard-worktree";
 import type { RequestReplays } from "./request-replays";
 import type { ResolveRepo } from "./resolve-repo";
 import { taskStartInstructions } from "./task-start-instructions";
@@ -95,7 +94,7 @@ export function createTreeHandler({
   resolveRepo: ResolveRepo;
   /** The harness a new tree runs on when neither the request nor the project names one. */
   harness: HarnessId;
-  sessions: Pick<NodeSessions, "startHead" | "discardSession">;
+  sessions: Pick<NodeSessions, "startHead" | "discardHead">;
   /** The head's mode. A `build` head's session cwd is its worktree. Default `discuss`. */
   headMode?: ThreadMode;
   /** Gives a tree that was sent without a title a better one than its first line, later. */
@@ -210,13 +209,8 @@ export function createTreeHandler({
         return tasks === undefined || taskId === undefined ? write() : writeAndTake(tasks, taskId);
       } catch (error) {
         // Another thread can take the task while the head starts. The caller gets that error, also
-        // when the cleanup fails. The session goes first: it runs in the worktree.
-        await sessions.discardSession({ sessionId, harness }).catch(() => undefined);
-        if (worktreePath !== null) {
-          await discardWorktree({ repoPath: resolved.repo.path, path: worktreePath }).catch(
-            () => undefined,
-          );
-        }
+        // when the cleanup fails.
+        await sessions.discardHead({ sessionId, harness, worktreePath, repo: resolved.repo });
         throw error;
       }
     };
