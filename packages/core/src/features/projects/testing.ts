@@ -1,0 +1,69 @@
+/** Test helper: a server with the settings, trees and projects features on the fake harness. */
+import type { CanopyServer } from "@/app/create-server";
+import type { ServerFeature } from "@/app/feature";
+import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
+import { FakeHarness, type FakeHarnessOptions } from "@/features/harness/fake/fake-harness";
+import { createHarnessRegistry, type HarnessRegistry } from "@/features/harness/registry/registry";
+import { createSettingsFeature, type SettingsFeature } from "@/features/settings/feature";
+import { createTreesFeature, type TreesFeature } from "@/features/trees/feature";
+import { createProjectsFeature } from "./feature";
+
+export type ProjectsTestServer = {
+  readonly server: CanopyServer;
+  readonly fake: FakeHarness;
+  readonly settings: SettingsFeature;
+  readonly trees: TreesFeature;
+  call(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<{ readonly status: number; readonly json: unknown }>;
+};
+
+export async function bootProjects({
+  dir,
+  fake: options = {},
+  now,
+  more = () => [],
+}: {
+  dir: string;
+  fake?: FakeHarnessOptions;
+  now?: () => number;
+  more?: (parts: { settings: SettingsFeature; registry: HarnessRegistry }) => ServerFeature[];
+}): Promise<ProjectsTestServer> {
+  const fake = new FakeHarness(options);
+  const registry = createHarnessRegistry([{ harness: fake }]);
+  await registry.checkHealth(fake.id);
+  const settings = createSettingsFeature({ defaultHarness: fake.id });
+  const trees = createTreesFeature({ registry, harness: fake.id });
+  const projects = createProjectsFeature({
+    settings,
+    trees,
+    registry,
+    ...(now === undefined ? {} : { now }),
+  });
+  const server = await bootTestServer({
+    dir,
+    features: [settings, trees, projects, ...more({ settings, registry })],
+  });
+  const { token } = await pair(server);
+  return {
+    server,
+    fake,
+    settings,
+    trees,
+    async call(method, path, body) {
+      const res = await server.app.request(`${TEST_ORIGIN}/api${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          origin: TEST_ORIGIN,
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const json: unknown = await res.json();
+      return { status: res.status, json };
+    },
+  };
+}

@@ -12,6 +12,8 @@ import { createCatalogsFeature } from "@/features/harness/pi/installs/catalogs/f
 import { createInstallsPendingFeature } from "@/features/harness/pi/installs/pending-feature";
 import { PiHarness } from "@/features/harness/pi/pi-harness";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
+import { createProjectsFeature } from "@/features/projects/feature";
+import { createSettingsFeature } from "@/features/settings/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createTopicRegistry } from "@/features/sync/topics";
 import { createTreesFeature } from "@/features/trees/feature";
@@ -58,10 +60,15 @@ export function composeFeatures({
   const registry = createHarnessRegistry([{ harness: pi, shutdown: () => pi.shutdown() }]);
   // One topic registry: the sync socket routes subscribes to it, the trees feature fills it.
   const topics = createTopicRegistry();
+  const settings = createSettingsFeature({ defaultHarness: "pi" });
+  const trees = createTreesFeature({ registry, harness: "pi", topics });
   return [
     createPairLinkFeature(),
     createSyncFeature({ registry: topics }),
-    createTreesFeature({ registry, harness: "pi", topics }),
+    // Before the features that read settings.
+    settings,
+    trees,
+    createProjectsFeature({ settings, trees, registry }),
     createCatalogsFeature(),
     // Needs the settings store (CP6) for its switches and project folders.
     createInstallsPendingFeature(),

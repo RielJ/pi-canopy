@@ -292,6 +292,31 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Projects with their settings, and the global settings (CP8b,
+    // `features/settings/settings-store.ts`). A removed project keeps its row, so adding its path
+    // again restores it.
+    id: 12,
+    name: "projects-and-settings",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE projects (
+          id TEXT PRIMARY KEY,
+          path TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          base_branch TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          last_used_at INTEGER NOT NULL,
+          removed_at INTEGER,
+          settings TEXT NOT NULL
+        ) STRICT;
+        CREATE TABLE global_settings (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          settings TEXT NOT NULL
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

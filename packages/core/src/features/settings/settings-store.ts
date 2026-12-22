@@ -1,0 +1,186 @@
+/**
+ * Projects and settings in `canopy.sqlite`: the project records with their settings, and the global
+ * settings. The one module that reads and writes these tables. Every read is synchronous, so a
+ * caller always sees the last write.
+ */
+import type { HarnessId } from "@pi-canopy/shared/harness";
+import type { ProjectId } from "@pi-canopy/shared/keys";
+import type { Project } from "@pi-canopy/shared/projects/project";
+import {
+  type GlobalSettingsView,
+  GlobalSettingsViewSchema,
+  type ProjectSettingsView,
+  ProjectSettingsViewSchema,
+} from "@pi-canopy/shared/settings/project-settings";
+import { z } from "zod";
+import type { Store } from "@/features/store/store";
+
+export type ProjectPatch = {
+  readonly name?: string | undefined;
+  readonly baseBranch?: string | undefined;
+  readonly lastUsedAt?: number | undefined;
+  /** `null` restores a removed project. */
+  readonly removedAt?: number | null | undefined;
+};
+
+export interface SettingsStore {
+  /** Runs `fn` in one store transaction. */
+  transaction<T>(fn: () => T): T;
+  /** Live projects, last used first. */
+  listProjects(): Project[];
+  /** Live or removed. */
+  getProject(id: ProjectId): Project | undefined;
+  /** Live or removed. `path` is a realpath. */
+  projectAt(path: string): Project | undefined;
+  /** A new project with default settings. */
+  insertProject(project: Project): Project;
+  /** `undefined` when there is no such project. */
+  updateProject(args: {
+    readonly id: ProjectId;
+    readonly patch: ProjectPatch;
+  }): Project | undefined;
+  /** `name` and `baseBranch` come from the record. Answers for a removed project too. */
+  projectSettings(id: ProjectId): ProjectSettingsView | undefined;
+  /** Writes `name` and `baseBranch` back to the record. `undefined` without a live project. */
+  putProjectSettings(args: {
+    readonly id: ProjectId;
+    readonly settings: ProjectSettingsView;
+  }): ProjectSettingsView | undefined;
+  globalSettings(): GlobalSettingsView;
+  putGlobalSettings(settings: GlobalSettingsView): GlobalSettingsView;
+}
+
+const ProjectRowSchema = z
+  .object({
+    id: z.string().min(1),
+    path: z.string(),
+    name: z.string(),
+    base_branch: z.string(),
+    created_at: z.number(),
+    last_used_at: z.number(),
+    removed_at: z.number().nullable(),
+  })
+  .transform((row): Project => ({
+    id: row.id,
+    path: row.path,
+    name: row.name,
+    baseBranch: row.base_branch,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at,
+    ...(row.removed_at === null ? {} : { removedAt: row.removed_at }),
+  }));
+
+/** The `settings` column: a JSON object, checked against the view's schema by the reader. */
+const SettingsRowSchema = z.object({
+  settings: z
+    .string()
+    .transform((text): unknown => JSON.parse(text))
+    .pipe(z.looseObject({})),
+});
+
+const PROJECT_COLUMNS = "id, path, name, base_branch, created_at, last_used_at, removed_at";
+
+export function createSettingsStore({
+  store,
+  defaultHarness,
+}: {
+  store: Store;
+  /** The harness of settings nobody has saved yet. */
+  defaultHarness: HarnessId;
+}): SettingsStore {
+  const { db } = store;
+
+  const project = (row: unknown): Project | undefined =>
+    row === undefined ? undefined : ProjectRowSchema.parse(row);
+
+  const getProject = (id: ProjectId): Project | undefined =>
+    project(db.prepare(`SELECT ${PROJECT_COLUMNS} FROM projects WHERE id = ?`).get(id));
+
+  const updateProject: SettingsStore["updateProject"] = ({ id, patch }) =>
+    store.transaction(() => {
+      const current = getProject(id);
+      if (current === undefined) return undefined;
+      const removedAt =
+        patch.removedAt === undefined ? (current.removedAt ?? null) : patch.removedAt;
+      db.prepare(
+        `UPDATE projects SET name = ?, base_branch = ?, last_used_at = ?, removed_at = ?
+         WHERE id = ?`,
+      ).run(
+        patch.name ?? current.name,
+        patch.baseBranch ?? current.baseBranch,
+        patch.lastUsedAt ?? current.lastUsedAt,
+        removedAt,
+        id,
+      );
+      return getProject(id);
+    });
+
+  const projectSettings = (id: ProjectId): ProjectSettingsView | undefined => {
+    const record = getProject(id);
+    if (record === undefined) return undefined;
+    const row = db.prepare("SELECT settings FROM projects WHERE id = ?").get(id);
+    return ProjectSettingsViewSchema.parse({
+      harness: defaultHarness,
+      ...SettingsRowSchema.parse(row).settings,
+      name: record.name,
+      baseBranch: record.baseBranch,
+    });
+  };
+
+  const globalSettings = (): GlobalSettingsView => {
+    const row = db.prepare("SELECT settings FROM global_settings WHERE id = 1").get();
+    return GlobalSettingsViewSchema.parse({
+      harness: defaultHarness,
+      ...(row === undefined ? {} : SettingsRowSchema.parse(row).settings),
+    });
+  };
+
+  return {
+    transaction: (fn) => store.transaction(() => fn()),
+    listProjects: () =>
+      db
+        .prepare(
+          `SELECT ${PROJECT_COLUMNS} FROM projects WHERE removed_at IS NULL
+           ORDER BY last_used_at DESC, created_at DESC, id`,
+        )
+        .all()
+        .map((row) => ProjectRowSchema.parse(row)),
+    getProject,
+    projectAt: (path) =>
+      project(db.prepare(`SELECT ${PROJECT_COLUMNS} FROM projects WHERE path = ?`).get(path)),
+    insertProject(added) {
+      db.prepare(
+        `INSERT INTO projects (${PROJECT_COLUMNS}, settings) VALUES (?, ?, ?, ?, ?, ?, ?, '{}')`,
+      ).run(
+        added.id,
+        added.path,
+        added.name,
+        added.baseBranch,
+        added.createdAt,
+        added.lastUsedAt,
+        added.removedAt ?? null,
+      );
+      return added;
+    },
+    updateProject,
+    projectSettings,
+    putProjectSettings: ({ id, settings }) =>
+      store.transaction(() => {
+        const record = getProject(id);
+        if (record === undefined || record.removedAt !== undefined) return undefined;
+        const { name, baseBranch, ...own } = ProjectSettingsViewSchema.parse(settings);
+        updateProject({ id, patch: { name, baseBranch } });
+        db.prepare("UPDATE projects SET settings = ? WHERE id = ?").run(JSON.stringify(own), id);
+        return projectSettings(id);
+      }),
+    globalSettings,
+    putGlobalSettings(settings) {
+      const checked = GlobalSettingsViewSchema.parse(settings);
+      db.prepare(
+        `INSERT INTO global_settings (id, settings) VALUES (1, ?)
+         ON CONFLICT (id) DO UPDATE SET settings = excluded.settings`,
+      ).run(JSON.stringify(checked));
+      return globalSettings();
+    },
+  };
+}
