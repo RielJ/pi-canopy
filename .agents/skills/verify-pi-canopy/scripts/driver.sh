@@ -2,7 +2,7 @@
 # verify-pi-canopy driver. Subcommands:
 #   launch            start `just start-faux` on a throwaway HOME and a free port; prints RUN_DIR
 #   doctor  RUN_DIR   read-only: is this instance ours, up, and serving the built web app?
-#   pair    RUN_DIR   open the printed pair link in the run's agent-browser session
+#   pair    RUN_DIR   pair the run's agent-browser session: the printed link once, then minted ones
 #   shot    RUN_DIR NAME   screenshot into RUN_DIR/NAME.png
 #   cleanup RUN_DIR   stop the server and browser this run started; keeps RUN_DIR evidence
 #
@@ -117,8 +117,10 @@ kill_tree() {
   done
   kill -TERM "${pids[@]}" 2>/dev/null || true
   for _ in $(seq 1 12); do
-    for p in "${pids[@]}"; do kill -0 "$p" 2>/dev/null && break 2; done
-    return 0
+    child=""
+    for p in "${pids[@]}"; do kill -0 "$p" 2>/dev/null && child="$p"; done
+    [[ -z "$child" ]] && return 0
+    sleep 0.25
   done
   kill -KILL "${pids[@]}" 2>/dev/null || true
 }
@@ -161,6 +163,53 @@ sweep_orphan_browsers() {
   return 0
 }
 
+# is_host_of PID DATA_DIR: true when PID is a pi host started on DATA_DIR. A record can outlive its
+# host and the pid be reused, so the command line decides.
+is_host_of() {
+  local cmd
+  cmd="$(ps -ww -o command= -p "$1" 2>/dev/null) "
+  [[ "$cmd" == *"/host/src/app/main.ts "* && "$cmd" == *" --data-dir $2/pi "* ]]
+}
+
+# hosts_of DATA_DIR: pids of every running pi host on DATA_DIR, recorded or not.
+hosts_of() {
+  local pid
+  for pid in $(pgrep -f -- "--data-dir $1/pi " 2>/dev/null); do
+    if is_host_of "$pid" "$1"; then echo "$pid"; fi
+  done
+}
+
+# stop_hosts DATA_DIR: stop the pi hosts recorded in DATA_DIR/pi/hosts. They run in their own process
+# groups and outlive the server (core detaches when it stops), so call this after the server is
+# gone. Returns 1 if a host on DATA_DIR is still running.
+stop_hosts() {
+  local data="${1:?stop_hosts DATA_DIR}" record pid left
+  for record in "$data"/pi/hosts/*.json; do
+    [[ -f "$record" ]] || continue
+    pid="$(sed -n 's/^ *"pid": *\([0-9][0-9]*\).*/\1/p' "$record" | head -1)"
+    if [[ -n "$pid" ]] && is_host_of "$pid" "$data"; then kill_tree "$pid"; fi
+  done
+  left="$(hosts_of "$data")"
+  [[ -z "$left" ]] || { echo "cleanup: pi host still running on $data: ${left//$'\n'/ }" >&2; return 1; }
+}
+
+# sweep_orphan_hosts: stop the pi hosts of earlier runs of this repo whose server group is gone.
+# It reads the runs' own state files, so hosts of other checkouts and of tests are never touched.
+sweep_orphan_hosts() {
+  local state pgid home
+  for state in "$REPO"/.pi/verify-runs/*/state.env; do
+    [[ -f "$state" ]] || continue
+    pgid="$(sed -n "s/^PGID='\(.*\)'$/\1/p" "$state")"
+    home="$(sed -n "s/^SCRATCH_HOME='\(.*\)'$/\1/p" "$state")"
+    [[ -n "$pgid" && -n "$home" ]] || continue
+    kill -0 -- -"$pgid" 2>/dev/null && continue
+    [[ -n "$(hosts_of "$(data_dir "$home")")" ]] || continue
+    echo "launch: stopping pi hosts of $(basename "$(dirname "$state")") (its server is gone)" >&2
+    stop_hosts "$(data_dir "$home")" || true
+  done
+  return 0
+}
+
 load() {
   local run="${1:?RUN_DIR required}"
   [[ -f "$run/state.env" ]] || die "no $run/state.env; was this run launched by driver.sh?"
@@ -179,10 +228,29 @@ pair_url() {
     node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{process.stdout.write(JSON.parse(s).pairUrl)})'
 }
 
+# printed_link_fresh RUN: true while the printed link has 30 s left and `pair` has not used it.
+printed_link_fresh() {
+  [[ ! -f "$1/printed-link-used" ]] &&
+    grep '"msg":"pair a device"' "$1/server.log" | tail -1 |
+    node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.exit(Date.parse(JSON.parse(s).expiresAt)-Date.now()>30000?0:1))'
+}
+
+# data_dir HOME: this run's data dir. Short on purpose: a pi host's socket sits below it, and the
+# host refuses a socket path over 103 bytes (packages/host/src/app/host-server.ts).
+data_dir() { echo "$1/data"; }
+
+# mint_pair_url: a new single-use link from core's `pair` command, on this run's data dir. Each
+# journey starts a new browser, so it has to pair again.
+mint_pair_url() {
+  (cd "$REPO/packages/core" && HOME="$SCRATCH_HOME" PI_CANOPY_PORT="$PORT" \
+    PI_CANOPY_DATA_DIR="$(data_dir "$SCRATCH_HOME")" with_timeout 30 bun src/app/main.ts pair)
+}
+
 cmd_launch() {
   command -v just >/dev/null || die "just is not installed"
   command -v agent-browser >/dev/null || die "agent-browser is not installed"
   sweep_orphan_browsers
+  sweep_orphan_hosts
   local stamp run home port
   stamp="$(date +%Y%m%d-%H%M%S)"
   run="$REPO/.pi/verify-runs/$stamp"
@@ -190,13 +258,12 @@ cmd_launch() {
   home="$(mktemp -d "${TMPDIR:-/tmp}/pi-canopy-verify-home.XXXXXX")"
   port="$(free_port)"
 
-  # The throwaway HOME's pi settings pick the offline faux model (see main-faux.ts).
-  mkdir -p "$home/.pi/agent"
-  printf '{ "defaultProvider": "faux", "defaultModel": "faux-1" }\n' >"$home/.pi/agent/settings.json"
-
+  # main-faux.ts installs the scripted model in the throwaway HOME's ~/.pi/agent. The data dir is
+  # set here so an inherited PI_CANOPY_DATA_DIR cannot point this run at another one.
   # Own process group (set -m), so cleanup can stop just and bun together.
   set -m
-  (cd "$REPO" && HOME="$home" PI_CANOPY_PORT="$port" exec just start-faux) >"$run/server.log" 2>&1 &
+  (cd "$REPO" && HOME="$home" PI_CANOPY_PORT="$port" \
+    PI_CANOPY_DATA_DIR="$(data_dir "$home")" exec just start-faux) >"$run/server.log" 2>&1 &
   local pid=$!
   set +m
 
@@ -241,17 +308,24 @@ cmd_doctor() {
   check "/pair serves the built web app (not the 503 page)" \
     "curl -fsS '$ORIGIN/pair' | grep -q '<div id=\"root\"'"
   check "/api without a session is 401" \
-    "[[ \"\$(curl -s -o /dev/null -w '%{http_code}' '$ORIGIN/api/threads')\" == 401 ]]"
-  check "faux provider banner in the log" "grep -q 'faux provider only' '$RUN_DIR/server.log'"
+    "[[ \"\$(curl -s -o /dev/null -w '%{http_code}' '$ORIGIN/api/chats')\" == 401 ]]"
+  check "scripted provider banner in the log" "grep -q 'scripted provider only' '$RUN_DIR/server.log'"
   ((ok)) && echo "doctor: ok" || { echo "doctor: FAIL"; return 1; }
 }
 
 cmd_pair() {
   load "$1"
   local url
-  url="$(pair_url "$RUN_DIR")"
+  if printed_link_fresh "$RUN_DIR"; then
+    url="$(pair_url "$RUN_DIR")"
+    touch "$RUN_DIR/printed-link-used"
+  else
+    url="$(mint_pair_url)"
+  fi
   [[ "$url" == "$ORIGIN/pair#ott="* ]] || die "unexpected pair link: $url"
   ab open "$url" >/dev/null
+  # The core journey opens this link a second time and expects a refusal.
+  printf '%s' "$url" >"$RUN_DIR/last-used-link"
   ab set viewport 1280 900 >/dev/null
 }
 
@@ -265,13 +339,14 @@ cmd_shot() {
 
 cmd_cleanup() {
   load "$1"
-  local browser_ok=1
+  local browser_ok=1 hosts_ok=1
   close_browsers "$BROWSER_SESSION" || browser_ok=0
   if kill -0 -- -"$PGID" 2>/dev/null; then
     kill -TERM -- -"$PGID" 2>/dev/null || true
     for _ in $(seq 1 40); do kill -0 -- -"$PGID" 2>/dev/null || break; sleep 0.25; done
     kill -0 -- -"$PGID" 2>/dev/null && kill -KILL -- -"$PGID" 2>/dev/null || true
   fi
+  stop_hosts "$(data_dir "$SCRATCH_HOME")" || hosts_ok=0
   # Scratch only. RUN_DIR (screenshots, results, server.log) stays.
   [[ "$SCRATCH_HOME" == "${TMPDIR:-/tmp}"*/pi-canopy-verify-home.* ]] && rm -rf "$SCRATCH_HOME"
   if [[ -n "${SCRATCH_REPO:-}" && "$SCRATCH_REPO" == "${TMPDIR:-/tmp}"*/pi-canopy-verify-repo.* ]]; then
@@ -281,7 +356,7 @@ cmd_cleanup() {
     echo "cleanup: port $PORT still has a listener" >&2
     return 1
   fi
-  ((browser_ok)) || return 1
+  ((browser_ok && hosts_ok)) || return 1
   echo "cleanup: done; evidence kept in $RUN_DIR"
 }
 

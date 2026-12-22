@@ -2,8 +2,7 @@
 # decisions: decision mode on a chat (option1-rewrite.md, "Decision mode", slice 42c).
 # Sourced by journey.sh, which defines record, need, shot, js, jsf, wait_jsf, click_el and the rest.
 #
-# The project's engine is switched to pi in Settings (slice 41), so a new chat's HEAD is a pi
-# session with the host's scripted test extension (installed by terminal.sh's install_scripted_pi).
+# A new chat's HEAD is a pi session with the host's scripted test extension (main-faux.ts).
 # "confirm it" calls a tool that waits on a yes/no card: "Delete the scratch file?". That card is
 # the item the agent waits on, so it replaces the composer as the stepper.
 
@@ -21,13 +20,9 @@ decisions_wait_card() {
 journey_decisions() {
   ensure_paired
   ensure_project
-  install_scripted_pi
 
-  # 1. Settings → Engine → pi: the project's next trees run on pi.
-  set_engine pi
-
-  # 2. A new chat asks the scripted tool's question: the stepper replaces the composer.
-  if need engine-pi stepper; then
+  # 1. A new chat asks the scripted tool's question: the stepper replaces the composer.
+  if need add-project stepper; then
     start_chat "confirm it"
     if decisions_wait_card 45; then
       record stepper PASS "the composer became the stepper: $(stepper_text | head -c 160)"
@@ -37,7 +32,7 @@ journey_decisions() {
     shot 02-stepper
   fi
 
-  # 3. The transcript keeps a one-line marker at the source instead of a pinned card.
+  # 2. The transcript keeps a one-line marker at the source instead of a pinned card.
   if need stepper marker; then
     if wait_jsf "return txt($MARKERS).includes($(json "Asked: $DECISION_CARD"));" 10; then
       record marker PASS "marker reads \"$(jsf "return txt($MARKERS).replace(/\\s+/g, ' ');")\""
@@ -46,7 +41,7 @@ journey_decisions() {
     fi
   fi
 
-  # 4. Write instead brings the composer back with the hint; Review reopens the stepper.
+  # 3. Write instead brings the composer back with the hint; Review reopens the stepper.
   if need stepper write-instead; then
     click_el "return all('button', $STEPPER).find((b) => txt(b) === 'Write instead');" || true
     if wait_jsf 'return !!document.querySelector("textarea[aria-label=\"Message text\"]") && all("[role=status]").some((s) => txt(s).includes("1 waiting on you"));' 10; then
@@ -62,7 +57,7 @@ journey_decisions() {
     fi
   fi
 
-  # 5. Yes answers the card: the stepper leaves, a receipt replaces the marker, the tool resumes.
+  # 4. Yes answers the card: the stepper leaves, a receipt replaces the marker, the tool resumes.
   if need stepper answer; then
     click_el "return all('button', $STEPPER).find((b) => txt(b) === 'Yes');" || true
     if wait_jsf "return !$STEPPER && !!document.querySelector('textarea[aria-label=\"Message text\"]') && txt(document.querySelector('[data-decision-receipt]')).includes($(json "Answered $DECISION_CARD")) && conversation().includes('Confirmed.');" 30; then
@@ -73,7 +68,7 @@ journey_decisions() {
     shot 04-answered
   fi
 
-  # 6. Phone: the stepper fits the viewport and its header keeps Skip for now and Write instead.
+  # 5. Phone: the stepper fits the viewport and its header keeps Skip for now and Write instead.
   if need answer phone; then
     ab set viewport 390 844 >/dev/null
     ab find label "Message text" fill "confirm it" >/dev/null &&

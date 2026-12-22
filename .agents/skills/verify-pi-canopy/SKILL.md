@@ -7,9 +7,9 @@ description: Drive the real pi-canopy web app in a browser (agent-browser) again
 
 Drives the app the way a user does: the server serves the built web app on its own origin, the
 browser opens the printed pair link, and every action goes through the UI. The only stand-in is
-the model: `just start-faux` registers pi-ai's faux provider as the only provider, so runs stream
-offline with no credentials. Each faux reply echoes the newest user text and counts its images
-(`packages/server/src/app/main-faux.ts`), which proves what reached the model.
+the model: `just start-faux` (`packages/core/src/app/main-faux.ts`) gives real pi hosts a scripted
+model, so runs stream offline with no credentials. It answers "ok", or plays the steps written for
+a prompt (`packages/host/src/features/testing/scripted-extension.ts` and `scripted-tree.ts`).
 
 Needs `just`, `agent-browser` (0.38+), `node`, `git`, `curl`, `lsof`. Scripts are in `scripts/`;
 paths below are relative to the repo root.
@@ -23,12 +23,12 @@ RUN=$(.agents/skills/verify-pi-canopy/scripts/driver.sh launch)
 What it does:
 
 - Makes `RUN=.pi/verify-runs/<timestamp>/` (evidence) and a throwaway `HOME` under `$TMPDIR`.
-- Writes `$HOME/.pi/agent/settings.json` = `{ "defaultProvider": "faux", "defaultModel": "faux-1" }`
-  in that throwaway HOME. `main-faux.ts` refuses to start with your real home directory.
+- `main-faux.ts` installs the scripted extension in that HOME's `~/.pi/agent` and makes its model
+  `s1` pi's default. It refuses to start with your real home directory.
 - Picks a free port and runs `HOME=<scratch> PI_CANOPY_PORT=<port> just start-faux` in its own
   process group. The recipe builds `packages/web/dist` first (about 5 s), then starts the server.
 - Ready = the log line `"msg":"pair a device"` in `$RUN/server.log` (poll, 120 s timeout).
-  Data (auth.sqlite, harness.sqlite) starts empty; migrations run on boot.
+  The data dir (`canopy.sqlite`, `worktrees/`) starts empty; migrations run on boot.
 
 `$RUN/state.env` records `PORT`, `ORIGIN`, `PGID`, `SCRATCH_HOME`, `BROWSER_SESSION`. Two runs can
 go side by side: each gets its own port, HOME, data dir and agent-browser session.
@@ -63,7 +63,7 @@ instance and rerun the journey against it:
 
 Read-only. Every line must say `ok`: process group alive, the port's listener is in our process
 group, HOME is the scratch dir, `/healthz` ok, `/pair` serves the built `index.html` (not the 503
-"run `just build`" page), `/api/threads` without a session is 401, the faux banner is in the log.
+"run `just build`" page), `/api` without a session is 401, the scripted provider banner is in the log.
 Run it first and again whenever something looks off. Never drive an instance doctor fails on, and
 never drive a server this run did not launch.
 
@@ -79,17 +79,18 @@ Run named journeys. Never improvise a browser session for something a journey co
 
 | Journey       | Spec          | Steps                                                                                                                                                                                                  |
 | ------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `core`        | M1            | `pair`, `bad-repo-refused` (Add project refuses a plain folder), `add-project`, `create-chat` (New chat's first message), `send-stream`, `outline-desktop`, `paste-image`, `image-reaches-model`, `pick-and-remove-image`, `outline-phone`, `chat-listed`, `used-pair-link` |
-| `fork`        | W10.4         | `pair`, `add-project`, `setup`, `fork-dialog`, `manual-draft`, `split-with-ai` (Faux part 2 waits on Faux part 1), `side-quest` (faux brief seeds the thread), `open-branch`                                           |
-| `lineage`     | W10.1, W10.2  | `pair`, `add-project`, `setup` (a split), `breadcrumbs`, `lineage-panel`, `unlink-dependency`, `link-dependency`, `sibling-chip`, `cycle-refused`, `complete-sibling`, `pull-prompt`, `pull-summary`, `open-graph`     |
+| `core`        | M1            | `pair`, `bad-repo-refused` (Add project refuses a plain folder), `add-project`, `create-chat` (New chat's first message), `send-stream`, `outline-desktop`, `paste-image`, `image-stored`, `pick-and-remove-image`, `outline-phone`, `chat-listed`, `used-pair-link` |
+| `fork`        | W10.4         | `pair`, `add-project`, `setup`, `fork-dialog`, `manual-draft`, `fork-card`, `split-with-ai` and `side-quest` (SKIP while their routes answer 501 `not_built`), `open-branch` (from the fork card, else the graph)                                           |
+| `lineage`     | W10.1, W10.2  | `pair`, `add-project`, `setup` (three proposed children and two forks), `breadcrumbs`, `lineage-panel`, `unlink-dependency`, `link-dependency`, `cycle-refused`, `sibling-chip`, `complete-sibling`, `card-done`, `pull-prompt`, `pull-summary`, `open-graph`     |
 | `file-viewer` | W10.7         | `pair`, `add-project`, `setup`, `file-link` (reply only, not the user message), `open-viewer`, `line-selection`, `copy-path`, `escape-closes` (focus back on the link), `missing-file`, `phone-sheet`                 |
 | `pair-dialog` | Pair a device | `pair`, `add-project`, `open-dialog` (⋯ → Pair a device), `loopback-warning`, `qr-visible`, `fresh-link`, `link-pairs` (the dialog's link pairs a new session), `phone-fit` (375px); see `features/pairing.md`             |
-| `terminal`    | Terminal tab  | `pair`, `add-project`, `open-tab` (New tab on a pi host), `send`, `confirm-card` (an extension's confirm dialog in the card stepper, answered Yes), `switch-model` (s1 → s2), `reload` (tab, transcript and model kept); installs the host's scripted extension in the throwaway agent dir (`journeys/terminal.sh`) |
-| `decisions`   | Decision mode (S42c) | `pair`, `add-project`, `engine-pi` (Settings → Engine → pi), `stepper` (a new chat's confirm card replaces the composer), `marker` (one-line marker after the last row), `write-instead` (composer and "1 waiting on you", Review reopens), `answer` (Yes: receipt, tool resumes), `phone` (stepper fits 390 px); uses the scripted extension like `terminal` (`journeys/decisions.sh`) |
-| `bg-run`      | Background runs (S42b) | `pair`, `add-project`, `engine-pi`, `card` (the scripted `plan_multi` call becomes a run card with two member rows; status line segment), `graph-badge` (`plan_multi n/2` on the node's graph card), `peek` (Plan B's transcript, then its Prompt tab), `compare` (both outputs once the members exit), `settled` (card reads 2 done; status line lets go), `phone` (card fits 390 px) (`journeys/bg-run.sh`) |
+| `terminal`    | Terminal tab  | `pair`, `add-project`, `open-tab` (New tab on a pi host), `send`, `confirm-card` (an extension's confirm dialog in the card stepper, answered Yes), `switch-model` (s1 → s2), `reload` (tab, transcript and model kept) (`journeys/terminal.sh`) |
+| `decisions`   | Decision mode (S42c) | `pair`, `add-project`, `stepper` (a new chat's confirm card replaces the composer), `marker` (one-line marker after the last row), `write-instead` (composer and "1 waiting on you", Review reopens), `answer` (Yes: receipt, tool resumes), `phone` (stepper fits 390 px) (`journeys/decisions.sh`) |
+| `bg-run`      | Background runs (S42b) | `pair`, `add-project`, `card` (the scripted `plan_multi` call becomes a run card with two member rows; status line segment), `graph-badge` (`plan_multi n/2` on the node's graph card), `peek` (Plan B's transcript, then its Prompt tab), `compare` (both outputs once the members exit), `settled` (card reads 2 done; status line lets go), `phone` (card fits 390 px) (`journeys/bg-run.sh`) |
+| `pi-tree`     | Trees on pi   | `pair`, `add-project`, `grow` (the HEAD's children on the graph), `approval` (a write outside the worktree asks on a card), `approve`, `discuss-edit` (a Discuss child moves into its worktree), `head-report`, `fork` (`journeys/pi-tree.sh`) |
 
-- No name runs `core`. Several names run in one instance and one browser session; `core` goes
-  first because it proves pairing from the one-time link. The others reuse the paired cookie.
+- No name runs `core`. Several names run in one instance; each journey starts a new browser and
+  pairs it with a fresh link.
 - Every journey works in one project, the scratch repo (`$SCRATCH_REPO`, in the throwaway HOME).
   The first journey adds it through Add project; later ones reuse it (`add-project` PASS).
 - Without `$RUN` the script launches its own instance, runs doctor (stops if it fails) and cleans
@@ -98,8 +99,8 @@ Run named journeys. Never improvise a browser session for something a journey co
 
 Output: one line per step, `PASS|FAIL|SKIP  <journey>/<step>: <detail>`, then a total per
 journey. The script never stops at the first failure. A step whose earlier step failed is `FAIL`
-(`not run: needs <step>`). `SKIP` means the UI for the step is not in this build (for example no
-Fork conversation menu item) and is never a pass. Exit 0 = no FAIL, 1 = a step failed, 2 = usage.
+(`not run: needs <step>`). `SKIP` means the UI for the step is not in this build, or its route
+answers 501 `not_built`; it is never a pass. Exit 0 = no FAIL, 1 = a step failed, 2 = usage.
 
 ### Asking another agent to run one
 
@@ -147,18 +148,17 @@ Snapshot refs (`@e12`) change between snapshots; do not script with them.
 - `$RUN/<journey>/results.tsv`: one row per step (`step`, `PASS|FAIL|SKIP`, observed detail).
 - `$RUN/summary.tsv`: every row of every journey on this run, with a `journey` column.
 - `$RUN/<journey>/NN-<name>.png`: the state after each action (core: 01-paired … 09-used-pair-link).
-- `$RUN/server.log`: the server's pino log, including the faux banner and the pair link.
+- `$RUN/server.log`: the server's pino log, including the scripted banner and the pair link.
 
 Proof standards:
 
-- Go through the UI. The only HTTP call the journeys make themselves is `fetch("/api/threads")`
-  from the page, to show the paired cookie works.
-- A step proves the action and the resulting state: "reply grew through N lengths" (streaming
-  seen, not just the final text), "Images received: 1" (the image reached the model, not just the
-  composer), "Faux part 2 shows Waits on: Faux part 1" (the splitter's dependency was saved).
-- The faux model is a stand-in only behind the provider boundary. It also answers the split,
-  side-quest brief and completion turns (`packages/server/src/app/faux-model.ts`). Everything
-  else (better-auth, Durable, git worktree, sync socket, web build) is the real code.
+- Go through the UI. The only HTTP calls the journeys make themselves are fetches from the
+  page: to show the paired cookie works, find the project id, and see whether a route is built.
+- A step proves the action and the resulting state: part one of a reply showed before part two
+  existed (streaming, not just the final text), the sent message still shows its image after a
+  reload (stored, not just in the composer).
+- The scripted model is a stand-in only behind the provider boundary. Everything else
+  (better-auth, core, the pi hosts, git worktree, sync socket, web build) is the real code.
 - A real-provider run is not covered: it needs real credentials in the scratch HOME's
   `~/.pi/agent/auth.json` and `just start`. Say so when a change depends on a real model.
 
@@ -169,8 +169,8 @@ Proof standards:
 ```
 
 Closes the run's agent-browser sessions (the main one and its `-used` and `-pair-dialog`
-sessions), sends SIGTERM to the recorded process group (SIGKILL after 10 s), removes the scratch
-HOME and scratch git repo, and checks the port is free. `$RUN` (screenshots, results, log) stays.
+sessions), sends SIGTERM to the recorded process group (SIGKILL after 10 s), stops the pi hosts
+recorded in the run's `data/pi/hosts/*.json`, removes the scratch HOME and scratch git repo, and checks the port is free. `$RUN` (screenshots, results, log) stays.
 Run cleanup after a failed run too.
 
 A browser daemon still alive after `close` is killed with its Chrome. `agent-browser close` run
@@ -179,6 +179,11 @@ and closes nothing, so cleanup finds the daemon by the `AGENT_BROWSER_SESSION` i
 environment, not by its socket. Cleanup exits 1 if a daemon survives. `driver.sh launch` also
 closes browsers left by earlier runs of this checkout whose server is gone (a run killed before
 its cleanup). Nothing is killed by process name alone.
+
+Pi hosts run in their own process groups and outlive the server, so that runs survive a restart.
+Cleanup checks each recorded pid's command line for this run's data dir before it stops it, and
+exits 1 if a host on that data dir is still running. `driver.sh launch` does the same for earlier
+runs of this checkout whose server is gone.
 
 `scripts/test-browser-cleanup.sh` checks both paths with real browsers (about 25 s). Run it after
 changing cleanup.

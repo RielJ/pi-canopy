@@ -5,6 +5,8 @@
 # - Exit 75 (RESTART_EXIT_CODE in packages/shared/src/features/installs/install.ts: POST
 #   /api/server/restart, SIGUSR2 from `just release`): start again at once.
 # - Exit 0, or 130/143 (killed by SIGINT/SIGTERM): a deliberate stop. End the loop with that code.
+# - Exit 2: the server refused its configuration (packages/core/src/app/main-faux.ts). The next run
+#   would refuse it too: end the loop with that code.
 # - Ctrl-C, SIGTERM or SIGHUP (terminal closed) reaching this loop: end it once the command exits,
 #   whatever its code. The server exits 0 on a clean Ctrl-C but 1 when its 10 s close times out,
 #   so the code alone cannot tell a stop from a crash.
@@ -48,6 +50,10 @@ while true; do
       continue
       ;;
     0 | 130 | 143) exit "$code" ;;
+    2)
+      echo "pi-canopy: configuration refused (exit 2), not starting again" >&2
+      exit "$code"
+      ;;
   esac
   if [ $((SECONDS - started)) -ge "$reset_after" ]; then failures=0; fi
   failures=$((failures + 1))

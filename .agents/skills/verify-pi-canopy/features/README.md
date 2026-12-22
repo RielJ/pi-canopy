@@ -17,9 +17,8 @@ driving the app, then use the matching feature file as the recipe.
 - Prefer `agent-browser find role <role> <action> --name "<name>"` and `find label "<label>"`.
   Do not script with snapshot refs (`@e12`); they change between snapshots.
 - Wait by polling a page condition with a timeout (`journey.sh` has `wait_js`), never a bare sleep.
-- The faux model answers every request with
-  `Faux reply. You said: "<text>". Images received: <n>. This answer streams …`, at about
-  120 characters a second.
+- The scripted model answers `ok`, or plays the steps written for a prompt
+  (`packages/host/src/features/testing/scripted-extension.ts`).
 
 ## Proof and skip reporting
 

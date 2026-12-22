@@ -11,7 +11,8 @@
 #   fork         W10.4: Fork conversation dialog, Manual draft, Split with AI, side quest, open a
 #                branch from the fork card
 #   lineage      W10.1/W10.2: breadcrumbs, Lineage & dependencies (path, siblings, waits on),
-#                unlink and link a dependency, a refused cycle, complete a sibling, pull its summary,
+#                unlink and link a dependency of a proposed child, a refused cycle, complete a fork,
+#                pull its summary into its sibling,
 #                open in graph
 #   file-viewer  W10.7: a path in a reply is a link, the viewer shows the file with the selected
 #                lines, Escape closes it and returns focus, a missing file, the phone sheet
@@ -19,9 +20,8 @@
 #                minted link pairs a new browser, the dialog fits a 375px phone
 #   terminal     a Terminal tab on a real pi host (scripted model): open, send, answer a confirm
 #                card, switch model, reload (journeys/terminal.sh)
-#   decisions    decision mode on a pi chat: engine set to pi in Settings, the stepper in place
-#                of the composer, the marker, Write instead and Review, the receipt, phone
-#                (journeys/decisions.sh)
+#   decisions    decision mode on a chat: the stepper in place of the composer, the marker, Write
+#                instead and Review, the receipt, phone (journeys/decisions.sh)
 #   bg-run       a background run on a pi chat: the run card and status line, the graph badge,
 #                the peek (transcript, prompt), Compare, the settled card, phone (journeys/bg-run.sh)
 #   pi-tree      a whole pi tree: children on the graph, a guard approval on a child, a Discuss
@@ -36,8 +36,9 @@
 #
 # Output: one line per step, `PASS|FAIL|SKIP  <journey>/<step>: <detail>`. Each journey writes
 # RUN_DIR/<journey>/results.tsv (step, result, detail) and its screenshots RUN_DIR/<journey>/NN-*.png;
-# RUN_DIR/summary.tsv collects every row. SKIP means the UI for the step is not in this build; it
-# is never a pass. A step whose earlier step failed is a FAIL. Never stops at the first failure.
+# RUN_DIR/summary.tsv collects every row. SKIP means the UI for the step is not in this build,
+# or its route is deferred on core (not_built); it is never a pass. A step whose earlier step
+# failed is a FAIL. Never stops at the first failure.
 # Exit: 0 no FAIL, 1 a step failed, 2 usage error (unknown journey, bad RUN_DIR).
 set -uo pipefail
 
@@ -150,6 +151,8 @@ begin_journey() {
   J_PASS=0 J_FAIL=0 J_SKIP=0
   echo
   echo "== journey $J"
+  # A new browser per journey: one whose screenshots hang must not fail the journeys after it.
+  close_browsers "$BROWSER_SESSION" || true
   ab set viewport 1280 900 >/dev/null 2>&1 || true
 }
 
@@ -228,7 +231,11 @@ const txt = (e) => (e?.innerText ?? "").trim();
 const conversation = () => txt(document.querySelector("section[aria-label=Conversation]"));
 // The conversation on one line: every whitespace run (newlines, nbsp) is one space.
 const flat = () => conversation().replace(/\s+/g, " ");
-const replies = () => (conversation().match(/shows it arriving\./g) ?? []).length;
+// Finished assistant rows that hold the words `text`. The scripted model answers "ok" to any prompt
+// that is not a scenario (packages/host/src/features/testing/scripted-extension.ts).
+const replies = (text = "ok") =>
+  all("section[aria-label=Conversation] [data-role=assistant]:not([aria-busy=true])")
+    .filter((r) => ` ${txt(r).replace(/\s+/g, " ")} `.includes(` ${text} `)).length;
 const dialog = (title) => all("[role=dialog]").find((d) => txt(d).includes(title));
 const branchLink = (title) => all("section[data-fork-group] a").find((a) => txt(a) === title);
 const branchRow = (title) => branchLink(title)?.closest("li");
@@ -260,7 +267,17 @@ return 'ok';")"
   ab click '[data-verify-target]' >/dev/null
 }
 
-session_paired() { [[ "$(js 'fetch("/api/threads").then(r => r.status)' 2>/dev/null)" == 200 ]]; }
+session_paired() { [[ "$(js 'fetch("/api/chats").then(r => r.status)' 2>/dev/null)" == 200 ]]; }
+
+# not_built PATH [METHOD]: true when METHOD (POST) /api/PATH answers 501 not_built, as core does for a route deferred
+# to after the switch (.pi/plans/rewrite-route.md). The step then records a SKIP, and runs again
+# by itself once the route exists. Pass an id that matches nothing, so the probe never acts.
+not_built() {
+  local init="{ method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }"
+  [[ "${2:-POST}" == GET ]] && init="{}"
+  [[ "$(js "fetch('/api/$1', $init).then(async (r) => r.status + ' ' + (await r.json()).error?.code)" 2>/dev/null)" == "501 not_built" ]]
+}
+DEFERRED_P3="deferred to after the switch (rewrite-route.md, P3: side quest, split, add branch); the route answers 501 not_built"
 
 # After pairing, the legacy /chats opens the project's Chats page, or Add project when the
 # instance has no project yet (FR-P4).
@@ -270,12 +287,12 @@ LANDED='location.pathname.endsWith("/chats") || !!document.querySelector("input[
 ensure_paired() {
   ab open "$ORIGIN/chats" >/dev/null
   if session_paired; then
-    record pair PASS "session already paired; GET /api/threads 200"
+    record pair PASS "session already paired; GET /api/chats 200"
     return
   fi
   "$DRIVER" pair "$RUN" >/dev/null
   if wait_js "$LANDED" 15 && session_paired; then
-    record pair PASS "paired from the printed link; GET /api/threads 200"
+    record pair PASS "paired from a pair link; GET /api/chats 200"
   else
     record pair FAIL "not paired; at $(js 'location.href' 2>/dev/null)"
   fi
@@ -334,25 +351,6 @@ ensure_project() {
   fi
 }
 
-# set_engine ENGINE: step engine-ENGINE, Settings → Engine → ENGINE (pi or durable), so the
-# project's next trees run on it. New projects start on pi; the journeys written for the Durable
-# faux model (core, fork, lineage, file-viewer) pick durable until slice 47 moves them to pi.
-set_engine() {
-  local engine="$1" label
-  [[ "$engine" == durable ]] && label=Durable || label="$engine"
-  need add-project "engine-$engine" || return 0
-  ab open "$ORIGIN/p/$PROJECT_ID/settings" >/dev/null
-  if wait_jsf "return all('[role=radio]').some((b) => txt(b) === $(json "$label") && !b.disabled);" 15; then
-    click_el "return all('[role=radio]').find((b) => txt(b) === $(json "$label"));" || true
-  fi
-  if wait_js "fetch('/api/projects/$PROJECT_ID/engine').then((r) => r.json()).then((b) => b.engine === '$engine')" 10; then
-    record "engine-$engine" PASS "Settings → Engine set new trees to $label"
-  else
-    record "engine-$engine" FAIL "engine still $(js "fetch('/api/projects/$PROJECT_ID/engine').then((r) => r.text())" 2>/dev/null)"
-  fi
-  shot "engine-$engine"
-}
-
 # start_chat MESSAGE [SHOT]: New chat in the project from its Chats page, started with MESSAGE (the
 # dialog is only a composer; the repo is the project's). SHOT names a screenshot of the filled
 # dialog. True once the chat page and its composer show; it does not wait for a reply. Use it
@@ -371,24 +369,23 @@ start_chat() {
   wait_js '/^\/p\/[^/]+\/r\//.test(location.pathname) && !!document.querySelector("textarea[aria-label=\"Message text\"]")' 15
 }
 
-# new_chat MESSAGE [SHOT]: start_chat, then wait until the faux model has answered MESSAGE, so a
-# later send is not queued behind that first run. The title starts as MESSAGE's first line; the
-# server may rename it in the background (the faux title echoes MESSAGE), so match titles with
-# includes.
+# new_chat MESSAGE [SHOT]: start_chat, then wait until the scripted model has answered "ok", so a
+# later send is not queued behind that first run. MESSAGE must not be a scenario.
 new_chat() {
   start_chat "$@" || return 1
-  wait_jsf "return conversation().includes($(json "You said: \"$1\"")) && replies() >= 1;" 30
+  wait_jsf "return conversation().includes($(json "$1")) && replies() >= 1;" 30
 }
 
-# send_wait TEXT [SECS]: send TEXT; true once one more faux reply has finished streaming.
+# send_wait TEXT [REPLY] [SECS]: send TEXT; true once one more finished reply holds REPLY ("ok").
 send_wait() {
-  local before
-  before="$(jsf 'return replies();' 2>/dev/null)"
+  local before reply
+  reply="$(json "${2:-ok}")"
+  before="$(jsf "return replies($reply);" 2>/dev/null)"
   [[ "$before" =~ ^[0-9]+$ ]] || before=0
   wait_js '!!document.querySelector("textarea[aria-label=\"Message text\"]")' 10 || return 1
   ab find label "Message text" fill "$1" >/dev/null &&
     ab find role button click --name "Send" >/dev/null || return 1
-  wait_jsf "return replies() > $before;" "${2:-30}"
+  wait_jsf "return replies($reply) > $before;" "${3:-30}"
 }
 
 # menu_item NAME: pick NAME from the chat header's Thread actions menu. 2 = no such item.
@@ -402,6 +399,27 @@ menu_item() {
   ab find role menuitem click --name "$1" >/dev/null
 }
 
+# manual_draft TITLE: fork the open chat with Manual draft; true once the toast names TITLE. The
+# parent's fork card is its own step (fork-card), so a missing card does not hide the later steps.
+manual_draft() {
+  menu_item "Fork conversation" && wait_jsf 'return !!dialog("Fork conversation");' 5 &&
+    ab find label "Focus / split hint (optional)" fill "$1" >/dev/null &&
+    ab find role button click --name "Manual draft" >/dev/null &&
+    wait_jsf "return document.body.innerText.includes('Forked “' + $(json "$1") + '”');" 15 && close_dialogs
+}
+
+# link_waits_on TITLE: in the open Lineage panel, link TITLE as a thread this one waits on.
+link_waits_on() {
+  local title
+  title="$(json "$1")"
+  wait_jsf 'return !!panelSection("Waits on");' 10 &&
+    ab find role button click --name "Link a thread this waits on…" >/dev/null &&
+    ab find placeholder "Search threads in this root…" fill "$1" >/dev/null &&
+    wait_jsf "return all('[role=dialog] [cmdk-item]').some((e) => txt(e).startsWith($title));" 10 &&
+    click_el "return all('[role=dialog] [cmdk-item]').find((e) => txt(e).startsWith($title));" &&
+    wait_jsf "return all('a', panelSection('Waits on')).some((a) => txt(a) === $title);" 10
+}
+
 # close_dialogs: Escape until no dialog is open (modal panels hide the page until closed).
 close_dialogs() {
   local _
@@ -412,12 +430,17 @@ close_dialogs() {
   wait_js '!document.querySelector("[role=dialog]")' 3
 }
 
-# open_branch TITLE: open TITLE from a fork card on this page; true once the chat header's title
-# shows it. The crumbs list ancestors only (W10.1), so the open thread is the h1 below them.
+# open_branch TITLE: open TITLE from a fork card on this page, or from the tree's graph when no card
+# lists it; true once the chat header's title shows it. The crumbs list ancestors only (W10.1), so the open thread is the h1 below them.
 open_branch() {
-  local title
+  local title root
   title="$(json "$1")"
-  click_el "return branchLink($title);" || return 1
+  if ! click_el "return branchLink($title);"; then
+    root="$(js "location.pathname.split('/r/')[1]?.split('/')[0] ?? ''")"
+    ab open "$ORIGIN/p/$PROJECT_ID/r/$root" >/dev/null
+    graph_has "$1" || return 1
+    ab open "$ORIGIN/p/$PROJECT_ID/r/$root/t/$(node_id "$1")" >/dev/null
+  fi
   wait_jsf "return !!crumbs() && openThreadIs($title);" 15
 }
 
@@ -425,8 +448,6 @@ open_branch() {
 # core: the M1 journey.
 
 journey_core() {
-  local CONVERSATION='document.querySelector("section[aria-label=Conversation]")?.innerText ?? ""'
-
   # 1. Pair from the printed link.
   ab open "$ORIGIN/chats" >/dev/null 2>&1
   if session_paired; then
@@ -436,9 +457,9 @@ journey_core() {
     # A fresh server has no projects, so the app lands on Add project (FR-P4).
     if wait_js "$LANDED" 15; then
       local status
-      status="$(js 'fetch("/api/threads").then(r => r.status)')"
-      [[ "$status" == 200 ]] && record pair PASS "landed on $(js 'location.pathname'); GET /api/threads $status" ||
-        record pair FAIL "landed on $(js 'location.pathname') but GET /api/threads $status"
+      status="$(js 'fetch("/api/chats").then(r => r.status)')"
+      [[ "$status" == 200 ]] && record pair PASS "landed on $(js 'location.pathname'); GET /api/chats $status" ||
+        record pair FAIL "landed on $(js 'location.pathname') but GET /api/chats $status"
     else
       record pair FAIL "still on $(js 'location.href') after 15 s"
     fi
@@ -466,43 +487,34 @@ return txt(d).includes("Not a git repository.") && all("button[type=submit]", d)
     record bad-repo-refused SKIP "Add project is not open: this instance already has a project; the refusal is proven on a fresh run"
   fi
   ensure_project
-  set_engine durable
 
   # 2. New chat: the dialog is only a composer; its first message starts the chat.
   if need add-project create-chat; then
     if new_chat "Verify chat" 02-new-chat-dialog; then
-      record create-chat PASS "on $(js 'location.pathname') with the composer; the faux model answered the first message"
+      record create-chat PASS "on $(js 'location.pathname') with the composer; the scripted model answered the first message"
     else
       record create-chat FAIL "no chat with a reply to its first message; at $(js 'location.href')"
     fi
   fi
   shot 03-chat-created
 
-  # 3. Send a message and see the reply stream in: the length of the newest "Faux reply." while it
-  # grows, until one more reply has finished.
-  local lengths=() n _ distinct before_n before_r sample
-  before_n="$(jsf 'return conversation().split("Faux reply.").length - 1;')"
-  before_r="$(jsf 'return replies();')"
-  ab find label "Message text" fill "Hello from the verify run" >/dev/null
-  ab find role button click --name "Send" >/dev/null
-  for _ in $(seq 1 80); do
-    sample="$(jsf "const c = conversation();
-const done = replies() > ${before_r:-0} ? ' done' : '';
-if (c.split('Faux reply.').length - 1 <= ${before_n:-0}) return '0' + done;
-const t = c.slice(c.lastIndexOf('Faux reply.'));
-return (t.match(/^[^]*?arriving\\./)?.[0] ?? t).length + done;")"
-    n="${sample% done}"
-    lengths+=("$n")
-    [[ "$sample" == *" done" ]] && break
-    sleep 0.1
-  done
-  shot 04-streamed
-  distinct="$(printf '%s\n' "${lengths[@]}" | grep -v '^0$' | sort -un | wc -l | tr -d ' ')"
-  if [[ "$(js "($CONVERSATION).includes(\"You said: \\\"Hello from the verify run\\\". Images received: 0\")")" == true ]] &&
-    ((distinct >= 2)); then
-    record send-stream PASS "reply grew through $distinct lengths: ${lengths[*]}"
-  else
-    record send-stream FAIL "reply lengths seen: ${lengths[*]}"
+  # 3. Send a message and see the answer arrive live: its first part shows while the second, 3 s
+  # later, is not there yet. The scripted model sends one part's text at once, so this proves live
+  # updates during a turn, not the growth of one text.
+  if need create-chat send-stream; then
+    ab find label "Message text" fill "answer in two parts" >/dev/null
+    ab find role button click --name "Send" >/dev/null
+    if wait_jsf 'return flat().includes("Part one is here.") && !flat().includes("Part two is here.");' 20; then
+      shot 04-streaming
+      if wait_jsf 'return replies("Part two is here.") === 1 && flat().includes("Part one is here.");' 20; then
+        record send-stream PASS "part one showed before part two existed; then part two arrived without a reload"
+      else
+        record send-stream FAIL "part two never arrived: $(jsf 'return flat().slice(-300);' 2>/dev/null)"
+      fi
+    else
+      record send-stream FAIL "part one never showed on its own: $(jsf 'return flat().slice(-300);' 2>/dev/null)"
+    fi
+    shot 04-streamed
   fi
 
   # 4. Outline: desktop sidebar lists both messages; clicking one moves there.
@@ -530,23 +542,24 @@ return b ? b.closest("[data-outline-key]").getAttribute("data-outline-key") : ""
   fi
   shot 05-outline-desktop
 
-  # 5. Paste an image into the composer, send it, and see the model receive it.
+  # 5. Paste an image into the composer and send it; after a reload the sent message still shows it,
+  # so the server stored it. What the model received is not checked: the scripted models take text
+  # only, so pi swaps the image for a placeholder.
   local paste_result
   paste_result="$(js "$(cat "$HERE/paste-image.js")")"
   if wait_js '!!document.querySelector("[aria-label=\"Attached images\"] img")' 5; then
     shot 06-image-pasted
     record paste-image PASS "attached after paste ($paste_result)"
-    ab find label "Message text" fill "What is in this image?" >/dev/null
-    ab find role button click --name "Send" >/dev/null
-    if wait_js "($CONVERSATION).includes(\"You said: \\\"What is in this image?\\\". Images received: 1\")" 15; then
-      record image-reaches-model PASS "faux model reported Images received: 1"
+    local sent_image='return all("[data-role=user]").some((r) => txt(r).includes("What is in this image?") && all("img", r).some((i) => i.complete && i.naturalWidth > 0));'
+    if send_wait "What is in this image?" && ab open "$(js 'location.href')" >/dev/null && wait_jsf "$sent_image" 15; then
+      record image-stored PASS "the sent message shows its image after a reload"
     else
-      record image-reaches-model FAIL "no reply counting the image"
+      record image-stored FAIL "no loaded image on the sent message: $(jsf 'return JSON.stringify({ rows: all("[data-role=user]").map((r) => [txt(r), all("img", r).length]), end: flat().slice(-200) });' 2>/dev/null)"
     fi
   else
     shot 06-image-pasted
     record paste-image FAIL "no attachment after paste ($paste_result)"
-    record image-reaches-model FAIL "not run: nothing attached"
+    record image-stored FAIL "not run: nothing attached"
   fi
   shot 07-image-sent
 
@@ -595,8 +608,7 @@ return b ? b.closest("[data-outline-key]").getAttribute("data-outline-key") : ""
 
   # 7. A used pair link, in a fresh browser session (no cookie), shows the rejection text.
   local used_url
-  used_url="$(grep '"msg":"pair a device"' "$RUN/server.log" | tail -1 |
-    node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).pairUrl))')"
+  used_url="$(cat "$RUN/last-used-link")"
   (
     export AGENT_BROWSER_SESSION="$BROWSER_SESSION-used"
     ab open "$used_url" >/dev/null
@@ -621,13 +633,12 @@ journey_fork() {
   local rc detail
   ensure_paired
   ensure_project
-  set_engine durable
 
   # 1. A chat with one reply to fork from.
   if need add-project setup; then
     if new_chat "Fork root" && send_wait "Plan the fork"; then
       FORK_ROOT="$(js 'location.pathname')"
-      record setup PASS "chat Fork root at $FORK_ROOT with one faux reply"
+      record setup PASS "chat Fork root at $FORK_ROOT with two scripted replies"
     else
       record setup FAIL "no chat with a reply; at $(js 'location.href' 2>/dev/null)"
     fi
@@ -650,24 +661,31 @@ return !!d && ["Multi-branch", "Side quest"].every((t) => all("[role=tab]", d).s
   fi
   shot 02-fork-dialog
 
-  # 3. Manual draft with a hint: one branch titled from the hint, on the parent's fork card.
+  # 3. Manual draft with a hint: one branch titled from the hint, then on the parent's fork card.
   if need fork-dialog manual-draft; then
     if ab find label "Focus / split hint (optional)" fill "Verify branch A" >/dev/null &&
       ab find role button click --name "Manual draft" >/dev/null &&
-      wait_jsf 'return !!branchLink("Verify branch A");' 15; then
-      detail="fork card lists Verify branch A"
-      [[ "$(jsf 'return document.body.innerText.includes("Forked “Verify branch A”");')" == true ]] &&
-        detail="$detail; toast: Forked “Verify branch A”"
-      record manual-draft PASS "$detail"
+      wait_jsf 'return document.body.innerText.includes("Forked “Verify branch A”");' 15; then
+      record manual-draft PASS "toast: Forked “Verify branch A”"
     else
-      record manual-draft FAIL "no branch Verify branch A on a fork card"
+      record manual-draft FAIL "no Forked “Verify branch A” toast"
     fi
     close_dialogs
   fi
+  if need manual-draft fork-card; then
+    if wait_jsf 'return !!branchLink("Verify branch A");' 15; then
+      record fork-card PASS "the parent's fork card lists Verify branch A"
+    else
+      record fork-card FAIL "the parent chat has no fork card with Verify branch A"
+    fi
+  fi
   shot 03-manual-draft
 
-  # 4. Split with AI: the faux splitter proposes two drafts, the second waiting on the first.
-  if need fork-dialog split-with-ai; then
+  # 4. Split with AI: the splitter proposes two drafts, the second waiting on the first. Deferred;
+  # the titles below are the old faux model's, so script the splitter when the route is built.
+  if not_built threads/none/split; then
+    record split-with-ai SKIP "$DEFERRED_P3"
+  elif need fork-dialog split-with-ai; then
     if menu_item "Fork conversation" && wait_jsf 'return !!dialog("Fork conversation");' 5 &&
       ab find role button click --name "Split with AI" >/dev/null; then
       local splitting=no
@@ -690,8 +708,11 @@ return !!d && ["Multi-branch", "Side quest"].every((t) => all("[role=tab]", d).s
   fi
   shot 04-split-with-ai
 
-  # 5. Side quest: the faux brief writer seeds the new thread; the toast's Open goes there.
-  if need setup side-quest; then
+  # 5. Side quest: the brief writer seeds the new thread; the toast's Open goes there. Deferred; the
+  # brief below is the old faux model's, so script the brief when the route is built.
+  if not_built threads/none/side-quest; then
+    record side-quest SKIP "$DEFERRED_P3"
+  elif need setup side-quest; then
     menu_item "Spin off a side quest"
     rc=$?
     if ((rc == 2)); then
@@ -715,13 +736,13 @@ return !!d && txt(d.querySelector("[role=tab][aria-selected=true]")) === "Side q
   fi
   shot 05-side-quest
 
-  # 6. Open the manual branch from the parent's fork card.
+  # 6. Open the manual branch, from the parent's fork card or the graph.
   if need manual-draft open-branch; then
     ab open "$ORIGIN$FORK_ROOT" >/dev/null
-    if wait_jsf 'return !!branchLink("Verify branch A");' 10 && open_branch "Verify branch A"; then
+    if wait_js '!!document.querySelector("textarea[aria-label=\"Message text\"]")' 10 && open_branch "Verify branch A"; then
       record open-branch PASS "on $(js 'location.pathname'); crumbs: $(jsf 'return txt(crumbs());')"
     else
-      record open-branch FAIL "fork card link did not open Verify branch A; at $(js 'location.href' 2>/dev/null)"
+      record open-branch FAIL "neither the fork card nor the graph opened Verify branch A; at $(js 'location.href' 2>/dev/null)"
     fi
   fi
   shot 06-open-branch
@@ -734,30 +755,32 @@ journey_lineage() {
   local rc
   ensure_paired
   ensure_project
-  set_engine durable
 
-  # 1. A root with a split: Faux part 1 and Faux part 2 (which waits on part 1). The root's title
-  # starts as "Lineage root"; the faux model-written title that may replace it echoes it, so the
-  # checks below match the root's crumb with includes.
+  # 1. The HEAD proposes three children (packages/host/src/features/testing/scripted-tree.ts): Faux
+  # part 2 and 3 wait on part 1, and part 2 also on part 3, so both stay drafts: only a draft takes a
+  # new dependency. Two user forks, Sibling A and B, make a fork group: proposed children have none.
   if need add-project setup; then
-    if new_chat "Lineage root" && send_wait "Plan the lineage" &&
-      menu_item "Fork conversation" && wait_jsf 'return !!dialog("Fork conversation");' 5 &&
-      ab find role button click --name "Split with AI" >/dev/null &&
-      wait_jsf 'return !!branchLink("Faux part 1") && !!branchLink("Faux part 2");' 30; then
-      close_dialogs
+    if start_chat "core: plan a lineage" &&
+      wait_jsf 'return conversation().includes("Three children proposed.");' 30 &&
+      manual_draft "Sibling A" && manual_draft "Sibling B"; then
       ROOT_PATH="$(js 'location.pathname')"
-      record setup PASS "Lineage root at $ROOT_PATH split into Faux part 1 and Faux part 2"
+      ab open "$ORIGIN/p/$PROJECT_ID/r/$(js "location.pathname.split('/r/')[1]?.split('/')[0] ?? ''")" >/dev/null
+      if graph_has "Faux part 1" "Faux part 2" "Faux part 3" "Sibling A" "Sibling B"; then
+        record setup PASS "root at $ROOT_PATH has three proposed children and two forks"
+      else
+        record setup FAIL "children missing on the graph: $(graph_cards 2>/dev/null)"
+      fi
     else
-      close_dialogs
-      record setup FAIL "no split to build lineage on; at $(js 'location.href' 2>/dev/null)"
+      record setup FAIL "no root with children and forks; at $(js 'location.href' 2>/dev/null): $(jsf 'return conversation().slice(-200);' 2>/dev/null)"
     fi
+    close_dialogs
   fi
   shot 01-setup
 
-  # 2. Breadcrumbs: Lineage root › Faux part 2, the root a link.
+  # 2. Breadcrumbs: the root › Faux part 2, the root a link.
   if need setup breadcrumbs; then
     if open_branch "Faux part 2" &&
-      wait_jsf 'return all("a", crumbs()).some((a) => txt(a).includes("Lineage root"));' 5; then
+      wait_jsf 'return all("a", crumbs()).some((a) => txt(a).includes("plan a lineage"));' 5; then
       record breadcrumbs PASS "crumbs: $(jsf 'return txt(crumbs()).replace(/\s+/g, " ");')"
     else
       record breadcrumbs FAIL "crumbs: $(jsf 'return txt(crumbs()) || "none";' 2>/dev/null)"
@@ -765,38 +788,33 @@ journey_lineage() {
   fi
   shot 02-breadcrumbs
 
-  # 3. Thread actions -> Lineage & graph: path, siblings 0/2 done, waits on Faux part 1.
+  # 3. Thread actions -> Lineage & graph: path, waits on Faux part 1 and 3.
   if need breadcrumbs lineage-panel; then
     menu_item "Lineage & graph"
     rc=$?
     if ((rc == 2)); then
       record lineage-panel SKIP "Thread actions has no Lineage & graph item"
     elif wait_jsf 'return !!dialog("Lineage & dependencies") && !!panelSection("Siblings") && !!panelSection("Waits on");' 10 &&
-      wait_jsf 'return txt(panelSection("Path")).includes("Lineage root")
-  && /siblings · 0\/1 done/i.test(txt(panelSection("Siblings")))
-  && all("a", panelSection("Siblings")).some((a) => txt(a).startsWith("Faux part 1"))
-  && all("a", panelSection("Waits on")).some((a) => txt(a) === "Faux part 1");' 10; then
-      record lineage-panel PASS "path Lineage root › Faux part 2, Siblings · 0/1 done (Faux part 1; the thread itself is not listed), Waits on Faux part 1"
+      wait_jsf 'return txt(panelSection("Path")).includes("plan a lineage")
+  && ["Faux part 1", "Faux part 3"].every((t) => all("a", panelSection("Waits on")).some((a) => txt(a) === t));' 10; then
+      record lineage-panel PASS "path holds the root; Waits on Faux part 1 and Faux part 3"
     else
       record lineage-panel FAIL "panel: $(jsf 'return txt(dialog("Lineage & dependencies")).replace(/\s+/g, " ");' 2>/dev/null)"
     fi
   fi
   shot 03-lineage-panel
 
-  # 4. Remove the dependency, then link it again from the search.
+  # 4. Remove one dependency, then link it again from the search. Part 3 keeps part 2 a draft.
   if need lineage-panel unlink-dependency; then
     if ab find role button click --name "Remove Faux part 1" >/dev/null &&
-      wait_jsf 'return txt(panelSection("Waits on")).includes("Waits on no other thread.");' 10; then
-      record unlink-dependency PASS "Waits on no other thread."
+      wait_jsf 'const waits = all("a", panelSection("Waits on")).map(txt); return waits.length === 1 && waits[0] === "Faux part 3";' 10; then
+      record unlink-dependency PASS "Waits on only Faux part 3"
     else
       record unlink-dependency FAIL "Waits on: $(jsf 'return txt(panelSection("Waits on"));' 2>/dev/null)"
     fi
   fi
   if need unlink-dependency link-dependency; then
-    if ab find role button click --name "Link a thread this waits on…" >/dev/null &&
-      ab find placeholder "Search threads in this root…" fill "Faux part 1" >/dev/null &&
-      click_el 'return all("[role=dialog] [cmdk-item]").find((e) => txt(e).startsWith("Faux part 1"));' &&
-      wait_jsf 'return all("a", panelSection("Waits on")).some((a) => txt(a) === "Faux part 1");' 10; then
+    if link_waits_on "Faux part 1"; then
       record link-dependency PASS "picked Faux part 1 from the search; Waits on lists it again"
     else
       record link-dependency FAIL "Waits on: $(jsf 'return txt(panelSection("Waits on"));' 2>/dev/null)"
@@ -804,57 +822,68 @@ journey_lineage() {
   fi
   shot 04-dependency
 
-  # 5. A sibling chip opens that branch.
-  if need lineage-panel sibling-chip; then
-    if click_el 'return all("a", panelSection("Siblings")).find((a) => txt(a).startsWith("Faux part 1"));' &&
-      wait_jsf 'return openThreadIs("Faux part 1");' 15; then
-      record sibling-chip PASS "chip opened Faux part 1 ($(js 'location.pathname'))"
-    else
-      record sibling-chip FAIL "still at $(js 'location.href' 2>/dev/null)"
-    fi
+  # 5. A cycle is refused: part 2 waits on part 3, so part 3 (a draft too) cannot wait on part 2.
+  if need link-dependency cycle-refused; then
     close_dialogs
-  fi
-  shot 05-sibling-chip
-
-  # 6. FR-11: Faux part 1 waiting on Faux part 2 would be a cycle, and is refused.
-  if need sibling-chip cycle-refused; then
-    if menu_item "Lineage & graph" && wait_jsf 'return !!panelSection("Waits on");' 10 &&
+    if open_branch "Faux part 3" && menu_item "Lineage & graph" &&
+      wait_jsf 'return !!panelSection("Waits on");' 10 &&
       ab find role button click --name "Link a thread this waits on…" >/dev/null &&
       ab find placeholder "Search threads in this root…" fill "Faux part 2" >/dev/null; then
       if ! click_el 'return all("[role=dialog] [cmdk-item]").find((e) => txt(e).startsWith("Faux part 2"));'; then
         record cycle-refused PASS "Faux part 2 is not offered as a candidate"
       elif wait_jsf 'return txt(panelSection("Waits on")?.querySelector("[role=alert]")) !== "";' 10 &&
-        [[ "$(jsf 'return !all("a", panelSection("Waits on")).some((a) => txt(a) === "Faux part 2");')" == true ]]; then
+        [[ "$(jsf 'const s = panelSection("Waits on"); return !txt(s.querySelector("[role=alert]")).includes("already started") && !all("a", s).some((a) => txt(a) === "Faux part 2");')" == true ]]; then
         record cycle-refused PASS "refused: $(jsf 'return txt(panelSection("Waits on").querySelector("[role=alert]"));')"
       else
-        record cycle-refused FAIL "no refusal; Waits on: $(jsf 'return txt(panelSection("Waits on"));' 2>/dev/null)"
+        record cycle-refused FAIL "not refused as a cycle; Waits on: $(jsf 'return txt(panelSection("Waits on"));' 2>/dev/null)"
       fi
     else
-      record cycle-refused FAIL "could not open Link a thread this waits on… on Faux part 1"
+      record cycle-refused FAIL "could not open Link a thread this waits on… on Faux part 3"
     fi
-    shot 06-cycle-refused
+    shot 05-cycle-refused
+  fi
+  close_dialogs
+
+  # 6. On the fork Sibling B: Siblings lists Sibling A, 0/1 done, and its chip opens it.
+  if need setup sibling-chip; then
+    if open_branch "Sibling B" && menu_item "Lineage & graph" &&
+      wait_jsf 'return /siblings · 0\/1 done/i.test(txt(panelSection("Siblings")));' 10 &&
+      click_el 'return all("a", panelSection("Siblings")).find((a) => txt(a).startsWith("Sibling A"));' &&
+      wait_jsf 'return openThreadIs("Sibling A");' 15; then
+      record sibling-chip PASS "Siblings · 0/1 done; the chip opened Sibling A ($(js 'location.pathname'))"
+    else
+      record sibling-chip FAIL "at $(js 'location.href' 2>/dev/null); panel: $(jsf 'return txt(dialog("Lineage & dependencies")).replace(/\s+/g, " ") || "not open";' 2>/dev/null)"
+    fi
     close_dialogs
   fi
+  shot 06-sibling-chip
 
-  # 7. Complete Faux part 1 (the first send activates the draft); the parent's card shows Done.
+  # 7. Complete Sibling A after a turn of its own; then the parent's fork card shows Done.
   if need sibling-chip complete-sibling; then
-    if send_wait "Finish part 1" &&
+    if send_wait "Finish Sibling A" &&
       wait_js '!!document.querySelector("button[aria-label=\"Done: complete this branch\"]")' 10 &&
       ab find role button click --name "Done: complete this branch" >/dev/null &&
-      click_el 'return all("a", crumbs()).find((a) => txt(a).includes("Lineage root"));' &&
-      wait_jsf 'return !!branchRow("Faux part 1")?.querySelector("[data-tone=done]");' 45; then
-      record complete-sibling PASS "fork card row: $(jsf 'return txt(branchRow("Faux part 1")).replace(/\s+/g, " ");')"
+      wait_js '!document.querySelector("button[aria-label=\"Done: complete this branch\"]")' 45; then
+      record complete-sibling PASS "Sibling A completed: its Done button is gone"
     else
-      record complete-sibling FAIL "Faux part 1 row: $(jsf 'return txt(branchRow("Faux part 1")).replace(/\s+/g, " ") || "none";' 2>/dev/null); at $(js 'location.pathname' 2>/dev/null)"
+      record complete-sibling FAIL "Sibling A did not complete; at $(js 'location.pathname' 2>/dev/null)"
+    fi
+  fi
+  if need complete-sibling card-done; then
+    if ab open "$ORIGIN$ROOT_PATH" >/dev/null &&
+      wait_jsf 'return !!branchRow("Sibling A")?.querySelector("[data-tone=done]");' 15; then
+      record card-done PASS "fork card row: $(jsf 'return txt(branchRow("Sibling A")).replace(/\s+/g, " ");')"
+    else
+      record card-done FAIL "Sibling A row on the parent's fork card: $(jsf 'return txt(branchRow("Sibling A")).replace(/\s+/g, " ") || "none";' 2>/dev/null)"
     fi
   fi
   shot 07-complete-sibling
 
-  # 8. On Faux part 2: Siblings 1/2 done and a pull prompt; Pull takes the summary in.
+  # 8. On Sibling B: Siblings 1/1 done and a pull prompt; Pull takes the summary in.
   if need complete-sibling pull-prompt; then
-    if open_branch "Faux part 2" && menu_item "Lineage & graph" &&
+    if open_branch "Sibling B" && menu_item "Lineage & graph" &&
       wait_jsf 'return /siblings · 1\/1 done/i.test(txt(panelSection("Siblings")))
-  && !!document.querySelector("[role=dialog] [aria-label=\"Pull Faux part 1\"]");' 15; then
+  && !!document.querySelector("[role=dialog] [aria-label=\"Pull Sibling A\"]");' 15; then
       record pull-prompt PASS "Siblings · 1/1 done; prompt: $(jsf 'return txt(document.querySelector("[role=dialog] ul[aria-label=\"Pull prompts\"]")).replace(/\s+/g, " ");')"
     else
       record pull-prompt FAIL "panel: $(jsf 'return txt(dialog("Lineage & dependencies")).replace(/\s+/g, " ") || "not open";' 2>/dev/null)"
@@ -862,13 +891,13 @@ journey_lineage() {
   fi
   shot 08-pull-prompt
   if need pull-prompt pull-summary; then
-    if ab find role button click --name "Pull Faux part 1" >/dev/null &&
-      wait_js '!document.querySelector("[role=dialog] [aria-label=\"Pull Faux part 1\"]")' 15; then
+    if ab find role button click --name "Pull Sibling A" >/dev/null &&
+      wait_js '!document.querySelector("[role=dialog] [aria-label=\"Pull Sibling A\"]")' 15; then
       close_dialogs
-      if wait_jsf 'return all("section[aria-label=Conversation] [data-role=pulled-summary]").some((e) => txt(e).includes("Pulled summary from Faux part 1"));' 15; then
-        record pull-summary PASS "prompt gone; transcript shows Pulled summary from Faux part 1"
+      if wait_jsf 'return all("section[aria-label=Conversation] [data-role=pulled-summary]").some((e) => txt(e).includes("Pulled summary from Sibling A"));' 15; then
+        record pull-summary PASS "prompt gone; transcript shows Pulled summary from Sibling A"
       else
-        record pull-summary FAIL "prompt gone, but no Pulled summary from Faux part 1 row in the transcript"
+        record pull-summary FAIL "prompt gone, but no Pulled summary row; transcript ends: $(jsf 'return conversation().slice(-250);' 2>/dev/null)"
       fi
     else
       record pull-summary FAIL "prompt still shown: $(jsf 'return txt(dialog("Lineage & dependencies")).replace(/\s+/g, " ");' 2>/dev/null)"
@@ -900,12 +929,11 @@ journey_file_viewer() {
   local LINK='[data-file-link="src/verify.ts"]' MISSING='[data-file-link="nope/missing.ts"]'
   ensure_paired
   ensure_project
-  set_engine durable
 
   # 1. A reply that names a file with a line range, and a file that does not exist.
   if need add-project setup; then
-    if new_chat "Files root" && send_wait 'Open `src/verify.ts:3-5` and `nope/missing.ts`'; then
-      record setup PASS "the faux reply echoes both paths as inline code"
+    if new_chat "Files root" && send_wait 'Open `src/verify.ts:3-5` and `nope/missing.ts`' "Both paths are named."; then
+      record setup PASS "the scripted reply names both paths as inline code"
     else
       record setup FAIL "no chat with a reply; at $(js 'location.href' 2>/dev/null)"
     fi
@@ -1090,7 +1118,7 @@ return !!r && r.width >= 150 && r.height >= 150 && /Expires in [0-9]:[0-9]{2}/.t
       wait_js "$LANDED" 15 && session_paired && ok=0
       ab close >/dev/null 2>&1
       exit "$ok"
-    ) && record link-pairs PASS "a fresh browser session opened the dialog's link and GET /api/threads is 200" ||
+    ) && record link-pairs PASS "a fresh browser session opened the dialog's link and GET /api/chats is 200" ||
       record link-pairs FAIL "the dialog's link did not pair a fresh browser session"
   fi
 

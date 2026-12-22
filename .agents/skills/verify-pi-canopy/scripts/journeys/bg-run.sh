@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # bg-run: a background run on a pi chat (option1-rewrite.md, "Background runs", slice S42b).
 # Sourced by journey.sh, which defines record, need, shot, js, jsf, wait_jsf, click_el and the rest.
-# Uses set_engine and start_chat from journey.sh.
+# Uses start_chat from journey.sh.
 #
 # "plan in the background" calls the scripted `plan_multi` (packages/host/src/features/testing/
 # scripted-background-run.ts): it writes a superpowers-shaped run with two members and starts one
@@ -16,13 +16,11 @@ card_rows() { jsf "return all('button[aria-label^=\"Peek Plan\"]', $RUN_CARD).ma
 journey_bg_run() {
   ensure_paired
   ensure_project
-  install_scripted_pi
-  set_engine pi
 
   local chat_path=""
 
   # 1. The tool call becomes a run card with a row per member, and the status line counts it.
-  if need engine-pi card; then
+  if need add-project card; then
     local t0=$SECONDS
     start_chat "plan in the background"
     if wait_jsf "const c = $RUN_CARD; return !!c && all('button[aria-label^=\"Peek Plan\"]', c).length === 2;" 45; then

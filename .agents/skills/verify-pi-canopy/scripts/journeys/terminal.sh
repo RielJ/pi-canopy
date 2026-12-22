@@ -2,30 +2,13 @@
 # terminal: the project's Terminal (option1-rewrite.md, "Terminal tab") on a real pi host.
 # Sourced by journey.sh, which defines record, need, shot, js, jsf, wait_jsf, click_el and the rest.
 #
-# The faux instance has no model provider for pi hosts, so the journey installs the host's scripted
-# test extension into the throwaway HOME's pi agent dir before the first tab opens. Its replies:
+# The instance's pi hosts run the scripted test extension, which main-faux.ts installs in the
+# throwaway HOME's pi agent dir. Its replies:
 # "say hello" answers "Hello from the script.", "confirm it" calls a tool that waits on a yes/no
 # card, and the models are "Scripted" (s1) and "Scripted reasoning" (s2). See
 # packages/host/src/features/testing/scripted-extension.ts.
 
-TERMINAL_SCRIPTED_EXTENSION="$REPO/packages/host/src/features/testing/scripted-extension.ts"
 TERMINAL_SECTION='document.querySelector("section[aria-label=Terminal]")'
-
-# The scripted extension and model as the throwaway HOME's pi defaults. Hosts read the agent dir
-# when a session opens, so this must run before the first tab.
-install_scripted_pi() {
-  local agent="$SCRATCH_HOME/.pi/agent"
-  mkdir -p "$agent/extensions"
-  printf 'export { default } from %s;\n' "$(json "$TERMINAL_SCRIPTED_EXTENSION")" >"$agent/extensions/scripted.ts"
-  # The faux server reads the same settings.json, but only for its own in-process provider; keep
-  # its keys and point pi at the scripted model.
-  node -e '
-const fs = require("fs");
-const file = process.argv[1];
-const settings = JSON.parse(fs.readFileSync(file, "utf8"));
-fs.writeFileSync(file, JSON.stringify({ ...settings, defaultProvider: "scripted", defaultModel: "s1" }) + "\n");
-' "$agent/settings.json"
-}
 
 terminal_text() { jsf "return txt($TERMINAL_SECTION);"; }
 
@@ -45,7 +28,6 @@ journey_terminal() {
   local tab_path=""
   ensure_paired
   ensure_project
-  install_scripted_pi
 
   # 1. Terminal in the nav, an empty page offers New tab, and New tab opens a chat on a pi session.
   if need add-project open-tab; then

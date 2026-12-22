@@ -1,15 +1,15 @@
 # shellcheck shell=bash
 # pi-tree: a whole tree on the pi engine (option1-rewrite.md, slice 42).
 # Sourced by journey.sh, which defines record, need, shot, js, jsf, wait_jsf, click_el and the rest.
-# Uses set_engine and start_chat from journey.sh.
+# Uses start_chat from journey.sh.
 #
-# The prompt "acceptance: grow a tree" plays packages/host/src/features/testing/scripted-tree.ts:
+# The prompt "core: grow a tree" plays packages/host/src/features/testing/scripted-tree.ts:
 # the HEAD proposes a build child "Write a" and a discuss child "Look" that waits for it. "Write a"
 # writes a.txt, then writes outside its worktree, so the guard asks on a card. Once answered it
 # reports and lands. "Look" calls start_editing, moves into its own worktree, writes b.txt, reports
 # and lands. The HEAD then reports to the user.
 
-TREE_PROMPT="acceptance: grow a tree"
+TREE_PROMPT="core: grow a tree"
 
 # The graph page's cards (React Flow nodes carry the thread id in data-id).
 GRAPH_CARD='(title) => all(".react-flow__node").find((n) => txt(n).includes(title))'
@@ -30,13 +30,11 @@ graph_cards() { jsf 'return all(".react-flow__node").map((n) => txt(n).replace(/
 journey_pi_tree() {
   ensure_paired
   ensure_project
-  install_scripted_pi
-  set_engine pi
 
   local root="" write_a="" look=""
 
   # 1. The HEAD proposes two children: both show on the graph below it.
-  if need engine-pi grow; then
+  if need add-project grow; then
     if start_chat "$TREE_PROMPT"; then
       root="$(js "location.pathname.split('/r/')[1]?.split('/')[0] ?? ''")"
       ab open "$ORIGIN/p/$PROJECT_ID/r/$root" >/dev/null

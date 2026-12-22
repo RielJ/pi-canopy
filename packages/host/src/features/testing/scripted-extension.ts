@@ -59,6 +59,19 @@ export const SCENARIOS: Readonly<Record<string, readonly ScriptStep[]>> = {
   "wait a moment": [{ kind: "text", text: "Waited.", delayMs: 1_500 }],
   /** Answers after a minute, or ends `aborted` as soon as the run is aborted. */
   "wait a minute": [{ kind: "text", text: "Done waiting.", delayMs: 60_000 }],
+  /** Browser journey `core`: the first part shows 3 s before the second. */
+  "answer in two parts": [
+    {
+      kind: "tools",
+      text: "Part one is here.",
+      calls: [{ name: "probe", arguments: {}, id: "call_parts" }],
+    },
+    { kind: "text", text: "Part two is here.", delayMs: 3_000 },
+  ],
+  /** Browser journey `file-viewer`: a path that exists in its repo, and one that does not. */
+  "Open `src/verify.ts:3-5` and `nope/missing.ts`": [
+    { kind: "text", text: "See `src/verify.ts:3-5` and `nope/missing.ts`. Both paths are named." },
+  ],
 };
 
 const provider = new ScriptedProvider();

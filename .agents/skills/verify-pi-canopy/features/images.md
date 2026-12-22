@@ -29,8 +29,8 @@ Preconditions:
   appears under `Attached images`.
 - **Send.** `agent-browser find label "Message text" fill "What is in this image?"`, then
   `agent-browser find role button click --name "Send"`. The user bubble shows the image
-  (`Open image 1 from you full size`) and the reply reads `… Images received: 1. …`.
-- **Proof.** Journey steps `paste-image`, `image-reaches-model`, screenshots `06-image-pasted`,
+  (`Open image 1 from you full size`), also after a reload.
+- **Proof.** Journey steps `paste-image`, `image-stored`, screenshots `06-image-pasted`,
   `07-image-sent`.
 
 ## Gotchas
@@ -39,5 +39,5 @@ Preconditions:
   ClipboardEvent carrying a PNG file at the focused box. That is the event a real paste fires;
   a keyboard Cmd+V with an OS clipboard image is not covered.
 - A picked file does not prove paste, and the reverse; report each entry point separately.
-- `Images received: 1` comes from the faux model counting image parts in the request, so it proves
-  the image crossed the server into the model call.
+- The scripted model does not say what it received: these steps prove the image was stored with the
+  message, not that the model got it.

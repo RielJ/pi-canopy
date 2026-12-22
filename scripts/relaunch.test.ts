@@ -61,6 +61,13 @@ describe("relaunch.sh", () => {
     expect(result.runs).toEqual(runs(1));
   });
 
+  it("does not retry exit 2: the server refused its configuration", () => {
+    const result = relaunch([2, 0]);
+    expect(result.status).toBe(2);
+    expect(result.runs).toEqual(runs(1));
+    expect(result.stderr).toContain("configuration refused (exit 2), not starting again");
+  });
+
   it("retries a failed run and keeps going once a run succeeds", () => {
     const result = relaunch([1, 3, 75, 0]);
     expect(result.status).toBe(0);
@@ -70,8 +77,8 @@ describe("relaunch.sh", () => {
   });
 
   it("gives up after the retry limit of quick failures, with the last code", () => {
-    const result = relaunch([1, 1, 1, 2], { PI_CANOPY_RETRY_MAX: "3" });
-    expect(result.status).toBe(2);
+    const result = relaunch([1, 1, 1, 3], { PI_CANOPY_RETRY_MAX: "3" });
+    expect(result.status).toBe(3);
     expect(result.runs).toEqual(runs(4));
     expect(result.stderr).toContain("failed 4 times in a row, giving up");
   });

@@ -27,7 +27,7 @@ Preconditions:
 
 - **Pair.** Run `scripts/driver.sh pair "$RUN"`. The URL becomes `$ORIGIN/chats` and the
   heading `Chats` shows.
-- **Session works.** Run `agent-browser eval 'fetch("/api/threads").then(r => r.status)'`. It
+- **Session works.** Run `agent-browser eval 'fetch("/api/chats").then(r => r.status)'`. It
   prints `200`.
 - **Used link.** In a second session (`AGENT_BROWSER_SESSION="$BROWSER_SESSION-used"`), open the
   same `pairUrl`. An alert titled `This pair link didn't work` reads `This pair link was already
@@ -61,7 +61,7 @@ Steps:
   only that flag on `/api/pair-links` responses. The link is still the server's.
 - `fresh-link` the second open shows a different link than the first.
 - `link-pairs` the dialog's link, opened in a new browser session
-  (`$BROWSER_SESSION-pair-dialog`), lands on the chat list with `GET /api/threads` 200.
+  (`$BROWSER_SESSION-pair-dialog`), lands on the chat list with `GET /api/chats` 200.
 - `phone-fit` at a 375x812 viewport the dialog is a bottom sheet inside the viewport, with no
   sideways scroll.
 - **Proof.** `pair-dialog/01-open-dialog.png`, `02-qr-visible.png`, `03-phone-fit.png`.
