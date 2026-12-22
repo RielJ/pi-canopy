@@ -13,10 +13,9 @@ dev_env := "PI_CANOPY_DATA_DIR='" + dev_data_dir + "' PI_CANOPY_PORT='" + dev_po
 default:
     @just --list --unsorted
 
-# Install dependencies from the lockfile and report the shared pi-check runtime that the server uses.
+# Install dependencies from the lockfile.
 install:
     bun install --frozen-lockfile
-    bun run --cwd packages/server check-pi-check
 
 # Server (watch mode) and web dev server together. Ctrl-C stops both.
 [parallel]
@@ -109,11 +108,11 @@ build:
 # (exit code 75) starts the server again, a crash is retried with backoff, and Ctrl-C stops
 # (scripts/relaunch.sh).
 start: build
-    {{dev_env}} NODE_ENV=production scripts/relaunch.sh bun run --cwd packages/server start
+    cd packages/core && {{dev_env}} NODE_ENV=production exec ../../scripts/relaunch.sh bun src/app/main.ts
 
 # Build a release of <ref> (a commit, default main) into ~/.local/share/pi-canopy/releases, point
-# `current` at it, and tell a running `just canopy` server to restart onto it once its tool calls
-# finish (scripts/release.sh). Rollback: `just release <older-sha>`.
+# `current` at it, and tell a running `just canopy` server to restart onto it (scripts/release.sh).
+# Rollback: `just release <older-sha>`, back to the switch to packages/core at most.
 release ref="main":
     scripts/release.sh '{{ref}}'
 

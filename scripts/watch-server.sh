@@ -5,5 +5,5 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd -P)"
-cd "$here/../packages/server"
+cd "$here/../packages/core"
 exec "$here/relaunch.sh" bun --watch --no-clear-screen src/app/main.ts

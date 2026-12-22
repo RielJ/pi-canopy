@@ -8,8 +8,8 @@
 #   3. Write RELEASE (sha=, ref=, built= lines).
 #   4. Point <root>/current at it with an atomic rename.
 #   5. Keep the newest 3 releases, plus `current` and any release a running process uses.
-#   6. Send SIGUSR2 to the server named in <root>/server.json, if it is alive. It restarts onto
-#      the new release once its running tool calls finish.
+#   6. Send SIGUSR2 to the server named in <root>/server.json, if it is alive. It pauses its
+#      runs, restarts onto the new release and resumes them.
 #
 # <root> is $PI_CANOPY_DATA_DIR, or ~/.local/share/pi-canopy: the server's data dir.
 set -euo pipefail
@@ -29,6 +29,13 @@ sha="$(git -C "$repo" rev-parse --verify --quiet "$ref^{commit}")" || {
 short="$(git -C "$repo" rev-parse --short=7 "$sha")"
 if ! git -C "$repo" cat-file -e "$sha:bun.lock" 2>/dev/null; then
   say "$ref ($short) is from before the move to Bun. Check it out and run its own scripts/release.sh"
+  exit 2
+fi
+# The commit's own run-release.sh names the package it runs. Before the switch that was
+# packages/server, which kept its data in other files.
+if ! git -C "$repo" show "$sha:scripts/run-release.sh" 2>/dev/null | grep 'packages/core' >/dev/null; then
+  say "$ref ($short) is from before the switch to packages/core. It cannot read the data that"
+  say "core writes, so it is not built. Release a newer commit; current is unchanged."
   exit 2
 fi
 name="$short-$(date +%Y%m%d%H%M)"
@@ -73,7 +80,8 @@ built=1
 say "current -> releases/$name"
 
 # Release directories that a running process has as its working directory (the server runs in
-# <release>/packages/server). Covers servers that predate server.json. Empty without lsof.
+# <release>/packages/core, or packages/server before the switch). Covers servers that predate
+# server.json. Empty without lsof.
 in_use() {
   command -v lsof >/dev/null 2>&1 || return 0
   lsof -d cwd -Fn 2>/dev/null | sed -n "s|^n$releases/\([^/]*\).*|\1|p" | sort -u
@@ -114,8 +122,7 @@ if [ -f "$root/server.json" ] && [ -d "$root/server.lock" ]; then
 fi
 if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && ps -o command= -p "$pid" | grep -Eq 'node|bun'; then
   kill -USR2 "$pid"
-  say "sent SIGUSR2 to the server (pid $pid). It waits for running tool calls to finish"
-  say "(at most PI_CANOPY_RESTART_WAIT_MS, default 10 minutes), then restarts onto $name."
+  say "sent SIGUSR2 to the server (pid $pid). It restarts onto $name now."
   say "Runs pause and resume on their own. Reload the browser tab once it is back."
 else
   old="$(in_use | grep -vxF "$name" | head -n 1 || true)"

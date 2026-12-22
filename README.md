@@ -76,9 +76,8 @@ To run pi-canopy from the working tree:
    just install
    ```
 
-   Setup reports the shared `pi-check` binary that the server will use. The server checks
-   `PI_CHECK_BIN`, `~/.pi/agent/bin/pi-check`, `~/.local/bin/pi-check`, and `PATH`, in that order.
-   If none exists, checks run directly. Set `PI_CHECK_BIN=off` to disable discovery.
+   The server looks for the shared `pi-check` binary in `PI_CHECK_BIN`, `~/.pi/agent/bin/pi-check`,
+   `~/.local/bin/pi-check`, and `PATH`, in that order. Set `PI_CHECK_BIN=off` to disable discovery.
 
 2. Start the server and the web dev server.
 
@@ -293,13 +292,10 @@ at a time; a second one exits with `another pi-canopy server (pid N, port P) is 
 Run `just release` again while `just canopy` is running. After the swap, the release script sends
 the server `SIGUSR2`:
 
-1. The server waits for running tool calls to finish, so no `bash`, `write` or `edit` is cut off
-   halfway. It waits at most `PI_CANOPY_RESTART_WAIT_MS` (default 10 minutes) and logs
-   `restart pending: N tool calls running` once a minute.
-2. It shuts down. Runs that were streaming a model reply pause.
-3. `just canopy` starts the server again from the new `current`. Pi Durable resumes the paused
-   runs.
-4. Reload the browser tab.
+1. The server shuts down at once, and running agents pause. It does not wait for tool calls, so a
+   `bash` command that is running can be cut off.
+2. `just canopy` starts the server again from the new `current`, and the paused runs resume.
+3. Reload the browser tab.
 
 You can also update from the app: **⋯ → Update** builds and installs a release of `main` the same
 way.
@@ -310,7 +306,8 @@ way.
 just release <older-sha>
 ```
 
-A rollback is a new release of an older commit, and it updates the same way.
+A rollback is a new release of an older commit, and it updates the same way. `just release` refuses
+a commit from before the switch to `packages/core`: that server cannot read the current data.
 
 ### Dev and test servers
 
@@ -326,14 +323,15 @@ its pairing links point at the release behind `tailscale serve`. To pair a dev s
 
 The repo is a Bun workspace. Its main packages:
 
-| Package           | Contents                                                                                      |
-| ----------------- | --------------------------------------------------------------------------------------------- |
-| `packages/server` | The Hono server: threads, runs, builds and worktrees, tasks, extensions, and the sync socket. |
-| `packages/web`    | The React app: TanStack Router, React Flow with ELK for the graph, streamdown for chat text.  |
-| `packages/shared` | Zod schemas for the API and documents, shared by both.                                        |
+| Package           | Contents                                                                                     |
+| ----------------- | -------------------------------------------------------------------------------------------- |
+| `packages/core`   | The Hono server: trees, projects, tasks, extensions, the terminal, and the sync socket.      |
+| `packages/host`   | The pi host processes that run the agent sessions.                                           |
+| `packages/web`    | The React app: TanStack Router, React Flow with ELK for the graph, streamdown for chat text. |
+| `packages/shared` | Zod schemas for the API and documents, shared by both.                                       |
 
-Code is grouped by feature in `packages/<pkg>/src/features/<name>/`, with tests next to the files
-they test. `AGENTS.md` has the layout rules and the commit rules.
+Code is grouped by feature in `packages/<pkg>/src/features/<name>/`, with tests in a `__tests__/`
+folder beside the files they test. `AGENTS.md` has the layout rules and the commit rules.
 
 Common tasks:
 

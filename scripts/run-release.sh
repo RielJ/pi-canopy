@@ -14,8 +14,15 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 root="${PI_CANOPY_DATA_DIR:-$HOME/.local/share/pi-canopy}"
 
-if [ ! -d "$root/current/packages/server" ]; then
+if [ ! -d "$root/current/" ]; then
   echo "pi-canopy: no release at $root/current. Run \`just release\` first." >&2
+  exit 1
+fi
+# A release from before the switch to packages/core has this script without that path. Its core, if
+# it has one, is unfinished. scripts/release.sh makes the same check on a commit.
+if ! grep -q 'packages/core' "$root/current/scripts/run-release.sh" 2>/dev/null; then
+  echo "pi-canopy: the release at $root/current is from before the switch to packages/core and" >&2
+  echo "pi-canopy: cannot run. Run \`just release\` first, then \`just canopy\`." >&2
   exit 1
 fi
 
@@ -26,7 +33,7 @@ start_once='
 release="$(cd "$1/current" && pwd -P)" || { echo "pi-canopy: $1/current is gone" >&2; exit 1; }
 sha="$(sed -n "s/^sha=//p" "$release/RELEASE" 2>/dev/null)"
 echo "pi-canopy: starting release ${release##*/} (sha ${sha:-unknown})" >&2
-cd "$release/packages/server" && exec bun run start
+cd "$release/packages/core" && exec bun src/app/main.ts
 '
 
 cd "$root"
