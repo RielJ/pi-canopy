@@ -141,7 +141,7 @@ export function createTreesFeature({
       });
       const { waits, needsYou } = nodes;
       const pulls = createPullRecords({ store, now });
-      const readModel = createReadModel({ records, registry, waits, needsYou, pulls });
+      const readModel = createReadModel({ records, registry, waits, needsYou, pulls, log });
       if (topics !== undefined) {
         registerThreadTopic({ topics, records, registry, readModel, log, clock: now });
         registerGraphTopic({ topics, records, registry, readModel, log });

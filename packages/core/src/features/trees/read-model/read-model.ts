@@ -13,6 +13,7 @@ import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
 import type { ThreadSummary } from "@pi-canopy/shared/threads/thread-summary";
 import { shortIds } from "@pi-canopy/shared/threads/short-id";
+import type { Logger } from "pino";
 import type { SessionActivity } from "@/features/harness/port/harness";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { treeHarnessView } from "@/features/harness/registry/tree-harness";
@@ -68,6 +69,7 @@ export function createReadModel({
   waits,
   needsYou,
   pulls,
+  log,
 }: {
   records: ThreadRecords;
   registry: HarnessRegistry;
@@ -77,6 +79,8 @@ export function createReadModel({
   needsYou?: NeedsYou;
   /** Absent: no header names a pulled node. */
   pulls?: Pick<PullRecords, "pulledFrom">;
+  /** Absent: a transcript that cannot be read is not logged. */
+  log?: Pick<Logger, "warn">;
 }): ReadModel {
   const treeHarness = (tree: TreeRecord): TreeHarness =>
     treeHarnessView({ registry, harness: tree.harness, archived: false });
@@ -95,17 +99,30 @@ export function createReadModel({
   /** The last answer of each finished turn. The rows are built often, and a transcript is long. */
   const answers = new Map<ThreadId, { readonly endedAt: number; readonly text: string }>();
 
-  /** What the node said last, for a node whose turn finished. */
+  /** The `endedAt` of the turn whose unreadable answer was logged. */
+  const warned = new Map<ThreadId, number>();
+
+  /** What the node said last, for a node whose turn finished. Empty when it cannot be read. */
   const replyOf = async (thread: ThreadRecord, tree: TreeRecord): Promise<string> => {
     const state = thread.lastTurn?.state;
     const harness = registry.get(tree.harness);
     if (state?.kind !== "completed" || thread.sessionId === null || !harness.ok) return "";
     const known = answers.get(thread.id);
     if (known?.endedAt === state.endedAt) return known.text;
-    const entries = await harness.value.transcript({ sessionId: thread.sessionId });
-    if (!entries.ok) return "";
+    const { endedAt } = state;
+    const entries = await harness.value
+      .transcript({ sessionId: thread.sessionId })
+      .catch((err: unknown) => {
+        if (warned.get(thread.id) !== endedAt) {
+          warned.set(thread.id, endedAt);
+          log?.warn({ err, threadId: thread.id }, "a node's last answer could not be read");
+        }
+        return undefined;
+      });
+    // Not kept: the answer shows again once the session can be read.
+    if (entries?.ok !== true) return "";
     const text = firstLine(lastReplyText(entries.value));
-    answers.set(thread.id, { endedAt: state.endedAt, text });
+    answers.set(thread.id, { endedAt, text });
     return text;
   };
 

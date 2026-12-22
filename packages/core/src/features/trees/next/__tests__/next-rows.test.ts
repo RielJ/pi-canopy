@@ -194,3 +194,42 @@ it("puts a failed turn in its own group, with the first line of the reason", asy
   });
   expect(await readModel.nextRows({})).toEqual([]);
 });
+
+it("keeps the row of a chat whose session file cannot be read, without its answer (F145)", async () => {
+  fx.records.createThread({
+    id: "other",
+    treeId: fx.headId,
+    parentId: fx.headId,
+    kind: "fork",
+    title: "other",
+    mode: "discuss",
+  });
+  fx.fake.script([says("Fine."), says("Lost.")]);
+  await userSays(fx.headId, "One?");
+  await vi.waitFor(() => expect(turnOf(fx.headId)?.state.kind).toBe("completed"));
+  await userSays("other", "Two?");
+  await vi.waitFor(() => expect(turnOf("other")?.state.kind).toBe("completed"));
+
+  const lost = fx.records.getThread("other")?.sessionId;
+  const read = fx.fake.transcript.bind(fx.fake);
+  const broken = vi.spyOn(fx.fake, "transcript").mockImplementation(async (args) => {
+    if (args.sessionId === lost) throw new Error("session file version 99");
+    return read(args);
+  });
+  const warn = vi.fn<(fields: object, message?: string) => void>();
+  const readModel = createReadModel({ ...fx, log: { warn } });
+  expect((await readModel.listChats({})).map(({ id }) => id).toSorted()).toEqual(
+    [fx.headId, "other"].toSorted(),
+  );
+  expect(warn).not.toHaveBeenCalled();
+  const metas = async () =>
+    Object.fromEntries((await readModel.nextRows({})).map((row) => [row.threadId, row.meta]));
+  expect(await metas()).toEqual({ [fx.headId]: "Fine.", other: "" });
+  expect(await metas()).toEqual({ [fx.headId]: "Fine.", other: "" });
+  expect(warn.mock.calls).toEqual([
+    [{ err: expect.any(Error), threadId: "other" }, expect.any(String)],
+  ]);
+
+  broken.mockRestore();
+  expect(await metas()).toEqual({ [fx.headId]: "Fine.", other: "Lost." });
+});

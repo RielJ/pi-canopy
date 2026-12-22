@@ -115,20 +115,31 @@ export class TerminalTabs {
   /** The project's open tabs. One whose session outlived a server restart is taken back first. */
   async list(projectId: ProjectId): Promise<TerminalTab[]> {
     this.cwdOf(projectId);
-    const rows = this.deps.rows.listOpen(projectId);
-    if (rows.some((row) => !this.sessions.has(row.id))) {
-      const hosts = await this.deps.hosts();
-      await Promise.all(
-        rows.map(async (row) => {
-          if (this.sessions.has(row.id)) return;
-          if (hosts.hostFor(terminalThreadId(row.id)) === undefined) return;
-          await this.live(row.id).catch((error: unknown) => {
-            this.deps.log.warn({ err: error, tabId: row.id }, "terminal tab did not reattach");
-          });
-        }),
-      );
-    }
+    await this.takeBack(this.deps.rows.listOpen(projectId));
     return this.deps.rows.listOpen(projectId).map((row) => this.toTab(row));
+  }
+
+  /**
+   * Takes back every open tab whose host outlived a server restart. Until then nobody owns the
+   * tab's session, and its new dialogs are refused.
+   */
+  takeBackAll(): Promise<void> {
+    return this.takeBack(this.deps.rows.listAllOpen());
+  }
+
+  /** A tab whose host is gone stays closed until its first use. */
+  private async takeBack(rows: readonly TabRow[]): Promise<void> {
+    if (rows.every((row) => this.sessions.has(row.id))) return;
+    const hosts = await this.deps.hosts();
+    await Promise.all(
+      rows.map(async (row) => {
+        if (this.sessions.has(row.id)) return;
+        if (hosts.hostFor(terminalThreadId(row.id)) === undefined) return;
+        await this.live(row.id).catch((error: unknown) => {
+          this.deps.log.warn({ err: error, tabId: row.id }, "terminal tab did not reattach");
+        });
+      }),
+    );
   }
 
   /** The cards the project's open tabs wait on, oldest first. */
