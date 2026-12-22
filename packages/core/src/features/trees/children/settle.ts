@@ -4,7 +4,7 @@
  *
  * - its session runs no turn and no background work: a node whose subagents still run is not done;
  * - no message from canopy to it waits, which would run it again;
- * - none of its own children is open: a lead waits for their reports.
+ * - none of the children it proposed is open: a lead waits for their reports.
  *
  * A child whose work conflicts stays open and is told so; its next quiet moment lands it again.
  *
@@ -51,9 +51,10 @@ export function unheldChild(
   const thread = records.getThread(threadId);
   if (thread === undefined || !isStarted(thread) || outbox.isPending(threadId)) return undefined;
   if (records.getTree(thread.treeId)?.closed !== null) return undefined;
+  // A user's fork has no brief: nobody waits for its report.
   const holdsIt = records
     .listThreads({ treeId: thread.treeId, archived: true })
-    .some((other) => other.parentId === threadId && isOpen(other));
+    .some((other) => other.parentId === threadId && other.brief !== null && isOpen(other));
   return holdsIt ? undefined : thread;
 }
 

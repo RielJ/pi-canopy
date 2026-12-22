@@ -16,12 +16,13 @@ import type { ThreadRecords } from "../records/thread-records";
 import { createToolCalls } from "../tools/tool-calls";
 import { type NodeToolSet, toolNamesFor } from "../tools/tool-list";
 import type { Worktrees } from "../worktrees/worktrees";
-import { createNodeFolders } from "./node-folders";
+import { createNodeFolders, type NodeFolders } from "./node-folders";
 import { createNodeOutbox, type NodeOutbox } from "./node-outbox";
 import { createNodeSessions, type NodeSessions } from "./node-sessions";
 
 export interface NodeRuntime {
   readonly sessions: NodeSessions;
+  readonly folders: NodeFolders;
   /** Canopy's own messages to nodes. */
   readonly outbox: NodeOutbox;
   readonly scheduler: ChildScheduler;
@@ -87,6 +88,7 @@ export function createNodeRuntime({
   };
   return {
     sessions,
+    folders,
     outbox,
     scheduler,
     start: () => scheduler.start(),

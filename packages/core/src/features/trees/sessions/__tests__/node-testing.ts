@@ -4,7 +4,7 @@ import { pino } from "pino";
 import { type MockInstance, vi } from "vitest";
 import { FakeHarness } from "@/features/harness/fake/fake-harness";
 import type { CanopyTool } from "@/features/harness/port/harness";
-import { createHarnessRegistry } from "@/features/harness/registry/registry";
+import { createHarnessRegistry, type HarnessRegistry } from "@/features/harness/registry/registry";
 import {
   createWorktreeFixture,
   type WorktreeFixture,
@@ -16,11 +16,12 @@ export type NodeFixture = WorktreeFixture & {
   readonly started: MockInstance<FakeHarness["start"]>;
   readonly attached: MockInstance<FakeHarness["attach"]>;
   readonly nodes: NodeRuntime;
+  readonly registry: HarnessRegistry;
   /** A second runtime over the same store and harness sessions, as after a server restart. */
-  restart(): Promise<Pick<NodeFixture, "fake" | "started" | "attached" | "nodes">>;
+  restart(): Promise<Pick<NodeFixture, "fake" | "started" | "attached" | "nodes" | "registry">>;
 };
 
-export async function createNodeFixture(): Promise<NodeFixture> {
+export async function createNodeFixture(harness = new FakeHarness()): Promise<NodeFixture> {
   const fx = await createWorktreeFixture();
   const runtimes: NodeRuntime[] = [];
   const boot = async (fake: FakeHarness) => {
@@ -38,11 +39,12 @@ export async function createNodeFixture(): Promise<NodeFixture> {
     return {
       fake,
       nodes,
+      registry,
       started: vi.spyOn(fake, "start"),
       attached: vi.spyOn(fake, "attach"),
     };
   };
-  const first = await boot(new FakeHarness());
+  const first = await boot(harness);
   return {
     ...fx,
     ...first,

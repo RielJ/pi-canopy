@@ -14,6 +14,7 @@ import type { TopicRegistry } from "@/features/sync/topics";
 import { createTreeHandler } from "./create/create-tree";
 import { createRequestReplays } from "./create/request-replays";
 import { type ResolveRepo, resolveRepo as gitResolveRepo } from "./create/resolve-repo";
+import { createForkThread } from "./forks/fork-thread";
 import { createReadModel } from "./read-model/read-model";
 import { listRows } from "./read-model/rows";
 import {
@@ -102,10 +103,20 @@ export function createTreesFeature({
         now,
       });
       wired = { records, readModel, lifecycle, nodes };
+      const replays = createRequestReplays({ store });
+      const forkThread = createForkThread({
+        records,
+        replays,
+        sessions: nodes.sessions,
+        registry,
+        folders: nodes.folders,
+        worktrees: lifecycle.worktrees,
+        now,
+      });
       const createTree = createTreeHandler({
         records,
         readModel,
-        replays: createRequestReplays({ store }),
+        replays,
         resolveRepo,
         harness,
         sessions: nodes.sessions,
@@ -125,6 +136,11 @@ export function createTreesFeature({
         api,
         contractRoutes.createTree,
         ({ body }) => createTree(body),
+      );
+      registerRoute<typeof contractRoutes.fork, ApiEnv>(
+        api,
+        contractRoutes.fork,
+        ({ params, body }) => forkThread({ threadId: params.id, body }),
       );
       registerRoute<typeof contractRoutes.listChats, ApiEnv>(
         api,

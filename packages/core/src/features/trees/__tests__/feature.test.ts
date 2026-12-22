@@ -9,6 +9,7 @@ import {
   ListRowsResponseSchema,
   ThreadHeaderResponseSchema,
 } from "@pi-canopy/shared/threads/thread-routes";
+import { CreatedThreadResponseSchema } from "@pi-canopy/shared/threads/thread-requests";
 import {
   CreateTreeResponseSchema,
   ListTreesResponseSchema,
@@ -115,6 +116,21 @@ describe("POST /roots", () => {
       expect(page.rows.map((row) => row.kind)).toEqual(["user", "assistant"]);
       expect(page.more).toBe(false);
     });
+  });
+
+  it("forks the head over the route", async () => {
+    await boot();
+    const tree = await createRoot({ message: "Plan it" });
+    await vi.waitFor(async () => {
+      const page = ListRowsResponseSchema.parse((await call(`/threads/${tree.id}/rows`)).json);
+      expect(page.rows).toHaveLength(2);
+    });
+    const body = { requestId: "fork-1", title: "Another way" };
+    const res = await call(`/threads/${tree.id}/fork`, { method: "POST", body });
+    expect(res.status).toBe(200);
+    const { threadId } = CreatedThreadResponseSchema.parse(res.json);
+    const page = ListRowsResponseSchema.parse((await call(`/threads/${threadId}/rows`)).json);
+    expect(page.rows).toHaveLength(2);
   });
 
   it("refuses a path that is not a git repo", async () => {

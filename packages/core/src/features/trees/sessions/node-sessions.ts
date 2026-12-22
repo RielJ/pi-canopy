@@ -7,9 +7,10 @@ import type { HarnessId } from "@pi-canopy/shared/harness";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { Repo, ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
+import type { ForkFailure } from "@/features/harness/port/capabilities";
 import type { HarnessEventListener } from "@/features/harness/port/events";
 import type { CanopyTool, Harness, Unsubscribe } from "@/features/harness/port/harness";
-import type { SessionId } from "@/features/harness/port/ids";
+import type { EntryKey, SessionId } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadRecords } from "../records/thread-records";
@@ -21,6 +22,23 @@ import { type NodeFolders, ownWorktree } from "./node-folders";
 export type SessionFailure = {
   readonly kind: "no_thread" | "harness_unavailable" | "session_gone" | "worktree_failed";
   readonly message: string;
+};
+
+/** `message` is for the user. */
+export type ForkSessionFailure = {
+  readonly kind: SessionFailure["kind"] | "unsupported" | "session_busy" | "unknown_entry";
+  readonly message: string;
+};
+
+export const SESSION_BUSY: ForkSessionFailure = {
+  kind: "session_busy",
+  message: "This node is working. Fork it when its turn has ended.",
+};
+
+export type NodeIdentity = {
+  readonly threadId: ThreadId;
+  readonly role: ThreadRole;
+  readonly isHead: boolean;
 };
 
 export type NodeSession = { readonly sessionId: SessionId; readonly harness: Harness };
@@ -48,6 +66,16 @@ export interface NodeSessions {
     head: NewHead,
   ): Promise<Result<NodeSession & { readonly worktreePath: string | null }, SessionFailure>>;
   /**
+   * A copy of the source node's session, up to and including `at`, with the prompt and the tools of
+   * the node that gets it. Saves nothing: the caller puts the session on that node's thread.
+   */
+  forkSession(args: {
+    readonly source: ThreadId;
+    readonly node: NodeIdentity;
+    readonly cwd: string;
+    readonly at?: EntryKey;
+  }): Promise<Result<NodeSession, ForkSessionFailure>>;
+  /**
    * True when the harness says the node's session runs no turn and no background work. False when
    * it cannot be asked: Pi also answers "unknown session" when its host does not open, and the
    * node's subagents can still run then.
@@ -57,6 +85,23 @@ export interface NodeSessions {
   stopRun(threadId: ThreadId): Promise<void>;
   /** Drops the event subscriptions. */
   stop(): void;
+}
+
+function forkFailure(failure: ForkFailure): ForkSessionFailure {
+  switch (failure.kind) {
+    case "busy":
+      return SESSION_BUSY;
+    case "unknown_session":
+      return { kind: "session_gone", message: "The harness does not know this node's session." };
+    case "unknown_entry":
+      return { kind: "unknown_entry", message: "The harness does not know this entry." };
+    case "unavailable":
+      return { kind: "harness_unavailable", message: `${failure.reason} ${failure.fixHint}` };
+    default: {
+      const _exhaustive: never = failure;
+      return _exhaustive;
+    }
+  }
 }
 
 export function createNodeSessions({
@@ -71,11 +116,7 @@ export function createNodeSessions({
   registry: HarnessRegistry;
   worktrees: Pick<Worktrees, "ensure">;
   folders: Pick<NodeFolders, "folderOf">;
-  toolsFor: (node: {
-    readonly threadId: ThreadId;
-    readonly role: ThreadRole;
-    readonly isHead: boolean;
-  }) => readonly CanopyTool[];
+  toolsFor: (node: NodeIdentity) => readonly CanopyTool[];
   /** Every event of a session this module started or attached. */
   onEvent?: (threadId: ThreadId, event: Parameters<HarnessEventListener>[0]) => void;
 }): NodeSessions {
@@ -101,14 +142,13 @@ export function createNodeSessions({
     if (subscribed.ok) watched.set(sessionId, subscribed.value);
   }
 
-  async function start(node: {
-    readonly threadId: ThreadId;
-    readonly role: ThreadRole;
-    readonly isHead: boolean;
-    readonly harness: Harness;
-    readonly cwd: string;
-    readonly model: ModelRef | undefined;
-  }): Promise<Result<NodeSession, SessionFailure>> {
+  async function start(
+    node: NodeIdentity & {
+      readonly harness: Harness;
+      readonly cwd: string;
+      readonly model: ModelRef | undefined;
+    },
+  ): Promise<Result<NodeSession, SessionFailure>> {
     const { harness, cwd, model, ...who } = node;
     const started = await harness.start({
       cwd,
@@ -176,6 +216,26 @@ export function createNodeSessions({
 
   return {
     ensureSession,
+
+    async forkSession({ source, node, cwd, at }) {
+      // A harness only forks a session it knows.
+      const session = await ensureSession(source);
+      if (!session.ok) return session;
+      const { harness, sessionId } = session.value;
+      const { fork } = harness.capabilities;
+      if (!fork.on) return err({ kind: "unsupported", message: fork.reason });
+      const forked = await fork.fork({
+        sessionId,
+        cwd,
+        systemPrompt: systemPromptFor(node),
+        tools: toolsFor(node),
+        ...(at === undefined ? {} : { at }),
+      });
+      if (!forked.ok) return err(forkFailure(forked.error));
+      const copy = { sessionId: forked.value, harness };
+      watch(node.threadId, copy);
+      return ok(copy);
+    },
 
     async isQuiet(threadId) {
       // Attached again so its events arrive when it is still busy.

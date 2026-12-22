@@ -25,7 +25,7 @@ export interface NodeFolders {
    * The worktree of the nearest ancestor that owns one, created when it is missing. A build node's
    * branch is cut from its branch and lands on it. Undefined below a head without a worktree.
    */
-  above(thread: ThreadRecord): Promise<Result<FolderAbove | undefined, string>>;
+  above(thread: Pick<ThreadRecord, "parentId">): Promise<Result<FolderAbove | undefined, string>>;
   /** The folder the node works in, created when it owns one and it is missing. */
   folderOf(thread: ThreadRecord, repo: Repo): Promise<Result<string, string>>;
 }
@@ -45,7 +45,7 @@ export function createNodeFolders({
   records: Pick<ThreadRecords, "getThread">;
   worktrees: Pick<Worktrees, "ensure">;
 }): NodeFolders {
-  const parentOf = (thread: ThreadRecord): ThreadRecord | undefined =>
+  const parentOf = (thread: Pick<ThreadRecord, "parentId">): ThreadRecord | undefined =>
     thread.parentId === null ? undefined : records.getThread(thread.parentId);
 
   const above: NodeFolders["above"] = async (thread) => {
