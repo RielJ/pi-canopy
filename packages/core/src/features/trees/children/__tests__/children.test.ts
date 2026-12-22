@@ -192,16 +192,44 @@ describe("list_nodes", () => {
 });
 
 describe("remove_node", () => {
-  it("stops a started node's run and starts what waited on it", async () => {
+  /** The open question on the head. */
+  const question = () => {
+    const [card, second] = fx.nodes.waits.cardsOf(fx.headId);
+    if (card?.kind !== "prompt" || second !== undefined) throw new Error("expected one card");
+    return card;
+  };
+  const say = (value: boolean) =>
+    fx.nodes.answers.answer({ cardId: question().id, answer: { kind: "confirm", value } });
+  const toldHead = (text: string) =>
+    vi.waitFor(() => expect(messagesTo(fx, fx.headId).at(-1)).toContain(text));
+
+  it("asks first, then stops a started node's run and starts what waited on it", async () => {
     fx.fake.script([HELD, HELD]);
     await call("propose_children", { children: [talk("a"), talk("b", { dependsOn: [0] })] });
     await started("a");
     const sessionId = child("a").sessionId ?? fail();
     expect(await fx.fake.activity({ sessionId })).toMatchObject({ value: { kind: "running" } });
 
-    const result = await call("remove_node", { threadId: child("a").id, reason: "Not needed." });
-    expect(result).toEqual({ kind: "ok", text: 'Removed "a".\nStopped: "a".\nStarted: "b".' });
+    for (const reason of ["Not needed.", "Really."]) {
+      expect(await call("remove_node", { threadId: child("a").id, reason })).toMatchObject({
+        kind: "ok",
+        text: expect.stringContaining("End your turn"),
+      });
+    }
+    expect(question()).toMatchObject({
+      origin: "canopy",
+      prompt: {
+        kind: "confirm",
+        title: 'Remove "a"?',
+        message: 'Why: Not needed.\n\nThese stop and are removed:\n- "a" (started)',
+      },
+    });
+    expect(states("a", "b")).toEqual(["active", "draft"]);
+    expect(fx.nodes.waits.isParked(fx.headId)).toBe(true);
+
+    expect(await say(true)).toMatchObject({ delivery: "queued" });
     expect(states("a", "b")).toEqual(["dropped", "active"]);
+    await toldHead('The user agreed. Removed "a".\nStopped: "a".\nStarted: "b".');
     expect(await fx.fake.activity({ sessionId })).toEqual({ ok: true, value: { kind: "idle" } });
     await started("b");
     expect(await call("remove_node", { threadId: "a", reason: "Again." })).toEqual({
@@ -210,11 +238,57 @@ describe("remove_node", () => {
     });
   });
 
+  it("asks when only a node below the target has started, and changes nothing on a no", async () => {
+    fx.fake.script([HELD]);
+    await call("propose_children", { children: [talk("a", { lead: true })] });
+    await started("a");
+    await call("propose_children", { children: [talk("below")] }, child("a").id);
+    fx.records.updateThread({ id: child("a").id, patch: { lifecycle: "draft" } });
+    await call("remove_node", { threadId: "a", reason: "Not needed." });
+    expect(question().prompt).toMatchObject({
+      message: expect.stringContaining('- "a" (waiting)\n- "below" (started)'),
+    });
+    await say(false);
+    await toldHead('The user said no: "a" is not removed.');
+    expect(states("a", "below")).not.toContain("dropped");
+    expect(fx.nodes.waits.isParked(fx.headId)).toBe(false);
+  });
+
+  it("tells the lead when the node was done before the answer", async () => {
+    fx.fake.script([HELD]);
+    await call("propose_children", { children: [talk("a")] });
+    await started("a");
+    await call("remove_node", { threadId: "a", reason: "Not needed." });
+    finish("a");
+    await say(true);
+    await toldHead('nothing changed. "a" is already done; it cannot change.');
+    expect(states("a")).toEqual(["completed"]);
+  });
+
+  it("removes a node that waits without a question, and never starts it", async () => {
+    fx.fake.script([HELD]);
+    await call("propose_children", { children: [talk("a"), talk("b", { dependsOn: [0] })] });
+    await started("a");
+    expect(await call("remove_node", { threadId: "b", reason: "Not needed." })).toEqual({
+      kind: "ok",
+      text: 'Removed "b".',
+    });
+    expect(fx.nodes.waits.cardsOf(fx.headId)).toEqual([]);
+    finish("a");
+    await fx.nodes.outbox.flush(fx.headId);
+    expect(messagesTo(fx, child("b").id)).toEqual([]);
+    expect(states("b")).toEqual(["dropped"]);
+  });
+
   it("never starts a node removed before its session began", async () => {
     await fx.nodes.sessions.ensureSession(fx.headId);
-    await call("propose_children", { children: [talk("a")] });
-    await call("remove_node", { threadId: "a", reason: "Not needed." });
-    await fx.nodes.outbox.flush(fx.headId);
+    // No message leaves while this runs.
+    await fx.nodes.outbox.between(fx.headId, async () => {
+      await call("propose_children", { children: [talk("a")] });
+      await call("remove_node", { threadId: "a", reason: "Not needed." });
+      await say(true);
+    });
+    await toldHead('Removed "a".');
     expect(messagesTo(fx, child("a").id)).toEqual([]);
     expect(fx.nodes.outbox.isPending(child("a").id)).toBe(false);
   });

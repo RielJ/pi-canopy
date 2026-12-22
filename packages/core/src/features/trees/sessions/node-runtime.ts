@@ -18,6 +18,7 @@ import { createChildNotes } from "../children/child-notes";
 import { createEditTools } from "../children/edit-tools";
 import { createListNodesTool } from "../children/list-nodes";
 import { createProposeChildrenTool } from "../children/propose-children";
+import { createNodeRemoval } from "../children/remove-node";
 import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
 import { createEditing } from "../editing/start-editing";
@@ -136,12 +137,25 @@ export function createNodeRuntime({
     worktrees,
     log,
   });
+  const removal = createNodeRemoval({
+    records,
+    cards,
+    outbox,
+    scheduler,
+    sessions,
+    onDropped(ids) {
+      for (const id of ids) cards.withdraw(id);
+      asks.dropped(ids);
+    },
+  });
   const answers = createCardAnswers({
     records,
     cards,
     outbox,
     sessions,
+    removal,
     advance,
+    log,
   });
   const kick = (treeId: TreeId): void => scheduler.kick(treeId);
   const harnessCards = createHarnessCards({
@@ -155,17 +169,8 @@ export function createNodeRuntime({
   const tools: NodeToolSet = {
     list_nodes: createListNodesTool({ records }),
     propose_children: createProposeChildrenTool({ records, scheduler }),
-    ...createEditTools({
-      records,
-      outbox,
-      scheduler,
-      notes,
-      sessions,
-      onDropped(ids) {
-        for (const id of ids) cards.withdraw(id);
-        asks.dropped(ids);
-      },
-    }),
+    remove_node: removal.tool,
+    ...createEditTools({ records, outbox, scheduler, notes }),
     start_editing: editing.tool,
     report: createReportTool({ records, outbox, scheduler, now }),
     ...createAskUserTools({ records, cards, kick }),

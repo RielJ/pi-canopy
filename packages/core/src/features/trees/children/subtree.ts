@@ -1,7 +1,7 @@
 /** A tree as the edit tools see it from the node that calls: only the nodes below it. */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
-import { isOpen } from "./child-state";
+import { isOpen, stateName } from "./child-state";
 
 export type Found<T> =
   | { readonly ok: true; readonly value: T }
@@ -43,6 +43,32 @@ export function isWithin({
     at = records.getThread(at)?.parentId ?? null;
   }
   return false;
+}
+
+export type OpenTarget = { readonly tree: Subtree; readonly target: ThreadRecord };
+
+/** The open node an edit names; a done or dropped one cannot change. */
+export function openTarget({
+  records,
+  editorId,
+  ref,
+}: {
+  readonly records: Pick<ThreadRecords, "getThread" | "listThreads">;
+  readonly editorId: ThreadId;
+  readonly ref: string;
+}): Found<OpenTarget> {
+  const tree = readSubtree({ records, editorId });
+  if (!tree.ok) return tree;
+  const target = tree.value.below(ref);
+  if (!target.ok) return target;
+  if (!isOpen(target.value)) {
+    const { title } = target.value;
+    return {
+      ok: false,
+      error: `"${title}" is already ${stateName(target.value)}; it cannot change.`,
+    };
+  }
+  return { ok: true, value: { tree: tree.value, target: target.value } };
 }
 
 export function readSubtree({

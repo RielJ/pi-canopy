@@ -193,6 +193,12 @@ describe("an unanswered ask", () => {
     await ask(a.id, "b");
     const { askId } = askCard(a.id);
     await call(fx.headId, "remove_node", { threadId: b.id, reason: "Not needed." });
+    const [question] = fx.nodes.waits.cardsOf(fx.headId);
+    if (question?.kind !== "prompt") throw new Error("expected the remove question");
+    await fx.nodes.answers.answer({
+      cardId: question.id,
+      answer: { kind: "confirm", value: true },
+    });
     expect(node("b").lifecycle).toBe("dropped");
     expect(askCard(a.id).toTitle).toBe(fx.records.getThread(fx.headId)?.title);
     await eventually(() => expect(messagesTo(fx, fx.headId).join()).toContain(askId));

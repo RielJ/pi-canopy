@@ -1,91 +1,41 @@
 /**
- * `remove_node`, `move_node` and `update_node`: a lead edits the nodes below it.
+ * `move_node` and `update_node`: a lead edits the nodes below it. `remove-node.ts` has the third
+ * edit.
  *
- * - Remove drops the node and every open node below it. Dropped is like done: it holds nothing up
- *   and never starts. Their runs stop.
  * - Move changes the parent. A started node keeps its session and reports to the new parent.
  *   Dependencies are between siblings only, so a node with an open one moves only after
  *   `update_node` clears it.
  * - Update changes the title, the brief, what a waiting node depends on, or adds owned paths. A
  *   started node gets a new brief or owned paths as its next message.
  */
-import type { ThreadId } from "@pi-canopy/shared/keys";
-import type { ThreadPatch, ThreadRecord, ThreadRecords } from "../records/thread-records";
+import type { ThreadPatch, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
-import type { NodeSessions } from "../sessions/node-sessions";
 import {
   defineNodeTool,
   type NodeTool,
-  type NodeToolCall,
   toolError,
   type ToolOutcome,
   toolText,
 } from "../tools/define-tool";
-import {
-  MoveNodeArgsSchema,
-  RemoveNodeArgsSchema,
-  type UpdateNodeArgs,
-  UpdateNodeArgsSchema,
-} from "./child-args";
+import { MoveNodeArgsSchema, type UpdateNodeArgs, UpdateNodeArgsSchema } from "./child-args";
 import type { ChildNotes } from "./child-notes";
 import { isOpen, stateName } from "./child-state";
 import type { ChildScheduler } from "./scheduler";
-import { type Found, readSubtree, type Subtree } from "./subtree";
+import { type Found, type OpenTarget, openTarget } from "./subtree";
 
 type Deps = {
   readonly records: ThreadRecords;
   readonly outbox: Pick<NodeOutbox, "post">;
   readonly scheduler: ChildScheduler;
   readonly notes: Pick<ChildNotes, "clear">;
-  readonly sessions: Pick<NodeSessions, "stopRun">;
-  /** Ends what removed nodes wait on. Runs in the transaction that drops them. */
-  readonly onDropped: (ids: readonly ThreadId[]) => void;
 };
 
-type Edit = { readonly tree: Subtree; readonly target: ThreadRecord };
-
-/** The open node a call names; a done or dropped one cannot change. */
-function openTarget(deps: Deps, call: NodeToolCall, ref: string): Found<Edit> {
-  const tree = readSubtree({ records: deps.records, editorId: call.threadId });
-  if (!tree.ok) return tree;
-  const target = tree.value.below(ref);
-  if (!target.ok) return target;
-  if (!isOpen(target.value)) {
-    const { title } = target.value;
-    return {
-      ok: false,
-      error: `"${title}" is already ${stateName(target.value)}; it cannot change.`,
-    };
-  }
-  return { ok: true, value: { tree: tree.value, target: target.value } };
-}
-
-function remove(deps: Deps, { tree, target }: Edit): ToolOutcome {
-  const { records, scheduler, sessions, onDropped } = deps;
-  const dropped = tree.members.filter(
-    (thread) => isOpen(thread) && tree.isWithin(thread.id, target.id),
-  );
-  for (const { id } of dropped) records.updateThread({ id, patch: { lifecycle: "dropped" } });
-  onDropped(dropped.map(({ id }) => id));
-  const stopped = dropped.filter((thread) => thread.lifecycle === "active").map(({ id }) => id);
-  const unblocked = scheduler.startReady(target.treeId);
-  const others = dropped.length - 1;
-  return {
-    ...toolText(
-      [
-        `Removed "${target.title}"${others > 0 ? ` and ${others} node(s) below it` : ""}.`,
-        ...(stopped.length > 0 ? [`Stopped: ${tree.titles(stopped)}.`] : []),
-        ...(unblocked.length > 0 ? [`Started: ${tree.titles(unblocked)}.`] : []),
-      ].join("\n"),
-    ),
-    async afterCommit() {
-      scheduler.kick(target.treeId);
-      await Promise.all(stopped.map((id) => sessions.stopRun(id)));
-    },
-  };
-}
-
-function move(deps: Deps, { tree, target }: Edit, parentRef: string, key: string): ToolOutcome {
+function move(
+  deps: Deps,
+  { tree, target }: OpenTarget,
+  parentRef: string,
+  key: string,
+): ToolOutcome {
   const parent = tree.at(parentRef);
   if (!parent.ok) return toolError(parent.error);
   const { id: parentId, title: parentTitle } = parent.value;
@@ -129,7 +79,7 @@ function move(deps: Deps, { tree, target }: Edit, parentRef: string, key: string
 }
 
 /** The sibling ids a waiting node will depend on. */
-function newDeps({ tree, target }: Edit, refs: readonly string[]): Found<readonly string[]> {
+function newDeps({ tree, target }: OpenTarget, refs: readonly string[]): Found<readonly string[]> {
   const ids: string[] = [];
   for (const ref of refs) {
     const dep = tree.below(ref);
@@ -147,7 +97,7 @@ function newDeps({ tree, target }: Edit, refs: readonly string[]): Found<readonl
   return { ok: true, value: ids };
 }
 
-function update(deps: Deps, edit: Edit, args: UpdateNodeArgs, key: string): ToolOutcome {
+function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string): ToolOutcome {
   const { tree, target } = edit;
   const started = target.lifecycle === "active";
   let patch: ThreadPatch = {};
@@ -221,22 +171,11 @@ function update(deps: Deps, edit: Edit, args: UpdateNodeArgs, key: string): Tool
 }
 
 export function createEditTools(deps: Deps): {
-  readonly remove_node: NodeTool;
   readonly move_node: NodeTool;
   readonly update_node: NodeTool;
 } {
+  const { records } = deps;
   return {
-    remove_node: defineNodeTool({
-      name: "remove_node",
-      description:
-        "Remove a node below you that is not done, with every open node below it; their runs " +
-        "stop. To keep a child of it, move_node that child first.",
-      args: RemoveNodeArgsSchema,
-      execute(args, call) {
-        const edit = openTarget(deps, call, args.threadId);
-        return edit.ok ? remove(deps, edit.value) : toolError(edit.error);
-      },
-    }),
     move_node: defineNodeTool({
       name: "move_node",
       description:
@@ -245,7 +184,7 @@ export function createEditTools(deps: Deps): {
         "parent. Clear its sibling dependencies with update_node first.",
       args: MoveNodeArgsSchema,
       execute(args, call) {
-        const edit = openTarget(deps, call, args.threadId);
+        const edit = openTarget({ records, editorId: call.threadId, ref: args.threadId });
         return edit.ok ? move(deps, edit.value, args.parentId, call.key) : toolError(edit.error);
       },
     }),
@@ -257,7 +196,7 @@ export function createEditTools(deps: Deps): {
         "started node gets the new brief or owns as its next message.",
       args: UpdateNodeArgsSchema,
       execute(args, call) {
-        const edit = openTarget(deps, call, args.threadId);
+        const edit = openTarget({ records, editorId: call.threadId, ref: args.threadId });
         return edit.ok ? update(deps, edit.value, args, call.key) : toolError(edit.error);
       },
     }),

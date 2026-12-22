@@ -8,8 +8,10 @@
 import type { AnswerableCard, CardAnswer, CardId } from "@pi-canopy/shared/cards/cards";
 import type { AnswerCardResponse } from "@pi-canopy/shared/cards/project-cards";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import type { Logger } from "pino";
 import { ApiRouteError } from "@/app/errors";
 import type { HarnessEvent } from "@/features/harness/port/events";
+import type { NodeRemoval } from "../children/remove-node";
 import { isWithin } from "../children/subtree";
 import type { ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
@@ -102,14 +104,18 @@ export function createCardAnswers({
   cards,
   outbox,
   sessions,
+  removal,
   advance,
+  log,
 }: {
   records: Pick<ThreadRecords, "batch" | "getThread" | "getTree">;
   cards: CardStore;
   outbox: Pick<NodeOutbox, "post">;
   sessions: Pick<NodeSessions, "answerHeld">;
+  removal: Pick<NodeRemoval, "answered">;
   /** The node waits for one thing less. */
   advance: (node: { readonly threadId: ThreadId; readonly treeId: TreeId }) => void;
+  log: Logger;
 }): CardAnswers {
   /** One answer at a time per card. */
   const answering = new Map<CardId, Promise<unknown>>();
@@ -146,21 +152,35 @@ export function createCardAnswers({
     });
   }
 
-  /** Tells the node the answer. For use inside a batch. */
-  function tell({ threadId, card, purpose }: StoredCard, answer: CardAnswer): void {
+  /**
+   * Does what the answer asks for and tells the node. For use inside a batch; run what it returns
+   * once that committed.
+   */
+  function apply(
+    { threadId, card, purpose }: StoredCard,
+    answer: CardAnswer,
+  ): (() => Promise<void>) | undefined {
     switch (purpose.kind) {
       case "askUser":
         tellAskUser(threadId, purpose.callKey);
-        return;
+        return undefined;
+      case "removeNode":
+        return removal.answered({
+          leadId: threadId,
+          targetId: purpose.targetId,
+          title: purpose.title,
+          isYes: answer.kind === "confirm" && answer.value,
+          key: `card-answer:${card.id}`,
+        });
       case "harnessAsk":
         outbox.post({
           key: `card-answer:${card.id}`,
           threadId,
           text: `[canopy] The user answered:\n\n**${purpose.question}**\n${forNode(card, answer)}`,
         });
-        return;
+        return undefined;
       case "harnessApproval": {
-        if (card.kind !== "approval") return;
+        if (card.kind !== "approval") return undefined;
         const detail = card.detail === "" ? "" : ` (${card.detail})`;
         const call = `your \`${card.tool}\` call${detail}, which no longer waits`;
         outbox.post({
@@ -170,7 +190,7 @@ export function createCardAnswers({
             ? `[canopy] The user approved ${call}. It did not run: try it again.`
             : `[canopy] The user denied ${call}. It did not run. Try another way, or go on without it.`,
         });
-        return;
+        return undefined;
       }
       default: {
         const _exhaustive: never = purpose;
@@ -220,11 +240,16 @@ export function createCardAnswers({
     const delivery = await handOver(found, answer);
     // The node can be removed while the harness takes the answer.
     if (cards.get(cardId)?.state.kind !== "open") throw conflict("This question was withdrawn.");
-    records.batch(() => {
+    const afterCommit = records.batch(() => {
       cards.answer({ id: cardId, answer, delivery, from: from ?? threadId });
-      if (delivery === "queued") tell(found, answer);
+      return delivery === "queued" ? apply(found, answer) : undefined;
     });
     advance({ threadId, treeId });
+    try {
+      await afterCommit?.();
+    } catch (err) {
+      log.warn({ err, threadId, cardId }, "an answer's effect after its commit failed");
+    }
     return { answer, delivery };
   }
 

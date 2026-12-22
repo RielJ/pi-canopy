@@ -7,20 +7,18 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { HarnessEvent } from "@/features/harness/port/events";
 import type { CardAnswers } from "./answer-card";
 import type { CardStore } from "./card-store";
+import { clipCardText } from "./card-text";
 
 type AskEvent = Extract<HarnessEvent, { type: "askRequested" }>;
 
-const clip = (text: string): string =>
-  text.length <= CARD_TEXT_MAX ? text : `${text.slice(0, CARD_TEXT_MAX - 1)}…`;
-
 /** Options a card cannot hold go in its text: a cut one would not match what the harness offered. */
 function promptOf({ question, options }: AskEvent): CardPrompt {
-  if (options.length === 0) return { kind: "input", title: clip(question) };
+  if (options.length === 0) return { kind: "input", title: clipCardText(question) };
   const fits =
     options.length <= CARD_MAX_OPTIONS && options.every((each) => each.length <= CARD_TEXT_MAX);
-  return fits
-    ? { kind: "select", title: clip(question), options: [...options] }
-    : { kind: "input", title: clip([question, "", ...options.map((o) => `- ${o}`)].join("\n")) };
+  if (fits) return { kind: "select", title: clipCardText(question), options: [...options] };
+  const list = options.map((option) => `- ${option}`).join("\n");
+  return { kind: "input", title: clipCardText(`${question}\n\n${list}`) };
 }
 
 export function createHarnessCards({

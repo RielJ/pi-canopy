@@ -42,6 +42,8 @@ export const CardPurposeSchema = z.discriminatedUnion("kind", [
     turnId: TurnIdSchema,
     callId: z.string().min(1),
   }),
+  /** The lead wants to remove started work. */
+  z.object({ kind: z.literal("removeNode"), targetId: ThreadIdSchema, title: z.string() }),
 ]);
 export type CardPurpose = z.infer<typeof CardPurposeSchema>;
 
