@@ -4,7 +4,7 @@
  * way a session does.
  *
  * - It registers their providers on a model runtime of its own, read from disk each time. The
- *   host's shared runtime keeps every provider it ever saw, and the credentials it started with.
+ *   host's shared runtime keeps every provider it ever saw.
  * - Loading runs each extension's factory, which can start timers or processes. Only a session can
  *   tell extensions to stop (`session_shutdown`), so an in-memory session is made and disposed. It
  *   writes no file. `session_start` never fires, so a provider an extension registers there is not
