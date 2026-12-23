@@ -34,6 +34,7 @@ import {
 import { gracefulShutdown } from "@/features/restart/graceful-shutdown";
 import { createRestartTrigger, type RestartTrigger } from "@/features/restart/restart-trigger";
 import { createSettingsFeature } from "@/features/settings/feature";
+import { applySwitches, enabledSkills } from "@/features/skills/catalog";
 import { createSkillsFeature } from "@/features/skills/feature";
 import { createStatusFeature } from "@/features/status/feature";
 import { createSyncFeature } from "@/features/sync/feature";
@@ -108,6 +109,13 @@ export function composeFeatures({
     projectSetup: createProjectSetupReader({ settings: () => settings.settings() }),
     tasks: () => tasks.service(),
     releaseTab: createReleaseTab({ hosts: () => pi.hosts() }),
+    skillsAt: async (projectPath) =>
+      enabledSkills(
+        applySwitches(
+          await detectProjectSkills({ projectPath }),
+          settings.settings().switchesAt(projectPath),
+        ),
+      ),
   });
   const tasks: TasksFeature = createTasksFeature({
     settings,

@@ -27,6 +27,7 @@ const grants: CapabilityGrants = {
   settingsPanel: off,
   toolApprovals: off,
   nativeAsks: off,
+  agentProfiles: off,
 };
 
 describe("capability grants", () => {

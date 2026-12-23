@@ -14,7 +14,7 @@ import {
 import { z } from "zod";
 import {
   defineNodeTool,
-  type NodeTool,
+  type SyncNodeTool,
   toolError,
   toolText,
 } from "@/features/trees/tools/define-tool";
@@ -58,7 +58,7 @@ const DUPLICATE_HINT =
   "Nothing was filed: these open tasks look the same. Take or link one of them, or, if yours " +
   "really is different, call file_task again with distinct: true and a reason.";
 
-export function createFileTaskTool(deps: TaskToolDeps): NodeTool {
+export function createFileTaskTool(deps: TaskToolDeps): SyncNodeTool {
   return defineNodeTool({
     name: FILE_TASK_TOOL_NAME,
     description:

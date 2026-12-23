@@ -6,8 +6,13 @@ import { randomUUID } from "node:crypto";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { ThreadRecords } from "../records/thread-records";
 import type { ThreadRole } from "../roles/roles";
-import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
-import { type ProposedChild, ProposeChildrenArgsSchema } from "./child-args";
+import { defineLoadingTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
+import {
+  type ProposedChild,
+  ProposeChildrenArgsSchema,
+  ProposeProfiledChildrenArgsSchema,
+} from "./child-args";
+import type { ChildSettings } from "./child-settings";
 import type { ChildScheduler } from "./scheduler";
 import { WAVE_CAP } from "./start-ready";
 import { type Found, readSubtree } from "./subtree";
@@ -36,19 +41,25 @@ function creationOrder(children: readonly ProposedChild[]): Found<readonly numbe
 export function createProposeChildrenTool({
   records,
   scheduler,
+  settings,
+  hasProfiles,
 }: {
   records: ThreadRecords;
   scheduler: ChildScheduler;
+  settings: ChildSettings;
+  /** Whether the harness has agent definitions; without them the tool has no `profile`. */
+  hasProfiles: boolean;
 }): NodeTool {
-  return defineNodeTool({
+  return defineLoadingTool({
     name: "propose_children",
     description:
       "Split your work into child nodes below you. Each child gets its brief as its first " +
       "message and starts as soon as the children it depends on are done, at most " +
       `${WAVE_CAP} at a time in this tree. Children report back when done; end your turn after ` +
       "this call to wait for them.",
-    args: ProposeChildrenArgsSchema,
-    execute({ children }, { threadId }) {
+    args: hasProfiles ? ProposeProfiledChildrenArgsSchema : ProposeChildrenArgsSchema,
+    load: ({ children }, threadId) => settings.load(children, threadId),
+    execute({ children }, { threadId }, runSettings) {
       const tree = readSubtree({ records, editorId: threadId });
       if (!tree.ok) return toolError(tree.error);
       const { editor, members } = tree.value;
@@ -99,6 +110,7 @@ export function createProposeChildrenTool({
           brief: child.brief,
           order: next,
           owns: child.owns ?? [],
+          runSettings: runSettings[index] ?? {},
           dependsOn: [
             ...(child.dependsOnTitles ?? []).flatMap((title) => mine.get(title) ?? []),
             ...(child.dependsOn ?? []).flatMap(idAt),
@@ -118,7 +130,9 @@ export function createProposeChildrenTool({
           : after.ok && waits.length > 0
             ? `waits on ${after.value.titles(waits)}`
             : `queued: ${WAVE_CAP} children already run`;
-        return `- ${id} "${child.title}": ${state}`;
+        const model = child.model === undefined ? undefined : record?.runSettings.model;
+        const runsWith = model === undefined ? "" : ` (${model.provider}/${model.id})`;
+        return `- ${id} "${child.title}"${runsWith}: ${state}`;
       });
       return {
         ...toolText(

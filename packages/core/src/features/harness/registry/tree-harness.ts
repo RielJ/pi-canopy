@@ -20,6 +20,7 @@ function allOff(reason: string): Capabilities {
     settingsPanel: off,
     toolApprovals: off,
     nativeAsks: off,
+    agentProfiles: off,
   };
 }
 

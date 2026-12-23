@@ -83,6 +83,18 @@ export interface HarnessSetupGuide {
   }) => Result<{ readonly title: string; readonly from: string; readonly isList: boolean }, string>;
 }
 
+/** One of the user's agent definitions: what a node that starts as it gets. */
+export interface AgentProfile {
+  readonly name: string;
+  readonly description: string;
+  readonly instructions: string;
+  /** As the user wrote it: `provider/id`, an id, or part of one. */
+  readonly model?: string;
+  readonly thinkingLevel?: ThinkingLevel;
+  /** Skill names. */
+  readonly skills: readonly string[];
+}
+
 /** A signal-only capability: the flag changes what the harness emits, there is nothing to call. */
 type SignalOnly = Readonly<Record<never, never>>;
 
@@ -198,6 +210,10 @@ export interface OptionalMethods {
       readonly answer: string | null;
     }): Promise<Result<void, PendingFailure>>;
   };
+  agentProfiles: {
+    /** Read each time, so an edited definition counts for the next node. */
+    agentProfiles(): Promise<readonly AgentProfile[]>;
+  };
 }
 
 /** A capability that is off, with the reason shown on the disabled control. */
@@ -241,5 +257,6 @@ export function capabilityFlags(grants: CapabilityGrants): Capabilities {
     settingsPanel: flag(grants.settingsPanel),
     toolApprovals: flag(grants.toolApprovals),
     nativeAsks: flag(grants.nativeAsks),
+    agentProfiles: flag(grants.agentProfiles),
   };
 }

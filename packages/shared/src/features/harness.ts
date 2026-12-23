@@ -23,6 +23,8 @@ export const CAPABILITIES = [
   "toolApprovals",
   /** The adapter turns the harness's own asks into canopy prompt cards (pi-kit NY-1a). */
   "nativeAsks",
+  /** The user's own agent definitions, which a new node can start as (sessions SP-3). */
+  "agentProfiles",
 ] as const;
 export const CapabilitySchema = z.enum(CAPABILITIES);
 export type Capability = z.infer<typeof CapabilitySchema>;

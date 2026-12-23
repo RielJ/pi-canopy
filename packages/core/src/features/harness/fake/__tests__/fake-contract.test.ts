@@ -38,6 +38,7 @@ const ALL_OFF: Record<Exclude<OptionalCapability, "settingsPanel">, string> = {
   setupSteps: "Off in this run.",
   toolApprovals: "Off in this run.",
   nativeAsks: "Off in this run.",
+  agentProfiles: "Off in this run.",
 };
 
 runHarnessContract({ name: "fake (all on)", make: fakeFixture() });

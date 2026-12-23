@@ -36,19 +36,38 @@ const ProposedChildSchema = z.strictObject({
     .describe(
       "Build children: the repository path prefixes this child changes (src/auth, docs/api.md).",
     ),
+  model: Text.optional().describe(
+    "The model it runs with, as provider/id or a name like sonnet. Leave out for your own.",
+  ),
+  skills: z
+    .array(Text)
+    .optional()
+    .describe("Skills it reads before it starts, by name. Replaces the profile's skills."),
 });
-export type ProposedChild = z.output<typeof ProposedChildSchema>;
 
-export const ProposeChildrenArgsSchema = z.strictObject({
-  children: z
-    .array(ProposedChildSchema)
-    .min(1)
-    .max(MAX_CHILDREN_PER_CALL)
-    .refine(
-      (children) => new Set(children.map((child) => child.title)).size === children.length,
-      "Each child needs its own title.",
-    ),
+/** For a harness with agent definitions (SP-3). */
+const ProfiledChildSchema = ProposedChildSchema.extend({
+  profile: Text.optional().describe(
+    "One of the user's agent definitions, by name: the child gets its instructions, model and " +
+      "skills. An unknown name is answered with the valid ones.",
+  ),
 });
+export type ProposedChild = z.output<typeof ProfiledChildSchema>;
+
+const childrenOf = <S extends z.ZodType<{ readonly title: string }>>(child: S) =>
+  z.strictObject({
+    children: z
+      .array(child)
+      .min(1)
+      .max(MAX_CHILDREN_PER_CALL)
+      .refine(
+        (children) => new Set(children.map(({ title }) => title)).size === children.length,
+        "Each child needs its own title.",
+      ),
+  });
+
+export const ProposeChildrenArgsSchema = childrenOf(ProposedChildSchema);
+export const ProposeProfiledChildrenArgsSchema = childrenOf(ProfiledChildSchema);
 
 const NodeRef = Text.describe("A node below you: its id from list_nodes, or its exact title.");
 

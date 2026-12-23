@@ -22,6 +22,7 @@ import { createNodeWaits, type NodeWaits } from "../cards/node-waits";
 import { type ChildNotes, createChildNotes } from "../children/child-notes";
 import { createEditTools } from "../children/edit-tools";
 import { createListNodesTool } from "../children/list-nodes";
+import { createChildSettings, type SkillsAt } from "../children/child-settings";
 import { createProposeChildrenTool } from "../children/propose-children";
 import { createNodeRemoval } from "../children/remove-node";
 import { createReportTool } from "../children/report";
@@ -88,6 +89,7 @@ export function createNodeRuntime({
   now = Date.now,
   tasks,
   onTurnStarted,
+  skillsAt = async () => [],
 }: {
   store: Store;
   /** The server's one `ThreadRecords`. */
@@ -104,6 +106,8 @@ export function createNodeRuntime({
   tasks?: (() => TaskService) | undefined;
   /** Runs before the records tell anyone of the turn. */
   onTurnStarted?: ((treeId: TreeId) => void) | undefined;
+  /** Absent: there are no skills to give a child. */
+  skillsAt?: SkillsAt | undefined;
 }): NodeRuntime {
   const sent = createSentMessages({ store });
   const calls = createToolCalls({ store, records, log, now });
@@ -124,8 +128,11 @@ export function createNodeRuntime({
     checksOf,
     folders,
     log,
-    toolsFor: ({ threadId, ...node }) =>
-      toolNamesFor(node).map((name) => calls.bind({ tool: tools[name], threadId })),
+    toolsFor: ({ threadId, ...node }, { capabilities }) =>
+      toolNamesFor(node).map((name) => {
+        const isPlain = name === "propose_children" && !capabilities.agentProfiles.on;
+        return calls.bind({ tool: isPlain ? proposeWithoutProfiles : tools[name], threadId });
+      }),
     onEvent(threadId, event) {
       // The last events of a deleted node: there is nothing left to write them to.
       const thread = records.getThread(threadId);
@@ -248,9 +255,12 @@ export function createNodeRuntime({
       if (treeId !== undefined) kick(treeId);
     },
   });
+  const childSettings = createChildSettings({ records, registry, skillsAt });
+  const proposing = { records, scheduler, settings: childSettings };
+  const proposeWithoutProfiles = createProposeChildrenTool({ ...proposing, hasProfiles: false });
   const tools: NodeToolSet = {
     list_nodes: createListNodesTool({ records }),
-    propose_children: createProposeChildrenTool({ records, scheduler }),
+    propose_children: createProposeChildrenTool({ ...proposing, hasProfiles: true }),
     remove_node: removal.tool,
     ...createEditTools({ records, outbox, scheduler, notes }),
     start_editing: editing.tool,

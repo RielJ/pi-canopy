@@ -208,11 +208,13 @@ export function composerState(args: {
     if (capabilities.followUp.on) busyOptions.push("followUp");
     if (capabilities.abort.on) busyOptions.push("interrupt");
   }
+  // The profile and skills are for the prompt; the settings panel has no field for them.
+  const { startAs: _hidden, ...runSettings } = thread.runSettings;
   return {
     running: activity.kind === "running",
     busyOptions,
     banner: null,
-    settings: { ...defaultRunSettingsView(), ...thread.runSettings },
+    settings: { ...defaultRunSettingsView(), ...runSettings },
   };
 }
 

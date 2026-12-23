@@ -8,6 +8,7 @@ import type {
 } from "@pi-canopy/shared/transcript/transcript-parts";
 import { createDeferred } from "@/lib/deferred";
 import type {
+  AgentProfile,
   ApprovalDecision,
   CapabilityGrants,
   CapabilityOff,
@@ -84,6 +85,8 @@ export interface FakeHarnessOptions {
   readonly smallModel?: boolean;
   /** What `models` answers; default {@link FAKE_MODELS} with the first as the default. */
   readonly models?: Result<HarnessModels, StartFailure>;
+  /** What `agentProfiles` answers; default none. */
+  readonly agentProfiles?: readonly AgentProfile[];
   /** Turns the settings panel on with this view. */
   readonly settingsView?: () => Promise<HarnessSettingsView>;
 }
@@ -268,6 +271,9 @@ export class FakeHarness implements Harness {
           waiting.resume(decision);
           return ok(undefined);
         },
+      }),
+      agentProfiles: grant("agentProfiles", {
+        agentProfiles: async () => options.agentProfiles ?? [],
       }),
       nativeAsks: grant("nativeAsks", {
         answerAsk: async ({ sessionId, askId, answer }) => {

@@ -14,6 +14,7 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry } from "@/features/sync/topics";
 import type { TaskService } from "@/features/tasks/task-service";
 import { registerCardRoutes } from "./cards/card-routes";
+import type { SkillsAt } from "./children/child-settings";
 import { registerChangesRoutes } from "./changes/changes-routes";
 import { createAckOnce } from "./create/ack-once";
 import { createTreeHandler, type ResolveTreeProject } from "./create/create-tree";
@@ -104,6 +105,7 @@ export function createTreesFeature({
   projectSetup,
   tasks,
   releaseTab = async () => {},
+  skillsAt,
 }: {
   registry: HarnessRegistry;
   /** The harness `POST /roots` starts a tree on. */
@@ -126,6 +128,8 @@ export function createTreesFeature({
   tasks?: () => TaskService;
   /** Frees the session file of an old Terminal tab before it becomes a tree. */
   releaseTab?: (tabId: string) => Promise<void>;
+  /** The skills an agent of a split can be given. */
+  skillsAt?: SkillsAt;
 }): TreesFeature {
   let wired: TreesParts | undefined;
   const closing = new AbortController();
@@ -169,6 +173,7 @@ export function createTreesFeature({
         now,
         tasks,
         onTurnStarted: (treeId) => approvals.turnStarted(treeId),
+        skillsAt,
       });
       const { waits, needsYou } = nodes;
       const pulls = createPullRecords({ store, now });

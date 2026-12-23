@@ -629,6 +629,13 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         expect(view.harness).toBe(fixture.harness.id);
       });
     },
+    agentProfiles: (when) => {
+      when("agentProfiles lists each definition once", async (make) => {
+        const { harness } = await make();
+        const names = (await grant(harness, "agentProfiles").agentProfiles()).map((p) => p.name);
+        expect(new Set(names).size).toBe(names.length);
+      });
+    },
     toolApprovals: (when) => {
       when(
         "toolApprovals holds a call until approved, and a denial fails the call",

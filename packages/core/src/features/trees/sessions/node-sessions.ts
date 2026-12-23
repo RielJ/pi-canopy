@@ -26,6 +26,7 @@ import { taskStartInstructions } from "../create/task-start-instructions";
 import type { RunSettings } from "../records/run-settings";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { systemPromptFor } from "../roles/prompts";
+import { startAsTexts } from "../roles/start-as";
 import { folderNotes } from "./folder-notes";
 import type { ThreadRole } from "../roles/roles";
 import { discardWorktree } from "../worktrees/discard-worktree";
@@ -218,7 +219,7 @@ export function createNodeSessions({
   /** The check commands of the project at `repoPath`. */
   checksOf?: ((repoPath: string) => CheckCommands | undefined) | undefined;
   folders: Pick<NodeFolders, "folderOf">;
-  toolsFor: (node: NodeIdentity) => readonly CanopyTool[];
+  toolsFor: (node: NodeIdentity, harness: Harness) => readonly CanopyTool[];
   log: Logger;
   /** Every event of a session this module started or attached. */
   onEvent?: (threadId: ThreadId, event: Parameters<HarnessEventListener>[0]) => void;
@@ -345,6 +346,26 @@ export function createNodeSessions({
   const notesOn = ({ cwd, repo }: { cwd: string; repo: Repo }): string[] =>
     folderNotes({ checks: checksOf(repo.path), setupProblem: worktrees.setupProblemAt(cwd) });
 
+  const promptFor = ({
+    who,
+    settings: { extraInstructions, startAs },
+    cwd,
+    repo,
+    startInstructions,
+  }: {
+    readonly who: NodeIdentity;
+    readonly settings: RunSettings;
+    readonly cwd: string;
+    readonly repo: Repo;
+    readonly startInstructions: string | undefined;
+  }): string =>
+    [
+      systemPromptFor({ ...who, extraInstructions }),
+      ...startAsTexts({ startAs, cwd, repoPath: repo.path }),
+      ...notesOn({ cwd, repo }),
+      ...(startInstructions === undefined ? [] : [startInstructions]),
+    ].join("\n\n");
+
   async function start(
     node: NodeIdentity & {
       readonly harness: Harness;
@@ -355,15 +376,11 @@ export function createNodeSessions({
     },
   ): Promise<Result<NodeSession, SessionFailure>> {
     const { harness, cwd, repo, settings, startInstructions, ...who } = node;
-    const { model, extraInstructions } = settings;
+    const { model } = settings;
     const started = await harness.start({
       cwd,
-      systemPrompt: [
-        systemPromptFor({ ...who, extraInstructions }),
-        ...notesOn({ cwd, repo }),
-        ...(startInstructions === undefined ? [] : [startInstructions]),
-      ].join("\n\n"),
-      tools: toolsFor(who),
+      systemPrompt: promptFor({ who, settings, cwd, repo, startInstructions }),
+      tools: toolsFor(who, harness),
       guard: guardOf({ ...who, folder: cwd, repo }),
       process: processOf(who),
       ...(model === undefined ? {} : { model }),
@@ -412,7 +429,7 @@ export function createNodeSessions({
       const { sessionId } = thread;
       const attached = await harness.value.attach({
         sessionId,
-        tools: toolsFor(who),
+        tools: toolsFor(who, harness.value),
         guard: guardOf({ ...who, folder: cwd.value, repo: tree.repo }),
         process: processOf(who),
       });
@@ -474,18 +491,18 @@ export function createNodeSessions({
       if (thread === undefined || tree === undefined) {
         return err({ kind: "no_thread", message: `No thread ${source}.` });
       }
-      const { extraInstructions } = settingsOf(thread);
-      // Of the thread the copy is for: another thread's fork did not start on the task.
-      const startInstructions = startInstructionsOf(node.threadId);
       const forked = await fork.fork({
         sessionId,
         cwd,
-        systemPrompt: [
-          systemPromptFor({ ...node, extraInstructions }),
-          ...notesOn({ cwd, repo: tree.repo }),
-          ...(startInstructions === undefined ? [] : [startInstructions]),
-        ].join("\n\n"),
-        tools: toolsFor(node),
+        systemPrompt: promptFor({
+          who: node,
+          settings: settingsOf(thread),
+          cwd,
+          repo: tree.repo,
+          // Of the thread the copy is for: another thread's fork did not start on the task.
+          startInstructions: startInstructionsOf(node.threadId),
+        }),
+        tools: toolsFor(node, harness),
         guard: guardOf({ ...node, folder: cwd, repo: tree.repo }),
         process: processOf(node),
         ...(at === undefined ? {} : { at }),
@@ -608,7 +625,7 @@ export function createNodeSessions({
         savedId,
         cwd,
         systemPrompt: [systemPromptFor(who), ...notesOn({ cwd, repo })].join("\n\n"),
-        tools: toolsFor(who),
+        tools: toolsFor(who, harness.value),
         guard: guardOf({ ...who, folder: cwd, repo }),
         process: processOf(who),
       });

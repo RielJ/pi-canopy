@@ -76,6 +76,7 @@ export function allCapabilities(): Capabilities {
     settingsPanel: on,
     toolApprovals: on,
     nativeAsks: on,
+    agentProfiles: on,
   };
 }
 

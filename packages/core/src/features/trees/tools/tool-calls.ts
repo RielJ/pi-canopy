@@ -69,7 +69,10 @@ export function createToolCalls({
       async execute({ callId, input }) {
         const known = lookup(threadId, callId);
         if (known !== undefined) return known;
-        const prepared = tool.prepare(JsonObjectSchema.parse(input));
+        const prepared = await tool.prepare(JsonObjectSchema.parse(input), threadId);
+        // A replay can have run while this one was preparing.
+        const ranMeanwhile = lookup(threadId, callId);
+        if (ranMeanwhile !== undefined) return ranMeanwhile;
         if (prepared.kind === "invalid") return { kind: "error", text: prepared.message };
         if (records.getThread(threadId) === undefined) {
           return { kind: "error", text: "This node has no record." };

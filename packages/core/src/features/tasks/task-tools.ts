@@ -13,7 +13,7 @@ import {
 import { z } from "zod";
 import {
   defineNodeTool,
-  type NodeTool,
+  type SyncNodeTool,
   toolError,
   type ToolOutcome,
   toolText,
@@ -57,7 +57,7 @@ function refLine(ref: TaskRef): string {
 
 export type TaskToolName = "search_tasks" | "link_blocker" | "update_task" | "take_task";
 
-export function createTaskTools(deps: TaskToolDeps): Readonly<Record<TaskToolName, NodeTool>> {
+export function createTaskTools(deps: TaskToolDeps): Readonly<Record<TaskToolName, SyncNodeTool>> {
   return {
     search_tasks: defineNodeTool({
       name: "search_tasks",

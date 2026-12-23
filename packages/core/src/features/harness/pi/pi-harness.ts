@@ -98,6 +98,7 @@ import {
   type UnknownSession,
 } from "../port/result";
 import type { TranscriptEntry } from "../port/transcript";
+import { readAgentProfiles } from "./agent-profiles";
 import { askOf, dialogAnswer, type OpenAsk } from "./asks/dialog-asks";
 import { BackgroundRuns } from "./background/background-runs";
 import { PiEventMapper } from "./events/event-mapper";
@@ -303,6 +304,7 @@ export class PiHarness implements Harness {
     settingsPanel: { on: true, settingsView: () => this.settingsView() },
     toolApprovals: { on: true, resolveApproval: (args) => this.resolveApproval(args) },
     nativeAsks: { on: true, answerAsk: (args) => this.answerAsk(args) },
+    agentProfiles: { on: true, agentProfiles: () => readAgentProfiles(this.agentDir) },
   };
   private readonly searchSkills: SearchSkills;
   private readonly router: SessionRouter;

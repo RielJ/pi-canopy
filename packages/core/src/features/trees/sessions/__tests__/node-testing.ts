@@ -9,6 +9,7 @@ import {
   createWorktreeFixture,
   type WorktreeFixture,
 } from "../../worktrees/__tests__/worktree-testing";
+import type { SkillsAt } from "../../children/child-settings";
 import { createNodeRuntime, type NodeRuntime } from "../node-runtime";
 
 export type NodeFixture = WorktreeFixture & {
@@ -25,7 +26,7 @@ export type NodeFixture = WorktreeFixture & {
 
 export async function createNodeFixture(
   harness = new FakeHarness(),
-  { headMode }: { headMode?: "discuss" | "build" } = {},
+  { headMode, skillsAt }: { headMode?: "discuss" | "build"; skillsAt?: SkillsAt } = {},
 ): Promise<NodeFixture> {
   const fx = await createWorktreeFixture({ headMode });
   const runtimes: NodeRuntime[] = [];
@@ -41,6 +42,7 @@ export async function createNodeFixture(
       dataDir: fx.dataDir,
       log,
       now: () => fx.clock.now,
+      skillsAt,
     });
     runtimes.push(nodes);
     return {
