@@ -1,6 +1,7 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterAll, afterEach } from "vitest";
 
 // findBy*/waitFor default to 1 s. A full app render (router, lazy routes, Shiki) can take longer
 // when the suite runs beside other work on this machine, which made tests fail at random.
@@ -27,4 +28,11 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   sessionStorage.clear();
+});
+
+// React may still have work queued with `setImmediate`. After the file jsdom goes away, and that work
+// would fail the run with "window is not defined".
+afterAll(async () => {
+  await nextTurn();
+  await nextTurn();
 });
