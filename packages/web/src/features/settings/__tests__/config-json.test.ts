@@ -22,6 +22,8 @@ describe("parseConfig", () => {
         driverWaveCap: 5,
         runCommands: [],
         previews: [],
+        checkCommands: {},
+        worktreeSetup: { install: null, copyFiles: [] },
       },
     });
   });

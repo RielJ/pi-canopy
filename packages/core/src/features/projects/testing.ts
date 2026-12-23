@@ -4,6 +4,7 @@ import type { ServerFeature } from "@/app/feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { FakeHarness, type FakeHarnessOptions } from "@/features/harness/fake/fake-harness";
 import { createHarnessRegistry, type HarnessRegistry } from "@/features/harness/registry/registry";
+import { createProjectSetupFeature } from "@/features/project-setup/feature";
 import { createSettingsFeature, type SettingsFeature } from "@/features/settings/feature";
 import { createTopicRegistry, type TopicRegistry } from "@/features/sync/topics";
 import { createTreesFeature, type TreesFeature } from "@/features/trees/feature";
@@ -63,7 +64,13 @@ export async function bootProjects({
   });
   const server = await bootTestServer({
     dir,
-    features: [settings, trees, projects, ...more({ settings, trees, registry })],
+    features: [
+      settings,
+      trees,
+      projects,
+      createProjectSetupFeature({ settings, registry }),
+      ...more({ settings, trees, registry }),
+    ],
   });
   const { token } = await pair(server);
   return {

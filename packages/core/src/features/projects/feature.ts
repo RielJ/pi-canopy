@@ -10,6 +10,7 @@ import { ApiRouteError } from "@/app/errors";
 import type { ApiEnv, ServerFeature } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
+import { createSetupRecords } from "@/features/project-setup/setup-records";
 import type { SettingsFeature } from "@/features/settings/feature";
 import type { TopicRegistry } from "@/features/sync/topics";
 import { createRequestReplays } from "@/features/trees/create/request-replays";
@@ -47,6 +48,7 @@ export function createProjectsFeature({
     routes({ api, store, paths, log }) {
       const settings = settingsFeature.settings();
       const replays = createRequestReplays({ store, now });
+      const setups = createSetupRecords({ store });
 
       const liveProject = (id: ProjectId): Project => {
         const project = settings.getProject(id);
@@ -93,7 +95,9 @@ export function createProjectsFeature({
         api,
         contractRoutes.addProject,
         async ({ body }) =>
-          respond(await addProject({ settings, replays, dataDir: paths.dataDir, body, now })),
+          respond(
+            await addProject({ settings, setups, replays, dataDir: paths.dataDir, body, now }),
+          ),
       );
       registerRoute<typeof contractRoutes.updateProject, ApiEnv>(
         api,

@@ -1,3 +1,4 @@
+import { CheckCommandsSchema, WorktreeSetupSchema } from "../project-setup/project-setup";
 import { z } from "zod";
 import { PreviewCommandsSchema } from "../previews/preview";
 import { AbsolutePathSchema, BranchNameSchema, ProjectNameSchema } from "../projects/project";
@@ -87,6 +88,8 @@ const ProjectSettingsBaseSchema = z.object({
   runCommands: z.array(RunCommandSchema).max(MAX_RUN_COMMANDS).default([]),
   /** Long-running app commands a thread can preview. */
   previews: PreviewCommandsSchema.default([]),
+  checkCommands: CheckCommandsSchema.default({}),
+  worktreeSetup: WorktreeSetupSchema.default({ install: null, copyFiles: [] }),
 });
 
 /**

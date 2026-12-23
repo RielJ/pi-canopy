@@ -6,6 +6,7 @@ import type { Project } from "@pi-canopy/shared/projects/project";
 import type { AddProjectRequest } from "@pi-canopy/shared/projects/project-requests";
 import { z } from "zod";
 import { ApiRouteError } from "@/app/errors";
+import type { SetupRecords } from "@/features/project-setup/setup-records";
 import type { SettingsStore } from "@/features/settings/settings-store";
 import type { RequestReplays } from "@/features/trees/create/request-replays";
 import { isInside } from "./fs-browse";
@@ -31,12 +32,14 @@ async function isCanopyWorktree(path: string, dataDir: string): Promise<boolean>
 
 export async function addProject({
   settings,
+  setups,
   replays,
   dataDir,
   body,
   now,
 }: {
   settings: SettingsStore;
+  setups: Pick<SetupRecords, "start">;
   replays: RequestReplays;
   dataDir: string;
   body: AddProjectRequest;
@@ -80,6 +83,7 @@ export async function addProject({
         createdAt: at,
         lastUsedAt: at,
       });
+    setups.start(project.id);
     replays.save({ route: ROUTE, requestId, response: { projectId: project.id } });
     return project;
   });

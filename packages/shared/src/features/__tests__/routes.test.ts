@@ -51,7 +51,7 @@ const featureRoutes = {
   projectSetupRoutes,
 };
 
-/** The pi-kit routes (CP3b-K0), each deferred until its slice ships. */
+/** The pi-kit routes (CP3b-K0). */
 const PI_KIT_ROUTE_NAMES = [
   "approveReview",
   "changes",
@@ -210,19 +210,6 @@ describe("contractRoutes", () => {
     );
   });
 
-  it("marks every pi-kit route deferred, bar the built ones", () => {
-    const built = PI_KIT_ROUTE_NAMES.filter((name) => !("deferred" in contractRoutes[name]));
-    expect(built.toSorted()).toEqual([
-      "approveReview",
-      "changes",
-      "getReviewDraft",
-      "needsYou",
-      "putReviewDraft",
-      "sendReview",
-      "treeChanges",
-    ]);
-  });
-
   it("gives every mutating route a body", () => {
     const missing = entries.filter(([, r]) => r.method !== "GET" && !("body" in r)).map(([n]) => n);
     expect(missing).toEqual([]);
@@ -237,10 +224,8 @@ describe("contractRoutes", () => {
     expect(ListRowsResponseSchema.safeParse({ rows: [] }).success).toBe(false);
   });
 
-  it("marks deferred routes and leaves built ones unmarked", () => {
-    const deferredNames = entries.filter(([, r]) => "deferred" in r).map(([n]) => n);
-    expect(deferredNames.length).toBeGreaterThan(0);
-    expect(contractRoutes.listRows).not.toHaveProperty("deferred");
+  it("has no deferred route left", () => {
+    expect(entries.filter(([, r]) => "deferred" in r).map(([n]) => n)).toEqual([]);
   });
 
   it("drops the routes Q13 removes", () => {

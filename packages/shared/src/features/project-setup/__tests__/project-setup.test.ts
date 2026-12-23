@@ -14,6 +14,7 @@ const view = {
     { field: "test", value: "just test", source: "justfile:8" },
     { field: "copyFile", value: ".env.local", source: ".gitignore" },
   ],
+  checks: { test: "just test" },
   worktree: { install: "pnpm install --frozen-lockfile", copyFiles: [] },
   proposals: [
     {

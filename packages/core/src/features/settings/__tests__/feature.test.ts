@@ -96,6 +96,8 @@ describe("project settings", () => {
       driverWaveCap: 5,
       runCommands: [],
       previews: [],
+      checkCommands: {},
+      worktreeSetup: { install: null, copyFiles: [] },
       skills: {},
       extensions: {},
     });

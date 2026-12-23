@@ -45,14 +45,36 @@ export const DetectedSetupValueSchema = z.object({
 export type DetectedSetupValue = z.infer<typeof DetectedSetupValueSchema>;
 
 /**
+ * The commands that test, lint and typecheck the project (PS-4). Nodes are told them. They are not
+ * in pi-check's config, which holds only the rules for reusing a pass.
+ */
+export const CheckCommandsSchema = z.object({
+  test: z.string().trim().min(1).optional(),
+  lint: z.string().trim().min(1).optional(),
+  typecheck: z.string().trim().min(1).optional(),
+});
+export type CheckCommands = z.infer<typeof CheckCommandsSchema>;
+
+/** A path inside the repo, such as `packages/web/.env.local`. */
+const RepoFileSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((path) => !/^[/~]|^[A-Za-z]:|\\|\0/.test(path), "use a path inside the repo")
+  .refine(
+    (path) => !path.split("/").some((part) => ["", ".", "..", ".git"].includes(part)),
+    "use a path inside the repo",
+  );
+
+/**
  * How a new node worktree gets ready (PS-5). Secret files are copied only when listed here and
  * never shown in the file viewer.
  */
 export const WorktreeSetupSchema = z.object({
   /** null: no install step. */
-  install: z.string().min(1).nullable(),
+  install: z.string().trim().min(1).nullable(),
   /** Repo-relative paths copied from the main checkout. */
-  copyFiles: z.array(z.string().min(1)),
+  copyFiles: z.array(RepoFileSchema),
 });
 export type WorktreeSetup = z.infer<typeof WorktreeSetupSchema>;
 
@@ -77,8 +99,8 @@ export const SetupPhaseSchema = z.enum(["setup", "paused", "done"]);
 export type SetupPhase = z.infer<typeof SetupPhaseSchema>;
 
 /**
- * `GET /projects/:id/setup`. Checks are read and written through the project check config
- * (`getProjectChecks`), which Settings uses too (PS-6); `detected` carries the proposed commands.
+ * `GET /projects/:id/setup`. `defaultHarness`, `checks` and `worktree` are the project's settings,
+ * which Settings edits too (PS-6); `detected` carries what core proposes for them.
  */
 export const ProjectSetupViewSchema = z.object({
   phase: SetupPhaseSchema,
@@ -86,6 +108,7 @@ export const ProjectSetupViewSchema = z.object({
   defaultHarness: HarnessIdSchema.nullable(),
   steps: z.array(SetupStepSchema).min(1),
   detected: z.array(DetectedSetupValueSchema),
+  checks: CheckCommandsSchema,
   worktree: WorktreeSetupSchema,
   proposals: z.array(SetupProposalSchema),
 });
@@ -103,6 +126,8 @@ export const PutProjectSetupRequestSchema = z
         message: "the default-harness step cannot be skipped",
       })
       .optional(),
+    /** Replaces all three commands. */
+    checks: CheckCommandsSchema.optional(),
     worktree: WorktreeSetupSchema.optional(),
     proposals: z
       .array(z.object({ id: z.string().min(1), decision: z.enum(["accept", "reject"]) }))

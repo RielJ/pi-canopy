@@ -236,7 +236,14 @@ export class PiHarness implements Harness {
     },
     usage: { on: true },
     terminal: { on: true },
-    setupSteps: { on: false, reason: "pi needs no setup in a project." },
+    // The web saves both to the project's settings (`web/src/features/harness/pi/`).
+    setupSteps: {
+      on: true,
+      setupSteps: async () => [
+        { owner: "harness", step: "pi:skills", title: "Skills", status: "todo" },
+        { owner: "harness", step: "pi:extensions", title: "Extensions", status: "todo" },
+      ],
+    },
     settingsPanel: { on: true, settingsView: () => this.settingsView() },
     toolApprovals: { on: true, resolveApproval: (args) => this.resolveApproval(args) },
     nativeAsks: { on: true, answerAsk: (args) => this.answerAsk(args) },

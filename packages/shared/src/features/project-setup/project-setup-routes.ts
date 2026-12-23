@@ -9,7 +9,6 @@ export const projectSetupRoutes = {
     path: "/projects/:id/setup",
     params: ProjectParamsSchema,
     response: ProjectSetupViewSchema,
-    deferred: true,
   },
   putProjectSetup: {
     method: "PUT",
@@ -17,6 +16,5 @@ export const projectSetupRoutes = {
     params: ProjectParamsSchema,
     body: PutProjectSetupRequestSchema,
     response: ProjectSetupViewSchema,
-    deferred: true,
   },
 } as const satisfies Record<string, ContractRoute>;

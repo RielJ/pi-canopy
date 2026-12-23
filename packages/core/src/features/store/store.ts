@@ -631,6 +631,21 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Where a project's first-time setup stands (`features/project-setup/setup-records.ts`).
+    // `steps` is a JSON object of step id to status. A project without a row was never asked.
+    id: 32,
+    name: "project_setups",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE project_setups (
+          project_id TEXT PRIMARY KEY REFERENCES projects (id) ON DELETE CASCADE,
+          phase TEXT NOT NULL,
+          steps TEXT NOT NULL
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

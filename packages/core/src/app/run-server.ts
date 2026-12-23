@@ -20,6 +20,7 @@ import { capabilityFlags } from "@/features/harness/port/capabilities";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createHarnessSettingsFeature } from "@/features/harness/settings/feature";
 import { createPreviewsFeature } from "@/features/previews/feature";
+import { createProjectSetupFeature } from "@/features/project-setup/feature";
 import { createProjectsFeature } from "@/features/projects/feature";
 import { liveThreads } from "@/features/projects/live-work";
 import { createTreeProjectResolver } from "@/features/projects/tree-project";
@@ -148,6 +149,7 @@ export function composeFeatures({
     }),
     terminal,
     createProjectsFeature({ settings, trees, registry, topics }),
+    createProjectSetupFeature({ settings, registry }),
     createHarnessSettingsFeature({ settings, registry }),
     createCatalogsFeature(),
     skills,
