@@ -5,12 +5,12 @@ import { MessageActionsMenu } from "@/features/thread-actions/thread-actions-men
 import type { ForkGroupView } from "@pi-canopy/shared/cards/fork-group";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
-import { groupActivity, type ListItem, type RowRail } from "./activity";
-import { ActivityRow } from "./activity-row";
+import { groupActivity, type ListItem, type RowRail } from "./work/activity";
+import { ActivityRow } from "./work/activity-row";
 import { useStore } from "zustand";
 import { NO_PLACEMENT, placeGroups, type GroupPlacement } from "./fork-placement";
 import { jumpTargets } from "./jump-targets";
-import { LiveRow } from "./live-row";
+import { LiveRow } from "./work/live-row";
 import { MENU_AT_FOOTER, StaticRow } from "./message-rows";
 import { rowsSelectorFor } from "./rows-selector";
 import { ThreadStoreContext } from "../thread-context";
@@ -29,7 +29,7 @@ import type { AnsweredNeedsYouItem } from "@pi-canopy/shared/needs-you/needs-you
 import { AnsweredRows } from "../needs-you/answered-rows";
 import { answeredBelow } from "../needs-you/drafts";
 import { placeAnswered } from "../needs-you/place-answered";
-import type { TurnWork } from "./turn-work";
+import type { TurnWork } from "./work/turn-work";
 
 function itemKey(_index: number, item: ListItem): string {
   return item.key;

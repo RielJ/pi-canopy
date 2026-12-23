@@ -1,5 +1,5 @@
-import { diffStat } from "../content/tool-summary";
-import { startsTurn, type TranscriptRow } from "./transcript-model";
+import { diffStat } from "../../content/tool-summary";
+import { startsTurn, type TranscriptRow } from "../transcript-model";
 
 /** What a turn did before its answer: shown as one divider line above the answer. */
 export type TurnWork = {

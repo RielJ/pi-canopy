@@ -11,10 +11,10 @@ import {
   type ActivityItem,
   type AssistantRowItem,
 } from "./activity";
-import { AssistantParts, MENU_AT_FOOTER, UsageFooter } from "./message-rows";
+import { AssistantParts, MENU_AT_FOOTER, UsageFooter } from "../message-rows";
 import { STEP_GRID, StepIcon } from "./step";
 import { formatDuration } from "./thinking";
-import { assistantText } from "./transcript-model";
+import { assistantText } from "../transcript-model";
 
 /** One reply's steps (thinking and calls) inside an opened group; kept while the group grows. */
 const ActivityParts = memo(function ActivityParts({

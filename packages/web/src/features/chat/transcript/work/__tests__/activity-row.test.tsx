@@ -13,7 +13,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { VirtuosoMockContext } from "react-virtuoso";
 import { describe, expect, it } from "vitest";
-import { Transcript } from "../transcript";
+import { Transcript } from "../../transcript";
 
 /** A run in flight is a `live` row after the last reply. */
 const LIVE = liveRow({ seq: 99, parts: [] });

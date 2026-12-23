@@ -1,9 +1,9 @@
 import { Spinner } from "@/components/ui/spinner";
 import { RotateCwIcon } from "lucide-react";
-import { AssistantParts, answerStart } from "./message-rows";
+import { AssistantParts, answerStart } from "../message-rows";
 import { Step } from "./step";
 import type { LiveRow as LiveRowView } from "@pi-canopy/shared/transcript/transcript-rows";
-import { useStreamedParts } from "../thread-context";
+import { useStreamedParts } from "../../thread-context";
 
 /**
  * The run in flight: its thinking and calls as the run's last steps, then the text streaming at

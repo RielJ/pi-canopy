@@ -22,7 +22,7 @@ import {
   type AssistantRowItem,
   type ListItem,
 } from "../activity";
-import type { TranscriptRow } from "../transcript-model";
+import type { TranscriptRow } from "../../transcript-model";
 
 function call(id: string, name = "read", args: JsonObject = { path: `${id}.ts` }): ToolCallView {
   return toolCall({ id, name, args });

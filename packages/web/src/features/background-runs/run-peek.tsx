@@ -7,7 +7,7 @@ import { LayersIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Markdown } from "@/features/chat/content/markdown";
-import { formatDuration } from "@/features/chat/transcript/thinking";
+import { formatDuration } from "@/features/chat/transcript/work/thinking";
 import { Transcript } from "@/features/chat/transcript/transcript";
 import { ScrollerContext } from "@/features/chat/transcript/scroll/scroller";
 import { TranscriptNavContext } from "@/features/chat/transcript/scroll/transcript-nav";

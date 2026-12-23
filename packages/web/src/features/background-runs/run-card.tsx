@@ -7,7 +7,7 @@ import { isRunLive } from "@pi-canopy/shared/background-runs/background-runs";
 import { money } from "@/lib/money";
 import { Columns3Icon, LayersIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { formatDuration } from "@/features/chat/transcript/thinking";
+import { formatDuration } from "@/features/chat/transcript/work/thinking";
 import { useNow } from "@/features/chat-list/use-now";
 import { cn } from "@/lib/utils";
 import {

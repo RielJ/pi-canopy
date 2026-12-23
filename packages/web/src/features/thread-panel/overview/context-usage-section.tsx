@@ -1,5 +1,5 @@
 import { formatRelativeTime } from "@/features/chat-list/relative-time";
-import { formatWorked } from "@/features/chat/transcript/turn-work";
+import { formatWorked } from "@/features/chat/transcript/work/turn-work";
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/money";
 import type { ThreadOverview } from "@pi-canopy/shared/side-panel/side-panel";
