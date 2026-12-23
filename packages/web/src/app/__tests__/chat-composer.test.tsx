@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 const THREAD = "thread-1";
-const PATH = `/r/root-1/t/${THREAD}`;
+const PATH = `/r/${THREAD}/t/${THREAD}`;
 const UUID = /^[0-9a-f-]{36}$/;
 
 function png(name: string, size?: number): File {

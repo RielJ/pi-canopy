@@ -32,7 +32,7 @@ const agent = (id: string, rootId: string, overrides: Partial<ChatRow> = {}): Ch
 const list = (
   threads: readonly ChatRow[],
   { q, archived = false }: { q?: string; archived?: boolean } = {},
-) => listedSessions(threads, { q, archived, hiddenRootId: "improve" });
+) => listedSessions(threads, { q, archived });
 const ids = (...args: Parameters<typeof list>) => list(...args).map(({ thread }) => thread.id);
 
 describe("listedSessions", () => {
@@ -41,8 +41,6 @@ describe("listedSessions", () => {
     agent("router", "web", { title: "Pick a router", lastActivityAt: 90, lifecycle: "completed" }),
     agent("auth", "web", { title: "Cookies" }),
     row("docs", { title: "Docs", lastActivityAt: 50 }),
-    row("improve", { lastActivityAt: 99 }),
-    agent("driver", "improve", { title: "Driver" }),
   ];
 
   it("has one row per session, by the newest activity of the session or its agents", () => {
@@ -54,7 +52,6 @@ describe("listedSessions", () => {
     expect(ids(threads, { q: "DOCS" })).toEqual(["docs"]);
     expect(ids(threads, { q: "router pick" })).toEqual(["web"]);
     expect(list(threads, { q: "router" })[0]?.agentCount).toBe(2);
-    expect(ids(threads, { q: "driver" })).toEqual([]);
   });
 
   it("shows the most urgent status of the session and its agents, its own on a tie (SE-5)", () => {

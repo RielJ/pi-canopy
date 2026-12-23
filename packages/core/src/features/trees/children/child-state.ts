@@ -19,7 +19,6 @@ export const stateName = (thread: Pick<ThreadRecord, "lifecycle">): string =>
 export const isUserFork = (thread: ThreadRecord): boolean =>
   thread.parentId !== null &&
   thread.kind === "fork" &&
-  thread.role !== "driver" &&
   (thread.brief === null || thread.forkAnchor !== null);
 
 /**

@@ -25,7 +25,6 @@ export const TreeSummarySchema = z.object({
   createdAt: TsSchema,
   lastActivityAt: TsSchema,
   threadCount: z.number().int().min(0),
-  system: z.literal("improve").optional(),
   feature: FeatureViewSchema.optional(),
   closed: ClosedTreeViewSchema.optional(),
 });

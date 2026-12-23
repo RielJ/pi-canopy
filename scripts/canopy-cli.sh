@@ -8,10 +8,8 @@
 #   canopy-cli.sh send <node> <text> [--when-busy followUp|steer|interrupt] [--force] [--wait]
 #   canopy-cli.sh wait <node> [--timeout SECS] waits until no run is active, then prints `read`
 #
-# <tree> and <node> take a thread ID, a URL copied from the web app (`/r/<root>` is the tree's
-# HEAD, `/t/<thread>` that node), or `improve:<project name>`: the project's Improve HEAD, which
-# takes new requests. Each request gets its own driver node under it; list them with
-# `nodes improve:<project>`. `--json` before the command prints raw JSON.
+# <tree> and <node> take a thread ID or a URL copied from the web app (`/r/<root>` is the tree's
+# HEAD, `/t/<thread>` that node). `--json` before the command prints raw JSON.
 #
 # No login: the first call mints a session the way `bun canopy pair` does and keeps its token in
 # <dataDir>/cli-token (mode 0600). It is re-minted when the server rejects it. Revoke it with
@@ -77,7 +75,7 @@ api() {
   done
 }
 
-# resolve <ref>: prints the thread ID for an ID, a short ID, a web app URL, or improve:<project>.
+# resolve <ref>: prints the thread ID for an ID, a short ID, or a web app URL.
 resolve() {
   local ref=$1
   if [[ "$ref" == *://* || "$ref" == /* ]]; then
@@ -88,22 +86,9 @@ resolve() {
       ref=${BASH_REMATCH[1]}
     elif [[ "$path" =~ ^/r/([^/]+) ]]; then
       ref=${BASH_REMATCH[1]}
-    elif [[ "$path" =~ ^/p/([^/]+)/improve ]]; then
-      local project_id=${BASH_REMATCH[1]}
-      api GET "/roots?projectId=$project_id" | jq -r '.trees[] | select(.system == "improve") | .id' | head -1 | grep . ||
-        die "that project has no Improve tree"
-      return
     else
       die "no node in '$ref': open the tree or node in the web app and copy that URL"
     fi
-  fi
-  if [[ "$ref" == improve:* ]]; then
-    local name=${ref#improve:} project_id
-    project_id=$(api GET /projects | jq -r --arg n "$name" '.projects[] | select(.name == $n) | .id' | head -1)
-    [[ -n "$project_id" ]] || die "no project named '$name'"
-    api GET "/roots?projectId=$project_id" | jq -r '.trees[] | select(.system == "improve") | .id' | head -1 | grep . ||
-      die "project '$name' has no Improve tree"
-    return
   fi
   api GET "/chats?archived=true" | jq -r --arg r "$ref" '.chats[] | select(.id == $r or .shortId == $r) | .id' | head -1 | grep . ||
     die "no node '$ref'"
@@ -134,7 +119,7 @@ cmd_trees() {
   jq -r --argjson p "$projects" '
     ($p.projects | map({(.id): .name}) | add // {}) as $names
     | .trees | sort_by(.lastActivityAt) | reverse[]
-    | [.id, ($names[.projectId] // "-"), (.system // "tree"), "\(.threadCount) nodes", .title] | @tsv' <<<"$roots"
+    | [.id, ($names[.projectId] // "-"), "\(.threadCount) nodes", .title] | @tsv' <<<"$roots"
 }
 
 cmd_nodes() {

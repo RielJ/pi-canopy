@@ -25,7 +25,7 @@ import type { NodeWaits } from "../cards/node-waits";
 import { isAwaited } from "../children/child-state";
 import { openBelow } from "../children/settle";
 import type { ReadFeatureMerge } from "../graft/feature-merge-state";
-import { type LaunchedTree, driverState, progressOf } from "../grow/driver-state";
+import { progressOf } from "./feature-progress";
 import type { NeedsYou } from "../needs-you/needs-you";
 import { firstLine, nextRows } from "../next/next-rows";
 import type { PullRecords } from "../pulls/pull-records";
@@ -281,16 +281,6 @@ export function createReadModel({
     };
   };
 
-  const launchedTrees = (driverId: ThreadId): Promise<LaunchedTree[]> =>
-    Promise.all(
-      records.listTrees({ driverId }).map(async (tree) => ({
-        tree,
-        nodes: (await summaries(records.listThreads({ treeId: tree.id }))).map(
-          ({ summary }) => summary,
-        ),
-      })),
-    );
-
   return {
     treeHarness,
 
@@ -331,16 +321,6 @@ export function createReadModel({
         harness: treeHarness(built.tree),
         pulledFrom: pulls?.pulledFrom(id) ?? [],
         started: await startedOf(thread),
-        ...(thread.role === "driver"
-          ? {
-              grow: {
-                driver: driverState(await launchedTrees(id)),
-                ...(thread.pendingCompletion === null || thread.lifecycle !== "active"
-                  ? {}
-                  : { pendingCompletion: { summary: thread.pendingCompletion } }),
-              },
-            }
-          : {}),
       });
     },
 

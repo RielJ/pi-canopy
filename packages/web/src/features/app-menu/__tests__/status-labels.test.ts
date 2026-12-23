@@ -35,7 +35,6 @@ describe("switchTarget", () => {
     ["/p/a/terminal/all", "/p/$projectId/terminal"],
     ["/p/a/next", "/p/$projectId/next"],
     ["/p/a/tracker", "/p/$projectId"],
-    ["/p/a/improve/t/t-1", "/p/$projectId/improve"],
     ["/p/a/settings", "/p/$projectId/settings"],
   ])("keeps %s on %s", (pathname, target) => {
     expect(switchTarget(pathname)).toBe(target);

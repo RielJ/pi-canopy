@@ -68,21 +68,16 @@ export type ModeChip = { readonly label: string; readonly title: string };
 /**
  * The mode chip before the header title (W10.6). Discuss always runs in parallel and Build queues
  * by default, so the label adds the execution only for an off-queue Build; the tooltip always
- * names it. An Improve chat (W13.4) never queues, so its chip leaves the execution out. The model
- * is not here: the composer's model chip shows it (DR.6).
+ * names it. The model is not here: the composer's model chip shows it (DR.6).
  */
 export function modeChip({
   mode,
   buildExecution,
-  withExecution = true,
 }: {
   mode: ThreadMode;
   buildExecution: BuildExecution;
-  /** False leaves the execution out (Improve chats, which never queue). */
-  withExecution?: boolean;
 }): ModeChip {
   const label = MODE_LABEL[mode];
-  if (!withExecution) return { label, title: label };
   const execution = executionOf(mode, buildExecution);
   const full = `${label} · ${execution}`;
   return { label: execution === "off-queue" ? full : label, title: full };

@@ -101,13 +101,6 @@ describe("modeChip", () => {
     });
     expect(modeChip({ mode: "discuss", buildExecution: "off_queue" }).label).toBe("Discuss");
   });
-
-  it("leaves out the execution when asked (Improve chats never queue)", () => {
-    expect(modeChip({ mode: "build", buildExecution: "off_queue", withExecution: false })).toEqual({
-      label: "Build",
-      title: "Build",
-    });
-  });
 });
 
 describe("composerPlaceholder", () => {

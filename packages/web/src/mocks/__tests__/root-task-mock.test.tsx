@@ -1,5 +1,5 @@
 /**
- * Tracker FR-G1, FR-G2, FR-I2: the mock's root and Improve starts take tasks like the server.
+ * Tracker FR-G1, FR-G2: the mock's root starts take tasks like the server.
  */
 import { contractRequest } from "@/lib/api/client";
 import { apiErrorCode } from "@/lib/api/errors";
@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { sampleData, sampleTasks } from "../fixtures";
 import { mockGraphPatch } from "../graph-mock";
 import { createMockApi } from "../handlers";
-import { improveMockState } from "../improve-mock";
 import { MOCK_PROJECT_ID } from "../projects-mock";
 
 let server: SetupServer | undefined;
@@ -21,7 +20,6 @@ function start() {
   const mock = createMockApi({
     signedIn: true,
     tasks: sampleTasks(0),
-    improve: improveMockState(),
   });
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
@@ -84,55 +82,6 @@ describe("createRoot with a new task (FR-G1)", () => {
     );
     expect(apiErrorCode(error)).toBe("conflict");
     expect(mock.state.roots).toHaveLength(roots);
-  });
-});
-
-describe("startProjectImprove takes a task (FR-I2)", () => {
-  it("without taskId files a feature task from the text, and the driver takes it", async () => {
-    const mock = start();
-    const before = mock.state.tasks.length;
-    const { threadId } = await contractRequest("startProjectImprove", {
-      params: { id: P },
-      body: { text: "Show token counts\nin the tooltip" },
-    });
-    expect(mock.state.tasks).toHaveLength(before + 1);
-    expect(mock.state.tasks.at(-1)).toMatchObject({
-      title: "Show token counts",
-      kind: "feature",
-      takenBy: threadId,
-      filedBy: { kind: "user" },
-    });
-    expect(mock.state.threads.find((t) => t.id === threadId)?.taskId).toBe(
-      mock.state.tasks.at(-1)?.id,
-    );
-  });
-
-  it("with taskId the driver takes that task", async () => {
-    const mock = start();
-    const { threadId } = await contractRequest("startProjectImprove", {
-      params: { id: P },
-      body: { text: "Fix the socket", taskId: "task-1" },
-    });
-    expect(mock.state.tasks.find((t) => t.id === "task-1")?.takenBy).toBe(threadId);
-    expect(mock.state.threads.find((t) => t.id === threadId)?.taskId).toBe("task-1");
-  });
-
-  it.each([
-    ["task-4", "task_taken"],
-    ["task-5", "conflict"],
-    ["no-such-task", "not_found"],
-  ])("refuses %s with %s and creates no driver", async (taskId, code) => {
-    const mock = start();
-    const threads = () => mock.state.threads.filter((t) => t.driver !== undefined).length;
-    const before = threads();
-    const error = await failure(
-      contractRequest("startProjectImprove", {
-        params: { id: P },
-        body: { text: "Take it", taskId },
-      }),
-    );
-    expect(apiErrorCode(error)).toBe(code);
-    expect(threads()).toBe(before);
   });
 });
 

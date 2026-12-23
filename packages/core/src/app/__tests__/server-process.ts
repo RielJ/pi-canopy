@@ -16,6 +16,7 @@ import { vi } from "vitest";
 import { z } from "zod";
 import { createTempRepo, removeDir, tempDir } from "@/lib/git/testing/temp-repo";
 import { installScriptedPi } from "../scripted-home";
+import { COMMAND_SCRIPT } from "./server-process-extension";
 
 const MAIN = fileURLToPath(new URL("../main.ts", import.meta.url));
 const EXTENSION = fileURLToPath(new URL("./server-process-extension.ts", import.meta.url));
@@ -58,6 +59,7 @@ export async function createServerProcess() {
   const dataDir = join(home, "data");
   const signals = join(home, "signals");
   await mkdir(signals);
+  writeFileSync(join(signals, "command.sh"), COMMAND_SCRIPT);
   const repo = await createTempRepo(join(home, "repo"));
   await repo.write("README.md", "one\n");
   repo.commit("first");

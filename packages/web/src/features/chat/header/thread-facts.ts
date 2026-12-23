@@ -1,5 +1,4 @@
 import { useThreadSync } from "@/features/sync/sync-provider";
-import type { DriverState, PendingCompletionView } from "@pi-canopy/shared/grow/grow";
 import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
 import type { ComposerState } from "@pi-canopy/shared/transcript/composer";
 import {
@@ -11,13 +10,11 @@ import { useMemo } from "react";
 import { useStore } from "zustand";
 
 /**
- * What the thread views read about one thread: its `thread.header`, the run settings from the
- * composer state, and the driver and its pending completion from `header.grow`.
+ * What the thread views read about one thread: its `thread.header` and the run settings from the
+ * composer state.
  */
 export type ThreadFacts = ThreadHeader & {
   readonly settings: RunSettingsView;
-  readonly driver?: DriverState;
-  readonly pendingCompletion?: PendingCompletionView;
 };
 
 /**
@@ -36,10 +33,6 @@ export function factsOf(
   return {
     ...header,
     settings: composer === undefined ? defaultRunSettingsView() : settingsOf(composer.settings),
-    ...(header.grow === undefined ? {} : { driver: header.grow.driver }),
-    ...(header.grow?.pendingCompletion === undefined
-      ? {}
-      : { pendingCompletion: header.grow.pendingCompletion }),
   };
 }
 

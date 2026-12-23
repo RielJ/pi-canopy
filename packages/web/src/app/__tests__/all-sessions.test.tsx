@@ -1,5 +1,4 @@
-import { improveRootSummary, improveThread } from "@/mocks/improve-mock";
-import { MOCK_PROJECT_ID, MOCK_PROJECTS } from "@/mocks/projects-mock";
+import { MOCK_PROJECTS } from "@/mocks/projects-mock";
 import { TINY_PNG } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@/mocks/chat-list-item";
 import type { RootSummary } from "@/mocks/root-summary";
@@ -108,18 +107,14 @@ describe("All sessions", () => {
     expect(await allList()).toBeInTheDocument();
   });
 
-  it("lists only this project's sessions, and none of the Improve root's chats", async () => {
-    const improveRoot = improveRootSummary(MOCK_PROJECT_ID, NOW);
+  it("lists only this project's sessions", async () => {
     const app = renderApp({
       path: inProject("/terminal/all"),
       api: {
         signedIn: true,
-        roots: [...roots, improveRoot],
+        roots,
         rootProjects: { "r-docs": "p-ship" },
-        threads: [
-          ...threads,
-          improveThread({ id: "drv-1", rootId: improveRoot.id, title: "Driver: speed up sync" }),
-        ],
+        threads,
       },
     });
     server = app.server;

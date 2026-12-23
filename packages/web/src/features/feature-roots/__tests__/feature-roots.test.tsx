@@ -55,11 +55,11 @@ async function graftAnyway(bar: Awaited<ReturnType<typeof strip>>) {
 }
 
 describe("feature root bar on the HEAD chat", () => {
-  it("names the branch and the driver, then merges after a refused first try", async () => {
+  it("names the branch and the session that started it, then merges after a refused first try", async () => {
     open(headPath(MOCK_FEATURE_ROOT_IDS.ready));
     const bar = await strip();
     expect(bar.getByText("canopy/feat-tooltips")).toBeInTheDocument();
-    expect(await bar.findByRole("link", { name: /Driver:/ })).toHaveAttribute(
+    expect(await bar.findByRole("link", { name: /Started by:/ })).toHaveAttribute(
       "href",
       inProject("/r/root-canopy/t/root-canopy"),
     );

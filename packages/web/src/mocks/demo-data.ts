@@ -9,12 +9,6 @@ import type { ThreadLifecycle, ThreadStatus } from "@pi-canopy/shared/threads/th
 import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import type { MockForkGroup } from "./fork-mock";
 import type { MockApi, MockApiOptions, MockScenario, MockScenarioPush } from "./handlers";
-import {
-  improveMockState,
-  improveRootIdFor,
-  improveRootSummary,
-  improveThread,
-} from "./improve-mock";
 import { pendingPlan, planBranch } from "./plans-mock";
 import { assistantRow, finishedCall, pulledRow, textPart, toolCall, userRow } from "./row-builder";
 import { snapshotMessage, threadView, type ThreadView } from "./thread-fixtures";
@@ -28,10 +22,11 @@ const REPO = {
 } as const;
 
 export const DEMO_PROJECT_ID = "p-kakemono";
-export const DEMO_DRIVER_ID = "kakemono-grow-driver";
+/** The session the demo opens on; its plan starts the source reliability tree. */
+export const DEMO_SESSION_ID = "kakemono-source-session";
 export const DEMO_ROOT_ID = "kakemono-source-reliability";
 export const DEMO_PLAN_ID = "kakemono-source-plan";
-export const DEMO_ENTRY_PATH = `/p/${DEMO_PROJECT_ID}/improve/t/${DEMO_DRIVER_ID}`;
+export const DEMO_ENTRY_PATH = `/p/${DEMO_PROJECT_ID}/r/${DEMO_SESSION_ID}/t/${DEMO_SESSION_ID}`;
 
 const branchId = (key: string) => `${DEMO_PLAN_ID}-${key}`;
 
@@ -345,7 +340,7 @@ function schedulerView(answered: boolean): ThreadView {
 function demoPlan(): PlanView {
   return pendingPlan({
     id: DEMO_PLAN_ID,
-    threadId: DEMO_DRIVER_ID,
+    threadId: DEMO_SESSION_ID,
     toolCallId: PLAN_CALL_ID,
     branches: [
       planBranch({
@@ -404,7 +399,7 @@ function demoPlan(): PlanView {
   });
 }
 
-function driverTranscript(plan: PlanView): ThreadView {
+function sessionTranscript(plan: PlanView): ThreadView {
   // The plan's branches as JSON, as the tool call's arguments carry them.
   const args: JsonObject = JSON.parse(JSON.stringify({ branches: plan.branches }));
   return threadView({
@@ -617,7 +612,7 @@ function applyStep(state: MockApi["state"], tree: FeatureTree, step: TreeStep) {
     root.statusCounts = countStatuses(nodes);
     root.lastActivityAt = now;
   }
-  state.threadPlans[DEMO_DRIVER_ID]?.forEach((plan) => {
+  state.threadPlans[DEMO_SESSION_ID]?.forEach((plan) => {
     if (plan.id === DEMO_PLAN_ID && plan.state === "launched") syncPlanCard(plan, nodes);
   });
 }
@@ -633,7 +628,7 @@ function syncPlanCard(plan: LaunchedPlan, nodes: readonly ChatListItem[]) {
 }
 
 /** Launch: the tree appears with every branch in its starting state. */
-function growTree(state: MockApi["state"], tree: FeatureTree, plan: LaunchedPlan) {
+function plantTree(state: MockApi["state"], tree: FeatureTree, plan: LaunchedPlan) {
   if (state.roots.some((root) => root.id === DEMO_ROOT_ID)) return;
   state.roots.push(structuredClone(tree.root));
   state.threads.push(...structuredClone(tree.threads));
@@ -661,7 +656,7 @@ function advanceTree(
       .filter((socket) => socket.subscribed.has(id))
       .forEach((socket) => socket.send(snapshotMessage(id, view, item)));
   });
-  push.plans(DEMO_DRIVER_ID);
+  push.plans(DEMO_SESSION_ID);
   push.rootGraph(DEMO_ROOT_ID);
 }
 
@@ -683,7 +678,7 @@ function scenario(tree: ReturnType<typeof featureTree>): MockScenario {
         : undefined,
     afterPlanLaunch: (plan, state, push) => {
       if (plan.id !== DEMO_PLAN_ID || plan.state !== "launched") return;
-      growTree(state, tree, plan);
+      plantTree(state, tree, plan);
       let at = 0;
       DEMO_PROGRESS_MS.forEach((delay, index) => {
         at += delay;
@@ -730,31 +725,34 @@ function scenario(tree: ReturnType<typeof featureTree>): MockScenario {
 export function kakemonoDemo(now: number): MockApiOptions {
   const plan = demoPlan();
   const tree = featureTree(now);
-  const improveId = improveRootIdFor(DEMO_PROJECT_ID);
-  const improveRoot: RootSummary = {
-    ...improveRootSummary(DEMO_PROJECT_ID, now),
+  const title = "Harden Kakemono source rotation";
+  const session: RootSummary = {
+    id: DEMO_SESSION_ID,
+    title,
+    projectId: DEMO_PROJECT_ID,
     repo: REPO,
     baseShortSha: REPO.baseSha,
-    threadCount: 2,
-    statusCounts: { idle: 2 },
+    createdAt: now,
+    lastActivityAt: now,
+    threadCount: 1,
+    statusCounts: { idle: 1 },
   };
-  const improveHead = improveThread({
-    id: improveId,
-    rootId: improveId,
-    title: "Grow",
+  const head: ChatListItem = {
+    id: DEMO_SESSION_ID,
+    rootId: DEMO_SESSION_ID,
+    parentId: null,
+    title,
+    kind: "head",
     mode: "build",
     status: { kind: "idle" },
-    lastActivityAt: now,
-  });
-  const driver = improveThread({
-    id: DEMO_DRIVER_ID,
-    rootId: improveId,
-    title: "Harden Kakemono source rotation",
-    mode: "build",
-    status: { kind: "idle" },
+    lifecycle: "active",
+    archived: false,
     messageCount: 3,
+    dependsOn: [],
+    pulledFrom: [],
+    settings: defaultRunSettingsView(),
     lastActivityAt: now,
-  });
+  };
   const apod = historicalRoot(now, "kakemono-history-apod", "Fix APOD day rollover", 12 * DAY);
   const cache = historicalRoot(
     now,
@@ -763,7 +761,7 @@ export function kakemonoDemo(now: number): MockApiOptions {
     24 * DAY,
   );
   const rootProjects: Record<string, string> = {
-    [improveId]: DEMO_PROJECT_ID,
+    [DEMO_SESSION_ID]: DEMO_PROJECT_ID,
     [DEMO_ROOT_ID]: DEMO_PROJECT_ID,
     [apod.root.id]: DEMO_PROJECT_ID,
     [cache.root.id]: DEMO_PROJECT_ID,
@@ -772,19 +770,17 @@ export function kakemonoDemo(now: number): MockApiOptions {
   return {
     projects: [project(now)],
     rootProjects,
-    roots: [improveRoot, apod.root, cache.root],
-    threads: [improveHead, driver, apod.thread, cache.thread],
+    roots: [session, apod.root, cache.root],
+    threads: [head, apod.thread, cache.thread],
     threadViews: {
-      [improveId]: threadView({ entries: [] }),
-      [DEMO_DRIVER_ID]: driverTranscript(plan),
+      [DEMO_SESSION_ID]: sessionTranscript(plan),
       [apod.thread.id]: apod.view,
       [cache.thread.id]: cache.view,
     },
-    threadPlans: { [DEMO_DRIVER_ID]: [plan] },
+    threadPlans: { [DEMO_SESSION_ID]: [plan] },
     forkGroups: [],
     summaries: {},
     tasks: tasks(now),
-    improve: improveMockState(),
     scenario: scenario(tree),
   };
 }

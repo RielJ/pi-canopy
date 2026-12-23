@@ -90,8 +90,7 @@ export function GraphView({ rootId, search = {} }: GraphViewProps) {
   const nodes = useGraphState(graph, (s) => s.nodes);
   // FR-11a: the tag filter offers every tag on this graph's threads.
   const tags = useMemo(() => tagOptions([...nodes.values()]), [nodes]);
-  // FR-I2: the Improve root is a chat space, never a graph, and archived trees and merged features
-  // are put away: none is a picker entry or a tree on All roots. "Show merged features" brings
+  // Archived trees and merged features are put away: none is a picker entry or a tree on All roots. "Show merged features" brings
   // merged features back. The open root always shows.
   const showMerged = search.showMerged === true;
   const graphRoots = useMemo(
@@ -239,7 +238,7 @@ export function GraphCanvas({
   graph: GraphSync;
   /** Dims the cards that don't match; "Hide settled" also removes settled threads (W8). */
   filter?: ThreadFilter;
-  /** Roots whose threads are left out of the layout (the Improve root). */
+  /** Roots whose threads are left out of the layout (archived, merged). */
   hiddenRoots?: ReadonlySet<string>;
   onClearFilter?: () => void;
   /** The empty graph's action. */

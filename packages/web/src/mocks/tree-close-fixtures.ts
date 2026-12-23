@@ -2,24 +2,20 @@ import type { ChatListItem } from "./chat-list-item";
 import type { RootSummary } from "./root-summary";
 import type { Task } from "@pi-canopy/shared/tasks/task";
 import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
-import { improveRootSummary, improveThread, MOCK_IMPROVE_ROOT_ID } from "./improve-mock";
 import { MOCK_PROJECT_ID } from "./projects-mock";
 
 /**
- * A project to Close and Reopen (`POST /threads/:id/close-tree`): a feature root led by a driver
- * under the Improve root, a plain root chat, and a second driver. Every tree has a thread that
- * needs you, so each nav badge (Next, Chats, Improve) has rows from inside and outside the tree
- * that closes. `running` adds a building node to the feature and to the driver's subtree: Close
- * then refuses with `tree_busy`, and only archiving puts the tree away.
+ * A project to Close and Reopen (`POST /threads/:id/close-tree`): a feature root, the session that
+ * started it, and a plain root chat. Every tree has a thread that needs you, so Next and the
+ * session list have rows from inside and outside the tree that closes. `running` adds a building
+ * node to the feature: Close then refuses with `tree_busy`, and only archiving puts the tree away.
  */
 export const TREE_CLOSE_IDS = {
   feature: "feat-close",
   featureAsk: "feat-close-ask",
   featureBuild: "feat-close-build",
   featureRun: "feat-close-run",
-  driver: "drv-close",
-  driverChild: "drv-close-child",
-  otherDriver: "drv-other",
+  starter: "root-starter",
   plain: "root-plain",
   plainAsk: "root-plain-ask",
   task: "task-close",
@@ -74,14 +70,14 @@ export function treeCloseData(
   const ids = TREE_CLOSE_IDS;
   const roots = [
     rootSummary(ids.feature, "Paste screenshots", now, {
-      of: ids.driver,
+      of: ids.starter,
       branch: "canopy/feat-paste-screenshots",
       base: "main",
       mergeState: "none",
       progress: { done: 1, total: 3, needsYou: 1 },
     }),
     rootSummary(ids.plain, "Plain chat", now - 1_000),
-    improveRootSummary(MOCK_PROJECT_ID, now),
+    rootSummary(ids.starter, "Plan the composer", now - 30),
   ];
   const threads: ChatListItem[] = [
     row(
@@ -90,6 +86,7 @@ export function treeCloseData(
         rootId: ids.feature,
         title: "Paste screenshots",
         status: { kind: "idle" },
+        taskId: ids.task,
       },
       now,
     ),
@@ -118,28 +115,10 @@ export function treeCloseData(
       now - 1_000,
     ),
     row({ id: ids.plainAsk, rootId: ids.plain, title: "Plain question", status: ASK }, now - 1_010),
-    improveThread({
-      id: MOCK_IMPROVE_ROOT_ID,
-      rootId: MOCK_IMPROVE_ROOT_ID,
-      title: "Improve",
-      lastActivityAt: now,
-    }),
-    improveThread({
-      id: ids.driver,
-      rootId: MOCK_IMPROVE_ROOT_ID,
-      title: "Paste screenshots",
-      status: ASK,
-      taskId: ids.task,
-      lastActivityAt: now - 30,
-      driver: { waves: 1, autoWake: true, featureRootId: ids.feature },
-    }),
-    improveThread({
-      id: ids.otherDriver,
-      rootId: MOCK_IMPROVE_ROOT_ID,
-      title: "Keyboard shortcut for Next",
-      status: ASK,
-      lastActivityAt: now - 40,
-    }),
+    row(
+      { id: ids.starter, rootId: ids.starter, title: "Plan the composer", status: ASK },
+      now - 30,
+    ),
     ...(running
       ? [
           row(
@@ -152,14 +131,6 @@ export function treeCloseData(
             },
             now - 50,
           ),
-          improveThread({
-            id: ids.driverChild,
-            rootId: MOCK_IMPROVE_ROOT_ID,
-            parentId: ids.driver,
-            title: "Research paste APIs",
-            status: { kind: "discussing" },
-            lastActivityAt: now - 60,
-          }),
         ]
       : []),
   ];
@@ -173,8 +144,8 @@ export function treeCloseData(
       kind: "feature",
       tags: [],
       blockedBy: [],
-      takenBy: ids.driver,
-      threads: [ids.driver],
+      takenBy: ids.feature,
+      threads: [ids.feature],
       closed: null,
       filedBy: { kind: "user" },
       createdAt: now,

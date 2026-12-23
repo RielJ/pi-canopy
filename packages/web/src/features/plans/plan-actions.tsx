@@ -125,7 +125,7 @@ function untitledThreadParent(branch: PendingPlanView["branches"][number]): stri
 
 /**
  * The plan's untitled thread parents by title: the root's live graph first, then the thread list
- * for a parent the graph lacks. Outside a root route (the Improve chat) the graph is the plan
+ * for a parent the graph lacks. Outside a root route the graph is the plan
  * thread's own, so without the list every such parent read "another thread" (F48).
  */
 function useParentThreads(plan: PendingPlanView): readonly NamedThread[] {

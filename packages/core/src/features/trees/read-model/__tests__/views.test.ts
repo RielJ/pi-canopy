@@ -35,7 +35,6 @@ describe("treeNode", () => {
     id: "t1",
     harness: "pi",
     projectId: null,
-    system: null,
     driverId: null,
     buildChoice: null,
     splitsUnasked: false,

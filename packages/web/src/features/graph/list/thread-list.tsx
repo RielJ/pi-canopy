@@ -48,7 +48,7 @@ export function ThreadList({
 }: {
   graph: GraphSync;
   filter: ThreadFilter;
-  /** Roots whose threads are left out (the Improve root, FR-I2). */
+  /** Roots whose threads are left out (archived, merged). */
   hiddenRoots?: ReadonlySet<string>;
   onClearFilter?: () => void;
   /** The empty list's action. */

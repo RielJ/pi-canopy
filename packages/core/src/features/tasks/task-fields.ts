@@ -1,7 +1,7 @@
 /**
  * Tracker FR-R10: model-written title, kind and tags for a task filed from free text (the
- * Tracker's + New task, and Improve). The task starts with placeholders: the text's first line,
- * and kind `question` (Improve: `feature`). In the background, the harness's small model replies
+ * Tracker's + New task). The task starts with placeholders: the text's first line, and kind
+ * `question`. In the background, the harness's small model replies
  * with strict JSON through `oneShot`, and each field the user has not edited since creation takes
  * the model's value. A failed call (or no small model) keeps the placeholders and logs one debug
  * line whose message starts with `task fields:`.

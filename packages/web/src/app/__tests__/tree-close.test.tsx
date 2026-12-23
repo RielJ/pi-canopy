@@ -1,7 +1,6 @@
 import { Toaster } from "@/components/ui/sonner";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
 import { TREE_CLOSE_IDS, treeCloseData } from "@/mocks/tree-close-fixtures";
-import { MOCK_IMPROVE_ROOT_ID } from "@/mocks/improve-mock";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
@@ -57,27 +56,16 @@ function openApp(path: string, { running = false }: { running?: boolean } = {}) 
   return app;
 }
 
-/** The nav's badge numbers, read from each link's spoken label (`Your turn, 2 to do`). */
-async function badges(): Promise<{ next: number; improve: number }> {
+/** The nav's Your turn number, read from the link's spoken label (`Your turn, 2 to do`). */
+async function nextBadge(): Promise<number> {
   const nav = await screen.findByRole("navigation", { name: "Main" });
-  const count = (label: string) => {
-    const name = within(nav).getByRole("link", { name: new RegExp(`^${label}\\b`) }).textContent;
-    // The spoken badge, after the label: `Your turn, 2 to do`.
-    return Number(/, (\d+)/.exec(name)?.[1] ?? 0);
-  };
-  return { next: count("Your turn"), improve: count("Grow") };
-}
-
-async function expectBadges(expected: { next: number; improve: number }) {
-  await waitFor(async () => expect(await badges()).toEqual(expected));
+  const name = within(nav).getByRole("link", { name: /^Your turn\b/ }).textContent;
+  return Number(/, (\d+)/.exec(name)?.[1] ?? 0);
 }
 
 type App = ReturnType<typeof openApp>;
 
-async function go(
-  app: App,
-  to: "/p/$projectId/terminal/all" | "/p/$projectId/next" | "/p/$projectId/improve",
-) {
+async function go(app: App, to: "/p/$projectId/terminal/all" | "/p/$projectId/next") {
   await app.router.navigate({ to, params: { projectId: PROJECT } });
 }
 
@@ -97,24 +85,10 @@ async function nextRows(app: App): Promise<number> {
     .flatMap((section) => within(section).queryAllByRole("listitem")).length;
 }
 
-/** The Improve rows that are running, queued or need you: the rows the Improve badge counts. */
-async function improveActiveRows(app: App): Promise<number> {
-  await go(app, "/p/$projectId/improve");
-  const list = await screen.findByRole("list", { name: "Grow threads" });
-  return within(list)
-    .queryAllByRole("listitem")
-    .filter((item) => /Your turn|Building|Discussing|Queued|Completing/.test(item.textContent))
-    .length;
-}
-
-async function expectPagesMatch(
-  app: App,
-  expected: { next: number; chats: number; improve: number },
-) {
-  await expectBadges({ next: expected.next, improve: expected.improve });
+async function expectPagesMatch(app: App, expected: { next: number; chats: number }) {
+  await waitFor(async () => expect(await nextBadge()).toBe(expected.next));
   await waitFor(async () => expect(await chatsNeedsYouRows(app)).toBe(expected.chats));
   await waitFor(async () => expect(await nextRows(app)).toBe(expected.next));
-  await waitFor(async () => expect(await improveActiveRows(app)).toBe(expected.improve));
 }
 
 async function chooseThreadAction(name: string) {
@@ -135,7 +109,6 @@ async function closeFromDialog(outcome: "Done" | "Abandoned", reason?: string) {
 describe("the ⋯ menu's Close and Reopen", () => {
   it.each([
     ["the feature-root HEAD", `/p/${PROJECT}/r/${IDS.feature}/t/${IDS.feature}`, "Close feature…"],
-    ["the launched driver", `/p/${PROJECT}/improve/t/${IDS.driver}`, "Close feature…"],
     ["a plain root HEAD", `/p/${PROJECT}/r/${IDS.plain}/t/${IDS.plain}`, "Close chat tree…"],
   ])("offers Close on %s", async (_where, path, label) => {
     openApp(path);
@@ -143,11 +116,8 @@ describe("the ⋯ menu's Close and Reopen", () => {
     expect(await screen.findByRole("menuitem", { name: label })).toBeInTheDocument();
   });
 
-  it.each([
-    ["a node", `/p/${PROJECT}/r/${IDS.feature}/t/${IDS.featureAsk}`],
-    ["a driver that has not launched", `/p/${PROJECT}/improve/t/${IDS.otherDriver}`],
-  ])("never offers Close on %s", async (_where, path) => {
-    openApp(path);
+  it("never offers Close on a node", async () => {
+    openApp(`/p/${PROJECT}/r/${IDS.feature}/t/${IDS.featureAsk}`);
     await userEvent.click(await screen.findByRole("button", { name: "Thread actions" }));
     await screen.findByRole("menuitem", { name: "Archive" });
     expect(screen.queryByRole("menuitem", { name: /^Close (feature|chat tree)/ })).toBeNull();
@@ -168,7 +138,7 @@ describe("the ⋯ menu's Close and Reopen", () => {
       at: expect.any(Number),
     });
     expect(head?.archived).toBe(true);
-    // The task the driver took is dropped with it.
+    // The task the root took is dropped with it.
     expect(app.mock.state.tasks.find((task) => task.id === IDS.task)?.closed).toBe("dropped");
   });
 
@@ -182,7 +152,6 @@ describe("the ⋯ menu's Close and Reopen", () => {
       "href",
       `/p/${PROJECT}/r/${IDS.feature}/t/${IDS.featureRun}`,
     );
-    expect(within(running).getByRole("link", { name: /Research paste APIs/ })).toBeInTheDocument();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(app.mock.state.threads.find((t) => t.id === IDS.feature)?.closed).toBeUndefined();
   });
@@ -265,7 +234,7 @@ describe("All sessions' Archived", () => {
     expect(screen.queryByRole("link", { name: /^Paste (handler|screenshots)/ })).toBeNull();
     expect(screen.getByRole("link", { name: /^Plain question/ })).toBeInTheDocument();
 
-    // The task the driver took is Done: off the open tracker, under Closed.
+    // The task the root took is Done: off the open tracker, under Closed.
     await app.router.navigate({ to: "/p/$projectId/tracker", params: { projectId: PROJECT } });
     const status = await screen.findByRole("radiogroup", { name: "Status" });
     await waitFor(() =>
@@ -294,14 +263,12 @@ describe("All sessions' Archived", () => {
   });
 });
 
-describe("the nav badges over a closed or archived tree", () => {
-  // In: the feature's node and the plain root's node need you on Chats; Next adds both drivers;
-  // Improve counts both drivers, plus the driver's running child when `running`.
-  const OPEN = { next: 4, chats: 2, improve: 2 };
-  // The feature closed: its node and its driver are gone from every badge.
-  const CLOSED = { next: 2, chats: 1, improve: 1 };
+describe("the Your turn badge over a closed or archived tree", () => {
+  // The feature's node, the plain root's node and the starting session each need you.
+  const OPEN = { next: 3, chats: 3 };
+  const CLOSED = { next: 2, chats: 2 };
 
-  it("counts the tree, drops it after Close, and counts it again after Reopen; each badge equals its page", async () => {
+  it("counts the tree, drops it after Close, and counts it again after Reopen; the badge equals its page", async () => {
     const app = openApp(`/p/${PROJECT}/terminal/all`);
     await expectPagesMatch(app, OPEN);
 
@@ -323,26 +290,16 @@ describe("the nav badges over a closed or archived tree", () => {
     await expectPagesMatch(app, OPEN);
   });
 
-  it("drops a busy tree's threads after its ancestors are archived", async () => {
+  it("drops a busy tree's threads after its root is archived", async () => {
     const app = openApp(`/p/${PROJECT}/terminal/all`, { running: true });
-    // The driver's discussing child counts on Improve; the feature's building node needs no one.
-    await expectPagesMatch(app, { ...OPEN, improve: 3 });
+    // The feature's building node needs no one.
+    await expectPagesMatch(app, OPEN);
 
-    // Archive the feature root from Chats and the driver from its ⋯ menu.
     await go(app, "/p/$projectId/terminal/all");
     fireEvent.click(await screen.findByRole("button", { name: "Archive Paste screenshots" }));
     await waitFor(() =>
       expect(app.mock.state.threads.find((t) => t.id === IDS.feature)?.archived).toBe(true),
     );
-    await app.router.navigate({
-      to: "/p/$projectId/improve/t/$threadId",
-      params: { projectId: PROJECT, threadId: IDS.driver },
-    });
-    await chooseThreadAction("Archive");
-    await waitFor(() =>
-      expect(app.mock.state.threads.find((t) => t.id === IDS.driver)?.archived).toBe(true),
-    );
     await expectPagesMatch(app, CLOSED);
-    expect(app.mock.state.threads.some((t) => t.rootId === MOCK_IMPROVE_ROOT_ID)).toBe(true);
   });
 });

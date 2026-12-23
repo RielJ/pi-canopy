@@ -72,17 +72,6 @@ export function SeedIcon(props: IconProps) {
   );
 }
 
-/** Grow: a sprout, a feature talked through until it has a plan. */
-export function GrowIcon(props: IconProps) {
-  return (
-    <Stroke {...props}>
-      <path d="M12 21v-8.5" />
-      <path d="M12 13.5C12 9.6 9.2 7.5 5 7.5c0 4 2.8 6 7 6z" />
-      <path d="M12 11c0-3.6 2.6-6 7-6 0 4-2.8 6-7 6z" />
-    </Stroke>
-  );
-}
-
 /** Plant a root: a seedling with a plus. */
 export function PlantIcon(props: IconProps) {
   return (

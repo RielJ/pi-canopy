@@ -10,12 +10,7 @@ import {
   SEND_TOOL_NAME,
   SendArgsSchema,
 } from "../messaging";
-import {
-  PROPOSE_THREADS_TOOL_NAME,
-  SPLIT_REQUEST_TOOL_NAME,
-  splitDetail,
-  splitDetailParts,
-} from "../threads-tools";
+import { PROPOSE_THREADS_TOOL_NAME } from "../threads-tools";
 import { TODO_WRITE_TOOL_NAME, TodoWriteArgsSchema } from "../todo";
 
 describe("tool names", () => {
@@ -27,18 +22,8 @@ describe("tool names", () => {
       REPLY_TOOL_NAME,
       SEND_TOOL_NAME,
       PROPOSE_THREADS_TOOL_NAME,
-      SPLIT_REQUEST_TOOL_NAME,
       TODO_WRITE_TOOL_NAME,
-    ]).toEqual([
-      "file_task",
-      "finish",
-      "ask",
-      "reply",
-      "send",
-      "propose_threads",
-      "split_request",
-      "todo_write",
-    ]);
+    ]).toEqual(["file_task", "finish", "ask", "reply", "send", "propose_threads", "todo_write"]);
   });
 });
 
@@ -80,16 +65,6 @@ describe("messaging args", () => {
   it("parses an open ask view", () => {
     const view = { askId: "t:c", question: "Q?", kind: "brief", toId: "t2", toTitle: "Parent" };
     expect(OpenAskViewSchema.parse(view)).toEqual(view);
-  });
-});
-
-describe("splitDetail", () => {
-  it("round-trips: the first part stays, the others get new drivers", () => {
-    const detail = splitDetail([{ title: "A" }, { title: "B" }]);
-    expect(splitDetailParts(detail)).toEqual([
-      { title: "A", stays: true },
-      { title: "B", stays: false },
-    ]);
   });
 });
 

@@ -13,7 +13,6 @@ const tree = (closed: TreeRecord["closed"] = null): TreeRecord => ({
   closed,
   buildChoice: null,
   splitsUnasked: false,
-  system: null,
   createdAt: 1,
 });
 const IDLE: ThreadStatus = { kind: "idle" };

@@ -178,8 +178,8 @@ export function createTasksMock({
   };
 
   /**
-   * FR-T3: `threadId` takes the task. There is no HTTP take route: root creation (FR-R9) and
-   * Improve start (FR-I2) take one. Like the server, a task in another project is 404, a closed
+   * FR-T3: `threadId` takes the task. There is no HTTP take route: root creation (FR-R9)
+   * takes one. Like the server, a task in another project is 404, a closed
    * task 409 `conflict`, and a task held by another thread 409 `task_taken`, naming the holder.
    */
   function take(taskId: string, threadId: string, projectId?: string): { task: TaskRow } | Refusal {
@@ -214,7 +214,7 @@ export function createTasksMock({
 
   /**
    * Files a task from free text (FR-R10): its first line is the title. Used by the `createTask`
-   * route, Improve start without a task (FR-I2), and a root's first turn on a new task (FR-G1).
+   * route and a root's first turn on a new task (FR-G1).
    */
   function file(input: {
     projectId: string;

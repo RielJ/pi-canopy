@@ -39,8 +39,6 @@
 #                approval still waits (journeys/restart.sh)
 #   session      a main session's slash commands: the list, an extension command that asks on a
 #                card, /compact and /model (journeys/session.sh)
-#   improve      Grow: Start a driver, its launch card, the launched tree, the Feature complete
-#                card and Confirm, phone (journeys/improve.sh)
 #
 # Every journey works in one project: the scratch repo, added on first run through Add project.
 # A RUN_DIR whose instance already has other projects but not the scratch repo fails add-project.
@@ -62,7 +60,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft split separate setup restart session improve"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft split separate setup restart session"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
@@ -80,8 +78,6 @@ source "$HERE/journeys/setup.sh"
 source "$HERE/journeys/restart.sh"
 # shellcheck source=journeys/session.sh
 source "$HERE/journeys/session.sh"
-# shellcheck source=journeys/improve.sh
-source "$HERE/journeys/improve.sh"
 # shellcheck source=journeys/split.sh
 source "$HERE/journeys/split.sh"
 # shellcheck source=journeys/separate.sh

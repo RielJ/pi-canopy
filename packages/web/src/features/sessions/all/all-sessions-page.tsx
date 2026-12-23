@@ -8,7 +8,6 @@ import { ArchivedChip } from "@/features/archive/archived-tree";
 import { useArchivedRootIds } from "@/features/archive/queries";
 import { useChatRows } from "@/features/chat-list/queries";
 import { useNow } from "@/features/chat-list/use-now";
-import { useImproveRoot } from "@/features/improve/queries";
 import { useArchiveThread } from "@/features/thread-actions/archive";
 import { SearchField } from "@/features/threads/search-field";
 import { BranchChip, ThreadStatusChip } from "@/features/threads/status-chip";
@@ -55,12 +54,11 @@ export function AllSessionsPage({
   const navigate = useNavigate();
   const archived = search.archived === true;
   const chats = useChatRows({ archived });
-  const hiddenRootId = useImproveRoot().data;
   const archivedRoots = useArchivedRootIds();
   const now = useNow();
   const sessions = useMemo(
-    () => listedSessions(chats.data ?? [], { q: search.q, archived, hiddenRootId }),
-    [chats.data, search.q, archived, hiddenRootId],
+    () => listedSessions(chats.data ?? [], { q: search.q, archived }),
+    [chats.data, search.q, archived],
   );
   const setSearch = ({ q, archived: isArchived }: AllSessionsSearch) =>
     void navigate({

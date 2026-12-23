@@ -85,11 +85,6 @@ export type TaskService = {
     requestId: string;
     projectId: string;
     text: string;
-    /**
-     * Default `question`, which the model call may change. A kind given here is the caller's
-     * choice and stays: Improve files a `feature` (FR-I2).
-     */
-    kind?: TaskKind;
     /** SP-27: the user's choice in the New task dialog. The model call never sets or clears it. */
     priority?: TaskPriority | undefined;
   }): TaskResult;
@@ -358,7 +353,7 @@ export function createTaskService({
   const service: TaskService = {
     store,
 
-    createFromText({ requestId, projectId, text, kind, priority }) {
+    createFromText({ requestId, projectId, text, priority }) {
       const made = { fresh: false };
       const created = store.write((writer): TaskResult => {
         const replay = store.replay(requestId);
@@ -370,7 +365,7 @@ export function createTaskService({
           projectId,
           title: placeholderTitle(text) || "Untitled task",
           body: text.trim(),
-          kind: kind ?? "question",
+          kind: "question",
           tags: [],
           priority,
           blockedBy: [],
@@ -378,9 +373,7 @@ export function createTaskService({
         });
       });
       if (made.fresh && created.kind === "ok" && nameTask !== undefined) {
-        const open = new Set(MODEL_FIELDS);
-        if (kind !== undefined) open.delete("kind");
-        awaitingModel.set(created.task.id, open);
+        awaitingModel.set(created.task.id, new Set(MODEL_FIELDS));
         nameTask({ taskId: created.task.id, projectId, text });
       }
       return created;

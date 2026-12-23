@@ -27,7 +27,7 @@ function fnv1a(text: string): string {
 
 /**
  * One unique short id per thread. Real thread ids are conversation numbers, so the server's short
- * ids (`shortIds` in shared) are never slugs. The mock's ids are slugs ("improve-run"), and their
+ * ids (`shortIds` in shared) are never slugs. The mock's ids are slugs ("tracker-run"), and their
  * prefixes would show as cut words beside the fixtures' hashes ("c18f"). A thread without a
  * fixture `shortId` gets a stable 4-hex hash of its id instead, rehashed on a collision.
  */

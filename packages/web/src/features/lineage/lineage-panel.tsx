@@ -13,7 +13,6 @@ import { errorMessage } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
 import type { TreeNode } from "@pi-canopy/shared/tree/tree";
-import type { DriverState } from "@pi-canopy/shared/grow/grow";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { CanopyIcon } from "@/lib/icons/canopy-icons";
 import { Link } from "@tanstack/react-router";
@@ -21,7 +20,6 @@ import { CheckIcon, LinkIcon, XIcon } from "lucide-react";
 import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
 import { dependsOnOf, linkCandidates, pullPrompts, siblingsOf, waitsOnOf } from "./lineage";
 import { PanelTabs, type ThreadPanes } from "@/features/thread-panel/panel-tabs";
-import { DriverLineage } from "./driver-lineage";
 import { DOT_TONE, ThreadLink } from "./lineage-list";
 import { useDismissedPulls, usePatchDependsOn, usePullSummary } from "./queries";
 
@@ -42,7 +40,6 @@ export function LineagePanel({
   rootId,
   threadId,
   path,
-  driver,
   pulledFrom,
   children,
   panes,
@@ -52,20 +49,15 @@ export function LineagePanel({
   threadId: string;
   /** Root → current thread, from the root graph topic. */
   path: readonly TreeNode[];
-  /** An Improve driver (FR-I2): standalone, so the panel shows its feature, not a lineage. */
-  driver?: DriverState;
   /** Threads whose summaries this one pulled (`ThreadHeader.pulledFrom`). */
   pulledFrom: readonly string[];
   children?: ReactNode;
   /** The thread's Overview and Files panes; when given, they show as tabs next to Lineage. */
   panes?: ThreadPanes;
 }) {
-  const lineage =
-    driver === undefined ? (
-      <LineageBody rootId={rootId} threadId={threadId} path={path} pulledFrom={pulledFrom} />
-    ) : (
-      <DriverLineage driver={driver} />
-    );
+  const lineage = (
+    <LineageBody rootId={rootId} threadId={threadId} path={path} pulledFrom={pulledFrom} />
+  );
   return (
     <ResponsivePanel
       panel={panel}

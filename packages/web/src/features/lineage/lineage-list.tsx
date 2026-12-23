@@ -3,8 +3,6 @@ import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provid
 import { statusTone } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import type { TreeNode } from "@pi-canopy/shared/tree/tree";
-import type { DriverState } from "@pi-canopy/shared/grow/grow";
-import { DriverLineage } from "./driver-lineage";
 import { LINK } from "./link-style";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { CanopyIcon } from "@/lib/icons/canopy-icons";
@@ -260,7 +258,6 @@ export function GraphSection({
   rootId,
   threadId,
   path,
-  driver,
   side,
   onCollapse,
   className,
@@ -269,8 +266,6 @@ export function GraphSection({
   rootId: string;
   threadId: string;
   path: readonly TreeNode[];
-  /** An Improve driver: standalone, so the section shows its feature instead of a lineage. */
-  driver?: DriverState;
   side: "left" | "right";
   onCollapse: () => void;
   className?: string;
@@ -279,12 +274,7 @@ export function GraphSection({
 }) {
   const titleId = useId();
   const CollapseIcon = side === "right" ? PanelRightCloseIcon : PanelLeftCloseIcon;
-  const lineage =
-    driver === undefined ? (
-      <LineageList rootId={rootId} threadId={threadId} path={path} />
-    ) : (
-      <DriverLineage driver={driver} />
-    );
+  const lineage = <LineageList rootId={rootId} threadId={threadId} path={path} />;
   // A `nav`, like the outline: it lists links between threads, and it sits inside the app's
   // `main`, where an `aside` would break axe's landmark-complementary-is-top-level.
   return (
@@ -300,28 +290,16 @@ export function GraphSection({
             size="icon-sm"
             className="text-muted-foreground pointer-coarse:size-10"
           >
-            {driver === undefined ? (
-              <Link
-                from="/p/$projectId"
-                to="/p/$projectId/r/$rootId"
-                params={{ rootId }}
-                search={{ focus: threadId }}
-                aria-label="Open in Tree"
-                title="Open in Tree"
-              >
-                <CanopyIcon />
-              </Link>
-            ) : driver.featureRootId === undefined ? null : (
-              <Link
-                from="/p/$projectId"
-                to="/p/$projectId/r/$rootId"
-                params={{ rootId: driver.featureRootId }}
-                aria-label="Open the feature in Tree"
-                title="Open the feature in Tree"
-              >
-                <CanopyIcon />
-              </Link>
-            )}
+            <Link
+              from="/p/$projectId"
+              to="/p/$projectId/r/$rootId"
+              params={{ rootId }}
+              search={{ focus: threadId }}
+              aria-label="Open in Tree"
+              title="Open in Tree"
+            >
+              <CanopyIcon />
+            </Link>
           </Button>
           <Button
             type="button"

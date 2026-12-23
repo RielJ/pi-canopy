@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { Link, useCanGoBack, useRouter } from "@tanstack/react-router";
 import { ChevronLeftIcon } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
-import { backTarget, type ChatBack } from "./back-target";
+import { backTarget } from "./back-target";
 import { StatusJump, WaitingBar } from "./status-jump";
 import { ArchivedTreeBar } from "./archived-tree-bar";
 import { type ThreadFacts, useThreadFacts } from "./thread-facts";
@@ -40,10 +40,7 @@ export function ChatTopBar({
   notice,
   leading,
   trailing,
-  back,
-  titleNote,
   path,
-  executionInSubline = true,
 }: {
   threadId: string;
   rootId: string;
@@ -54,24 +51,15 @@ export function ChatTopBar({
   leading?: ReactNode;
   /** After the status: desktop "Show graph" while the Graph section is hidden. */
   trailing?: ReactNode;
-  /** The list a parentless chat goes back to (Improve passes its own); Chats by default. */
-  back?: ChatBack;
-  /** Under the title, e.g. Improve's restart note. */
-  titleNote?: ReactNode;
-  /** False drops the execution from the mode chip (Improve: its chats never queue). */
-  executionInSubline?: boolean;
 }) {
   const thread = useThreadFacts(threadId);
   const live = useGraphNode(useGraphSubscription(rootId), threadId);
-  const chip = useModeChip(live, thread, executionInSubline);
+  const chip = useModeChip(live, thread);
   const baseShortSha = useBaseShortSha(live, thread);
   const tagPanel = usePanelState();
-  // The closed tree's outcome, on its root HEAD and its feature's driver.
+  // The closed tree's outcome, on its root HEAD.
   const closedRoot =
-    thread?.closed !== undefined &&
-    (thread.id === thread.closed.rootId || thread.driver?.featureRootId === thread.closed.rootId)
-      ? thread.closed
-      : undefined;
+    thread?.closed !== undefined && thread.id === thread.closed.rootId ? thread.closed : undefined;
   const tags = {
     threadId,
     rootId,
@@ -86,11 +74,11 @@ export function ChatTopBar({
       {/* The rule spans the chat column's content edges, the same as the messages and the
           composer. */}
       <div className="mx-auto w-full max-w-3xl px-4">
-        {/* Row 1 centres back, the title block and status on one axis; row 2 (a note, the tags)
+        {/* Row 1 centres back, the title block and status on one axis; row 2 (build lines, tags)
             sits under the title column. */}
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 border-b py-1.5">
           <div className="flex items-center gap-1">
-            <BackButton path={path} back={back} />
+            <BackButton path={path} />
             {leading}
           </div>
           <div className="flex min-w-0 flex-col">
@@ -126,7 +114,6 @@ export function ChatTopBar({
             {trailing}
           </div>
           <div className="col-start-2 col-end-4 flex min-w-0 flex-col empty:hidden">
-            {titleNote}
             <BuildLines threadId={threadId} live={live} />
             <HeaderTagRow {...tags} panel={tagPanel} />
           </div>
@@ -183,10 +170,10 @@ function opensElsewhere(event: MouseEvent): boolean {
  * href is always the way up, for open-in-new-tab. Centred on the title and subline together,
  * 32 px, 44 px on touch. `-ml-2` lines the chevron's stroke up with the messages' left edge.
  */
-function BackButton({ path, back }: { path: readonly TreeNode[]; back: ChatBack | undefined }) {
+function BackButton({ path }: { path: readonly TreeNode[] }) {
   const router = useRouter();
   const canGoBack = useCanGoBack();
-  const up = backTarget(path, back);
+  const up = backTarget(path);
   const label = canGoBack ? "Back" : up.label;
   const onClick = (event: MouseEvent) => {
     if (!canGoBack || opensElsewhere(event)) return;
@@ -229,14 +216,12 @@ function BackButton({ path, back }: { path: readonly TreeNode[]; back: ChatBack 
 function useModeChip(
   live: TreeNode | undefined,
   thread: ThreadFacts | undefined,
-  withExecution: boolean,
 ): (ModeChip & { readonly build: boolean }) | undefined {
   const mode = live?.mode ?? thread?.mode;
   if (mode === undefined) return undefined;
   const chip = modeChip({
     mode,
     buildExecution: thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
-    withExecution,
   });
   return { ...chip, build: mode === "build" };
 }

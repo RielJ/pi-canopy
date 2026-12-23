@@ -1,6 +1,5 @@
 import { Button } from "@/components/ui/button";
 import { useChatRows } from "@/features/chat-list/queries";
-import { useImproveRoot } from "@/features/improve/queries";
 import { SleepGlyph, StatusGlyph, TONE_TEXT } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
@@ -30,11 +29,10 @@ export function SessionList({
   isNew?: boolean;
 }) {
   const chats = useChatRows({ archived: false });
-  const hiddenRootId = useImproveRoot().data;
   const [folds, setFolds] = useState<FoldChoices>(new Map());
   const groups = useMemo(
-    () => sessionGroups(chats.data ?? [], { currentId, folds, hiddenRootId }),
-    [chats.data, currentId, folds, hiddenRootId],
+    () => sessionGroups(chats.data ?? [], { currentId, folds }),
+    [chats.data, currentId, folds],
   );
 
   return (

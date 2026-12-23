@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { StartProjectImproveRequestSchema } from "../../grow/grow";
 import { PairLinkViewSchema } from "../../devices/pairing";
 import { StatusViewSchema, UpdateProjectRequestSchema } from "../project-requests";
 
@@ -24,17 +23,6 @@ describe("StatusViewSchema", () => {
 
   it("rejects an unknown env", () => {
     expect(StatusViewSchema.safeParse({ ...status, env: "staging" }).success).toBe(false);
-  });
-});
-
-describe("StartProjectImproveRequestSchema", () => {
-  it("rejects an empty description", () => {
-    expect(StartProjectImproveRequestSchema.safeParse({ requestId: "r", text: "  " }).success).toBe(
-      false,
-    );
-    expect(
-      StartProjectImproveRequestSchema.safeParse({ requestId: "r", text: "add x" }).success,
-    ).toBe(true);
   });
 });
 

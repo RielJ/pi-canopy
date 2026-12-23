@@ -1,7 +1,7 @@
 /**
  * The model of `server-process.ts`, loaded by real pi hosts. A prompt that contains
- * {@link COMMAND_PROMPT} runs a shell command that lasts until the test writes
- * `$SERVER_PROCESS_DIR/finish`, then files a task, then answers {@link COMMAND_REPLY}. Any other
+ * {@link COMMAND_PROMPT} runs a script (`command.sh`, from `server-process.ts`) that lasts until the
+ * test writes `$SERVER_PROCESS_DIR/finish`, then files a task, then answers {@link COMMAND_REPLY}. Any other
  * prompt gets {@link PLAIN_REPLY}. Each request of the command prompt adds a line to `requests`.
  */
 import { appendFileSync } from "node:fs";
@@ -14,8 +14,11 @@ export const COMMAND_REPLY = "The command finished and the task is filed.";
 export const PLAIN_REPLY = "Hello from the script.";
 export const FILED_TITLE = "Filed while the server was away";
 
-/** Counts its runs in `runs`, so a command that started again shows. */
-const COMMAND = `echo run >> "$SERVER_PROCESS_DIR/runs"
+/**
+ * Counts its runs in `runs`, so a command that started again shows. It is a file, because a session
+ * may not run a command that plainly writes before the user chose where to build.
+ */
+export const COMMAND_SCRIPT = `echo run >> "$SERVER_PROCESS_DIR/runs"
 until [ -e "$SERVER_PROCESS_DIR/finish" ]; do sleep 0.05; done
 echo "${COMMAND_OUTPUT}"`;
 
@@ -27,7 +30,10 @@ provider.fallback = ({ lastUserText, answersSinceUser }) => {
   appendFileSync(join(dir, "requests"), `${answersSinceUser}\n`);
   switch (answersSinceUser) {
     case 0:
-      return { kind: "tools", calls: [{ name: "bash", arguments: { command: COMMAND } }] };
+      return {
+        kind: "tools",
+        calls: [{ name: "bash", arguments: { command: 'sh "$SERVER_PROCESS_DIR/command.sh"' } }],
+      };
     case 1:
       return {
         kind: "tools",

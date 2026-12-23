@@ -36,15 +36,14 @@ the web app with sample data and a mock API. No agents run there.
 
 ## What you can do
 
-The app has five pages, and each one answers a different question.
+The app has four pages, and each one answers a different question.
 
-| Page          | What it shows                                                                                                                                      |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Your turn** | What needs you now: threads that ask you a question, failed runs, plans to review, and branches ready to start.                                    |
-| **Threads**   | Every conversation, newest first, as an inbox for getting back into one.                                                                           |
-| **Canopy**    | Each root as a tree of threads, with statuses, dependencies, and the forks between them. Click a node to open its chat.                            |
-| **Seeds**     | The project's tasks: bugs and questions that you or an agent filed, with their blockers. Start a thread on a task with one click.                  |
-| **Grow**      | Conversations about changing a project. A driver agent talks a feature through with you, files a task, proposes a plan, and launches its branches. |
+| Page          | What it shows                                                                                                                                        |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Your turn** | What needs you now: sessions that ask you a question, failed runs, plans to review, and branches ready to start.                                     |
+| **Terminals** | Every open session, with its tree of agents. A session can build here, split the work into agents, or start separate sessions for separate features. |
+| **Tree**      | Each root as a tree of threads, with statuses, dependencies, and the forks between them. Click a node to open its chat.                              |
+| **Tasks**     | The project's tasks: bugs and questions that you or an agent filed, with their blockers. Start a session on a task with one click.                   |
 
 Inside a chat you can:
 
@@ -347,6 +346,6 @@ Common tasks:
 ## Specs
 
 - `.pi/plans/pi-canopy-spec.md`: the main spec, with the workflows, the data model, and the API.
-- `.pi/plans/tracker-tasks-spec.md`: tasks, the Tracker, and how Improve uses them.
-- `.pi/plans/loop-factory-spec.md`: feature roots and Improve drivers.
+- `.pi/plans/tracker-tasks-spec.md`: tasks and the Tracker.
+- `.pi/plans/loop-factory-spec.md`: feature roots.
 - `.pi/plans/libraries.md`: the libraries picked for each area, and why.

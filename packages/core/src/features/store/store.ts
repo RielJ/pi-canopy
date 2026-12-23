@@ -748,6 +748,22 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Grow is gone (sessions-spec.md, GR-5). Its launch cards stay readable as plain questions; an
+    // open one is withdrawn, as nothing can act on its answer. No role is `driver` any more.
+    id: 39,
+    name: "drop_grow_launches",
+    up: (db) => {
+      db.exec(`
+        UPDATE cards
+          SET state = CASE state WHEN 'open' THEN 'withdrawn' ELSE state END,
+            purpose = json_object('kind', 'askUser', 'callKey', id,
+              'question', 'Launch "' || json_extract(purpose, '$.title') || '"?')
+          WHERE json_extract(purpose, '$.kind') = 'launchTree';
+        UPDATE threads SET role = 'discuss' WHERE role = 'driver';
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

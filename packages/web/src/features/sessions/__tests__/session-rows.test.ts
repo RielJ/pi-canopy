@@ -36,13 +36,9 @@ const PROJECT = [
 
 function groups(
   threads: readonly ChatRow[],
-  {
-    currentId,
-    folds = new Map(),
-    hiddenRootId = null,
-  }: { currentId?: string; folds?: FoldChoices; hiddenRootId?: string | null } = {},
+  { currentId, folds = new Map() }: { currentId?: string; folds?: FoldChoices } = {},
 ) {
-  return sessionGroups(threads, { currentId, folds, hiddenRootId });
+  return sessionGroups(threads, { currentId, folds });
 }
 
 /** Each row as `guides + connector + id`, so a test reads like the list. */
@@ -106,17 +102,13 @@ describe("sessionGroups", () => {
     });
   });
 
-  it("leaves out archived sessions and Improve, and moves an orphan agent to its session", () => {
+  it("leaves out archived sessions, and moves an orphan agent to its session", () => {
     const threads = [
       session("web"),
       thread("orphan", { parentId: "gone" }),
       session("old", { archived: true }),
       thread("under-old", { rootId: "old", archivedAncestor: { id: "old", title: "old" } }),
-      session("improve"),
-      thread("driver", { rootId: "improve", parentId: "improve" }),
     ];
-    expect(drawn(groups(threads, { currentId: "web", hiddenRootId: "improve" }))).toEqual([
-      ["web", "└ orphan"],
-    ]);
+    expect(drawn(groups(threads, { currentId: "web" }))).toEqual([["web", "└ orphan"]]);
   });
 });

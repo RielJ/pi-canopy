@@ -9,9 +9,8 @@ import { mockContractRoute, mockError } from "./mock-route";
 /**
  * The mock Close and Reopen a tree (`POST /threads/:id/close-tree`, `/reopen-tree`), with the
  * server's rules (`server/src/features/tree-close/tree-close.ts`). Close writes `closed` on every
- * row of the tree (the root's threads, a feature's driver and its subtree), archives the root HEAD
- * and the driver, turns the driver's `autoWake` and every `autoStart` off, and closes the task the
- * root or driver took. Reopen puts back what Close saved. Both replay a known `requestId`.
+ * row of the tree, archives the root HEAD, turns every `autoStart` off, and closes the task the
+ * root took. Reopen puts back what Close saved. Both replay a known `requestId`.
  */
 
 /** What Close changed, so Reopen can put it back (the server's `closed.prior`). */
@@ -20,11 +19,6 @@ type ClosedTree = {
   readonly requestId: string;
   readonly response: CloseTreeResponse;
   readonly rootArchived: boolean;
-  readonly driver: {
-    readonly id: string;
-    readonly archived: boolean;
-    readonly autoWake: boolean;
-  } | null;
   readonly task: { readonly id: string; readonly closed: TaskClosed | null } | null;
   readonly autoStartIds: readonly string[];
 };
@@ -64,23 +58,9 @@ function liveReason(thread: ChatListItem): LiveThreadRef["reason"] | undefined {
   }
 }
 
-/** Every row of the tree rooted at `rootId`: its threads, its feature's driver and that subtree. */
+/** Every row of the tree rooted at `rootId`. */
 export function treeMembers(threads: readonly ChatListItem[], rootId: string): ChatListItem[] {
-  const ids = new Set(
-    threads
-      .filter((t) => t.rootId === rootId || t.driver?.featureRootId === rootId)
-      .map((t) => t.id),
-  );
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const t of threads) {
-      if (!ids.has(t.id) && t.parentId !== null && ids.has(t.parentId)) {
-        ids.add(t.id);
-        grew = true;
-      }
-    }
-  }
-  return threads.filter((t) => ids.has(t.id));
+  return threads.filter((t) => t.rootId === rootId);
 }
 
 export function createTreeCloseMock({
@@ -98,29 +78,19 @@ export function createTreeCloseMock({
   const replace = (next: ChatListItem) => {
     state.threads = state.threads.map((t) => (t.id === next.id ? next : t));
   };
-  const driverOf = (rootId: string) =>
-    state.threads.find((t) => t.driver?.featureRootId === rootId);
   /** The root HEAD a Close or Reopen of `id` acts on, or a refusal. */
   const rootFor = (id: string) => {
     const target = find(id);
     if (target === undefined) {
       return mockError({ status: 404, code: "not_found", message: "No such thread" });
     }
-    const rootId =
-      target.driver?.featureRootId ?? (target.id === target.rootId ? target.id : undefined);
-    const root = state.roots.find((r) => r.id === rootId);
-    if (rootId === undefined || root === undefined) {
+    const root =
+      target.id === target.rootId ? state.roots.find((r) => r.id === target.id) : undefined;
+    if (root === undefined) {
       return mockError({
         status: 409,
         code: "conflict",
-        message: "Only a root or a feature's driver closes its tree.",
-      });
-    }
-    if (root.system === "improve") {
-      return mockError({
-        status: 409,
-        code: "conflict",
-        message: "The Improve root never closes.",
+        message: "Only a root closes its tree.",
       });
     }
     return root;
@@ -157,8 +127,7 @@ export function createTreeCloseMock({
         at: now(),
       };
       const head = find(root.id);
-      const driver = driverOf(root.id);
-      const taskId = driver?.taskId ?? head?.taskId;
+      const taskId = head?.taskId;
       const taskBefore =
         taskId === undefined
           ? undefined
@@ -182,14 +151,6 @@ export function createTreeCloseMock({
         requestId: body.requestId,
         response,
         rootArchived: head?.archived ?? false,
-        driver:
-          driver?.driver === undefined
-            ? null
-            : {
-                id: driver.id,
-                archived: driver.archived,
-                autoWake: driver.driver.autoWake ?? true,
-              },
         task:
           taskId === undefined || taskBefore === undefined
             ? null
@@ -200,9 +161,6 @@ export function createTreeCloseMock({
         let next: ChatListItem = { ...member, closed: view };
         if (next.autoStart === true) next = { ...next, autoStart: false };
         if (member.id === root.id) next = archive(next, true);
-        if (member.id === driver?.id && next.driver !== undefined) {
-          next = archive({ ...next, driver: { ...next.driver, autoWake: false } }, true);
-        }
         replace(next);
       }
       pushRoots([...new Set(members.map((t) => t.rootId))]);
@@ -225,12 +183,6 @@ export function createTreeCloseMock({
         const { closed: _closed, ...rest } = member;
         let next: ChatListItem = autoStart.has(member.id) ? { ...rest, autoStart: true } : rest;
         if (member.id === root.id) next = archive(next, prior.rootArchived);
-        if (member.id === prior.driver?.id && next.driver !== undefined) {
-          next = archive(
-            { ...next, driver: { ...next.driver, autoWake: prior.driver.autoWake } },
-            prior.driver.archived,
-          );
-        }
         replace(next);
       }
       if (prior.task !== null) setTaskClosed(prior.task.id, prior.task.closed);

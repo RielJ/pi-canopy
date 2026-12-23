@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mockScenarios, sampleData, withTaskScenario } from "../fixtures";
 
-const SAMPLES = { improve: "sample", feature: "sample", tasks: "sample" } as const;
+const SAMPLES = { feature: "sample", tasks: "sample" } as const;
 
 describe("mockScenarios", () => {
   it("shows every sample by default (F45)", () => {
@@ -9,14 +9,9 @@ describe("mockScenarios", () => {
     expect(mockScenarios("?data=worst")).toEqual(SAMPLES);
   });
 
-  it("keeps the old sample switches and turns each sample off on its own", () => {
-    expect(mockScenarios("?improve=sample&feature=sample")).toEqual(SAMPLES);
-    expect(mockScenarios("?improve=empty")).toEqual({ ...SAMPLES, improve: "empty" });
-    expect(mockScenarios("?improve=none&feature=none")).toEqual({
-      ...SAMPLES,
-      improve: "none",
-      feature: "none",
-    });
+  it("turns each sample off on its own", () => {
+    expect(mockScenarios("?feature=sample")).toEqual(SAMPLES);
+    expect(mockScenarios("?feature=none")).toEqual({ ...SAMPLES, feature: "none" });
     expect(mockScenarios("?tasks=none")).toEqual({ ...SAMPLES, tasks: "none" });
   });
 

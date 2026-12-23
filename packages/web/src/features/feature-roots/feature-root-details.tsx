@@ -35,8 +35,8 @@ function baseName(feature: FeatureView): string {
 }
 
 /**
- * The body of the feature root bar (FR-I11, FR-M3, FR-M4): the feature branch, a link back to its
- * driver, the merge state and its actions. `actions` comes from the parent so a result (the
+ * The body of the feature root bar (FR-I11, FR-M3, FR-M4): the feature branch, a link to the
+ * session that started it, the merge state and its actions. `actions` comes from the parent so a result (the
  * branches cleanup kept) outlives a closed panel. `row` lays it out as one line from `sm` up (the
  * chat's strip), with the actions at the end and file lists or errors on their own lines below;
  * `stack` (the panel) puts each part on its own line.
@@ -66,7 +66,7 @@ export function FeatureRootDetails({
             {feature.branch}
           </code>
         </span>
-        {feature.of === undefined ? null : <DriverLink driverId={feature.of} />}
+        {feature.of === undefined ? null : <StarterLink starterId={feature.of} />}
       </div>
       <MergeStateBody rootId={rootId} feature={feature} actions={actions} />
       <TreeHealthNotes feature={feature} />
@@ -129,25 +129,25 @@ function CrossTreeNote({ rootId, files }: { rootId: string; files: readonly stri
   );
 }
 
-/** The driver thread that owns the feature; plain text until the thread list names its root. */
-function DriverLink({ driverId }: { driverId: string }) {
+/** The session that started this one; nothing until the thread list names it. */
+function StarterLink({ starterId }: { starterId: string }) {
   const { data: threads } = useThreads(false);
-  const driver = threads?.find((thread) => thread.id === driverId);
-  if (driver === undefined) return null;
+  const starter = threads?.find((thread) => thread.id === starterId);
+  if (starter === undefined) return null;
   return (
     <Link
       from="/p/$projectId"
       to="/p/$projectId/r/$rootId/t/$threadId"
-      params={{ rootId: driver.rootId, threadId: driver.id }}
-      className="group/driver min-w-0 truncate rounded-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      params={{ rootId: starter.rootId, threadId: starter.id }}
+      className="group/starter min-w-0 truncate rounded-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      <span className="text-muted-foreground">Driver: </span>
+      <span className="text-muted-foreground">Started by: </span>
       {/* Only the title is underlined: it is the link's target, the label is not. */}
       <span
         dir="auto"
-        className="text-primary underline decoration-primary/50 underline-offset-[3px] pointer-fine:group-hover/driver:decoration-primary"
+        className="text-primary underline decoration-primary/50 underline-offset-[3px] pointer-fine:group-hover/starter:decoration-primary"
       >
-        {driver.title}
+        {starter.title}
       </span>
     </Link>
   );

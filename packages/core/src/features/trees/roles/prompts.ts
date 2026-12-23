@@ -30,12 +30,6 @@ const ROLE_TEXT: Record<ThreadRole, string> = {
   discuss:
     "You discuss. Read, investigate and decide; do not change files. Your folder can be the one " +
     "your parent works in. When your work needs a change to files, call `start_editing` first.",
-  driver:
-    "You drive one feature with the user, from idea to plan. Read the code and ask until the goal, " +
-    "the scope and the acceptance bar are clear. Do not change files. File the bugs and open " +
-    "questions you find on the way with `file_task`. When the user agrees to the plan, hand it over " +
-    "with `launch_tree`; make one tree per feature that can land on its own. When all of it is built " +
-    "and the user has nothing to add, call `propose_complete`.",
 };
 
 const HEAD_PLACE =
@@ -45,7 +39,6 @@ const HEAD_PLACE =
   "call `propose_children` instead: the user reviews the split before anything starts. When the " +
   "user wants several features that can each be merged on their own, call `start_sessions`: each " +
   "gets a session of its own, and you hear when one is finished.";
-const DRIVER_PLACE = "You have no parent to report to: you answer to the user.";
 
 export function systemPromptFor({
   role,
@@ -58,7 +51,7 @@ export function systemPromptFor({
   /** The user's own, from the node's settings. */
   readonly extraInstructions?: string | undefined;
 }): string {
-  const place = isHead ? HEAD_PLACE : role === "driver" ? DRIVER_PLACE : REPORTING;
+  const place = isHead ? HEAD_PLACE : REPORTING;
   const extra =
     extraInstructions === undefined ? [] : [`Instructions from the user:\n\n${extraInstructions}`];
   return [TREE, ROLE_TEXT[role], ASKING, place, ...extra].join("\n\n");

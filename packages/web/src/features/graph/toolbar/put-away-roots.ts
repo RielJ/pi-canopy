@@ -2,7 +2,7 @@ import type { FeatureView } from "@pi-canopy/shared/grow/grow";
 import type { TreeSummary } from "@pi-canopy/shared/tree/tree";
 
 /** What the put-away rule reads from a tree. */
-type PutAwayFields = Pick<TreeSummary, "system"> & {
+type PutAwayFields = {
   readonly tree: Pick<TreeSummary["tree"], "archived">;
   readonly feature?: Pick<FeatureView, "mergeState">;
 };
@@ -13,11 +13,11 @@ export type PutAwayOptions = { readonly showMerged?: boolean };
 const DEFAULTS: PutAwayOptions = {};
 
 /**
- * The Improve root (FR-I2), archived trees and merged features are put away: none is an entry in
- * the root picker or a tree on All roots. "Show merged features" brings merged features back.
+ * Archived trees and merged features are put away: none is an entry in the root picker or a tree on
+ * All roots. "Show merged features" brings merged features back.
  */
 function isPutAway(root: PutAwayFields, { showMerged = false }: PutAwayOptions): boolean {
-  if (root.system === "improve" || root.tree.archived) return true;
+  if (root.tree.archived) return true;
   return !showMerged && root.feature?.mergeState === "merged";
 }
 

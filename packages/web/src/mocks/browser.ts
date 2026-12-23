@@ -8,9 +8,8 @@ import { fileHandlers } from "./file-handlers";
 import { fileLinkTranscripts } from "./file-link-transcripts";
 import { mockScenarios, sampleData, withTaskScenario } from "./fixtures";
 import { createMockApi, type MockApiOptions } from "./handlers";
-import { seedImprove } from "./improve-mock";
 import { outsideReadTranscripts } from "./outside-read-mock";
-import { improvePlanTranscript, planTranscripts } from "./plan-transcripts";
+import { planTranscripts } from "./plan-transcripts";
 import { polyglotRoot } from "./polyglot-mock";
 import { reloadIfUncontrolled, removeStaleMockWorkers } from "./worker-guard";
 import { worstCase } from "./worst-case";
@@ -45,13 +44,6 @@ function devMockOptions(now: number): MockApiOptions {
     ? backgroundRunsScenario(now)
     : undefined;
   if (bgRuns !== undefined) Object.assign(data.threadViews, bgRuns.threadViews);
-  const improve =
-    scenarios.improve === "none" ? undefined : seedImprove(data, scenarios.improve, now);
-  if (scenarios.improve === "sample") {
-    const improvePlan = improvePlanTranscript("improve-ask");
-    Object.assign(data.threadViews, improvePlan.threadViews);
-    Object.assign(plans.threadPlans, improvePlan.threadPlans);
-  }
   // `featureRootsHandlers` still seeds by itself on an explicit `?feature=sample`.
   const featureSeedsItself =
     new URLSearchParams(window.location.search).get("feature") === "sample";
@@ -59,7 +51,6 @@ function devMockOptions(now: number): MockApiOptions {
   return {
     ...data,
     threadPlans: plans.threadPlans,
-    improve,
     backgroundRuns: bgRuns?.backgroundRuns,
     memberFiles: bgRuns?.memberFiles,
   };

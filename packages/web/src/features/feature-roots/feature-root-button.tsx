@@ -54,7 +54,7 @@ function FeatureRootButtonFor({ rootId, feature }: { rootId: string; feature: Fe
         panel={panel}
         anchor="trigger"
         title="Feature branch"
-        description="The feature branch, its driver, and merging it into base."
+        description="The feature branch, the session that started it, and merging it into base."
       >
         <FeatureRootDetails rootId={rootId} feature={feature} actions={actions} />
       </ResponsivePanel>

@@ -61,19 +61,15 @@ export function listedSessions(
   {
     q,
     archived,
-    hiddenRootId,
   }: {
     q: string | undefined;
     archived: boolean;
-    /** The Improve root: its chats are not sessions. */
-    hiddenRootId: string | null | undefined;
   },
 ): ListedSession[] {
   const byId = new Map(threads.map((thread) => [thread.id, thread]));
   const agents = new Map<string, ChatRow[]>();
   const tops: ChatRow[] = [];
   for (const thread of threads) {
-    if (thread.rootId === hiddenRootId) continue;
     const isPutAway = thread.archived || thread.archivedAncestor !== undefined;
     if (isPutAway !== archived) continue;
     const topId = archived ? topArchived(thread, byId) : thread.rootId;

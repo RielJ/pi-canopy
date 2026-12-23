@@ -21,7 +21,7 @@ function useInvalidateTreeLists() {
 }
 
 export type CloseTreeInput = Omit<CloseTreeRequest, "requestId"> & {
-  /** The root HEAD or a feature's driver. */
+  /** The root HEAD. */
   readonly threadId: string;
   /** Same `requestId` for a retry of the same submission (spec §5.4). */
   readonly requestId: string;
@@ -40,7 +40,7 @@ export function useCloseTree() {
   });
 }
 
-/** `POST /threads/:id/reopen-tree`: `threadId` is the closed root HEAD or its driver. */
+/** `POST /threads/:id/reopen-tree`: `threadId` is the closed root HEAD. */
 export function useReopenTree() {
   const invalidate = useInvalidateTreeLists();
   return useMutation({

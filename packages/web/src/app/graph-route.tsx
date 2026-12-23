@@ -1,6 +1,5 @@
 import { getRouteApi } from "@tanstack/react-router";
 import { GraphView } from "@/features/graph/graph-view";
-import { ImproveRedirect } from "@/features/improve/improve-redirect";
 import { SetupPrompt } from "./setup-prompt";
 
 const allRootsRoute = getRouteApi("/app/p/$projectId/");
@@ -24,9 +23,5 @@ export function GraphRoute() {
 export function RootGraphRoute() {
   const { rootId } = rootDetailRoute.useParams();
   const search = rootDetailRoute.useSearch();
-  return (
-    <ImproveRedirect rootId={rootId}>
-      <GraphView rootId={rootId} search={search} />
-    </ImproveRedirect>
-  );
+  return <GraphView rootId={rootId} search={search} />;
 }

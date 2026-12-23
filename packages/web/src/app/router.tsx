@@ -206,18 +206,28 @@ const nextRoute = createRoute({
   component: lazyRouteComponent(() => import("./next-route"), "NextRoute"),
 });
 
+/** The Grow tab's old address. */
 const improveRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "/improve",
-  component: lazyRouteComponent(() => import("./improve-route"), "ImproveRoute"),
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/p/$projectId/terminal", params, replace: true });
+  },
 });
 
-/** W13.4: the chat view inside the Improve tab. The same thread also opens at `/r/…/t/…`. */
+/** A Grow chat's old address: each one is a session of its own now, with the chat's id. */
 const improveChatRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "/improve/t/$threadId",
   validateSearch: validateChatSearch,
-  component: lazyRouteComponent(() => import("./improve-chat-route"), "ImproveChatRoute"),
+  beforeLoad: ({ params: { projectId, threadId }, search }) => {
+    throw redirect({
+      to: "/p/$projectId/r/$rootId/t/$threadId",
+      params: { projectId, rootId: threadId, threadId },
+      search,
+      replace: true,
+    });
+  },
 });
 
 /** Terminals: the project's sessions on the left, the page on the right (sessions spec SE-3). */

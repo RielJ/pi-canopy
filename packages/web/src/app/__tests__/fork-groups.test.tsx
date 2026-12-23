@@ -18,7 +18,7 @@ const THREAD = "thread-1";
 
 async function openParent() {
   const app = renderApp({
-    path: `/r/root-1/t/${THREAD}`,
+    path: `/r/${THREAD}/t/${THREAD}`,
     api: {
       signedIn: true,
       threadViews: {
@@ -76,7 +76,7 @@ describe("fork groups in the parent chat", () => {
     expect(card.closest("[data-row-key]")).toBeNull();
     expect(within(card).getByRole("link", { name: "Tree" })).toHaveAttribute(
       "href",
-      inProject("/r/root-1"),
+      inProject(`/r/${THREAD}`),
     );
     const form = screen.getByRole("form", { name: "Message" });
     expect(

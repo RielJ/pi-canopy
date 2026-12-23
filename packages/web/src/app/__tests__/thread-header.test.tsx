@@ -250,7 +250,6 @@ describe("thread header", () => {
     expect(await crumbs().findByRole("link", { name: "Syntax only" })).toBeVisible();
   });
 
-  // `back` and `titleNote` are opt-in (the Improve chat passes them; improve-route.test.tsx).
   it("goes back to Terminals from a root chat", async () => {
     open(ROOT);
     expect(await screen.findByRole("link", { name: "Back to Terminals" })).toHaveAttribute(

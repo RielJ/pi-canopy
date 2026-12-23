@@ -79,7 +79,7 @@ import {
   type SavedSessionsMockState,
 } from "./saved-sessions-mock";
 import { treeSummaryOf } from "./tree-summary";
-import { improveHandlers, type ImproveMockOptions } from "./improve-mock";
+import { startedSessionsHandlers } from "./started-sessions-mock";
 import { featureRootsHandlers } from "./feature-roots-mock";
 import { createReviewMock } from "./review-mock";
 import { createInstallsAddMockState, installsAddHandlers } from "./installs-add-mock";
@@ -140,7 +140,6 @@ export interface MockSession {
 
 export interface MockApiOptions
   extends
-    ImproveMockOptions,
     ProjectsMockOptions,
     SavedSessionsMockOptions,
     ArchiveMockOptions,
@@ -530,7 +529,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
   }
   /**
    * The server pushes a node's new mode or lifecycle to its graph; the mock resends the root, and
-   * resets each all-roots or project topic, which hold the same node (the Improve badge reads it).
+   * resets each all-roots or project topic, which hold the same node.
    */
   const pushRootGraph = (rootId: string) => {
     state.threads.filter((t) => t.rootId === rootId).forEach((t) => pushThread(t.id));
@@ -659,7 +658,6 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     wait,
     archive: (thread, archived) => withArchiveStatus(thread, { ...thread, archived }),
     setTaskClosed: tasks.setClosed,
-    // A feature's close changes rows in two roots: its own and the Improve root (the driver).
     pushRoots: (rootIds) => rootIds.forEach(pushRootGraph),
   });
 
@@ -1095,12 +1093,11 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         const rejected = dependsOnRejection(state.threads, threadId, body.dependsOn);
         if (rejected !== null) return mockError({ status: 400, ...rejected });
       }
-      // A closed tree's root and driver unarchive only through Reopen, as on the server.
+      // A closed tree's root unarchives only through Reopen, as on the server.
       if (
         body.archived === false &&
         current.closed !== undefined &&
-        (current.id === current.closed.rootId ||
-          current.driver?.featureRootId === current.closed.rootId)
+        current.id === current.closed.rootId
       ) {
         return mockError({
           status: 409,
@@ -1264,7 +1261,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         state.status = { ...state.status, release: { sha, builtAt: new Date().toISOString() } };
       },
     }),
-    ...improveHandlers({ improve: options.improve, state, wait, tasks, pushThread }),
+    ...startedSessionsHandlers({ state, wait, pushThread }),
     ...featureRootsHandlers({ state, wait, onChanged: pushRootGraph }),
     ...installsAddHandlers(
       createInstallsAddMockState({ onSkill: (skill) => state.settings.skills.push(skill) }),

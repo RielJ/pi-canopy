@@ -194,7 +194,7 @@ describe("PlanCard", () => {
     expect(links[0]?.getAttribute("href")).toBe(testThreadHref("thread-1", "plan-1-b1"));
   });
 
-  it("links an Improve plan branch through the feature root it launched", async () => {
+  it("links a plan branch through the root its thread is in", async () => {
     const launched = launchPlan(pendingPlan());
     if (launched.state !== "launched") throw new Error("plan did not launch");
     const first = launched.branches[0];

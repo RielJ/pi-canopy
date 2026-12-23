@@ -22,9 +22,7 @@ const counts = () => ({
     `SELECT count(*) AS n FROM threads WHERE id NOT IN (SELECT id FROM trees WHERE system = 'improve')`,
   ),
   messages: count("SELECT sum(message_count) AS n FROM threads"),
-  links: count(
-    "SELECT count(*) AS n FROM trees JOIN threads ON threads.id = trees.driver_id",
-  ),
+  links: count("SELECT count(*) AS n FROM trees JOIN threads ON threads.id = trees.driver_id"),
   worktrees: count("SELECT count(*) AS n FROM worktrees"),
 });
 
@@ -59,13 +57,12 @@ it("makes each Grow chat a session, with the threads below it", async () => {
   expect(store.db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 
   const records = createThreadRecords({ store });
-  expect(records.listTrees({ projectId: "p1" }).map(({ id }) => id).toSorted()).toEqual([
-    "done",
-    "dropped",
-    "launched",
-    "open",
-    "plain",
-  ]);
+  expect(
+    records
+      .listTrees({ projectId: "p1" })
+      .map(({ id }) => id)
+      .toSorted(),
+  ).toEqual(["done", "dropped", "launched", "open", "plain"]);
   expect(records.getTree("open")).toMatchObject({
     title: "Open",
     repo: { path: "/w", baseBranch: "main", baseSha: "abc" },

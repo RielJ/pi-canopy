@@ -1,5 +1,4 @@
 import type { CompletionView } from "@pi-canopy/shared/cards/fork-group";
-import type { DriverState, PendingCompletionView } from "@pi-canopy/shared/grow/grow";
 import type { Tag } from "@pi-canopy/shared/keys";
 import type { RunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
@@ -28,9 +27,6 @@ export type ChatListItem = Omit<ChatRow, "harness" | "shortId" | "tags"> & {
   /** Starts by itself when Ready. Absent reads as false. */
   autoStart?: boolean;
   projectId?: string;
-  /** Present only on a driver. */
-  driver?: DriverState & { waves?: number };
-  pendingCompletion?: PendingCompletionView;
   /** Present only on a head that started other sessions. */
   started?: StartedSessions;
   taskId?: string;

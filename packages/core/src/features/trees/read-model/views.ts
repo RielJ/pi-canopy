@@ -6,7 +6,7 @@ import type {
   BackgroundRun,
   BackgroundRunBadge,
 } from "@pi-canopy/shared/background-runs/background-runs";
-import type { FeatureView, GrowView } from "@pi-canopy/shared/grow/grow";
+import type { FeatureView } from "@pi-canopy/shared/grow/grow";
 import type { TreeHarness } from "@pi-canopy/shared/harness";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
@@ -139,7 +139,6 @@ export function treeSummary(args: {
     id: tree.id,
     title: tree.title,
     ...(tree.projectId === null ? {} : { projectId: tree.projectId }),
-    ...(tree.system === null ? {} : { system: tree.system }),
     tree: harness,
     repo: { ...tree.repo },
     ...baseShortSha(tree),
@@ -172,13 +171,10 @@ export function threadHeader(args: {
   readonly tree: TreeRecord;
   readonly harness: TreeHarness;
   readonly pulledFrom: readonly ThreadRecord["id"][];
-  /** On a driver only. */
-  readonly grow?: GrowView | undefined;
   /** On a head that started other sessions. */
   readonly started?: StartedSessions | undefined;
 }): ThreadHeader {
-  const { summary, thread, tree, harness, pulledFrom, grow, started } = args;
-  const driverRootId = grow?.driver.featureRootId;
+  const { summary, thread, tree, harness, pulledFrom, started } = args;
   return {
     ...summary,
     tree: harness,
@@ -187,8 +183,6 @@ export function threadHeader(args: {
     suggestedTags: [...thread.suggestedTags],
     pulledFrom: [...pulledFrom],
     dependsOn: [...thread.dependsOn],
-    ...(driverRootId === undefined ? {} : { driverRootId }),
-    ...(grow === undefined ? {} : { grow }),
     ...(started === undefined ? {} : { started }),
     ...withClosed(tree),
   };
@@ -255,7 +249,7 @@ const FORK_GROUP_PREFIX = "fg-";
 
 /**
  * The user's forks of one node are a group (`isUserFork`). A child a node proposed is in none, nor
- * is a side quest or a driver.
+ * is a side quest.
  */
 export const forkGroupId = (thread: ThreadRecord): string | null =>
   thread.parentId === null || !isUserFork(thread) ? null : forkGroupIdOf(thread.parentId);

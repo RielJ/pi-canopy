@@ -158,11 +158,11 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
     if (repoDir !== undefined) await removeDir(repoDir);
   });
 
-  it("trees: lists the tree with its project, kind, node count and title", async () => {
+  it("trees: lists the tree with its project, node count and title", async () => {
     const { code, stdout, stderr } = await canopy("trees");
     expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
     expect(stdout.trim().split("\n")).toEqual([
-      [headId, projectName, "tree", "1 nodes", "Port it"].join("\t"),
+      [headId, projectName, "1 nodes", "Port it"].join("\t"),
     ]);
   });
 
@@ -199,9 +199,6 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
     const { code, stdout, stderr } = await canopy("read", "nope-123");
     expect({ code, stdout }).toEqual({ code: 1, stdout: "" });
     expect(stderr).toBe("canopy: no node 'nope-123'\n");
-    const trees = await canopy("nodes", "improve:nothing");
-    expect(trees.code).toBe(1);
-    expect(trees.stderr).toContain("no project named 'nothing'");
   });
 
   it("mints the token again when the server rejects the one it has", async () => {

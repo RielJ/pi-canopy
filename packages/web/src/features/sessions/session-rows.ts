@@ -67,17 +67,11 @@ function statusNote(thread: ChatRow): SessionRow["note"] {
 const isDone = (thread: ChatRow) =>
   thread.lifecycle === "completed" || thread.lifecycle === "dropped";
 
-/** Whether `thread` is in an open session: not closed or put away, nor a chat of the Improve root. */
+/** Whether `thread` is in an open session: not closed or put away. */
 export function isInOpenSession(
-  thread: Pick<ChatRow, "rootId" | "archived" | "archivedAncestor" | "closed">,
-  hiddenRootId: string | null | undefined,
+  thread: Pick<ChatRow, "archived" | "archivedAncestor" | "closed">,
 ): boolean {
-  return (
-    thread.rootId !== hiddenRootId &&
-    thread.closed === undefined &&
-    !thread.archived &&
-    thread.archivedAncestor === undefined
-  );
+  return thread.closed === undefined && !thread.archived && thread.archivedAncestor === undefined;
 }
 
 /**
@@ -91,15 +85,12 @@ export function sessionGroups(
   {
     currentId,
     folds,
-    hiddenRootId,
   }: {
     currentId: string | undefined;
     folds: FoldChoices;
-    /** The Improve root: its chats are not sessions. */
-    hiddenRootId: string | null | undefined;
   },
 ): SessionGroup[] {
-  const open = threads.filter((thread) => isInOpenSession(thread, hiddenRootId));
+  const open = threads.filter((thread) => isInOpenSession(thread));
   const ids = new Set(open.map((thread) => thread.id));
   const below = new Map<string, ChatRow[]>();
   for (const thread of open) {

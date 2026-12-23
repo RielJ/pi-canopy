@@ -33,8 +33,7 @@ import {
 import { createContext, use, useState, type ReactNode } from "react";
 
 /**
- * The project's roots (`GET /roots`) for a card menu's Close and Reopen: they name the Improve root,
- * which never closes, and tell a feature from a plain chat tree. The graph page provides them;
+ * The project's roots (`GET /roots`) for a card menu's Close and Reopen: they tell a feature from a plain chat tree. The graph page provides them;
  * without them (or while they load) a root HEAD offers neither. Only the open menu reads this, so a
  * roots refetch re-renders no card.
  */

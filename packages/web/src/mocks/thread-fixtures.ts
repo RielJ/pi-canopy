@@ -128,27 +128,6 @@ export function threadHeader(id: string, item?: ChatListItem): ThreadHeader {
     ...(item?.closed === undefined ? {} : { closed: item.closed }),
     ...(item?.taskId === undefined ? {} : { taskId: item.taskId }),
     ...(item?.started === undefined ? {} : { started: item.started }),
-    ...(item?.driver === undefined
-      ? {}
-      : {
-          driverRootId: item.driver.featureRootId,
-          grow: {
-            driver: {
-              autoWake: item.driver.autoWake,
-              ...(item.driver.featureRootId === undefined
-                ? {}
-                : { featureRootId: item.driver.featureRootId }),
-              ...(item.driver.progress === undefined ? {} : { progress: item.driver.progress }),
-              ...(item.driver.featureStatus === undefined
-                ? {}
-                : { featureStatus: item.driver.featureStatus }),
-              ...(item.driver.trees === undefined ? {} : { trees: item.driver.trees }),
-            },
-            ...(item.pendingCompletion === undefined
-              ? {}
-              : { pendingCompletion: item.pendingCompletion }),
-          },
-        }),
   };
 }
 

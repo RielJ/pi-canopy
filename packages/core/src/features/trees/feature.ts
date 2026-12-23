@@ -35,7 +35,7 @@ import { createSplitRecords } from "./forks/split-records";
 import { createSplitThread } from "./forks/split-thread";
 import { createForkThread } from "./forks/fork-thread";
 import { createSideQuests } from "./forks/side-quest";
-import { createConfirmFeatureComplete } from "./grow/propose-complete";
+import { createConfirmFeatureComplete } from "./build-choice/propose-complete";
 import { registerMessageRoutes } from "./messages/message-routes";
 import { createNodeMessages } from "./messages/send-message";
 import { createReviewApprovals } from "./review/review-approvals";
@@ -69,7 +69,6 @@ import { registerTagRoutes } from "./tags/tag-routes";
 import { createDeleteThread } from "./thread-edits/delete-thread";
 import { createPatchThread } from "./thread-edits/patch-thread";
 import { registerThreadEditRoutes } from "./thread-edits/thread-edit-routes";
-import { createStartDriver } from "./grow/start-driver";
 import { createNameThread } from "./titles/name-thread";
 
 const threadNotFound = (id: string): ApiRouteError =>
@@ -289,22 +288,6 @@ export function createTreesFeature({
       const sendReview = createSendReview({ records, drafts, replays, ...nodes, cleanup });
       const approve = createApproveReview({ records, readModel, approvals, replays });
       registerReviewRoutes({ api, records, drafts, sendReview, approve });
-      const startDriver = createStartDriver({
-        records,
-        replays,
-        resolveProject,
-        resolveRepo,
-        harness,
-        messages,
-        nameThread,
-        tasks,
-        now,
-      });
-      registerRoute<typeof contractRoutes.startProjectImprove, ApiEnv>(
-        api,
-        contractRoutes.startProjectImprove,
-        ({ params, body }) => startDriver({ projectId: params.id, body }),
-      );
       const patchThread = createPatchThread({ records, ...nodes, cleanup, log });
       const savedSessions = createSavedSessions({
         records,
@@ -357,7 +340,6 @@ export function createTreesFeature({
       });
       const confirmComplete = createConfirmFeatureComplete({
         records,
-        completeNode,
         close: telling.close,
       });
       registerRoute<typeof contractRoutes.confirmFeatureComplete, ApiEnv>(

@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useRoots } from "@/features/threads/queries";
-import type { ThreadFacts } from "@/features/chat/header/thread-facts";
 import type { ClosedTreeView } from "@pi-canopy/shared/threads/thread-summary";
 import { ArchiveIcon, RotateCcwIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -16,17 +15,15 @@ import { useReopenTreeAction } from "./queries";
  */
 export function ClosedTreeBanner({
   closed,
-  thread,
   menu,
 }: {
   closed: ClosedTreeView;
-  thread: Pick<ThreadFacts, "driver"> | undefined;
   /** ⋯ Thread actions. */
   menu?: ReactNode;
 }) {
   const { data: roots } = useRoots();
   const { reopen, pending } = useReopenTreeAction();
-  const label = `${closedTreeLabel(closedTreeKind(closed, thread, roots))} · ${OUTCOME_LABEL[closed.outcome]}`;
+  const label = `${closedTreeLabel(closedTreeKind(closed, roots))} · ${OUTCOME_LABEL[closed.outcome]}`;
   const title = roots?.find((root) => root.id === closed.rootId)?.title ?? "the tree";
   return (
     <div

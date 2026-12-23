@@ -44,8 +44,6 @@ export const CardPurposeSchema = z.discriminatedUnion("kind", [
   }),
   /** The lead wants to remove started work. */
   z.object({ kind: z.literal("removeNode"), targetId: ThreadIdSchema, title: z.string() }),
-  /** A Grow driver wants to start a tree with this brief. */
-  z.object({ kind: z.literal("launchTree"), title: z.string().min(1), brief: z.string().min(1) }),
   /** The head asks where it may change files. */
   z.object({ kind: z.literal("buildChoice") }),
 ]);

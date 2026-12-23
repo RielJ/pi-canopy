@@ -317,11 +317,6 @@ describe("GraphCanvas", () => {
       expect(await menuItems(/^Head Root/)).toContain("Close feature…");
     });
 
-    it("offers no Close on the Improve root", async () => {
-      setupRoot([headRoot({ system: "improve" })]);
-      expect(await menuItems(/^Head Root/)).toEqual(["Open chat", "Copy link", "Archive"]);
-    });
-
     it("offers no Close on a root the roots do not list", async () => {
       setupRoot([]);
       expect(await menuItems(/^Head Root/)).toEqual(["Open chat", "Copy link", "Archive"]);

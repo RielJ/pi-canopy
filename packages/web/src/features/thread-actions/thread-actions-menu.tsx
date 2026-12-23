@@ -42,7 +42,7 @@ import { useAddAgents, useCompleteBranch, useCompletingIds } from "./queries";
 /** The fields of a thread that decide which actions apply. */
 export type ThreadActionTarget = Pick<
   ThreadFacts,
-  "id" | "rootId" | "kind" | "title" | "status" | "archived" | "closed" | "driver"
+  "id" | "rootId" | "kind" | "title" | "status" | "archived" | "closed"
 >;
 
 const SETTLED = new Set(["done", "dropped", "completing", "archived"]);
@@ -54,7 +54,7 @@ export function isOpenBranch(thread: Pick<ThreadActionTarget, "kind" | "status">
 
 /**
  * ⋯ Thread actions (spec §2, W3, W4, W6): the actions of the open thread that M2 supports, and
- * Close or Reopen of its tree on a root HEAD or a feature's driver (`POST /threads/:id/close-tree`).
+ * Close or Reopen of its tree on a root HEAD (`POST /threads/:id/close-tree`).
  * `thread` is undefined until the thread list loads; the branch actions wait for it. On a phone
  * the composer has no room for Build and Done, so this menu carries them (Done is Complete
  * branch).
@@ -188,7 +188,7 @@ export function ThreadActionsMenu({
           <LinkIcon />
           Copy link
         </DropdownMenuItem>
-        {/* A closed root or driver unarchives only through Reopen. */}
+        {/* A closed root unarchives only through Reopen. */}
         {thread === undefined || reopenTarget !== null ? null : (
           <DropdownMenuItem onSelect={() => archive(thread, !thread.archived)}>
             {thread.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}

@@ -60,6 +60,5 @@ export type ContractRouteName = keyof typeof contractRoutes;
 export const CONTRACT_IMAGE_BODY_ROUTES = [
   "sendMessage",
   "createTree",
-  "startProjectImprove",
   "sendSetupMessage",
 ] as const satisfies readonly ContractRouteName[];

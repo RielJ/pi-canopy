@@ -41,7 +41,6 @@ describe("thread records", () => {
       buildChoice: null,
       splitsUnasked: false,
       projectId: null,
-      system: null,
       driverId: null,
       repo: REPO,
       title: "Root",

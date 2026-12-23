@@ -20,7 +20,6 @@ export function treeSummaryOf(root: RootSummary): TreeSummary {
     createdAt: root.createdAt,
     lastActivityAt: root.lastActivityAt,
     threadCount: root.threadCount,
-    ...(root.system === undefined ? {} : { system: root.system }),
     ...(root.feature === undefined ? {} : { feature: root.feature }),
     ...(root.closed === undefined ? {} : { closed: root.closed }),
   };

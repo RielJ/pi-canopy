@@ -153,23 +153,23 @@ async function subscribeThread(args: {
     send({ type: "thread.forks", id, groups });
   });
 
-  /** The header of a driver or a head shows how the trees it started are doing. */
-  const canStart = first.role === "driver" || first.parentId === null;
-  const driverActivity = createActivityWatch({
+  /** The header of a head shows how the sessions it started are doing. */
+  const canStart = first.parentId === null;
+  const startedActivity = createActivityWatch({
     records,
     registry,
-    onActivity: () => refreshDriver(),
+    onActivity: () => refreshStarted(),
   });
-  const watchLaunched = (): void => {
+  const watchStarted = (): void => {
     if (!canStart) return;
-    for (const tree of records.listTrees({ driverId: id })) driverActivity.watchTree(tree.id);
+    for (const tree of records.listTrees({ driverId: id })) startedActivity.watchTree(tree.id);
   };
-  const refreshDriver = coalesced(serial, async () => {
-    watchLaunched();
+  const refreshStarted = coalesced(serial, async () => {
+    watchStarted();
     await pushState();
   });
-  /** Also for a tree or thread that is gone: it can have been in a launched tree. */
-  const isLaunched = (change: RecordChange): boolean => {
+  /** Also for a tree or thread that is gone: it can have been in a started session. */
+  const isStarted = (change: RecordChange): boolean => {
     if (!canStart) return false;
     const treeId = change.kind === "tree" ? change.id : records.getThread(change.id)?.treeId;
     const tree = treeId === undefined ? undefined : records.getTree(treeId);
@@ -296,13 +296,13 @@ async function subscribeThread(args: {
     closed = true;
     stopChanges();
     forkActivity.close();
-    driverActivity.close();
+    startedActivity.close();
     session?.unsubscribe();
     stream?.dispose();
   };
 
   const stopChanges = records.onChange((change) => {
-    if (isLaunched(change)) refreshDriver();
+    if (isStarted(change)) refreshStarted();
     if (change.kind === "tree" && change.id !== first.treeId) return;
     if (change.kind === "thread" && change.id !== id) {
       // It can be below this one, or have moved there.
@@ -338,7 +338,7 @@ async function subscribeThread(args: {
   try {
     const connected = await connect(first);
     forkActivity.watchTree(first.treeId);
-    watchLaunched();
+    watchStarted();
     const saved = connected === null ? await readSaved(first) : null;
     await sendSnapshot(connected ?? saved);
     if (saved !== null) {

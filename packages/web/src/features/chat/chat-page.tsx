@@ -37,7 +37,6 @@ import { cn } from "@/lib/utils";
 import { useLocation, useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon, PanelRightOpenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { ChatBack } from "./header/back-target";
 import { ChatTopBar } from "./header/chat-top-bar";
 import { useThreadFacts } from "./header/thread-facts";
 import { FeatureRootChatBar } from "@/features/feature-roots/feature-root-chat-bar";
@@ -85,22 +84,9 @@ const STATUS_TEXT: Partial<Record<SyncStatus, string>> = {
  */
 export function ChatPage({
   threadId,
-  rootId,
-  back,
-  titleNote,
-  strip,
-  executionInSubline = true,
   besideSessions = false,
 }: {
   threadId: string;
-  /** The thread's root when the route has no `$rootId` param (Improve). */
-  rootId?: string;
-  back?: ChatBack;
-  titleNote?: ReactNode;
-  /** A card across the chat under the crumbs, at the chat column's width (Improve's confirm card). */
-  strip?: ReactNode;
-  /** False drops the execution from the header subline (Improve). */
-  executionInSubline?: boolean;
   /** The session list takes the left column: the outline is a sheet, the graph only on the right. */
   besideSessions?: boolean;
 }) {
@@ -117,11 +103,6 @@ export function ChatPage({
       <ChatBody
         key={threadId}
         threadId={threadId}
-        rootId={rootId}
-        back={back}
-        titleNote={titleNote}
-        strip={strip}
-        executionInSubline={executionInSubline}
         besideSessions={besideSessions}
         sync={sync}
         outlineChoice={outlineChoice}
@@ -168,11 +149,6 @@ const FRAME_HEIGHT =
  */
 function ChatBody({
   threadId,
-  rootId: rootIdProp,
-  back,
-  titleNote,
-  strip,
-  executionInSubline,
   besideSessions,
   sync,
   notice,
@@ -182,11 +158,6 @@ function ChatBody({
   onGraphOpenChange,
 }: {
   threadId: string;
-  rootId: string | undefined;
-  back: ChatBack | undefined;
-  titleNote: ReactNode;
-  strip: ReactNode;
-  executionInSubline: boolean;
   besideSessions: boolean;
   sync: ThreadSync;
   notice: ReactNode;
@@ -205,7 +176,7 @@ function ChatBody({
   const graphShown = graphSide !== undefined;
   // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
   const params = useParams({ strict: false });
-  const rootId = rootIdProp ?? params.rootId ?? threadId;
+  const rootId = params.rootId ?? threadId;
   const groups = useThreadForks(threadId);
   const hash = useLocation({ select: (location) => location.hash });
   // FR-10: while a group is open, the composer says how many of its branches are still open.
@@ -321,7 +292,6 @@ function ChatBody({
                 rootId={rootId}
                 threadId={threadId}
                 path={path}
-                driver={thread?.driver}
                 side={side}
                 onCollapse={() => onGraphOpenChange(false)}
                 className={className}
@@ -351,7 +321,7 @@ function ChatBody({
                 ) : thread?.closed === undefined ? (
                   decisions.instead
                 ) : (
-                  <ClosedTreeBanner closed={thread.closed} thread={thread} menu={menu} />
+                  <ClosedTreeBanner closed={thread.closed} menu={menu} />
                 )
               }
               startable={canStartBranch(thread)}
@@ -393,7 +363,6 @@ function ChatBody({
                       rootId={rootId}
                       threadId={threadId}
                       path={path}
-                      driver={thread?.driver}
                       pulledFrom={thread?.pulledFrom ?? EMPTY_IDS}
                       panes={panes}
                     >
@@ -428,10 +397,7 @@ function ChatBody({
                     )}
                   </>
                 }
-                back={back}
-                titleNote={titleNote}
                 path={path}
-                executionInSubline={executionInSubline}
                 trailing={
                   <>
                     <ChangesButton graph={graph} node={node} onOpen={changes.open} />
@@ -474,12 +440,6 @@ function ChatBody({
                   </>
                 }
               />
-              {strip === undefined || strip === null ? null : (
-                <div className="mx-auto w-full max-w-3xl px-4">
-                  {/* The rule spans the content edges, like the header's. */}
-                  <div className="border-b py-3">{strip}</div>
-                </div>
-              )}
               <Transcript
                 sync={sync}
                 groups={groups}

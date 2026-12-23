@@ -62,7 +62,7 @@ function serviceWith(reply: () => Promise<string>) {
     },
   });
   holder.service = service;
-  const create = (text: string, more: { kind?: "feature"; priority?: "high" } = {}) => {
+  const create = (text: string, more: { priority?: "high" } = {}) => {
     const result = service.createFromText({
       requestId: requestId(),
       projectId: "project",
@@ -116,16 +116,6 @@ describe("model fields for a task from text (FR-R10)", () => {
     await settled();
     expect(tasks.get(withPriority.id)).toMatchObject({ kind: "bug", priority: "high" });
     expect(tasks.get(without.id)).not.toHaveProperty("priority");
-  });
-
-  it("keeps a kind the caller chose: Improve's feature task stays a feature (FR-I2)", async () => {
-    const { create, settled } = serviceWith(() => Promise.resolve(REPLY));
-    const task = create("cards overlap", { kind: "feature" });
-    await settled();
-    expect(tasks.get(task.id)).toMatchObject({
-      title: "Graph cards overlap after resize",
-      kind: "feature",
-    });
   });
 
   it("keeps the placeholders when the call fails or the reply is not JSON", async () => {

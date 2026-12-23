@@ -25,7 +25,7 @@ const KINDS: Readonly<Record<string, TurnKind>> = {
 export function turnKindOf(requestId: string | undefined): TurnKind {
   const key = requestId === undefined ? undefined : outboxKeyOf(requestId);
   if (key === undefined) return "user";
-  // A launched tree's first message (`grow/launch-tree.ts`).
+  // A started session's first message (`build-choice/start-sessions.ts`).
   if (key.endsWith(":brief")) return "brief";
   // Any other note of canopy: a child stopped, was dropped or cannot be reached.
   return KINDS[key.slice(0, key.indexOf(":"))] ?? "head_wake";

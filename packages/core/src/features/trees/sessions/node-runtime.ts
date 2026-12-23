@@ -15,6 +15,7 @@ import { createAskTools } from "../asks/ask-tools";
 import { type Asks, createAsks } from "../asks/asks";
 import { type CardAnswers, createCardAnswers } from "../cards/answer-card";
 import { createBuildChoices } from "../build-choice/propose-build";
+import { createProposeCompleteTool } from "../build-choice/propose-complete";
 import { createAskUserTools } from "../cards/ask-user";
 import { createCardStore } from "../cards/card-store";
 import { createHarnessCards } from "../cards/harness-cards";
@@ -27,8 +28,6 @@ import { createProposeChildrenTool } from "../children/propose-children";
 import { createNodeRemoval } from "../children/remove-node";
 import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
-import { createTreeLaunch } from "../grow/launch-tree";
-import { createProposeCompleteTool } from "../grow/propose-complete";
 import { createEditing, type Editing } from "../editing/start-editing";
 import { type ChildLanding, createChildLanding } from "../landing/land-child";
 import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
@@ -234,7 +233,6 @@ export function createNodeRuntime({
     onDropped: endWaits,
   });
   const kick = (treeId: TreeId): void => scheduler.kick(treeId);
-  const launch = createTreeLaunch({ records, cards, outbox, kick, now });
   const childSettings = createChildSettings({ records, registry, skillsAt });
   const buildChoices = createBuildChoices({
     records,
@@ -251,7 +249,6 @@ export function createNodeRuntime({
     outbox,
     sessions,
     removal,
-    launch,
     buildChoices,
     advance,
     log,
@@ -274,7 +271,6 @@ export function createNodeRuntime({
     start_editing: editing.tool,
     propose_build: buildChoices.tool,
     start_sessions: buildChoices.sessionsTool,
-    launch_tree: launch.tool,
     propose_complete: createProposeCompleteTool({ records }),
     report: createReportTool({ records, outbox, scheduler, now }),
     ...createAskUserTools({ records, cards, kick }),

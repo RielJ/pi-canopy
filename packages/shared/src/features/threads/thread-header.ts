@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { TreeHarnessSchema } from "../harness";
-import { TagSchema, ThreadIdSchema, TreeIdSchema } from "../keys";
+import { TagSchema, ThreadIdSchema } from "../keys";
 import { GateViewSchema } from "./gate";
-import { GrowViewSchema } from "../grow/grow";
 import { StartedSessionsSchema } from "./started-sessions";
 import {
   ArchivedAncestorSchema,
@@ -25,11 +24,7 @@ export const ThreadHeaderSchema = ThreadSummarySchema.extend({
   /** The latest code gate on `finish()`. Absent: none ran. */
   gate: GateViewSchema.optional(),
   chain: ChainViewSchema.optional(),
-  /** On a driver: the feature root its first Launch created. */
-  driverRootId: TreeIdSchema.optional(),
   taskId: z.string().min(1).optional(),
-  /** On the improve HEAD (P1, deferred). */
-  grow: GrowViewSchema.optional(),
   /** On a head that started other sessions. */
   started: StartedSessionsSchema.optional(),
 });

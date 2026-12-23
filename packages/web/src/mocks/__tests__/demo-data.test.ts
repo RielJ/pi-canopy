@@ -1,11 +1,11 @@
 import type { ChatListItem } from "../chat-list-item";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  DEMO_DRIVER_ID,
   DEMO_PLAN_ID,
   DEMO_PROGRESS_MS,
   DEMO_PROJECT_ID,
   DEMO_ROOT_ID,
+  DEMO_SESSION_ID,
   DEMO_THREAD_IDS,
   kakemonoDemo,
 } from "../demo-data";
@@ -24,14 +24,14 @@ function launchedDemo({ settle = true }: { settle?: boolean } = {}) {
   vi.useFakeTimers();
   const options = kakemonoDemo(NOW);
   const mock = createMockApi({ signedIn: true, ...options });
-  const plan = mock.state.threadPlans[DEMO_DRIVER_ID]?.find(
+  const plan = mock.state.threadPlans[DEMO_SESSION_ID]?.find(
     (candidate) => candidate.id === DEMO_PLAN_ID,
   );
   if (plan === undefined) throw new Error("demo plan missing");
   const launched = launchPlan(plan);
   if (launched.state !== "launched") throw new Error("demo plan did not launch");
   // The launch route stores the launched plan before later steps update its card.
-  mock.state.threadPlans[DEMO_DRIVER_ID] = [launched];
+  mock.state.threadPlans[DEMO_SESSION_ID] = [launched];
   const push = {
     rootGraph: vi.fn<(rootId: string) => void>(),
     plans: vi.fn<(threadId: string) => void>(),
@@ -52,15 +52,16 @@ function isAncestor(threads: readonly ChatListItem[], ancestor: string, id: stri
 }
 
 describe("kakemonoDemo", () => {
-  it("opens on one Kakemono Grow plan with existing history and Seeds", () => {
+  it("opens on one session with a pending plan, beside existing history and tasks", () => {
     const demo = kakemonoDemo(NOW);
     expect(demo.projects).toEqual([
       expect.objectContaining({ id: DEMO_PROJECT_ID, name: "Kakemono", baseBranch: "main" }),
     ]);
-    expect(demo.threadPlans?.[DEMO_DRIVER_ID]).toEqual([
+    expect(demo.threadPlans?.[DEMO_SESSION_ID]).toEqual([
       expect.objectContaining({ id: DEMO_PLAN_ID, state: "pending" }),
     ]);
-    expect(demo.roots?.filter((root) => root.system === undefined)).toHaveLength(2);
+    expect(demo.roots).toHaveLength(3);
+    expect(demo.roots?.[0]?.id).toBe(DEMO_SESSION_ID);
     expect(demo.roots?.some((root) => root.id === DEMO_ROOT_ID)).toBe(false);
     expect(demo.tasks?.map((task) => task.title)).toEqual(
       expect.arrayContaining([
@@ -97,7 +98,7 @@ describe("kakemonoDemo", () => {
       "waiting_on_sibling",
     ]);
     expect(push.rootGraph).toHaveBeenCalledWith(DEMO_ROOT_ID);
-    expect(push.plans).toHaveBeenCalledWith(DEMO_DRIVER_ID);
+    expect(push.plans).toHaveBeenCalledWith(DEMO_SESSION_ID);
   });
 
   it("presents one active feature tree that is deeper than it is wide", () => {
@@ -113,10 +114,9 @@ describe("kakemonoDemo", () => {
       "waiting_on_sibling",
       "checking",
     ]);
-    const featureRoots = mock.state.roots.filter((root) => root.system === undefined);
-    const active = featureRoots.filter((root) => root.id === DEMO_ROOT_ID);
+    const active = mock.state.roots.filter((root) => root.id === DEMO_ROOT_ID);
     expect(active).toHaveLength(1);
-    expect(featureRoots.filter((root) => root.id !== DEMO_ROOT_ID)).toEqual(
+    expect(mock.state.roots.filter((root) => root.id !== DEMO_ROOT_ID)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ statusCounts: { merged: 1 } }),
         expect.objectContaining({ statusCounts: { merged: 1 } }),

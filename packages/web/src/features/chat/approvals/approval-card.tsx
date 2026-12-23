@@ -4,13 +4,9 @@ import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import type { ApprovalCard as ApprovalCardView } from "@pi-canopy/shared/cards/cards";
 import type { ApprovalGrant } from "@pi-canopy/shared/threads/message-requests";
-import {
-  SPLIT_REQUEST_TOOL_NAME,
-  splitDetailParts,
-} from "@pi-canopy/shared/canopy-tools/threads-tools";
 import { projectsKey } from "@/features/settings/queries";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { GitForkIcon, ShieldAlertIcon } from "lucide-react";
+import { ShieldAlertIcon } from "lucide-react";
 import { useId } from "react";
 
 /**
@@ -61,33 +57,6 @@ export const GRANTS: readonly { grant: ApprovalGrant; label: string; title: stri
   { grant: "untilDone", label: "Allow until done", title: "until this tree is done" },
 ];
 
-type SplitParts = ReturnType<typeof splitDetailParts>;
-
-/** The split card's heading and its list of parts, the first one staying in this thread. */
-function SplitSummary({ labelId, parts }: { labelId: string; parts: SplitParts }) {
-  return (
-    <>
-      <p id={labelId} className="flex min-w-0 items-start gap-1.5 text-sm font-medium">
-        <GitForkIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 wrap-anywhere">
-          Split this request into {parts.length} features? Each new one gets its own driver and
-          tree.
-        </span>
-      </p>
-      <ol className="ml-5.5 flex min-w-0 list-decimal flex-col gap-0.5 pl-4 text-sm">
-        {parts.map((part, index) => (
-          <li key={`${index}:${part.title}`} className="wrap-anywhere">
-            {part.title}{" "}
-            <span className="text-xs text-muted-foreground">
-              {part.stays ? "stays in this thread" : "new driver"}
-            </span>
-          </li>
-        ))}
-      </ol>
-    </>
-  );
-}
-
 /** A tool call's heading (why it waits) and what it would run or write. */
 export function ToolSummary({
   labelId,
@@ -113,18 +82,12 @@ export function ToolSummary({
   );
 }
 
-/** The parts of a `split_request` call, or undefined for any other tool. */
-function splitPartsOf(approval: ApprovalCardView): SplitParts | undefined {
-  if (approval.tool !== SPLIT_REQUEST_TOOL_NAME || approval.detail === "") return undefined;
-  return splitDetailParts(approval.detail);
-}
-
 /**
  * One tool call waiting for the user's approval: why it waits, what it would run or write, and
  * Approve or Deny. For `write`, `edit`, `bash` and `run`, two more buttons approve every call of
  * that tool in the tree, for 15 minutes or until the tree is done. A `run` call also offers
  * Always allow, which saves its command to the project's allowlist. A denied call tells the agent
- * to go another way. A `split_request` call shows its parts instead, with Split and Keep as one.
+ * to go another way.
  */
 export function ApprovalCard({
   threadId,
@@ -147,18 +110,13 @@ export function ApprovalCard({
   /** Whether `decision` is the answer in flight, for its button's spinner. */
   const sending = (decision: Decision): boolean =>
     busy && decide.variables !== undefined && buttonOf(decide.variables) === buttonOf(decision);
-  const parts = splitPartsOf(approval);
   return (
     <section
       aria-labelledby={labelId}
       data-role="approval"
       className="flex min-w-0 flex-col gap-2 p-3"
     >
-      {parts === undefined ? (
-        <ToolSummary labelId={labelId} approval={approval} />
-      ) : (
-        <SplitSummary labelId={labelId} parts={parts} />
-      )}
+      <ToolSummary labelId={labelId} approval={approval} />
       <div className="flex flex-wrap gap-2 pl-5.5">
         <Button
           type="button"
@@ -168,7 +126,7 @@ export function ApprovalCard({
           onClick={() => send({ approve: true })}
         >
           {sending({ approve: true }) ? <Spinner data-icon="inline-start" /> : null}
-          {parts === undefined ? "Approve" : "Split"}
+          Approve
         </Button>
         {GRANTS.filter(({ grant }) => approval.grants.includes(grant)).map(
           ({ grant, label, title }) => (
@@ -210,7 +168,7 @@ export function ApprovalCard({
           onClick={() => send({ approve: false })}
         >
           {sending({ approve: false }) ? <Spinner data-icon="inline-start" /> : null}
-          {parts === undefined ? "Deny" : "Keep as one"}
+          Deny
         </Button>
       </div>
       {decide.isError ? (

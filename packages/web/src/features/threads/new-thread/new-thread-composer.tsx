@@ -3,7 +3,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { ACCEPTED_IMAGE_TYPES } from "@/features/chat/composer/attachments";
 import { useSkillPicker } from "@/features/chat/composer/skill-picker";
 import { ModelPicker, type ModelPick } from "@/features/run-settings/model-chip";
-import { useImageDraft } from "@/features/improve/image-draft";
+import { useImageDraft } from "./image-draft";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
 import type { NewThreadSettings } from "@pi-canopy/shared/threads/thread-requests";
@@ -32,7 +32,7 @@ function withPick(settings: NewThreadSettings, pick: ModelPick): NewThreadSettin
 }
 
 /**
- * The composer that starts a thread: New chat and Improve (FR-I1). Images arrive like in the chat
+ * The composer that starts a thread: New session. Images arrive like in the chat
  * composer (FR-34): a drop anywhere on the card, a paste into it (the dropzone handles both), or
  * the picker. Send, or Cmd/Ctrl+Enter, hands the draft to `onSubmit` with one `requestId` per
  * distinct draft, so a retry after a failure reuses it. The toolbar holds attach, the model picker,
