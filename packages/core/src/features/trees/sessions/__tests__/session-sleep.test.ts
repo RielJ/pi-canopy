@@ -114,15 +114,15 @@ it("a working agent keeps the sessions above it awake, and an idle head does not
   expect([await isAwake(fx.headId), await isAwake(agent)]).toEqual([true, true]);
 });
 
-it("100 messages, each sent at another point of a sleep, all arrive once", async () => {
-  const texts = Array.from({ length: 100 }, (_, index) => `message ${index}`);
+it("messages sent at 25 different points of a sleep all arrive once", async () => {
+  const texts = Array.from({ length: 25 }, (_, index) => `message ${index}`);
   await say("hello");
   for (const [index, text] of texts.entries()) {
     await quiet(fx.headId);
     await after(0);
     fx.clock.now += SLEEP_AFTER_MS;
     const sendLater = async () => {
-      for (let tick = 0; tick < index % 25; tick += 1) await Promise.resolve();
+      for (let tick = 0; tick < index; tick += 1) await Promise.resolve();
       await say(text);
     };
     await Promise.all([fx.nodes.sleep.sweep(), sendLater()]);
