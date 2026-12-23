@@ -11,6 +11,7 @@ import type {
   CanopyTool,
   ResumeFailure,
   ResumeRequest,
+  ResumedSession,
   SavedSession,
   SessionGuard,
   SessionProcess,
@@ -143,7 +144,7 @@ export interface OptionalMethods {
      * file, which `discard` leaves alone. The same saved session always gives the same id, so it
      * never gets a second writer.
      */
-    resume(args: ResumeRequest): Promise<Result<SessionId, ResumeFailure>>;
+    resume(args: ResumeRequest): Promise<Result<ResumedSession, ResumeFailure>>;
   };
   /**
    * On: the adapter also emits `backgroundBusy`, `backgroundProgress` and `backgroundIdle`; off:

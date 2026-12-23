@@ -31,6 +31,7 @@ import type {
   HealthReport,
   ResumeFailure,
   ResumeRequest,
+  ResumedSession,
   SavedSession,
   SessionActivity,
   StartFailure,
@@ -303,6 +304,7 @@ export class FakeHarness implements Harness {
       sessionId: SessionIdSchema.parse(`fake-${savedId}`),
       cwd,
       firstMessage: message,
+      model: { provider: "fake", id: "fake-large" },
       entries: [
         { kind: "user", key: key(1), parts: [{ type: "text", markdown: message }] },
         { kind: "assistant", key: key(2), parts: [{ type: "text", markdown: "saved reply" }] },
@@ -411,16 +413,16 @@ export class FakeHarness implements Harness {
   private async resume({
     savedId,
     ...request
-  }: ResumeRequest): Promise<Result<SessionId, ResumeFailure>> {
+  }: ResumeRequest): Promise<Result<ResumedSession, ResumeFailure>> {
     const saved = this.store.saved.get(savedId);
     if (saved === undefined || saved.cwd !== request.cwd) return err({ kind: "unknown_saved" });
-    const { sessionId: id, entries } = saved;
+    const { sessionId: id, model, entries } = saved;
     if (!this.live.has(id)) {
-      this.create({ id, request, model: null, entries });
+      this.create({ id, request, model, entries });
       const live = this.live.get(id);
       if (live) live.isAsleep = true;
     }
-    return ok(id);
+    return ok({ sessionId: id, model });
   }
 
   async attach({

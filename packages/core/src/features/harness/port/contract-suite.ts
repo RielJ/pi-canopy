@@ -463,8 +463,9 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
 
         const resumed = await resumeIn(fixture, savedId);
         if (!resumed.ok) throw new Error(`resume failed: ${resumed.error.kind}`);
-        const sessionId = resumed.value;
+        const { sessionId, model } = resumed.value;
         expect(sessionId).toBe(saved?.sessionId);
+        expect(model).toEqual(fixture.model);
         const { harness } = fixture;
         expect(await harness.isHeld({ sessionId })).toBe(false);
         const before = await transcriptOf(harness, sessionId);
@@ -493,10 +494,10 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         const savedId = fixture.saveOutside("from a terminal");
         const first = await resumeIn(fixture, savedId);
         if (!first.ok) throw new Error(`resume failed: ${first.error.kind}`);
-        const before = await transcriptOf(fixture.harness, first.value);
-        await fixture.harness.discard({ sessionId: first.value });
+        const before = await transcriptOf(fixture.harness, first.value.sessionId);
+        await fixture.harness.discard({ sessionId: first.value.sessionId });
         expect(await resumeIn(fixture, savedId)).toEqual(first);
-        expect(await transcriptOf(fixture.harness, first.value)).toEqual(before);
+        expect(await transcriptOf(fixture.harness, first.value.sessionId)).toEqual(before);
       });
     },
     backgroundWork: (when) => {

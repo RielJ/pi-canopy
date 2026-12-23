@@ -19,7 +19,7 @@ async function resume(fixture: ContractFixture, savedId: string) {
     process: "own",
   });
   if (!resumed.ok) throw new Error(resumed.error.kind);
-  return resumed.value;
+  return resumed.value.sessionId;
 }
 
 const say = (requestId: string, text: string) => ({

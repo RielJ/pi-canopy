@@ -67,6 +67,7 @@ import type {
   HealthReport,
   ResumeFailure,
   ResumeRequest,
+  ResumedSession,
   SavedSession,
   SessionActivity,
   SessionGuard,
@@ -120,6 +121,7 @@ import { piSettingsView } from "./settings/settings-view";
 import { piSetupGuide, type SearchSkills } from "./setup/setup-guide";
 import { createSkillSearch } from "./installs/catalogs/skills-sh";
 import { forkPath } from "./transcript/fork-path";
+import { settingsFromEntries } from "./transcript/session-settings";
 import { transcriptFromEntries } from "./transcript/pi-transcript";
 import { toolCallView } from "./transcript/tool-calls";
 
@@ -512,7 +514,7 @@ export class PiHarness implements Harness {
     });
   }
 
-  private async resume(request: ResumeRequest): Promise<Result<SessionId, ResumeFailure>> {
+  private async resume(request: ResumeRequest): Promise<Result<ResumedSession, ResumeFailure>> {
     const { cwd, systemPrompt, tools, guard, process: placement, savedId } = request;
     // Only a file pi lists counts, so no path in an id reaches the disk. Nor does a link out of
     // the folder.
@@ -527,7 +529,8 @@ export class PiHarness implements Harness {
         const live = newLive({ ref, systemPrompt, tools, guard, process: placement });
         this.sessions.set(ref.key, live);
       }
-      return ok(encodeSessionId(ref));
+      const { entries } = await readSessionFile(file);
+      return ok({ sessionId: encodeSessionId(ref), ...settingsFromEntries(entries) });
     });
   }
 

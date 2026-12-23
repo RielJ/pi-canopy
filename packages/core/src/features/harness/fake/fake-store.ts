@@ -45,6 +45,7 @@ export interface FakeSavedSession {
   readonly sessionId: SessionId;
   readonly cwd: string;
   readonly firstMessage: string;
+  readonly model: ModelRef;
   readonly entries: readonly TranscriptEntry[];
 }
 

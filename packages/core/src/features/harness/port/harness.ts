@@ -5,7 +5,7 @@ import type { WhenBusy } from "@pi-canopy/shared/transcript/composer";
 import type { SessionCommand } from "@pi-canopy/shared/threads/commands/session-commands";
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import type { ModelOption } from "@pi-canopy/shared/settings/models";
-import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
+import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
 import type { CapabilityGrants } from "./capabilities";
 import type { HarnessEventListener } from "./events";
 import type { BackgroundRunId, RequestId, SessionId, TurnId } from "./ids";
@@ -89,6 +89,13 @@ export interface SavedSession {
 /** `cwd` is the folder the saved session is listed under. It keeps its own model. */
 export interface ResumeRequest extends Omit<StartRequest, "model"> {
   readonly savedId: string;
+}
+
+/** With the model and level the saved session runs with, so canopy can show and keep them. */
+export interface ResumedSession {
+  readonly sessionId: SessionId;
+  readonly model?: ModelRef;
+  readonly thinkingLevel?: ThinkingLevel;
 }
 
 export type ResumeFailure = { readonly kind: "unknown_saved" };
