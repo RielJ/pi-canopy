@@ -46,6 +46,20 @@ function oneLine(text: string): string {
   return line.length > SUMMARY_MAX ? `${line.slice(0, SUMMARY_MAX - 1)}…` : line;
 }
 
+const FilesArgSchema = z.array(z.looseObject({ path: z.string().min(1) }));
+
+/** The files of a call that takes several (`files: [{ path }]`), and its one-line target. */
+function filesOf(args: Args, cwd: string): Pick<ToolCallDescription, "paths" | "argsSummary"> {
+  const files = FilesArgSchema.safeParse(args["files"]).data ?? [];
+  const named = files.map(({ path }) => ({ path, rel: repoRelative(cwd, path) }));
+  const [first] = named;
+  const more = named.length > 1 ? ` and ${named.length - 1} more` : "";
+  return {
+    paths: [...new Set(named.flatMap(({ rel }) => rel ?? []))],
+    argsSummary: first === undefined ? "" : `${first.rel ?? first.path}${more}`,
+  };
+}
+
 export function describeToolCall(input: {
   readonly name: string;
   readonly args: Args;
@@ -58,7 +72,13 @@ export function describeToolCall(input: {
   const target = path === undefined ? "" : (rel ?? path);
   switch (name) {
     case "read":
+    case "code_outline":
       return { kind: "read", paths, argsSummary: target };
+    // The extensions' tools for several files at once.
+    case "read_ranges":
+      return { kind: "read", ...filesOf(args, cwd) };
+    case "edit_many":
+      return { kind: "edit", ...filesOf(args, cwd) };
     case "edit":
       return { kind: "edit", paths, argsSummary: target };
     case "write":
@@ -66,7 +86,9 @@ export function describeToolCall(input: {
     case "ls":
       return { kind: "search", paths, argsSummary: target };
     case "grep":
-    case "find": {
+    case "find":
+    case "ffgrep":
+    case "fffind": {
       const pattern = stringArg(args, "pattern") ?? "";
       return {
         kind: "search",

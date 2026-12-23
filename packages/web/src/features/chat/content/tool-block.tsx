@@ -155,19 +155,25 @@ export function summarizeArguments(args: Readonly<Record<string, unknown>>): str
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
+/** What a call acts on, on one line: its files when it names several, else its first argument. */
+export function summarizeCall({ paths, args }: Pick<ToolCallView, "paths" | "args">): string {
+  return paths.length > 1
+    ? `${paths[0]} and ${paths.length - 1} more`
+    : summarizeArguments(args) || (paths[0] ?? "");
+}
+
 function positiveInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : undefined;
 }
 
 /**
  * The file a read, edit or write call names (spec W10.7), with the lines a read's 1-based `offset`
- * and `limit` cover. The path is the call's first repo-relative `paths` entry. Undefined for any
- * other kind or a call with no path.
+ * and `limit` cover. Undefined for any other kind, and for a call with no path or several.
  */
 function toolFileRef(call: ToolCallView): FileRef | undefined {
   if (call.kind !== "read" && call.kind !== "edit" && call.kind !== "write") return undefined;
   const target = call.paths[0];
-  if (target === undefined || target.trim() === "") return undefined;
+  if (target === undefined || target.trim() === "" || call.paths.length > 1) return undefined;
   const start = positiveInteger(call.args["offset"]);
   if (call.kind !== "read" || start === undefined) return { path: target };
   const limit = positiveInteger(call.args["limit"]);
@@ -528,7 +534,7 @@ export function ToolBlock({
   // A closed, finished edit previews its first change; opened, the full diff replaces it.
   const patch = state.kind === "done" ? editPatch(call) : undefined;
   const preview = open || patch === undefined ? undefined : patchPreview(patch);
-  const path = fileRef?.path ?? summarizeArguments(call.args);
+  const path = fileRef?.path ?? summarizeCall(call);
 
   return (
     <Collapsible
@@ -554,7 +560,7 @@ export function ToolBlock({
             <span className="shrink-0 text-muted-foreground">{verb}</span>{" "}
             {command === undefined ? (
               <span className="min-w-0 flex-1 truncate font-mono text-xs">
-                {summarizeArguments(call.args)}
+                {summarizeCall(call)}
               </span>
             ) : open ? (
               // Open, the line wraps to show the whole command, `cd` and all.

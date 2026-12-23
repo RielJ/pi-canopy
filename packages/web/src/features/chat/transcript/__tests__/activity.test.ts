@@ -209,6 +209,12 @@ describe("activity summary", () => {
     expect(activityCounts(calls("read"))).toBe("Explored 1 file");
   });
 
+  it("counts and names every file of a call that reads several", () => {
+    const several = { ...call("a", "read", {}), paths: ["src/a.ts", "src/b.ts", "src/c.ts"] };
+    expect(activityCounts([several])).toBe("Explored 3 files");
+    expect(activityChips([several]).chips).toEqual(["a.ts and 2 more"]);
+  });
+
   it("names distinct targets as chips: file names, commands without their cd, +N past four", () => {
     const explored = [
       call("a", "read", { path: "src/chat/chat-list.tsx" }),

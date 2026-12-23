@@ -1,7 +1,7 @@
 /** The background run a tool call started, from the results the extensions really return. */
 import { describe, expect, it } from "vitest";
 import { liveToolOutcome, transcriptFromEntries } from "../pi-transcript";
-import { toolCallView } from "../tool-calls";
+import { describeToolCall, toolCallView } from "../tool-calls";
 
 const RUN = "2026-12-22T10-00-00-000Z-plan-ab12cd";
 const RUN_DIR = `/home/me/.pi/multi-runs/${RUN}`;
@@ -64,6 +64,20 @@ function liveRun({ name, details, isError = false }: Result): string | undefined
     pending: "running",
   }).backgroundRunId;
 }
+
+describe("the files of an extension's tool", () => {
+  const files = [{ path: "src/a.ts" }, { path: "/repo/src/b.ts" }, { path: "../out.ts" }];
+
+  it.each([
+    { name: "read_ranges", args: { files }, kind: "read", paths: ["src/a.ts", "src/b.ts"] },
+    { name: "edit_many", args: { files }, kind: "edit", paths: ["src/a.ts", "src/b.ts"] },
+    { name: "code_outline", args: { path: "src/a.ts" }, kind: "read", paths: ["src/a.ts"] },
+    { name: "ffgrep", args: { pattern: "x", path: "src" }, kind: "search", paths: ["src"] },
+    { name: "read_ranges", args: { files: "no" }, kind: "read", paths: [] },
+  ])("reads $name as $kind of $paths", ({ name, args, kind, paths }) => {
+    expect(describeToolCall({ name, args, cwd: "/repo" })).toMatchObject({ kind, paths });
+  });
+});
 
 describe("backgroundRunId", () => {
   it.each<Result>([

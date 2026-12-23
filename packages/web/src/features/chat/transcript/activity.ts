@@ -10,7 +10,7 @@
  */
 import { turnWork, type TurnWork } from "./turn-work";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/canopy-tools/threads-tools";
-import { shellCommand, summarizeArguments } from "../content/tool-block";
+import { shellCommand, summarizeCall } from "../content/tool-block";
 import { commandLabel, isReadOnlyCommand } from "../content/shell-read";
 import { isAskUserToolName } from "@pi-canopy/shared/canopy-tools/ask-user";
 import { isNodeMessageTool } from "../node-messages/node-message";
@@ -298,8 +298,9 @@ export function activityCounts(calls: readonly ToolCallView[]): string {
   let commands = 0;
   let other = 0;
   for (const call of calls) {
-    if (call.kind === "read") files.add(call.paths[0] ?? callTarget(call));
-    else if (call.kind === "search") searches += 1;
+    if (call.kind === "read") {
+      for (const path of call.paths.length > 0 ? call.paths : [callTarget(call)]) files.add(path);
+    } else if (call.kind === "search") searches += 1;
     else if (shellCommand(call) !== undefined) commands += 1;
     else other += 1;
   }
@@ -316,7 +317,7 @@ export function activityCounts(calls: readonly ToolCallView[]): string {
 export function callTarget(call: ToolCallView): string {
   const command = shellCommand(call);
   if (command !== undefined) return commandLabel(command);
-  return summarizeArguments(call.args);
+  return summarizeCall(call);
 }
 
 /** Chips an Explored line shows before `+N`. */
