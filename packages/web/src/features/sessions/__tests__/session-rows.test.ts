@@ -1,0 +1,117 @@
+import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
+import { describe, expect, it } from "vitest";
+import { sessionGroups, type FoldChoices, type SessionGroup } from "../session-rows";
+
+const thread = (id: string, overrides: Partial<ChatRow> = {}): ChatRow => ({
+  id,
+  shortId: id,
+  rootId: "web",
+  harness: "pi",
+  title: id,
+  parentId: "web",
+  kind: "fork",
+  mode: "discuss",
+  lifecycle: "active",
+  archived: false,
+  messageCount: 0,
+  status: { kind: "idle" },
+  tags: [],
+  lastActivityAt: 0,
+  ...overrides,
+});
+const session = (id: string, overrides: Partial<ChatRow> = {}) =>
+  thread(id, { rootId: id, parentId: null, kind: "head", ...overrides });
+
+const NEEDS = { kind: "needs_you", cause: "ask_user" } as const;
+
+/** web > [a-router > a1-cookies, b-mock, c-list], and `quick` alone. */
+const PROJECT = [
+  session("quick", { lastActivityAt: 5 }),
+  session("web", { lastActivityAt: 1 }),
+  thread("c-list", { status: { kind: "waiting_on_sibling" } }),
+  thread("a-router", { status: { kind: "building" } }),
+  thread("a1-cookies", { parentId: "a-router", status: NEEDS, lastActivityAt: 9 }),
+  thread("b-mock", { lifecycle: "completed", status: { kind: "done" } }),
+];
+
+function groups(
+  threads: readonly ChatRow[],
+  {
+    currentId,
+    folds = new Map(),
+    hiddenRootId = null,
+  }: { currentId?: string; folds?: FoldChoices; hiddenRootId?: string | null } = {},
+) {
+  return sessionGroups(threads, { currentId, folds, hiddenRootId });
+}
+
+/** Each row as `guides + connector + id`, so a test reads like the list. */
+const drawn = (list: readonly SessionGroup[]) =>
+  list.map((group) =>
+    group.rows.map(({ thread: { id }, depth, guides, isLast }) =>
+      depth === 0
+        ? id
+        : `${guides.map((guide) => (guide === "pass" ? "│ " : "  ")).join("")}${isLast ? "└ " : "├ "}${id}`,
+    ),
+  );
+
+describe("sessionGroups", () => {
+  it("nests a session's agents below it, and opens only the session on screen", () => {
+    expect(drawn(groups(PROJECT, { currentId: "a1-cookies" }))).toEqual([
+      ["web", "├ a-router", "│ └ a1-cookies", "├ b-mock", "└ c-list"],
+      ["quick"],
+    ]);
+    expect(drawn(groups(PROJECT, { currentId: "quick" }))).toEqual([["web"], ["quick"]]);
+  });
+
+  it("keeps what the user opened or folded, whichever session is on screen", () => {
+    const folds = new Map([
+      ["web", true],
+      ["a-router", false],
+    ]);
+    expect(drawn(groups(PROJECT, { currentId: "quick", folds }))[0]).toEqual([
+      "web",
+      "├ a-router",
+      "├ b-mock",
+      "└ c-list",
+    ]);
+    const folded = groups(PROJECT, { currentId: "web", folds: new Map([["web", false]]) });
+    expect(drawn(folded)[0]).toEqual(["web"]);
+  });
+
+  it("puts the most urgent state below a folded row on it, and its own once open (SE-5)", () => {
+    const toneOfWeb = (threads: readonly ChatRow[], currentId?: string) =>
+      groups(threads, { currentId }).find((group) => group.id === "web")?.rows[0]?.tone;
+    expect(toneOfWeb(PROJECT)).toBe("attention");
+    expect(toneOfWeb(PROJECT, "web")).toBe("neutral");
+    expect(toneOfWeb(PROJECT.filter(({ id }) => id !== "a1-cookies"))).toBe("running");
+  });
+
+  it("counts done agents at every depth, and notes only what the mark does not say", () => {
+    const notes = groups(PROJECT, { currentId: "web" }).flatMap(({ rows }) =>
+      rows.map((row) => [row.thread.id, row.note?.text]),
+    );
+    expect(Object.fromEntries(notes)).toEqual({
+      web: "1/4 done",
+      "a-router": undefined,
+      "a1-cookies": "Your turn",
+      "b-mock": undefined,
+      "c-list": "Waiting on sibling",
+      quick: undefined,
+    });
+  });
+
+  it("leaves out archived sessions and Improve, and moves an orphan agent to its session", () => {
+    const threads = [
+      session("web"),
+      thread("orphan", { parentId: "gone" }),
+      session("old", { archived: true }),
+      thread("under-old", { rootId: "old", archivedAncestor: { id: "old", title: "old" } }),
+      session("improve"),
+      thread("driver", { rootId: "improve", parentId: "improve" }),
+    ];
+    expect(drawn(groups(threads, { currentId: "web", hiddenRootId: "improve" }))).toEqual([
+      ["web", "└ orphan"],
+    ]);
+  });
+});
