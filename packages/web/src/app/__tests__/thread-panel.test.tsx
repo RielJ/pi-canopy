@@ -191,25 +191,14 @@ async function openDiscussHead() {
   return within(await screen.findByRole("navigation", { name: "Canopy" }));
 }
 
-describe("outline sidebar", () => {
-  it("opens with a thread that has messages", async () => {
+describe("a session's outline", () => {
+  it("is a sheet, because the session list has the left column", async () => {
     await openHead();
-    expect(screen.getByRole("navigation", { name: "Outline" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Sessions" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Outline" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Show outline" })).toBeNull();
-  });
-
-  it("stays closed while a build turn has nothing to list, and opens on request", async () => {
-    const user = userEvent.setup();
-    const working = assistantEntry(1, {
-      parts: [toolCall({ id: "c1", name: "bash", args: { command: "ls" } })],
-    });
-    await openHead([], STATS, [working]);
-    expect(screen.queryByRole("navigation", { name: "Outline" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Show outline" }));
-    const outline = within(screen.getByRole("navigation", { name: "Outline" }));
-    expect(outline.getByText(/^Nothing to outline yet\./)).toBeVisible();
-    await user.click(outline.getByRole("button", { name: "Hide outline" }));
-    expect(screen.queryByRole("navigation", { name: "Outline" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Outline" }));
+    expect(screen.getByRole("dialog", { name: "Outline" })).toBeInTheDocument();
   });
 
   it("shows the brief while a build turn has nothing to list", async () => {
@@ -233,7 +222,8 @@ describe("outline sidebar", () => {
     server = app.server;
     router = app.router;
     app.server.use(mockContractRoute("overview", () => STATS));
-    const outline = within(await screen.findByRole("navigation", { name: "Outline" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Outline" }));
+    const outline = within(await screen.findByRole("dialog", { name: "Outline" }));
     const section = within(outline.getByRole("group", { name: "Brief" }));
     expect(section.getByText("pin drag")).toBeVisible();
     // The attached files fold under one line, as on the plan card.

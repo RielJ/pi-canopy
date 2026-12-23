@@ -1,0 +1,88 @@
+import { sampleData } from "@/mocks/fixtures";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { SetupServer } from "msw/node";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { inProject, renderApp } from "../render-app";
+
+let server: SetupServer | undefined;
+afterEach(() => {
+  server?.close();
+  server = undefined;
+  vi.unstubAllGlobals();
+});
+
+function open(path: string, data: Partial<ReturnType<typeof sampleData>> = {}) {
+  const { roots, threads } = { ...sampleData(Date.now()), ...data };
+  const app = renderApp({ path: inProject(path), api: { signedIn: true, roots, threads } });
+  server = app.server;
+  return app;
+}
+
+/** From 1024 px up the list and the page show together. */
+const wideScreen = () =>
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(min-width: 1024px)",
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+
+const sessionList = () => screen.findByRole("navigation", { name: "Sessions" });
+
+describe("Terminals", () => {
+  it("lists the open sessions, and opens an agent from its session's row (SE-3)", async () => {
+    const user = userEvent.setup();
+    const app = open("/terminal");
+    const list = await sessionList();
+    const { threads } = sampleData(Date.now());
+    const session = threads.find(({ id }) => id === "root-canopy");
+    const agent = threads.find(({ id }) => id === "t-router");
+    await user.click(
+      await within(list).findByRole("button", { name: `Agents of ${session?.title}` }),
+    );
+    await user.click(
+      await within(list).findByRole("link", { name: new RegExp(`^${agent?.title}`) }),
+    );
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toBe(inProject("/r/root-canopy/t/t-router")),
+    );
+    const current = within(await sessionList()).getByRole("link", { current: "page" });
+    expect(current).toHaveTextContent(agent?.title ?? "");
+  });
+
+  it("stays on the list on a phone, and opens the newest session beside it on a wide screen", async () => {
+    const phone = open("/terminal");
+    await within(await sessionList()).findAllByRole("link", { name: /, / });
+    expect(phone.router.state.location.pathname).toBe(inProject("/terminal"));
+    phone.unmount();
+    phone.server.close();
+
+    wideScreen();
+    const wide = open("/terminal");
+    await waitFor(() => expect(wide.router.state.location.pathname).toMatch(/\/r\/.+\/t\//));
+  });
+
+  it("starts a session from its first message and opens it (SE-1)", async () => {
+    const user = userEvent.setup();
+    const app = open("/terminal");
+    await user.click(within(await sessionList()).getByRole("link", { name: "New session" }));
+    const form = await screen.findByRole("form", { name: "New session" });
+    await user.type(
+      within(form).getByRole("textbox", { name: "First message" }),
+      "Why is it slow?",
+    );
+    await user.click(within(form).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(app.router.state.location.pathname).toMatch(/\/r\/(.+)\/t\/\1$/));
+    expect(
+      await within(await sessionList()).findByRole("link", { name: /^Why is it slow\?/ }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
+  it("offers a new session when none is open", async () => {
+    wideScreen();
+    open("/terminal", { roots: [], threads: [] });
+    expect(await screen.findByRole("form", { name: "New session" })).toBeInTheDocument();
+    expect(screen.getByText("No open sessions.")).toBeInTheDocument();
+  });
+});

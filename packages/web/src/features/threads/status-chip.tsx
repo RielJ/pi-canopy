@@ -130,7 +130,7 @@ export function StatusGlyph({ tone }: { tone: StatusTone }) {
 }
 
 /** A moon: no process holds the session. Quiet, because nothing is wrong and nothing is lost. */
-function SleepGlyph() {
+export function SleepGlyph() {
   return (
     <svg viewBox="0 0 12 12" aria-hidden="true" data-glyph="moon" className="size-2.5 shrink-0">
       <path

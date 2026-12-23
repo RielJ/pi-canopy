@@ -217,23 +217,33 @@ const improveChatRoute = createRoute({
   component: lazyRouteComponent(() => import("./improve-chat-route"), "ImproveChatRoute"),
 });
 
-const threadRoute = createRoute({
+/** Terminals: the project's sessions on the left, the page on the right (sessions spec SE-3). */
+const sessionsRoute = createRoute({
   getParentRoute: () => projectRoute,
+  id: "sessions",
+  component: lazyRouteComponent(() => import("./sessions-route"), "SessionsRoute"),
+});
+
+const threadRoute = createRoute({
+  getParentRoute: () => sessionsRoute,
   path: "/r/$rootId/t/$threadId",
   validateSearch: validateChatSearch,
   component: lazyRouteComponent(() => import("./thread-route"), "ThreadRoute"),
 });
 
-/**
- * The project's Terminal: plain pi sessions outside every tree (option1-rewrite.md, "Terminal
- * tab"). Without a tab id the page opens the most recent tab.
- */
 const terminalRoute = createRoute({
-  getParentRoute: () => projectRoute,
+  getParentRoute: () => sessionsRoute,
   path: "/terminal",
-  component: lazyRouteComponent(() => import("./terminal-route"), "TerminalRoute"),
+  component: lazyRouteComponent(() => import("./sessions-route"), "SessionsHomeRoute"),
 });
 
+const newSessionRoute = createRoute({
+  getParentRoute: () => sessionsRoute,
+  path: "/terminal/new",
+  component: lazyRouteComponent(() => import("./sessions-route"), "NewSessionRoute"),
+});
+
+/** A Terminal tab from before sessions were one kind. */
 const terminalTabRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "/terminal/$tabId",
@@ -280,8 +290,7 @@ const routeTree = rootRoute.addChildren([
       nextRoute,
       improveRoute,
       improveChatRoute,
-      threadRoute,
-      terminalRoute,
+      sessionsRoute.addChildren([threadRoute, terminalRoute, newSessionRoute]),
       terminalTabRoute,
       settingsRoute,
       setupRoute,

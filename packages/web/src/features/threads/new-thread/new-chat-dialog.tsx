@@ -5,15 +5,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useCreateRoot } from "@/features/chat-list/queries";
-import { useActiveProject } from "@/features/projects/active-project";
-import { errorMessage } from "@/lib/api/errors";
 import type { CreateTreeResponse } from "@pi-canopy/shared/tree/tree-routes";
-import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
-import { toast } from "sonner";
-import { BranchPicker } from "./branch-picker";
-import { NewThreadComposer, type NewThreadSubmission } from "./new-thread-composer";
+import { NewChatForm } from "./new-chat-form";
 
 /**
  * New chat (W1): a dialog that holds only the new-thread composer. The chat starts in the active
@@ -42,67 +35,16 @@ export function NewChatDialog({
           </DialogDescription>
         </DialogHeader>
         {/* Mounted only while open, so a closed dialog forgets the draft and the last error. */}
-        {open ? <NewChatForm onDone={() => close(false)} onCreated={onCreated} /> : null}
+        {open ? (
+          <NewChatForm
+            label="New chat"
+            placeholder="What should this chat work on?"
+            hint="Send starts the chat in Discuss. Its first line becomes the title."
+            onDone={() => close(false)}
+            onCreated={onCreated}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
-  );
-}
-
-function NewChatForm({
-  onDone,
-  onCreated,
-}: {
-  onDone: () => void;
-  onCreated?: (root: CreateTreeResponse) => void;
-}) {
-  const navigate = useNavigate();
-  const { projectId, project } = useActiveProject();
-  const createRoot = useCreateRoot();
-  const [baseBranch, setBaseBranch] = useState<string | null>(null);
-
-  const submit = async ({ requestId, text, images, settings }: NewThreadSubmission) => {
-    if (project === undefined) return;
-    try {
-      const created = await createRoot.mutateAsync({
-        requestId,
-        projectId,
-        repoPath: project.path,
-        message: text,
-        ...(images.length === 0 ? {} : { images: [...images] }),
-        ...(settings === undefined ? {} : { settings }),
-        ...(baseBranch === null ? {} : { baseBranch }),
-      });
-      const { tree: root } = created;
-      onDone();
-      toast.success(`Started “${root.title}”`);
-      if (onCreated !== undefined) {
-        onCreated(created);
-        return;
-      }
-      // The HEAD thread's id is the root id (spec §5.2).
-      await navigate({
-        from: "/p/$projectId",
-        to: "/p/$projectId/r/$rootId/t/$threadId",
-        params: { rootId: root.id, threadId: root.id },
-      });
-    } catch {
-      // The composer shows `createRoot.error`.
-    }
-  };
-
-  return (
-    <NewThreadComposer
-      projectId={projectId}
-      label="New chat"
-      textboxLabel="First message"
-      placeholder="What should this chat work on?"
-      hint="Send starts the chat in Discuss. Its first line becomes the title."
-      // The project record names the repo; until it loads there is nothing to send to.
-      pending={createRoot.isPending || project === undefined}
-      error={createRoot.isError ? errorMessage(createRoot.error) : undefined}
-      leading={<BranchPicker projectId={projectId} value={baseBranch} onChange={setBaseBranch} />}
-      requestKey={{ baseBranch }}
-      onSubmit={(submission) => void submit(submission)}
-    />
   );
 }

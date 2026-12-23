@@ -108,18 +108,19 @@ function mayShow(column: HTMLElement): boolean {
 }
 
 describe("file viewer on the chat page", () => {
-  it("hides the side columns while the viewer is open, so the chat column keeps its width", async () => {
+  it("hides the graph column while the viewer is open, so the chat column keeps its width", async () => {
     // jsdom has no layout and no `matchMedia`, so the list scrolls the window. The columns'
     // breakpoint classes are the same at every width, and they decide what shows from lg up.
     openChat();
     const link = await findFileLink("src/app.ts");
+    // The left one never shows in a session: the session list has that place.
     expect(sideColumns()).toHaveLength(2);
-    expect(sideColumns().filter(mayShow)).toHaveLength(2);
+    expect(sideColumns().filter(mayShow)).toHaveLength(1);
 
     await userEvent.click(link);
     await screen.findByRole("complementary", { name: "File viewer" });
     expect(sideColumns().filter(mayShow)).toEqual([]);
-    // Hidden, not unmounted: the outline and the graph keep their state.
+    // Hidden, not unmounted: the graph keeps its state.
     expect(sideColumns()).toHaveLength(2);
 
     await userEvent.keyboard("{Escape}");
@@ -128,6 +129,6 @@ describe("file viewer on the chat page", () => {
     );
     expect(link).toBeInTheDocument();
     expect(link).toHaveFocus();
-    expect(sideColumns().filter(mayShow)).toHaveLength(2);
+    expect(sideColumns().filter(mayShow)).toHaveLength(1);
   });
 });

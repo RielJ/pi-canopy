@@ -300,7 +300,7 @@ describe("lineage panel", () => {
   it("hides the composer's lineage chip while the Graph section is on screen", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       media: query,
-      matches: query === "(min-width: 1024px)",
+      matches: query === "(min-width: 1024px)" || query === "(min-width: 1280px)",
       addEventListener: () => {},
       removeEventListener: () => {},
     }));

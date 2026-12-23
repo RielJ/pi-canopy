@@ -11,6 +11,7 @@ import { createAppRouter } from "./router";
 // test's first visit to a route does not spend its `findBy` timeout on a cold transform.
 import "./chats-route";
 import "./graph-route";
+import "./sessions-route";
 import "./thread-route";
 
 /** `path` under the mock app's start project: `inProject("/chats")` is `/p/p-canopy/chats`. */

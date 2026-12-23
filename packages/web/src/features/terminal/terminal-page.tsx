@@ -16,7 +16,7 @@ import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import type { TerminalSessionHolder, TerminalTab } from "@pi-canopy/shared/terminal/terminal-tab";
 import { terminalThreadId } from "@pi-canopy/shared/terminal/terminal-tab";
-import { Navigate, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { FolderIcon, GitForkIcon, LockIcon } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -39,9 +39,9 @@ import { useTerminalChatSource } from "./terminal-source";
 /**
  * The project's Terminal (option1-rewrite.md, "Terminal tab"): plain pi sessions in the project's
  * checkout, outside every tree and the graph. Tabs sit in the header; the open tab is a chat with
- * the same transcript and composer as a thread. Without a tab id it opens the most recent tab.
+ * the same transcript and composer as a thread.
  */
-export function TerminalPage({ projectId, tabId }: { projectId: string; tabId?: string }) {
+export function TerminalPage({ projectId, tabId }: { projectId: string; tabId: string }) {
   const tabs = useTerminalTabs(projectId);
   const create = useCreateTerminalTab(projectId);
   const close = useCloseTerminalTab(projectId);
@@ -83,27 +83,6 @@ export function TerminalPage({ projectId, tabId }: { projectId: string; tabId?: 
     body = <Notice title="Terminal tabs didn't load">{tabs.error.message}</Notice>;
   } else if (tabs.data === undefined) {
     body = null;
-  } else if (tabId === undefined) {
-    const recent = list.toSorted((a, b) => b.lastActiveAt - a.lastActiveAt)[0];
-    body =
-      recent === undefined ? (
-        <Notice
-          title="No tabs open"
-          action={
-            <Button type="button" onClick={openNew} disabled={create.isPending}>
-              New tab
-            </Button>
-          }
-        >
-          A tab runs pi in this project's checkout, with your pi extensions, skills and settings.
-        </Notice>
-      ) : (
-        <Navigate
-          to="/p/$projectId/terminal/$tabId"
-          params={{ projectId, tabId: recent.id }}
-          replace
-        />
-      );
   } else if (tab === undefined) {
     body = <Notice title="This tab is closed">Its session is still in History.</Notice>;
   } else {

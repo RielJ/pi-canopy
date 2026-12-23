@@ -88,6 +88,7 @@ export function ChatPage({
   titleNote,
   strip,
   executionInSubline = true,
+  besideSessions = false,
 }: {
   threadId: string;
   /** The thread's root when the route has no `$rootId` param (Improve). */
@@ -98,6 +99,8 @@ export function ChatPage({
   strip?: ReactNode;
   /** False drops the execution from the header subline (Improve). */
   executionInSubline?: boolean;
+  /** The session list takes the left column: the outline is a sheet, the graph only on the right. */
+  besideSessions?: boolean;
 }) {
   const sync = useThreadSync(threadId);
   const { status, error } = useSyncStatus();
@@ -117,6 +120,7 @@ export function ChatPage({
         titleNote={titleNote}
         strip={strip}
         executionInSubline={executionInSubline}
+        besideSessions={besideSessions}
         sync={sync}
         outlineChoice={outlineChoice}
         onOutlineOpenChange={setOutlineChoice}
@@ -167,6 +171,7 @@ function ChatBody({
   titleNote,
   strip,
   executionInSubline,
+  besideSessions,
   sync,
   notice,
   outlineChoice,
@@ -180,6 +185,7 @@ function ChatBody({
   titleNote: ReactNode;
   strip: ReactNode;
   executionInSubline: boolean;
+  besideSessions: boolean;
   sync: ThreadSync;
   notice: ReactNode;
   /** The user's hide or show; `undefined` follows whether the outline has anything to list. */
@@ -192,7 +198,7 @@ function ChatBody({
   const source = useThreadChatSource(threadId);
   const waking = useWakingSends(source, sync.store);
   const hasOutline = useHasOutline(sync.store);
-  const graphSide = useGraphSide(graphOpen);
+  const graphSide = useGraphSide({ open: graphOpen, besideSessions });
   // The composer's lineage chip shows only while no Graph section is on screen.
   const graphShown = graphSide !== undefined;
   // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
@@ -215,7 +221,7 @@ function ChatBody({
   const thread = useThreadFacts(threadId);
   const archivedRoots = useArchivedRootIds();
   const brief = thread?.brief;
-  const outlineOpen = outlineChoice ?? (hasOutline || brief !== undefined);
+  const outlineOpen = !besideSessions && (outlineChoice ?? (hasOutline || brief !== undefined));
   const graph = useGraphSubscription(rootId);
   const path = useThreadPath(graph, threadId);
   const node = useGraphNode(graph, threadId);
@@ -270,6 +276,7 @@ function ChatBody({
         <FileViewerProvider threadId={threadId}>
           <ChatColumns
             graphSide={graphSide}
+            hasLeftColumn={!besideSessions}
             overlay={
               diff.path === undefined ? (
                 peek.runId === undefined ? null : (
@@ -416,7 +423,10 @@ function ChatBody({
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        className="hidden shrink-0 text-muted-foreground lg:-mr-2 lg:inline-flex"
+                        className={cn(
+                          "hidden shrink-0 text-muted-foreground",
+                          besideSessions ? "xl:-mr-2 xl:inline-flex" : "lg:-mr-2 lg:inline-flex",
+                        )}
                         aria-label="Show graph"
                         onClick={() => onGraphOpenChange(true)}
                       >
@@ -427,8 +437,12 @@ function ChatBody({
                 }
                 leading={
                   <>
-                    <OutlineSheet store={sync.store} brief={brief} className="lg:hidden" />
-                    {outlineOpen ? null : (
+                    <OutlineSheet
+                      store={sync.store}
+                      brief={brief}
+                      className={besideSessions ? undefined : "lg:hidden"}
+                    />
+                    {outlineOpen || besideSessions ? null : (
                       <Button
                         type="button"
                         variant="ghost"
@@ -495,13 +509,21 @@ type Side = "left" | "right";
 
 /**
  * Where the open Graph section shows: the right column from 1280 px, the left column (above the
- * outline) from 1024 px, nowhere below that or while it is hidden.
+ * outline) from 1024 px, nowhere below that or while it is hidden. Beside the session list there is
+ * no left column.
  */
-function useGraphSide(open: boolean): Side | undefined {
+function useGraphSide({
+  open,
+  besideSessions,
+}: {
+  open: boolean;
+  besideSessions: boolean;
+}): Side | undefined {
   const left = useMediaQuery(LEFT_COLUMN_QUERY);
   const right = useMediaQuery(RIGHT_COLUMN_QUERY);
   if (!open || !left) return undefined;
-  return right ? "right" : "left";
+  if (right) return "right";
+  return besideSessions ? undefined : "left";
 }
 
 /**
@@ -512,12 +534,14 @@ function useGraphSide(open: boolean): Side | undefined {
  */
 function ChatColumns({
   graphSide,
+  hasLeftColumn,
   outline,
   graph,
   overlay,
   children,
 }: {
   graphSide: Side | undefined;
+  hasLeftColumn: boolean;
   outline: ReactNode;
   graph: (side: Side, className?: string) => ReactNode;
   /**
@@ -539,12 +563,24 @@ function ChatColumns({
   const [card, setCard] = useState<HTMLDivElement | null>(null);
   const scroller = cardScrolls ? (card ?? undefined) : null;
   return (
-    <div className={cn(PAGE_FRAME, FRAME_HEIGHT, "flex flex-1 gap-6 md:px-4 lg:px-6")}>
+    <div
+      className={cn(
+        PAGE_FRAME,
+        FRAME_HEIGHT,
+        "flex flex-1 gap-6 md:px-4 lg:px-6",
+        // The session list's own rule is the one on the left.
+        !hasLeftColumn && "lg:pl-0",
+      )}
+    >
       <div
         data-column="left"
         className={cn(
           SIDE_COLUMN,
-          viewerOpen ? "hidden" : leftHasContent ? "hidden lg:flex" : "hidden xl:flex",
+          viewerOpen || !hasLeftColumn
+            ? "hidden"
+            : leftHasContent
+              ? "hidden lg:flex"
+              : "hidden xl:flex",
         )}
       >
         {graphInLeft ? graph("left", outline === null ? undefined : "max-h-[45%] shrink-0") : null}
@@ -555,7 +591,10 @@ function ChatColumns({
           ref={setCard}
           data-chat-column=""
           inert={overlay === undefined || overlay === null ? undefined : true}
-          className="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain lg:border-x"
+          className={cn(
+            "flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain lg:border-r",
+            hasLeftColumn && "lg:border-l",
+          )}
         >
           <ScrollerContext value={scroller}>{children}</ScrollerContext>
         </div>
