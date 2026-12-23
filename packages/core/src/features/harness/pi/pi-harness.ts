@@ -104,6 +104,8 @@ import { loadPiModels } from "./models/pi-models";
 import { decodeSessionId, encodeSessionId, type PiSessionRef } from "./session-id";
 import { switchedOff } from "./installs/switches/session-deny";
 import { piSettingsView } from "./settings/settings-view";
+import { piSetupGuide, type SearchSkills } from "./setup/setup-guide";
+import { createSkillSearch } from "./installs/catalogs/skills-sh";
 import { forkPath } from "./transcript/fork-path";
 import { transcriptFromEntries } from "./transcript/pi-transcript";
 import { toolCallView } from "./transcript/tool-calls";
@@ -136,6 +138,8 @@ export interface PiHarnessOptions {
     readonly extensions: Readonly<Switches>;
     readonly skills: Readonly<SkillModes>;
   };
+  /** The setup agent's catalog search; default skills.sh. */
+  readonly searchSkills?: SearchSkills;
   /** Tests: replaces the pi-ai models built on `agentDir`'s `auth.json`. */
   readonly models?: Pick<Models, "getAvailable" | "getModel" | "completeSimple">;
 }
@@ -243,11 +247,17 @@ export class PiHarness implements Harness {
         { owner: "harness", step: "pi:skills", title: "Skills", status: "todo" },
         { owner: "harness", step: "pi:extensions", title: "Extensions", status: "todo" },
       ],
+      setupGuide: ({ cwd }) =>
+        piSetupGuide({
+          modes: () => this.options.switches?.(cwd).skills ?? {},
+          searchSkills: this.searchSkills,
+        }),
     },
     settingsPanel: { on: true, settingsView: () => this.settingsView() },
     toolApprovals: { on: true, resolveApproval: (args) => this.resolveApproval(args) },
     nativeAsks: { on: true, answerAsk: (args) => this.answerAsk(args) },
   };
+  private readonly searchSkills: SearchSkills;
   private readonly router: SessionRouter;
   private readonly manager: HostManager;
   private started: Promise<void> | undefined;
@@ -265,6 +275,8 @@ export class PiHarness implements Harness {
   private readonly folderModels = new Map<string, HostModelList>();
 
   constructor(private readonly options: PiHarnessOptions) {
+    this.searchSkills =
+      options.searchSkills ?? createSkillSearch({ fetch: globalThis.fetch, now: Date.now });
     this.agentDir = options.agentDir ?? defaultAgentDir(options.env);
     this.hostModels = this.modelListIn(this.agentDir);
     this.background = new BackgroundRuns({ dataDir: options.dataDir, log: options.log });

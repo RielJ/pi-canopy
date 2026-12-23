@@ -654,6 +654,22 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("ALTER TABLE worktrees ADD COLUMN setup_problem TEXT");
     },
   },
+  {
+    // The setup agent of a project whose setup is open (`features/project-setup/agent/`).
+    // `session_id` is null before its first message; `proposals` is a JSON array.
+    id: 34,
+    name: "setup_agents",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE setup_agents (
+          project_id TEXT PRIMARY KEY REFERENCES projects (id) ON DELETE CASCADE,
+          harness TEXT NOT NULL,
+          session_id TEXT,
+          proposals TEXT NOT NULL
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

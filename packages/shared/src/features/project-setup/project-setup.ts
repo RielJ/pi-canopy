@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { HarnessIdSchema } from "../harness";
+import type { ProjectId } from "../keys";
 import { RequestIdSchema } from "../route";
+import { ImageAttachmentSchema, MAX_IMAGES_PER_MESSAGE } from "../threads/image-attachment";
+import { WhenBusySchema } from "../threads/message-requests";
 
 /** Where a step stands. The default-harness step cannot be skipped (pi-kit PS-1, PS-1b). */
 export const SetupStepStatusSchema = z.enum(["todo", "done", "skipped"]);
@@ -86,6 +89,12 @@ export const SetupProposalSchema = z.object({
   id: z.string().min(1),
   /** The step whose field it changes, as in `SetupStep.step`. */
   step: z.string().min(1),
+  /**
+   * What it changes in that step. Core's: `test`, `lint`, `typecheck`, `install`, and `copyFile`,
+   * which adds the file `to`. The server applies an accepted one. A harness step's fields are its
+   * adapter's, and its web side carries them out.
+   */
+  field: z.string().min(1),
   title: z.string().min(1),
   from: z.string(),
   to: z.string(),
@@ -142,3 +151,26 @@ export const PutProjectSetupRequestSchema = z
     message: "change at least one field",
   });
 export type PutProjectSetupRequest = z.infer<typeof PutProjectSetupRequestSchema>;
+
+/**
+ * The setup agent's transcript streams on the sync `thread` topic under this id (PS-1a). It is not
+ * a node of any tree.
+ */
+export function setupThreadId(projectId: ProjectId): string {
+  return `setup:${projectId}`;
+}
+
+/** `POST /projects/:id/setup/messages`: the first one starts the setup agent. */
+export const SendSetupMessageRequestSchema = z
+  .object({
+    requestId: RequestIdSchema,
+    text: z.string().trim().default(""),
+    images: z.array(ImageAttachmentSchema).max(MAX_IMAGES_PER_MESSAGE).default([]),
+    /** While the agent works. Default `steer`. */
+    whenBusy: WhenBusySchema.default("steer"),
+  })
+  .refine((body) => body.text.length > 0 || body.images.length > 0, {
+    message: "A message needs text or at least one image",
+    path: ["text"],
+  });
+export type SendSetupMessageRequest = z.infer<typeof SendSetupMessageRequestSchema>;

@@ -56,6 +56,23 @@ export type PendingFailure = UnknownSession | { readonly kind: "not_pending" };
 /** A harness-owned step of the project setup rail. */
 export type HarnessSetupStep = Extract<SetupStep, { owner: "harness" }>;
 
+/** What the setup agent (PS-1a) needs to propose changes on the harness's own steps. */
+export interface HarnessSetupGuide {
+  /** For the agent's system prompt: the steps' ids, their fields, and the values each takes. */
+  readonly text: string;
+  /** Read-only tools for these steps, such as a catalog search. */
+  readonly tools: readonly CanopyTool[];
+  /**
+   * Checks a proposal and names it for the user. `from` is the value now, empty for none. A list
+   * field takes one proposal per value; any other field keeps only the newest.
+   */
+  readonly check: (change: {
+    readonly step: string;
+    readonly field: string;
+    readonly to: string;
+  }) => Result<{ readonly title: string; readonly from: string; readonly isList: boolean }, string>;
+}
+
 /** A signal-only capability: the flag changes what the harness emits, there is nothing to call. */
 type SignalOnly = Readonly<Record<never, never>>;
 
@@ -141,6 +158,7 @@ export interface OptionalMethods {
   usage: SignalOnly;
   setupSteps: {
     setupSteps(args: { readonly cwd: string }): Promise<readonly HarnessSetupStep[]>;
+    setupGuide(args: { readonly cwd: string }): HarnessSetupGuide;
   };
   settingsPanel: {
     settingsView(): Promise<HarnessSettingsView>;

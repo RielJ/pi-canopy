@@ -626,6 +626,29 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
       );
     },
     nativeAsks: (when) => {
+      when("an ask can be answered by the listener that hears of it", async (make) => {
+        const { fixture, harness, sessionId, log } = await open(make);
+        const { answerAsk } = grant(harness, "nativeAsks");
+        const answered: ReturnType<typeof answerAsk>[] = [];
+        harness.subscribe({
+          sessionId,
+          listener: (event) => {
+            if (event.type !== "askRequested") return;
+            answered.push(answerAsk({ sessionId, askId: event.askId, answer: null }));
+          },
+        });
+        fixture.script([
+          { steps: [{ kind: "ask", question: "Which?", options: ["a", "b"] }], usage: null },
+        ]);
+        await harness.deliver({
+          sessionId,
+          requestId: request("r1"),
+          parts: say("ask"),
+          whenBusy: "followUp",
+        });
+        expect((await log.waitFor("turnEnded")).outcome).toEqual({ kind: "completed" });
+        expect(await Promise.all(answered)).toEqual([{ ok: true, value: undefined }]);
+      });
       when(
         "nativeAsks turns the harness's ask into a canopy ask and resumes with the answer",
         async (make) => {

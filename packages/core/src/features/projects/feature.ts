@@ -34,6 +34,7 @@ export function createProjectsFeature({
   trees,
   registry,
   topics,
+  onRemoved,
   now = Date.now,
 }: {
   settings: Pick<SettingsFeature, "settings">;
@@ -41,6 +42,8 @@ export function createProjectsFeature({
   registry: HarnessRegistry;
   /** The sync socket's topics; the feature registers `projects`. Absent: no live counts. */
   topics?: TopicRegistry;
+  /** Runs once the project is off the list. */
+  onRemoved?: (projectId: ProjectId) => void;
   now?: () => number;
 }): ServerFeature {
   return {
@@ -140,6 +143,7 @@ export function createProjectsFeature({
             });
           }
           settings.updateProject({ id: params.id, patch: { removedAt: now() } });
+          onRemoved?.(params.id);
           return { ok: true };
         },
       );

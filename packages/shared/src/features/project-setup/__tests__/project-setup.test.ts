@@ -20,6 +20,7 @@ const view = {
     {
       id: "ck-lint",
       step: "checks",
+      field: "lint",
       title: "Lint with just check",
       from: "pnpm run lint",
       to: "just check",

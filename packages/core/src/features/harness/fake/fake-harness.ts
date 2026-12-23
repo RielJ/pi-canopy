@@ -226,6 +226,14 @@ export class FakeHarness implements Harness {
             status: "done",
           },
         ],
+        setupGuide: () => ({
+          text: "Step fake-sign-in, field account: the account to sign in with.",
+          tools: [],
+          check: ({ step, field }) =>
+            step === "fake-sign-in" && field === "account"
+              ? ok({ title: "Account", from: "", isList: false })
+              : err(`${step} has no field ${field}`),
+        }),
       }),
       settingsPanel:
         options.settingsView === undefined
@@ -802,13 +810,15 @@ export class FakeHarness implements Harness {
           question: step.question,
           options: step.options,
         } as const;
-        this.emit(live, event);
-        const answer = await this.wait<string>(turn, (resume) => ({
+        // Parked first: a listener may answer while it is told.
+        const answered = this.wait<string>(turn, (resume) => ({
           kind: "ask",
           askId,
           event,
           resume,
         }));
+        this.emit(live, event);
+        const answer = await answered;
         if (answer === null) return false;
         const call: ToolCallView = {
           type: "toolCall",
@@ -867,12 +877,13 @@ export class FakeHarness implements Harness {
     });
 
     if (args.approvalNext) {
-      this.emit(live, { type: "approvalRequested", sessionId, turnId, call: base });
-      const decision = await this.wait<ApprovalDecision>(turn, (resume) => ({
+      const decided = this.wait<ApprovalDecision>(turn, (resume) => ({
         kind: "approval",
         callId: base.id,
         resume,
       }));
+      this.emit(live, { type: "approvalRequested", sessionId, turnId, call: base });
+      const decision = await decided;
       if (decision === null) {
         write({ ...base, status: "unanswered" }, at);
         return false;

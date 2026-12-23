@@ -105,11 +105,13 @@ export function composeFeatures({
     denyList: () => settings.settings().harnessSettings("pi").denyLists?.interactive,
     capabilities: () => capabilityFlags(pi.capabilities),
   });
+  const projectSetup = createProjectSetupFeature({ settings, registry });
   const trees = createTreesFeature({
     registry,
     harness: "pi",
-    // The trees own the `thread` topic; a Terminal tab's id on it goes to the terminal.
-    topics: terminal.threadTopics(topics),
+    // The trees own the `thread` topic; a Terminal tab's id on it goes to the terminal, and a
+    // setup agent's to project setup.
+    topics: projectSetup.threadTopics(terminal.threadTopics(topics)),
     resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
     projectSetup: createProjectSetupReader({ settings: () => settings.settings() }),
     tasks: () => tasks.service(),
@@ -152,8 +154,14 @@ export function composeFeatures({
       commands: (projectId) => settings.settings().projectSettings(projectId)?.previews ?? [],
     }),
     terminal,
-    createProjectsFeature({ settings, trees, registry, topics }),
-    createProjectSetupFeature({ settings, registry }),
+    createProjectsFeature({
+      settings,
+      trees,
+      registry,
+      topics,
+      onRemoved: (projectId) => projectSetup.closeAgent(projectId),
+    }),
+    projectSetup,
     createHarnessSettingsFeature({ settings, registry }),
     createCatalogsFeature(),
     skills,

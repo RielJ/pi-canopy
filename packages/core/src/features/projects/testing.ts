@@ -49,29 +49,26 @@ export async function bootProjects({
     defaultHarness: fake.id,
     piCheckBin: () => piCheckBin,
   });
+  const topics = createTopicRegistry();
+  const projectSetup = createProjectSetupFeature({ settings, registry });
   const trees = createTreesFeature({
+    topics: projectSetup.threadTopics(topics),
     registry,
     harness: fake.id,
     resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
     projectSetup: createProjectSetupReader({ settings: () => settings.settings() }),
   });
-  const topics = createTopicRegistry();
   const projects = createProjectsFeature({
     settings,
     trees,
     registry,
     topics,
+    onRemoved: (projectId) => projectSetup.closeAgent(projectId),
     ...(now === undefined ? {} : { now }),
   });
   const server = await bootTestServer({
     dir,
-    features: [
-      settings,
-      trees,
-      projects,
-      createProjectSetupFeature({ settings, registry }),
-      ...more({ settings, trees, registry }),
-    ],
+    features: [settings, trees, projects, projectSetup, ...more({ settings, trees, registry })],
   });
   const { token } = await pair(server);
   return {

@@ -18,14 +18,13 @@ import {
 import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
 import type { ComposerState } from "@pi-canopy/shared/transcript/composer";
-import type { SyncTopic } from "@pi-canopy/shared/sync/sync";
+import { withPrefixedThreads } from "@/features/sync/prefixed-threads";
 import type { TopicRegistry, Unsubscribe } from "@/features/sync/topics";
 import { LiveStream, type Schedule } from "@/features/transcript/live-stream";
 import { rowsFromEntries } from "@/features/transcript/rows-from-entries";
 import type { TimedEvent } from "./tab-session";
 import type { TerminalTabs } from "./terminal-tabs";
 
-const PREFIX = terminalThreadId("");
 const TREE_ONLY = "Not available in a Terminal tab.";
 
 export type TerminalTopicDeps = {
@@ -36,28 +35,16 @@ export type TerminalTopicDeps = {
   readonly schedule?: Schedule;
 };
 
-/**
- * The registry to give the owner of the `thread` topic. A topic has one handler, so the one
- * registered here answers a Terminal tab's id itself and passes every other id to the owner's.
- */
+/** The registry to give the owner of the `thread` topic: it answers a Terminal tab's id itself. */
 export function withTerminalThreads({
   topics,
   ...deps
 }: TerminalTopicDeps & { readonly topics: TopicRegistry }): TopicRegistry {
-  return {
-    start: (subscription, send) => topics.start(subscription, send),
-    register(name, handler) {
-      topics.register(name, {
-        subscribe: (params, send) => {
-          const topic: SyncTopic = params;
-          if (topic.topic === "thread" && topic.id.startsWith(PREFIX)) {
-            return subscribeTab({ deps, tabId: topic.id.slice(PREFIX.length), send });
-          }
-          return handler.subscribe(params, send);
-        },
-      });
-    },
-  };
+  return withPrefixedThreads({
+    topics,
+    prefix: terminalThreadId(""),
+    subscribe: ({ key, send }) => subscribeTab({ deps, tabId: key, send }),
+  });
 }
 
 function statusOf(tab: TerminalTab, running: boolean): ThreadStatus {

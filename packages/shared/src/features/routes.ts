@@ -62,4 +62,5 @@ export const CONTRACT_IMAGE_BODY_ROUTES = [
   "createTree",
   "startProjectImprove",
   "sendTerminal",
+  "sendSetupMessage",
 ] as const satisfies readonly ContractRouteName[];
