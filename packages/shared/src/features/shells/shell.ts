@@ -16,11 +16,13 @@ export type ShellId = z.infer<typeof ShellIdSchema>;
 
 /**
  * - `not_started`: nothing runs. A new shell, or one whose tmux is gone, as after a reboot.
+ * - `asleep`: nothing runs, and its last output is kept for the next key (SH-5).
  * - `idle`: at its prompt.
  * - `running`: a command has the terminal.
  */
 export const ShellStateSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("not_started") }),
+  z.object({ kind: z.literal("asleep") }),
   z.object({ kind: z.literal("idle") }),
   z.object({ kind: z.literal("running"), command: z.string().min(1) }),
 ]);

@@ -45,6 +45,21 @@ export function readableCommand(command: string): string {
   return [name, ...words.slice(1)].join(" ").slice(0, COMMAND_MAX).trim() || "command";
 }
 
+const SHELLS = new Set(["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "nu"]);
+
+/**
+ * Whether `pid` is a shell at its prompt with nothing started from it, a background job included.
+ * False after `exec vim`, where the shell's process is no shell any more.
+ */
+export function isAtFreePrompt(processes: ReadonlyMap<number, Process>, pid: number): boolean {
+  const shell = processes.get(pid);
+  if (shell === undefined || shell.foreground !== pid) return false;
+  // A login shell is called `-zsh`.
+  const name = shell.command.split(/\s+/)[0]?.split("/").at(-1)?.replace(/^-/, "") ?? "";
+  if (!SHELLS.has(name)) return false;
+  return ![...processes.values()].some(({ parent }) => parent === pid);
+}
+
 /** The command that has the terminal of the shell `pid`; undefined at its prompt. */
 export function foregroundCommand(
   processes: ReadonlyMap<number, Process>,

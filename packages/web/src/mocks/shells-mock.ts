@@ -103,7 +103,12 @@ export function shellsHandlers({
         } else if (isFirstSize) {
           isFirstSize = false;
           if (shell.state.kind === "not_started") send({ type: "not_started" });
-          else attach();
+          else if (shell.state.kind === "asleep") {
+            send({ type: "asleep" });
+            print(
+              `${PROMPT}git status --short\r\n M src/auth.ts\r\n\r\n\x1b[90m── zsh slept 2h ago. Press any key for a new shell in the same folder. ──\x1b[0m\r\n\r\n`,
+            );
+          } else attach();
         }
       });
     }),

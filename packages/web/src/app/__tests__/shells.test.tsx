@@ -79,6 +79,14 @@ describe("shells", () => {
     expect(await screen.findByRole("button", { name: /brew install tmux/ })).toBeInTheDocument();
   });
 
+  it("shows what a sleeping shell left, with nothing over it (SH-5)", async () => {
+    open("/terminal/shell/dev", [{ ...SHELL, state: { kind: "asleep" } }]);
+    await screen.findByRole("textbox", { name: "zsh terminal" });
+    report({ kind: "asleep" });
+    expect(within(await list()).getByRole("link", { name: "zsh, shell, asleep" })).toBeVisible();
+    expect(screen.queryByText(/Press any key to start/)).not.toBeInTheDocument();
+  });
+
   it("opens no terminal on a device without shell access (SH-7)", async () => {
     const app = open("/terminal", [SHELL]);
     app.mock.state.thisDevice = { local: false, shells: false };

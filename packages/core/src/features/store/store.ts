@@ -782,6 +782,21 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // What a sleeping shell left (`features/shells/sleep.ts`). `slept_at` is in ms.
+    id: 41,
+    name: "shell_screens",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE shell_screens (
+          shell_id TEXT PRIMARY KEY REFERENCES shells (id) ON DELETE CASCADE,
+          folder TEXT NOT NULL,
+          screen TEXT NOT NULL,
+          slept_at INTEGER NOT NULL
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

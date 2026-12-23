@@ -36,6 +36,8 @@ export type ShellClientMessage = z.infer<typeof ShellClientMessageSchema>;
 export const ShellServerMessageSchema = z.discriminatedUnion("type", [
   /** Nothing runs; send `start`. */
   z.object({ type: z.literal("not_started") }),
+  /** Nothing runs; what it left follows, on a cleared screen. Send `start` to wake it. */
+  z.object({ type: z.literal("asleep") }),
   /** Output follows. The client clears its screen. */
   z.object({ type: z.literal("attached") }),
   /** SH-8. `start` tries again. */

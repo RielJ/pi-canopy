@@ -4,7 +4,10 @@
  * One tmux session per shell, named by the shell's id.
  */
 import { createHash } from "node:crypto";
-import { userInfo } from "node:os";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir, userInfo } from "node:os";
+import { join } from "node:path";
 import type { ShellId } from "@pi-canopy/shared/shells/shell";
 
 /**
@@ -68,7 +71,17 @@ function tmuxEnv(): Record<string, string> {
   return env;
 }
 
-export type TmuxPane = { readonly pid: number; readonly folder: string };
+/** Prints a file, deletes it, and becomes the login shell. */
+const REPLAY = 'cat -- "$1"; rm -f -- "$1"; exec "$2" -l';
+const REPLAY_MAX_MS = 2_000;
+
+export type TmuxPane = {
+  readonly pid: number;
+  /** The folder it is in now. */
+  readonly folder: string;
+  /** When it last printed something, the echo of a key included; whole seconds, in ms. */
+  readonly activeAt: number;
+};
 
 /** One attached client: a terminal on this side, the shell on the other. */
 export type TmuxClient = {
@@ -84,8 +97,13 @@ export type Tmux = {
   /** Every shell that runs, by its id. Empty when tmux does not run. */
   panes(): Promise<ReadonlyMap<string, TmuxPane>>;
   has(id: ShellId): Promise<boolean>;
-  start(input: { id: ShellId; folder: string; size: TerminalSize }): Promise<void>;
+  /** `replay` is printed above the first prompt. */
+  start(input: { id: ShellId; folder: string; size: TerminalSize; replay?: string }): Promise<void>;
   kill(id: ShellId): Promise<void>;
+  /** Kills it unless it printed something after `activeAt`. tmux checks and kills in one step. */
+  killIfQuietSince(id: ShellId, activeAt: number): Promise<void>;
+  /** Its last {@link HISTORY_LINES} lines, with colors, without the empty ones at the end. */
+  screen(id: ShellId): Promise<string>;
   /** What scrolled off the top of its screen, with colors. */
   history(id: ShellId): Promise<string>;
   attach(input: {
@@ -146,22 +164,26 @@ export function createTmux({
     async panes() {
       const panes = new Map<string, TmuxPane>();
       if (find() === undefined) return panes;
-      const format = "#{session_name} #{pane_pid} #{pane_current_path}";
+      const format = "#{session_name} #{pane_pid} #{window_activity} #{pane_current_path}";
       const { code, out } = await run(["list-panes", "-a", "-F", format]);
       if (code !== 0) return panes;
       for (const line of out.split("\n")) {
-        const [, id, pid, folder] = /^(\S+) (\d+) (.*)$/.exec(line) ?? [];
+        const [, id, pid, active, folder] = /^(\S+) (\d+) (\d+) (.*)$/.exec(line) ?? [];
         if (id === undefined || panes.has(id)) continue;
-        panes.set(id, { pid: Number(pid), folder: folder ?? "" });
+        panes.set(id, {
+          pid: Number(pid),
+          folder: folder ?? "",
+          activeAt: Number(active) * 1_000,
+        });
       }
       return panes;
     },
 
     has,
 
-    async start({ id, folder, size }) {
+    async start({ id, folder, size, replay }) {
       const { cols, rows } = size;
-      const { code, err } = await run(["start-server"], ...OPTIONS, [
+      const newSession = [
         "new-session",
         "-d",
         "-s",
@@ -172,16 +194,53 @@ export function createTmux({
         String(cols),
         "-y",
         String(rows),
-      ]);
-      // Two devices can press a key at the same moment: the second one finds it running.
-      if (code !== 0 && !(await has(id))) {
-        throw new TmuxError(err.trim() || `tmux exited with ${code}`);
+      ];
+      // mkdtemp's folder is only the owner's to read, as the output may hold secrets.
+      const dir = replay === undefined ? undefined : await mkdtemp(join(tmpdir(), "canopy-shell-"));
+      try {
+        const file = dir === undefined ? undefined : join(dir, "screen");
+        if (file !== undefined) {
+          await writeFile(file, replay ?? "");
+          newSession.push("/bin/sh", "-c", REPLAY, "sh", file, loginShell());
+        }
+        const { code, err } = await run(["start-server"], ...OPTIONS, newSession);
+        if (code !== 0) {
+          // Two devices can press a key at the same moment: the second one finds it running.
+          if (await has(id)) return;
+          throw new TmuxError(err.trim() || `tmux exited with ${code}`);
+        }
+        // Printed before anyone attaches, so it is in the history they get.
+        const until = Date.now() + REPLAY_MAX_MS;
+        while (file !== undefined && existsSync(file) && Date.now() < until) await Bun.sleep(10);
+      } finally {
+        if (dir !== undefined) await rm(dir, { recursive: true, force: true });
       }
     },
 
     async kill(id) {
       if (find() === undefined) return;
       await run(["kill-session", "-t", `=${id}`]);
+    },
+
+    async killIfQuietSince(id, activeAt) {
+      const isQuiet = `#{==:#{window_activity},${activeAt / 1_000}}`;
+      await run(["if-shell", "-F", "-t", `=${id}:`, isQuiet, `kill-session -t =${id}`]);
+    },
+
+    async screen(id) {
+      // -J: a line that wrapped is one line again, so it fits the next screen's width.
+      const { code, out, err } = await run([
+        "capture-pane",
+        "-p",
+        "-e",
+        "-J",
+        "-S",
+        `-${HISTORY_LINES}`,
+        "-t",
+        `=${id}:`,
+      ]);
+      if (code !== 0) throw new TmuxError(err.trim() || `tmux exited with ${code}`);
+      return out.trimEnd().split("\n").slice(-HISTORY_LINES).join("\n");
     },
 
     async history(id) {

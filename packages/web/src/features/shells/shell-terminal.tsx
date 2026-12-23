@@ -17,6 +17,13 @@ const FONT_SIZE = 13;
 /** The server keeps as many (`HISTORY_LINES` in core). */
 const SCROLLBACK = 5_000;
 
+const STARTS_ON_KEY: ReadonlySet<ShellStatus["kind"]> = new Set([
+  "not_started",
+  "asleep",
+  "no_tmux",
+  "failed",
+]);
+
 /** Set on the terminal's element, for the verify journeys: xterm draws its rows late. */
 const STATUS_ATTRIBUTE = "data-shell-status";
 
@@ -125,7 +132,7 @@ export function ShellTerminal({
         setStatus({ kind: "failed", message: message.message });
         return;
       }
-      if (message.type === "attached") terminal.reset();
+      if (message.type === "attached" || message.type === "asleep") terminal.reset();
       setStatus({ kind: message.type });
     });
     socket.addEventListener("close", ({ code }) => {
@@ -140,7 +147,7 @@ export function ShellTerminal({
 
     const encoder = new TextEncoder();
     terminal.onData((keys) => {
-      if (kind === "not_started" || kind === "no_tmux" || kind === "failed") {
+      if (STARTS_ON_KEY.has(kind)) {
         setStatus({ kind: "starting" });
         send({ type: "start" });
         return;

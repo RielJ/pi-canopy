@@ -7,7 +7,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { ProjectId, ThreadId } from "@pi-canopy/shared/keys";
 import { contractRoutes } from "@pi-canopy/shared/routes";
-import type { Shell, ShellId } from "@pi-canopy/shared/shells/shell";
+import type { Shell, ShellId, ShellState } from "@pi-canopy/shared/shells/shell";
 import { SHELL_CLOSE, shellIdInPath } from "@pi-canopy/shared/shells/shell-socket";
 import { WS_CLOSE } from "@pi-canopy/shared/sync/sync";
 import type { Logger } from "pino";
@@ -24,10 +24,14 @@ import { folderOwner } from "@/features/trees/sessions/node-folders";
 import { foregroundCommand, type Process, readProcesses } from "./processes";
 import { connectShell } from "./shell-connection";
 import { createShellRecords, type ShellRecord, type ShellRecords } from "./shell-records";
+import { hasTextAfter, sleepQuietShells } from "./sleep";
 import { shellProgram, type Tmux, type TmuxPane } from "./tmux";
 
 /** Also how long a revoked device keeps an open shell. */
 const DEFAULT_BEAT_MS = 5_000;
+/** SH-5. */
+const DEFAULT_SLEEP_AFTER_MS = 10 * 60_000;
+const DEFAULT_SLEEP_CHECK_MS = 30_000;
 /** A paste arrives in one frame. */
 const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
 
@@ -52,6 +56,8 @@ export function createShellsFeature({
   records: recordsOf,
   tmux,
   beatMs = DEFAULT_BEAT_MS,
+  sleepAfterMs = DEFAULT_SLEEP_AFTER_MS,
+  sleepCheckMs = DEFAULT_SLEEP_CHECK_MS,
 }: {
   /** Undefined for an unknown or removed project. */
   projectPath: (projectId: ProjectId) => string | undefined;
@@ -59,8 +65,12 @@ export function createShellsFeature({
   records: () => Pick<ThreadRecords, "getThread" | "getTree">;
   tmux: Tmux;
   beatMs?: number;
+  sleepAfterMs?: number;
+  sleepCheckMs?: number;
 }): ShellsFeature {
   const clients = new Set<Client>();
+  /** Shells with a command typed at the prompt and not sent. */
+  const withText = new Set<ShellId>();
   let shells: ShellRecords | undefined;
   let recheck: (() => void) | undefined;
   let stop: (() => void) | undefined;
@@ -83,34 +93,39 @@ export function createShellsFeature({
     return folderOwner(thread, records)?.worktreePath ?? project;
   }
 
-  function view(shell: ShellRecord, { panes, processes }: Running): Shell {
+  function stateOf(shell: ShellRecord, { panes, processes, sleptAt }: Running): ShellState {
     const pane = panes.get(shell.id);
-    const command = pane === undefined ? undefined : foregroundCommand(processes, pane.pid);
-    return {
-      ...shell,
-      program: shellProgram(),
-      state:
-        pane === undefined
-          ? { kind: "not_started" }
-          : command === undefined
-            ? { kind: "idle" }
-            : { kind: "running", command },
-      attachCommand: tmux.attachCommand(shell.id),
-    };
+    if (pane === undefined) {
+      return { kind: sleptAt.has(shell.id) ? "asleep" : "not_started" };
+    }
+    const command = foregroundCommand(processes, pane.pid);
+    return command === undefined ? { kind: "idle" } : { kind: "running", command };
   }
+
+  const view = (shell: ShellRecord, running: Running): Shell => ({
+    ...shell,
+    program: shellProgram(),
+    state: stateOf(shell, running),
+    attachCommand: tmux.attachCommand(shell.id),
+  });
 
   type Running = {
     readonly panes: ReadonlyMap<string, TmuxPane>;
     readonly processes: ReadonlyMap<number, Process>;
+    readonly sleptAt: ReadonlyMap<string, number>;
   };
-  async function readRunning(): Promise<Running> {
+  async function readTmux(): Promise<Omit<Running, "sleptAt">> {
     const panes = await tmux.panes();
     return { panes, processes: panes.size === 0 ? new Map() : await readProcesses() };
+  }
+  async function readRunning(projectId: ProjectId): Promise<Running> {
+    return { ...(await readTmux()), sleptAt: opened().sleptAt(projectId) };
   }
 
   /** The shell is gone, whether it ended by itself or was closed. */
   function forget(id: ShellId): void {
     opened().remove(id);
+    withText.delete(id);
     for (const { ws, shellId } of clients) {
       if (shellId === id) ws.close(SHELL_CLOSE.ended, "shell ended");
     }
@@ -160,7 +175,7 @@ export function createShellsFeature({
         async ({ params }) => {
           const found = records.ofProject(params.id);
           if (found.length === 0) return { shells: [] };
-          const running = await readRunning();
+          const running = await readRunning(params.id);
           return { shells: found.map((shell) => view(shell, running)) };
         },
       );
@@ -178,7 +193,7 @@ export function createShellsFeature({
             threadId: threadId ?? null,
             folder,
           });
-          return view(shell, await readRunning());
+          return view(shell, await readRunning(params.id));
         },
       );
 
@@ -187,9 +202,9 @@ export function createShellsFeature({
         contractRoutes.renameShell,
         async ({ params, body, context }) => {
           requireShellAccess(context);
-          existing(params.shellId);
+          const { projectId } = existing(params.shellId);
           records.rename(params.shellId, body.title);
-          return view(existing(params.shellId), await readRunning());
+          return view(existing(params.shellId), await readRunning(projectId));
         },
       );
 
@@ -257,7 +272,16 @@ export function createShellsFeature({
           ws,
           shell,
           tmux,
-          onStarted: () => log.info({ id: shell.id, folder: shell.folder }, "shell started"),
+          savedScreen: () => opened().screen(shell.id),
+          onStarted: () => {
+            opened().dropScreen(shell.id);
+            withText.delete(shell.id);
+            log.info({ id: shell.id, folder: shell.folder }, "shell started");
+          },
+          onKeys: (keys) => {
+            if (hasTextAfter(keys, withText.has(shell.id))) withText.add(shell.id);
+            else withText.delete(shell.id);
+          },
           onEnded: () => forget(shell.id),
           log: log.child({ shell: shell.id }) satisfies Logger,
         });
@@ -287,9 +311,34 @@ export function createShellsFeature({
       }, beatMs);
       beat.unref();
 
+      let isChecking = false;
+      const sleepCheck = setInterval(() => {
+        if (isChecking) return;
+        isChecking = true;
+        readTmux()
+          .then((running) =>
+            sleepQuietShells({
+              running,
+              records: opened(),
+              tmux,
+              afterMs: sleepAfterMs,
+              hasText: (id) => withText.has(id),
+            }),
+          )
+          .then((ids) => {
+            if (ids.length > 0) log.info({ ids }, "shells fell asleep");
+          })
+          .catch((err: unknown) => log.warn({ err }, "shell sleep check failed"))
+          .finally(() => {
+            isChecking = false;
+          });
+      }, sleepCheckMs);
+      sleepCheck.unref();
+
       stop = () => {
         server.off("upgrade", onUpgrade);
         clearInterval(beat);
+        clearInterval(sleepCheck);
         for (const { ws } of clients) {
           ws.close(WS_CLOSE.goingAway, "server shutting down");
           // The HTTP server waits for its sockets; a browser that is gone never answers a close.

@@ -60,7 +60,7 @@ describe.skipIf(Bun.which("tmux") === null)("shells", () => {
   let cookie: string;
   const sockets: WebSocket[] = [];
 
-  async function boot(used: Tmux = tmux): Promise<void> {
+  async function boot(used: Tmux = tmux, sleepAfterMs?: number): Promise<void> {
     server = await bootTestServer({
       dir,
       port: 0,
@@ -72,6 +72,7 @@ describe.skipIf(Bun.which("tmux") === null)("shells", () => {
           records: () => ({ getThread: () => undefined, getTree: () => undefined }),
           tmux: used,
           beatMs: 100,
+          ...(sleepAfterMs === undefined ? {} : { sleepAfterMs, sleepCheckMs: 200 }),
         }),
       ],
     });
@@ -229,6 +230,68 @@ describe.skipIf(Bun.which("tmux") === null)("shells", () => {
     const response = await api("/auth/sign-out", { method: "POST", body: {} });
     expect(response.status).toBe(200);
     expect(await client.closed).toBe(4401);
+    expect(await tmux.has(shell.id)).toBe(true);
+  });
+
+  /** Restarts canopy with a short sleep; the shells go on. */
+  async function rebootSleepy(): Promise<void> {
+    await server.close();
+    await boot(tmux, 1_500);
+  }
+  const stateOf = async (shell: Shell) =>
+    (await listShells()).find(({ id }) => id === shell.id)?.state.kind;
+
+  it("sleeps at an empty prompt, and a key wakes it below its old output (SH-5)", async () => {
+    await rebootSleepy();
+    const shell = await createShell();
+    const client = await started(shell);
+    client.type("mkdir -p sub && cd sub && echo before-sl''eep\r");
+    // The open browser hears it too, and the shell is not taken for ended.
+    await expect.poll(() => client.messages.at(-1), { timeout: 8_000 }).toEqual({ type: "asleep" });
+    await expect.poll(client.output).toContain("Press any key for a new shell");
+    expect((await tmux.panes()).size).toBe(0);
+    expect(await stateOf(shell)).toBe("asleep");
+
+    // One that opens it later sees what it left, and nothing starts.
+    const later = await connect(shell);
+    later.send({ type: "size", cols: 90, rows: 24 });
+    await expect.poll(later.output).toMatch(/before-sleep[^]*slept just now/);
+    expect(later.messages).toEqual([{ type: "asleep" }]);
+    expect((await tmux.panes()).size).toBe(0);
+
+    later.send({ type: "start" });
+    later.type("pwd; sleep 60\r");
+    await expect
+      .poll(async () => (await tmux.screen(shell.id)).replaceAll("\n", " "), { timeout: 8_000 })
+      .toMatch(/before-sleep.*New shell in the same folder\..*pwd; sleep 60.*\/sub/);
+  });
+
+  it("stays awake with a command, a background job or half a command (SH-5, SH-6)", async () => {
+    await rebootSleepy();
+    const [empty, foreground, background, typed] = [
+      await createShell(),
+      await createShell(),
+      await createShell(),
+      await createShell(),
+    ];
+    (await started(foreground)).type("sleep 60\r");
+    (await started(background)).type("sleep 60 &\r");
+    (await started(typed)).type("git commit");
+    // Started last, so the others had the time to sleep once it does.
+    await started(empty);
+    await expect.poll(() => stateOf(empty), { timeout: 8_000 }).toBe("asleep");
+    expect(await Promise.all([foreground, background, typed].map(stateOf))).toEqual([
+      "running",
+      "idle",
+      "idle",
+    ]);
+  });
+
+  it("does not kill a shell that printed something after the check", async () => {
+    const shell = await createShell();
+    await started(shell);
+    const activeAt = (await tmux.panes()).get(shell.id)?.activeAt ?? 0;
+    await tmux.killIfQuietSince(shell.id, activeAt - 1_000);
     expect(await tmux.has(shell.id)).toBe(true);
   });
 

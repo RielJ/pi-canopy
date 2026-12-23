@@ -8,8 +8,9 @@ import {
 import { WS_CLOSE } from "@pi-canopy/shared/sync/sync";
 import type { Logger } from "pino";
 import type { RawData, WebSocket } from "ws";
-import type { ShellRecord } from "./shell-records";
-import type { TerminalSize, Tmux, TmuxClient } from "./tmux";
+import type { SavedScreen, ShellRecord } from "./shell-records";
+import { screenWithNote } from "./sleep";
+import { shellProgram, type TerminalSize, type Tmux, type TmuxClient } from "./tmux";
 
 /** A browser this far behind is dropped; when it is back it gets the screen as it is then. */
 const MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
@@ -38,14 +39,20 @@ export function connectShell({
   ws,
   shell,
   tmux,
+  savedScreen,
   onStarted,
+  onKeys,
   onEnded,
   log,
 }: {
   ws: WebSocket;
   shell: ShellRecord;
   tmux: Tmux;
+  /** What the shell left when it fell asleep; undefined when it does not sleep. */
+  savedScreen: () => SavedScreen | undefined;
   onStarted: () => void;
+  /** Keys the shell got. */
+  onKeys: (keys: string) => void;
   /** The shell itself ended, as by `exit`. */
   onEnded: () => void;
   log: Logger;
@@ -91,18 +98,40 @@ export function connectShell({
       ws.close(WS_CLOSE.goingAway, "detached");
       return;
     }
-    if (code === 0) onEnded();
+    if (savedScreen() !== undefined) sendStopped();
+    else if (code === 0) onEnded();
     // tmux itself was killed: the shell is still wanted.
-    else send({ type: "not_started" });
+    else sendStopped();
+  }
+
+  /** Nothing runs. A sleeping shell shows what it left (SH-5). */
+  function sendStopped(): void {
+    const saved = savedScreen();
+    if (saved === undefined) return send({ type: "not_started" });
+    send({ type: "asleep" });
+    const next = "Press any key for a new shell in the same folder.";
+    const screen = screenWithNote({ saved, program: shellProgram(), next });
+    sendBytes(Buffer.from(screen.replaceAll("\n", "\r\n")));
   }
 
   async function start(at: TerminalSize): Promise<void> {
     if (!tmux.isInstalled()) return send({ type: "no_tmux" });
     if (!(await tmux.has(id))) {
-      if (!(await isFolder(folder))) {
-        return send({ type: "failed", message: `${folder} is gone.` });
+      const saved = savedScreen();
+      const isBack = saved !== undefined && (await isFolder(saved.folder));
+      const startIn = isBack ? saved.folder : folder;
+      if (!(await isFolder(startIn))) {
+        return send({ type: "failed", message: `${startIn} is gone.` });
       }
-      await tmux.start({ id, folder, size: at });
+      const next = isBack ? "New shell in the same folder." : `New shell in ${startIn}.`;
+      await tmux.start({
+        id,
+        folder: startIn,
+        size: at,
+        ...(saved === undefined
+          ? {}
+          : { replay: screenWithNote({ saved, program: shellProgram(), next }) }),
+      });
       onStarted();
     }
     await attach(at);
@@ -116,7 +145,7 @@ export function connectShell({
       else if (isFirst) {
         if (!tmux.isInstalled()) send({ type: "no_tmux" });
         else if (await tmux.has(id)) await attach(size);
-        else send({ type: "not_started" });
+        else sendStopped();
       }
       return;
     }
@@ -127,7 +156,11 @@ export function connectShell({
     if (isBinary) {
       const bytes = bytesOf(data);
       // Behind the queue, so keys typed while the shell starts reach it.
-      queue = queue.then(() => client?.write(bytes));
+      queue = queue.then(() => {
+        if (client === undefined) return;
+        onKeys(bytes.toString("utf8"));
+        client.write(bytes);
+      });
       return;
     }
     const message = parseMessage(data);

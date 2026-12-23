@@ -203,7 +203,9 @@ function ShellRowView({
         className={cn(ROW_LINK, "font-mono text-xs max-lg:text-sm")}
       >
         {name}
-        <span className="sr-only">, shell{isRunning ? ", running" : ""}</span>
+        <span className="sr-only">
+          , shell{isRunning ? ", running" : shell.state.kind === "asleep" ? ", asleep" : ""}
+        </span>
       </Link>
     </li>
   );
