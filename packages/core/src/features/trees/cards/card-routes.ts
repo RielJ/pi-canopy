@@ -28,18 +28,24 @@ export function registerCardRoutes({
   registerRoute<typeof contractRoutes.answerCard, ApiEnv>(
     api,
     contractRoutes.answerCard,
-    async ({ params: { cardId }, body: { answer } }) =>
-      (await answerOther?.(cardId, answer)) ?? answers.answer({ cardId, answer }),
+    async ({ params: { cardId }, body: { answer, from } }) =>
+      (await answerOther?.(cardId, answer)) ??
+      answers.answer({ cardId, answer, ...(from === undefined ? {} : { from }) }),
   );
   registerRoute<typeof contractRoutes.decideApproval, ApiEnv>(
     api,
     contractRoutes.decideApproval,
     async ({ params, body }) => {
-      const { cardId, approve, grant, allowAlways } = body;
+      const { cardId, approve, grant, allowAlways, note } = body;
       if (allowAlways === true) throw badRequest("This card cannot save the command.");
       await answers.answer({
         cardId,
-        answer: { kind: "approval", approve, ...(grant === undefined ? {} : { grant }) },
+        answer: {
+          kind: "approval",
+          approve,
+          ...(grant === undefined ? {} : { grant }),
+          ...(note === undefined ? {} : { note }),
+        },
         from: params.id,
       });
       return { ok: true as const };

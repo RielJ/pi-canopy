@@ -46,6 +46,9 @@ export type ApprovalCard = z.infer<typeof ApprovalCardSchema>;
 
 /** The most characters a prompt's title or message carries. */
 export const CARD_TEXT_MAX = 4_000;
+/** The most characters the reason of a denial carries. */
+export const DENY_NOTE_MAX = 2_000;
+export const DenyNoteSchema = z.string().trim().min(1).max(DENY_NOTE_MAX);
 /** The most options a `select` prompt carries. */
 export const CARD_MAX_OPTIONS = 100;
 
@@ -121,6 +124,13 @@ export const CardAnswerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("confirm"), value: z.boolean() }),
   /** For `input` and `editor`. */
   z.object({ kind: z.literal("text"), text: z.string() }),
-  z.object({ kind: z.literal("approval"), approve: z.boolean(), grant: GrantSchema.optional() }),
+  z.object({
+    kind: z.literal("approval"),
+    approve: z.boolean(),
+    /** Only on an approval. */
+    grant: GrantSchema.optional(),
+    /** Only on a denial: why, for the agent (pi-kit NY-2). */
+    note: DenyNoteSchema.optional(),
+  }),
 ]);
 export type CardAnswer = z.infer<typeof CardAnswerSchema>;

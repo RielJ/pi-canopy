@@ -126,11 +126,11 @@ describe("needs you", () => {
     expect(approval.tool).toBe("bash");
     await fx.nodes.answers.answer({
       cardId: approval.id,
-      answer: { kind: "approval", approve: false },
+      answer: { kind: "approval", approve: false, note: "Use the build script." },
       from: fx.headId,
     });
     expect(view(fx.headId).answered).toMatchObject([
-      { answer: { text: "Denied", answeredFrom: fx.headId } },
+      { answer: { text: "Denied", note: "Use the build script.", answeredFrom: fx.headId } },
     ]);
     expect(await graphNode(a)).not.toHaveProperty("approvals");
   });

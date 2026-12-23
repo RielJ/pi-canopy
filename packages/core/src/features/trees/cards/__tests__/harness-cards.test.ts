@@ -168,6 +168,20 @@ describe("a harness's approval", () => {
     await eventually(() => expect(toolCall()).toMatchObject(ended));
   });
 
+  it("tells the agent why a call was denied, and takes no reason on an approval", async () => {
+    const id = await hold(...RUN);
+    await expect(
+      answer(id, { kind: "approval", approve: true, note: "Fine." }),
+    ).rejects.toMatchObject({ status: 400 });
+    await answer(id, { kind: "approval", approve: false, note: "Deploy on Monday." });
+    await eventually(() =>
+      expect(toolCall()).toMatchObject({
+        status: "error",
+        error: "Denied: The user denied this call. Their reason: Deploy on Monday.",
+      }),
+    );
+  });
+
   it("gives a call that asks again the answer that came while nothing waited", async () => {
     const id = await hold(...RUN);
     const store = createCardStore({ store: fx.store, records: fx.records });

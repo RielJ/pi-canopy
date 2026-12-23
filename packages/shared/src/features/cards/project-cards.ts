@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ThreadIdSchema } from "../keys";
 import { RequestIdSchema } from "../route";
 import { AnswerableCardSchema, CardAnswerSchema, CardIdSchema } from "./cards";
 
@@ -14,6 +15,8 @@ export type ListProjectCardsResponse = z.infer<typeof ListProjectCardsResponseSc
 export const AnswerCardRequestSchema = z.object({
   requestId: RequestIdSchema,
   answer: CardAnswerSchema,
+  /** The thread it was answered on: the asking node (the default) or one above it (pi-kit NY-3). */
+  from: ThreadIdSchema.optional(),
 });
 export type AnswerCardRequest = z.infer<typeof AnswerCardRequestSchema>;
 

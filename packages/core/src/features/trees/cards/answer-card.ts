@@ -58,7 +58,8 @@ export function misfit(card: AnswerableCard, answer: CardAnswer): string | undef
   if (answer.kind === "reject") return undefined;
   if (card.kind === "approval") {
     if (answer.kind !== "approval") return "An approval card takes an approval.";
-    const { grant } = answer;
+    const { grant, note } = answer;
+    if (note !== undefined && answer.approve) return "Only a denial carries a reason.";
     if (grant === undefined) return undefined;
     if (!answer.approve) return "A denial cannot carry a grant.";
     return card.grants.includes(grant) ? undefined : `This card does not offer "${grant}".`;
@@ -108,6 +109,10 @@ export function answerText(card: AnswerableCard, answer: CardAnswer): string {
 }
 
 const isApproved = (answer: CardAnswer): boolean => answer.kind === "approval" && answer.approve;
+
+/** What the node reads after "The user denied …": the user's reason, or a plain full stop. */
+const whyDenied = (answer: CardAnswer): string =>
+  answer.kind === "approval" && answer.note !== undefined ? `. Their reason: ${answer.note}` : ".";
 
 const forNode = (card: AnswerableCard, answer: CardAnswer): string =>
   answer.kind === "reject" ? "(The user declined to answer.)" : answerText(card, answer);
@@ -213,7 +218,7 @@ export function createCardAnswers({
           text: canopyNote(
             isApproved(answer)
               ? `The user approved ${call}. It did not run: try it again.`
-              : `The user denied ${call}. It did not run. Try another way, or go on without it.`,
+              : `The user denied ${call}. It did not run. Try another way, or go on without it${whyDenied(answer)}`,
           ),
         });
         return undefined;
@@ -255,7 +260,7 @@ export function createCardAnswers({
             callId: purpose.callId,
             decision: isApproved(answer)
               ? { kind: "approve" }
-              : { kind: "deny", reason: "The user denied this call." },
+              : { kind: "deny", reason: `The user denied this call${whyDenied(answer)}` },
           };
     const { sessionId } = purpose;
     return (await sessions.answerHeld({ threadId, sessionId, held })) ? "now" : "queued";

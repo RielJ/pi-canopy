@@ -28,11 +28,18 @@ type Entry =
   | { readonly threadId: ThreadId; readonly open: Omit<OpenNeedsYouItem, "node"> }
   | { readonly threadId: ThreadId; readonly answered: Omit<AnsweredNeedsYouItem, "node"> };
 
-function cardAnswer(card: AnswerableCard, answer: CardAnswer): { text: string; grant?: Grant } {
+function cardAnswer(
+  card: AnswerableCard,
+  answer: CardAnswer,
+): { text: string; grant?: Grant; note?: string } {
   const text = answerText(card, answer);
-  return answer.kind === "approval" && answer.grant !== undefined
-    ? { text, grant: answer.grant }
-    : { text };
+  if (answer.kind !== "approval") return { text };
+  const { grant, note } = answer;
+  return {
+    text,
+    ...(grant === undefined ? {} : { grant }),
+    ...(note === undefined ? {} : { note }),
+  };
 }
 
 function cardEntry({ threadId, card, createdAt: askedAt, state }: StoredCard): Entry[] {

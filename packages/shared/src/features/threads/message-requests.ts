@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DenyNoteSchema } from "../cards/cards";
 import { RequestIdSchema } from "../route";
 import { ThreadIdSchema } from "../keys";
 import { ImageAttachmentSchema, MAX_IMAGES_PER_MESSAGE } from "./image-attachment";
@@ -52,6 +53,12 @@ export const DecideApprovalRequestSchema = z
     approve: z.boolean(),
     grant: ApprovalGrantSchema.optional(),
     allowAlways: z.boolean().optional(),
+    /** Why a call is denied, for the agent. */
+    note: DenyNoteSchema.optional(),
+  })
+  .refine((body) => !body.approve || body.note === undefined, {
+    message: "Only a denial carries a reason",
+    path: ["note"],
   })
   .refine((body) => body.approve || body.grant === undefined, {
     message: "A denial cannot carry a grant",
