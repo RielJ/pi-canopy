@@ -44,7 +44,7 @@ type Tab = z.infer<typeof TabSchema>;
  * The graph's Plant a root (FR-G1): two tabs. **New task** is the shared composer plus a Task type
  * control; the root's first turn finds or files a task of that kind. **From Tasks** picks a Ready
  * or Waiting task, then Start's composer with the task chip (FR-R9). Either hands the new root to
- * `onCreated`. New chat on the Chats page keeps its composer-only dialog.
+ * `onCreated`.
  */
 export function NewRootDialog({
   open,
