@@ -4,6 +4,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeHarness } from "@/features/harness/fake/fake-harness";
 import type { ScriptedTurn } from "@/features/harness/port/contract-fixture";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { MAX_CONFLICT_NOTES } from "../../children/settle";
@@ -185,9 +186,12 @@ describe("a build child that is done", () => {
   });
 });
 
+// A head moves into a worktree before its agents build, unless its harness cannot copy a session.
 describe("below a head without a worktree", () => {
-  beforeEach(() => {
-    fx.records.updateThread({ id: fx.headId, patch: { mode: "discuss" } });
+  beforeEach(async () => {
+    await fx.close();
+    const harness = new FakeHarness({ off: { fork: "No forks here." } });
+    fx = await createNodeFixture(harness, { headMode: "discuss" });
   });
 
   it("leaves the base branch alone and gives a dependent its dependency's files", async () => {

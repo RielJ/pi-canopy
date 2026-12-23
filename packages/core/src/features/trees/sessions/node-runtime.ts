@@ -235,7 +235,15 @@ export function createNodeRuntime({
   });
   const kick = (treeId: TreeId): void => scheduler.kick(treeId);
   const launch = createTreeLaunch({ records, cards, outbox, kick, now });
-  const buildChoices = createBuildChoices({ records, cards, outbox, editing, kick });
+  const childSettings = createChildSettings({ records, registry, skillsAt });
+  const buildChoices = createBuildChoices({
+    records,
+    cards,
+    outbox,
+    editing,
+    scheduler,
+    settings: childSettings,
+  });
   const answers = createCardAnswers({
     records,
     cards,
@@ -255,8 +263,7 @@ export function createNodeRuntime({
       if (treeId !== undefined) kick(treeId);
     },
   });
-  const childSettings = createChildSettings({ records, registry, skillsAt });
-  const proposing = { records, scheduler, settings: childSettings };
+  const proposing = { records, scheduler, settings: childSettings, buildChoices };
   const proposeWithoutProfiles = createProposeChildrenTool({ ...proposing, hasProfiles: false });
   const tools: NodeToolSet = {
     list_nodes: createListNodesTool({ records }),

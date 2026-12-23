@@ -84,6 +84,16 @@ describe("thread actions", () => {
     expect(await screen.findByRole("heading", { name: "Web shell" })).toBeVisible();
   });
 
+  it("asks the session for agents from its menu", async () => {
+    const app = await openThread();
+    await chooseThreadAction("Add agents");
+    await waitFor(() =>
+      expect(app.mock.state.sentMessages).toMatchObject([
+        { threadId: ROOT, text: expect.stringContaining("`propose_children`") },
+      ]),
+    );
+  });
+
   it("forks a Manual draft at the latest entry and shows the new branch on the card", async () => {
     const app = await openThread();
     await chooseThreadAction("Fork conversation");

@@ -64,6 +64,8 @@ export type TreeRecord = {
   readonly driverId: ThreadId | null;
   /** Null until the user chose; the head changes no files before that. */
   readonly buildChoice: BuildChoice | null;
+  /** The user chose not to review this session's splits any more. */
+  readonly splitsUnasked: boolean;
   readonly repo: Repo;
   readonly title: string;
   readonly createdAt: Ts;
@@ -150,7 +152,7 @@ export type NewTree = Pick<TreeRecord, "harness" | "projectId" | "repo" | "title
 
 /** Fields a tree write may change. `harness` is not one of them. */
 export type TreePatch = Partial<
-  Pick<TreeRecord, "title" | "projectId" | "closed" | "buildChoice"> & {
+  Pick<TreeRecord, "title" | "projectId" | "closed" | "buildChoice" | "splitsUnasked"> & {
     /** Where its worktrees start and land. The folder never changes. */
     readonly base: Pick<Repo, "baseBranch" | "baseSha">;
   }
@@ -277,6 +279,7 @@ const TreeRowSchema = z
     system: nullable(TreeSystemSchema),
     driver_id: nullable(z.string().min(1)),
     build_choice: nullable(BuildChoiceSchema),
+    splits_unasked: z.number(),
     repo_path: z.string(),
     base_branch: z.string(),
     base_sha: z.string(),
@@ -293,6 +296,7 @@ const TreeRowSchema = z
     system: row.system,
     driverId: row.driver_id,
     buildChoice: row.build_choice,
+    splitsUnasked: row.splits_unasked === 1,
     repo: { path: row.repo_path, baseBranch: row.base_branch, baseSha: row.base_sha },
     title: row.title,
     createdAt: row.created_at,
@@ -588,6 +592,12 @@ export function createThreadRecords({
         }
         if (patch.buildChoice !== undefined) {
           db.prepare("UPDATE trees SET build_choice = ? WHERE id = ?").run(patch.buildChoice, id);
+        }
+        if (patch.splitsUnasked !== undefined) {
+          db.prepare("UPDATE trees SET splits_unasked = ? WHERE id = ?").run(
+            patch.splitsUnasked ? 1 : 0,
+            id,
+          );
         }
         if (patch.base !== undefined) {
           db.prepare("UPDATE trees SET base_branch = ?, base_sha = ? WHERE id = ?").run(

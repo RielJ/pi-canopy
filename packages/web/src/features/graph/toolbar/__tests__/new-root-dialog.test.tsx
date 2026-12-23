@@ -30,9 +30,6 @@ beforeAll(() => {
     addEventListener() {},
     removeEventListener() {},
   }));
-  // Radix Select (the branch picker) uses pointer capture, which jsdom lacks.
-  Element.prototype.hasPointerCapture = () => false;
-  Element.prototype.releasePointerCapture = () => {};
 });
 afterAll(() => vi.unstubAllGlobals());
 

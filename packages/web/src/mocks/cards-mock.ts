@@ -1,5 +1,6 @@
 import { type CardAnswer, isAnswerableCard } from "@pi-canopy/shared/cards/cards";
 import type { CheckoutView } from "@pi-canopy/shared/cards/project-cards";
+import { splitBuilds } from "@pi-canopy/shared/cards/split";
 import type { ThreadCardsMessage } from "@pi-canopy/shared/sync/sync";
 import { mockContractRoute, mockError } from "./mock-route";
 import type { ThreadView } from "./thread-fixtures";
@@ -50,7 +51,13 @@ export function cardsHandlers({
       }
       const { threadId, view, card } = found;
       const { answer } = body;
-      if (answer.kind === "build" && answer.choice === "own_worktree") {
+      const cutsWorktree =
+        answer.kind === "build" &&
+        (answer.choice === "own_worktree" ||
+          (card.kind === "build" &&
+            card.split?.movesSession === true &&
+            splitBuilds(answer.agents ?? [])));
+      if (cutsWorktree) {
         const { total, version } = state.checkout;
         const { uncommitted } = answer;
         const isStale = uncommitted?.kind === "commit" && uncommitted.seen !== version;

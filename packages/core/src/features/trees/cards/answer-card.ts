@@ -14,11 +14,10 @@ import type {
 } from "@pi-canopy/shared/cards/cards";
 import type { AnswerCardResponse, CheckoutView } from "@pi-canopy/shared/cards/project-cards";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
-import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import { ApiRouteError } from "@/app/errors";
 import type { HarnessEvent } from "@/features/harness/port/events";
-import type { BuildChoices } from "../build-choice/propose-build";
+import type { BuildChoices, PreparedBuild } from "../build-choice/propose-build";
 import type { NodeRemoval } from "../children/remove-node";
 import { isWithin } from "../children/subtree";
 import { canopyNote, cardAnswersText } from "../messages/node-texts";
@@ -79,8 +78,14 @@ export function misfit(card: AnswerableCard, answer: CardAnswer): string | undef
     if (!card.options.includes(answer.choice)) {
       return `This card does not offer "${answer.choice}".`;
     }
-    return answer.uncommitted !== undefined && answer.choice === "project_folder"
-      ? "The project folder keeps its uncommitted files."
+    if (answer.uncommitted !== undefined && answer.choice === "project_folder") {
+      return "The project folder keeps its uncommitted files.";
+    }
+    if (answer.choice === "split") {
+      return answer.agents === undefined ? "A split needs its agents." : undefined;
+    }
+    return answer.agents !== undefined || answer.dontAskAgain !== undefined
+      ? "Only a split has agents."
       : undefined;
   }
   const { prompt } = card;
@@ -116,6 +121,7 @@ const emptyText = (text: string): string | undefined =>
   text.trim() === "" ? "The answer is empty." : undefined;
 
 const BUILD_LABEL: Record<BuildOption, string> = {
+  split: "Split into agents",
   own_worktree: "Own worktree",
   project_folder: "Project folder",
 };
@@ -211,13 +217,13 @@ export function createCardAnswers({
 
   /**
    * Does what the answer asks for and tells the node. For use inside a batch; run what it returns
-   * once that committed. `launchTree` is what `prepareLaunch` returned, and `start` what
+   * once that committed. `launchTree` is what `prepareLaunch` returned, and `build` what
    * `buildChoices.prepare` did.
    */
   function apply(
     { threadId, card, purpose }: StoredCard,
     answer: CardAnswer,
-    { launchTree, start }: { launchTree: WriteLaunch | undefined; start: Repo | undefined },
+    { launchTree, build }: { launchTree: WriteLaunch | undefined; build: PreparedBuild },
   ): (() => Promise<void>) | undefined {
     switch (purpose.kind) {
       case "askUser":
@@ -242,8 +248,9 @@ export function createCardAnswers({
       case "buildChoice":
         buildChoices.answered({
           threadId,
-          choice: answer.kind === "build" ? answer.choice : null,
-          start,
+          card,
+          answer,
+          prepared: build,
           key: `card-answer:${card.id}`,
         });
         return undefined;
@@ -331,13 +338,13 @@ export function createCardAnswers({
     if (problem !== undefined) throw badRequest(problem);
     const { threadId, treeId } = found;
     const launchTree = await prepareLaunch(found, answer);
-    const start = await buildChoices.prepare({ threadId, answer });
+    const build = await buildChoices.prepare({ threadId, answer });
     const delivery = await handOver(found, answer);
     // The node can be removed while the harness takes the answer.
     if (cards.get(cardId)?.state.kind !== "open") throw conflict("This question was withdrawn.");
     const afterCommit = records.batch(() => {
       cards.answer({ id: cardId, answer, delivery, from: from ?? threadId });
-      return delivery === "queued" ? apply(found, answer, { launchTree, start }) : undefined;
+      return delivery === "queued" ? apply(found, answer, { launchTree, build }) : undefined;
     });
     advance({ threadId, treeId });
     try {

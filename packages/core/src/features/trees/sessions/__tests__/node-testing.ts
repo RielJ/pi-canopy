@@ -26,9 +26,19 @@ export type NodeFixture = WorktreeFixture & {
 
 export async function createNodeFixture(
   harness = new FakeHarness(),
-  { headMode, skillsAt }: { headMode?: "discuss" | "build"; skillsAt?: SkillsAt } = {},
+  {
+    headMode,
+    skillsAt,
+    asksSplits = false,
+  }: {
+    headMode?: "discuss" | "build";
+    skillsAt?: SkillsAt;
+    /** The head's splits wait for the user, as in the app. Off: `propose_children` adds at once. */
+    asksSplits?: boolean;
+  } = {},
 ): Promise<NodeFixture> {
   const fx = await createWorktreeFixture({ headMode });
+  if (!asksSplits) fx.records.updateTree({ id: fx.headId, patch: { splitsUnasked: true } });
   const runtimes: NodeRuntime[] = [];
   const log = pino({ level: "silent" });
   const boot = async (fake: FakeHarness) => {

@@ -12,6 +12,9 @@ window.scrollTo = () => {};
 Element.prototype.scrollTo = () => {};
 // Nor `scrollIntoView`; the outline keeps its marked entry in view with it.
 Element.prototype.scrollIntoView = () => {};
+// Nor pointer capture; Radix Select calls it when a pointer opens the list.
+Element.prototype.hasPointerCapture = () => false;
+Element.prototype.releasePointerCapture = () => {};
 // Nor `ResizeObserver`; cmdk measures its list with it (Add project opens on `/` with no project).
 // Tests that need sizes stub their own with `vi.stubGlobal`.
 globalThis.ResizeObserver ??= class {

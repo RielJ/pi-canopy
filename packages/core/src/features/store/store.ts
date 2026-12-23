@@ -695,6 +695,14 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // 1: the user no longer reviews this session's splits (sessions-spec.md, SP-5).
+    id: 37,
+    name: "tree_splits_unasked",
+    up: (db) => {
+      db.exec("ALTER TABLE trees ADD COLUMN splits_unasked INTEGER NOT NULL DEFAULT 0");
+    },
+  },
 ];
 
 export class MigrationError extends Error {

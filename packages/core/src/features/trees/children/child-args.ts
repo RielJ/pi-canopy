@@ -1,10 +1,11 @@
 /** Arguments of the tools that add and edit children. Their field texts are what the model reads. */
+import { MAX_SPLIT_AGENTS } from "@pi-canopy/shared/cards/split";
 import { OwnedPathSchema } from "@pi-canopy/shared/plans/owned-path";
 import { ThreadModeSchema } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
 
 /** Children one `propose_children` call may add. */
-export const MAX_CHILDREN_PER_CALL = 12;
+export const MAX_CHILDREN_PER_CALL = MAX_SPLIT_AGENTS;
 
 const Title = z.string().trim().min(1).max(200);
 const Text = z.string().trim().min(1);
@@ -64,6 +65,9 @@ const childrenOf = <S extends z.ZodType<{ readonly title: string }>>(child: S) =
         (children) => new Set(children.map(({ title }) => title)).size === children.length,
         "Each child needs its own title.",
       ),
+    reason: Text.max(300)
+      .optional()
+      .describe("HEAD only: one line for the user on why you split the work like this."),
   });
 
 export const ProposeChildrenArgsSchema = childrenOf(ProposedChildSchema);

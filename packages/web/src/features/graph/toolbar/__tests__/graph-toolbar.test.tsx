@@ -15,14 +15,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setupServer, type SetupServer } from "msw/node";
 import type { ReactNode } from "react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GraphToolbar } from "../graph-toolbar";
-
-// Radix Select uses pointer capture, which jsdom lacks.
-beforeAll(() => {
-  Element.prototype.hasPointerCapture = () => false;
-  Element.prototype.releasePointerCapture = () => {};
-});
 
 let server: SetupServer | undefined;
 afterEach(() => {

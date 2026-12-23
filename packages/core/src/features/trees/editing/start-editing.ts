@@ -12,7 +12,7 @@
  * last step commits, so a server that stopped in between does it at the next start.
  *
  * A head moves the same way after the user chose "Own worktree" (`build-choice/propose-build.ts`),
- * and stays a lead.
+ * and stays a lead. The agents of a split approved with that choice are drafts until it moved.
  *
  * The user moves a node with {@link Editing.moveNow}, the head too. That starts no turn: the note
  * about the new folder goes before the node's next message.
@@ -27,6 +27,7 @@ import type { Store } from "@/features/store/store";
 import { startRepo } from "../build-choice/checkout";
 import type { CardStore } from "../cards/card-store";
 import type { ChildNotes } from "../children/child-notes";
+import { isAwaited } from "../children/child-state";
 import { type Child, isStarted } from "../children/settle";
 import { canopyNote } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
@@ -155,23 +156,46 @@ export function createEditing({
     );
   }
 
+  /** The agents that wait for the head's move: approved with it, and not started. */
+  const approvedWith = (head: ThreadRecord, asked: number): ThreadRecord[] =>
+    head.parentId === null
+      ? records
+          .listThreads({ treeId: head.treeId, archived: true })
+          .filter(
+            (each) =>
+              isAwaited(each) &&
+              each.parentId === head.id &&
+              each.lifecycle === "draft" &&
+              each.createdAt >= asked,
+          )
+      : [];
+  const titles = (threads: readonly ThreadRecord[]): string =>
+    threads.map(({ title }) => `"${title}"`).join(", ");
+
   function giveUp(node: ThreadRecord, asked: number, problem: string): MoveResult {
     const threadId = node.id;
     const isHead = node.parentId === null;
     const next = isHead
-      ? "Tell the user. Call `propose_build` again when they want to try again or choose another place."
+      ? "Tell the user. Call `propose_build` again when they want to try again or choose another " +
+        "place, or `propose_children` for a split."
       : "Call `start_editing` to try again, or describe the change in your report.";
     log.warn({ threadId, problem }, "a node did not move into a worktree of its own");
     return records.batch((): MoveResult => {
       forget(threadId);
       // Nothing was cut, so the user chooses again.
       if (isHead) records.updateTree({ id: node.treeId, patch: { buildChoice: null } });
+      const agents = approvedWith(node, asked);
+      if (agents.length > 0) {
+        records.deleteThreads({ treeId: node.treeId, ids: agents.map(({ id }) => id) });
+      }
+      const lost =
+        agents.length === 0 ? "" : ` These agents did not start and are gone: ${titles(agents)}.`;
       outbox.post({
         key: `move-failed:${threadId}:${asked}`,
         threadId,
         text: canopyNote(
           `You did not get a worktree of your own: ${problem}\n\nYou still cannot change ` +
-            `files. ${next}`,
+            `files.${lost} ${next}`,
         ),
       });
       return "told";
@@ -280,14 +304,19 @@ export function createEditing({
       return giveUp(node, asked, forked.error.message);
     }
     const { sessionId } = forked.value;
+    const agents = approvedWith(node, asked);
+    const next =
+      agents.length === 0
+        ? "Go on with the change you started, and commit it on your branch."
+        : `The user approved the split: ${titles(agents)} start now, and their work lands on ` +
+          "your branch. Each reports back when it is done or needs you. End your turn to wait.";
     const isMoved = settleIn(node, sessionId, () =>
       outbox.post({
         key: `moved:${threadId}:${sessionId}`,
         threadId,
         text: canopyNote(
           `You are now in your own worktree \`${folder.path}\`, on branch ` +
-            `\`${folder.branch}\`. You can change files here, and only here. Go on with the change ` +
-            "you started, and commit it on your branch." +
+            `\`${folder.branch}\`. You can change files here, and only here. ${next}` +
             (isHead
               ? " Uncommitted files of the project folder are not here."
               : " Call `report` when you are done."),

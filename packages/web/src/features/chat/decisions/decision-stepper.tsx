@@ -39,10 +39,12 @@ function cardOutcome(answer: CardAnswer): Outcome {
  */
 export function useDecisionStepper({
   threadId,
+  projectId,
   ask,
   store,
 }: {
   threadId: string;
+  projectId: string | undefined;
   ask: NodeAsk | undefined;
   store: ThreadSync["store"];
 }): { instead: ReactNode; hint: ReactNode; markers: ReactNode } {
@@ -105,7 +107,9 @@ export function useDecisionStepper({
             receipts={receipts.filter((receipt) => !waiting.has(receipt.key))}
             onOpen={open}
           />
-          {build === undefined ? null : <BuildChoiceCard key={build.key} card={build} />}
+          {build === undefined ? null : (
+            <BuildChoiceCard key={build.key} card={build} projectId={projectId} />
+          )}
         </>
       ),
   };

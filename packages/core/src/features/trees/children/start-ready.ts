@@ -4,6 +4,7 @@
  * - A child starts when everything it depends on is done or dropped, and only while fewer than
  *   {@link WAVE_CAP} of the tree's children run. The rest wait, in the order they were proposed. A
  *   parked child does not count; after its answer it runs again even when the wave is full.
+ * - None starts while the head waits to move into its worktree: their work lands on its branch.
  * - Settling a child starts what it unblocked and nothing further: a node behind a node behind it
  *   waits for that node to finish.
  */
@@ -16,6 +17,9 @@ import { isAwaited, isOpen } from "./child-state";
 
 /** Children of one tree that may run at once. */
 export const WAVE_CAP = 6;
+
+/** Which nodes wait to move into a worktree of their own (`editing/start-editing.ts`). */
+export type PendingMoves = { readonly isPending: (threadId: ThreadId) => boolean };
 
 /** What the thread waits for that is not done or dropped yet. */
 export function openDeps(
@@ -66,15 +70,17 @@ export function startReady({
   records,
   outbox,
   waits,
+  editing,
   treeId,
 }: {
   readonly records: Pick<ThreadRecords, "getThread" | "getTree" | "listThreads" | "updateThread">;
   readonly outbox: Pick<NodeOutbox, "post">;
   readonly waits: Pick<NodeWaits, "isParked">;
+  readonly editing: PendingMoves;
   readonly treeId: TreeId;
 }): ThreadId[] {
   const tree = records.getTree(treeId);
-  if (tree === undefined || tree.closed !== null) return [];
+  if (tree === undefined || tree.closed !== null || editing.isPending(treeId)) return [];
   const members = records.listThreads({ treeId, archived: true });
   const open = new Set(members.filter(isOpen).map((thread) => thread.id));
   const children = members.filter(isAwaited).toSorted((a, b) => a.order - b.order);

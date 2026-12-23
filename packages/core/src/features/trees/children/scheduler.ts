@@ -68,6 +68,8 @@ export function createChildScheduler(
     // A parked one moves after its answer: the move's message would wake it before that.
     const moved = waits.isParked(threadId) ? "none" : await editing.moveIfPending(threadId);
     if (moved === "told") await outbox.flush(thread.treeId);
+    // The agents approved with the head's move waited for it.
+    if (moved === "told" && threadId === thread.treeId) kick(thread.treeId);
     if (moved !== "none") return;
     // Before its work lands: after that its commits are on the branch above it too.
     await owns.check(threadId);
@@ -106,7 +108,7 @@ export function createChildScheduler(
 
   function kick(treeId: TreeId): void {
     if (stopped) return;
-    records.batch(() => startReady({ records, outbox, waits, treeId }));
+    records.batch(() => startReady({ records, outbox, waits, editing, treeId }));
     inBackground(async () => {
       await outbox.flush(treeId);
       for (const { id } of startedIn(treeId)) await settle(id);
@@ -134,7 +136,7 @@ export function createChildScheduler(
   }
 
   return {
-    startReady: (treeId) => startReady({ records, outbox, waits, treeId }),
+    startReady: (treeId) => startReady({ records, outbox, waits, editing, treeId }),
     kick,
     alone,
     wentQuiet: (threadId) => inBackground(() => settle(threadId)),

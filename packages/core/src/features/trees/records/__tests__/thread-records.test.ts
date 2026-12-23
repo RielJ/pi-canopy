@@ -38,6 +38,8 @@ describe("thread records", () => {
     expect(tree).toEqual({
       id: "t-root",
       harness: "pi",
+      buildChoice: null,
+      splitsUnasked: false,
       projectId: null,
       system: null,
       driverId: null,

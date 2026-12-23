@@ -62,6 +62,26 @@ export function useSideQuest(threadId: string) {
   });
 }
 
+const ADD_AGENTS_TEXT =
+  "Split the work we discussed into agents that can run at the same time: propose them with " +
+  "`propose_children`, so I can review them before they start.";
+
+/** Add agents: asks the session to propose a split, which opens the Ready to build card (SP-7). */
+export function useAddAgents() {
+  const invalidate = useInvalidateThreads();
+  return useMutation({
+    mutationKey: ["addAgents"],
+    mutationFn: ({ threadId, requestId }: WithRequestId & { readonly threadId: string }) =>
+      contractRequest("sendMessage", {
+        params: { id: threadId },
+        body: { text: ADD_AGENTS_TEXT },
+        requestId,
+      }),
+    onSuccess: invalidate,
+    onError: failed("ask for agents"),
+  });
+}
+
 export type SplitInput = Omit<SplitRequest, "requestId"> & WithRequestId;
 
 const splitKey = (threadId: string) => ["split", threadId] as const;

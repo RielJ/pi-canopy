@@ -53,6 +53,8 @@ export function findModel(
 export interface ChildSettings {
   /** One entry per child, in order. */
   load(children: readonly ProposedChild[], proposer: ThreadId): Promise<Found<RunSettings[]>>;
+  /** The profiles a child of this node can have; none for a harness without them. */
+  profileNames(proposer: ThreadId): Promise<string[]>;
 }
 
 export function createChildSettings({
@@ -65,6 +67,15 @@ export function createChildSettings({
   skillsAt: SkillsAt;
 }): ChildSettings {
   return {
+    async profileNames(proposer) {
+      const treeId = records.getThread(proposer)?.treeId;
+      const tree = treeId === undefined ? undefined : records.getTree(treeId);
+      const harness = tree === undefined ? undefined : registry.get(tree.harness);
+      if (harness?.ok !== true) return [];
+      const { agentProfiles } = harness.value.capabilities;
+      return agentProfiles.on ? (await agentProfiles.agentProfiles()).map(({ name }) => name) : [];
+    },
+
     async load(children, proposer) {
       const thread = records.getThread(proposer);
       const tree = thread === undefined ? undefined : records.getTree(thread.treeId);

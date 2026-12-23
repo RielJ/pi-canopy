@@ -5,13 +5,12 @@
 import type { UncommittedChoice } from "@pi-canopy/shared/cards/cards";
 import type { CheckoutFile, CheckoutView } from "@pi-canopy/shared/cards/project-cards";
 import { cn } from "cn";
-import { PlayIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { Spinner } from "@/components/ui/spinner";
-import { errorMessage } from "@/lib/api/errors";
+import { BuildFrame } from "./build-frame";
 import { ChoiceRow } from "./choice-row";
 
 const CHANGE: Record<CheckoutFile["change"], { letter: string; label: string; color: string }> = {
@@ -42,44 +41,34 @@ function FileLine({ file }: { file: CheckoutFile }) {
 
 export function UncommittedStep({
   checkout,
+  agents,
   isBusy,
   error,
   onBack,
   onStart,
 }: {
   checkout: CheckoutView;
+  /** How many agents start. */
+  agents: number;
   isBusy: boolean;
   error: Error | null;
   onBack: () => void;
   onStart: (choice: UncommittedChoice) => void;
 }) {
   const { branch, baseBranch, files, total, commitProblem, version } = checkout;
-  const id = useId();
   const canCommit = commitProblem === null;
   const [wantsCommit, setWantsCommit] = useState(true);
   const isCommit = canCommit && wantsCommit;
   const [message, setMessage] = useState("wip: uncommitted changes");
-  const heading = useRef<HTMLHeadingElement>(null);
-  // The button that led here is gone, and focus with it.
-  useEffect(() => heading.current?.focus(), []);
   return (
-    <section
-      aria-labelledby={id}
-      data-role="build-card"
-      className="flex min-w-0 flex-col gap-3 rounded-xl border border-primary/50 bg-card p-4"
+    <BuildFrame
+      title={`You have ${total} uncommitted ${total === 1 ? "file" : "files"}`}
+      takesFocus
+      error={error}
     >
-      <h3
-        id={id}
-        ref={heading}
-        tabIndex={-1}
-        className="flex items-center gap-2 text-sm font-semibold outline-none"
-      >
-        <PlayIcon aria-hidden className="size-4 shrink-0 text-primary" />
-        You have {total} uncommitted {total === 1 ? "file" : "files"}
-      </h3>
       <p className="text-sm wrap-anywhere text-muted-foreground">
-        The agent works from the last commit on {branch ?? baseBranch}, so it won’t see these
-        changes yet.
+        {agents === 1 ? "The agent works" : "The agents work"} from the last commit on{" "}
+        {branch ?? baseBranch}, so {agents === 1 ? "it" : "they"} won’t see these changes yet.
       </p>
       <ul aria-label="Uncommitted files" className="flex max-h-60 flex-col gap-2 overflow-y-auto">
         {files.map((file) => (
@@ -90,7 +79,7 @@ export function UncommittedStep({
         ) : null}
       </ul>
       <RadioGroup
-        aria-labelledby={id}
+        aria-label="Uncommitted files first"
         value={isCommit ? "commit" : "leave"}
         disabled={isBusy}
         onValueChange={(value) => setWantsCommit(value === "commit")}
@@ -142,11 +131,6 @@ export function UncommittedStep({
         </Button>
         {isBusy ? <Spinner aria-label="Sending the answer" /> : null}
       </div>
-      {error === null ? null : (
-        <p role="alert" className="text-xs text-destructive">
-          {errorMessage(error)}
-        </p>
-      )}
-    </section>
+    </BuildFrame>
   );
 }

@@ -24,6 +24,7 @@ import {
   PlayIcon,
   RotateCcwIcon,
   SlidersHorizontalIcon,
+  UsersIcon,
   XIcon,
 } from "lucide-react";
 import { useRef } from "react";
@@ -36,7 +37,7 @@ import { useReopenTreeAction } from "@/features/tree-close/queries";
 import { useRoots } from "@/features/threads/queries";
 import { useThreadActions } from "./actions-context";
 import { useArchiveThread } from "./archive";
-import { useCompleteBranch, useCompletingIds } from "./queries";
+import { useAddAgents, useCompleteBranch, useCompletingIds } from "./queries";
 
 /** The fields of a thread that decide which actions apply. */
 export type ThreadActionTarget = Pick<
@@ -78,6 +79,7 @@ export function ThreadActionsMenu({
   const actions = useThreadActions();
   const trigger = useRef<HTMLButtonElement>(null);
   const complete = useCompleteBranch();
+  const addAgents = useAddAgents();
   const archive = useArchiveThread();
   const navigate = useNavigate();
   const { data: roots } = useRoots();
@@ -87,6 +89,8 @@ export function ThreadActionsMenu({
   const branch = thread !== undefined && isOpenBranch(thread) ? thread : undefined;
   const closeTarget = thread === undefined ? null : closeTreeTarget(thread, roots);
   const reopenTarget = thread === undefined ? null : reopenTreeTarget(thread, roots);
+  const canAddAgents =
+    thread?.kind === "head" && !thread.archived && reopenTarget === null && !addAgents.isPending;
 
   return (
     <DropdownMenu>
@@ -116,6 +120,16 @@ export function ThreadActionsMenu({
             <DropdownMenuSeparator className="sm:hidden" />
           </>
         )}
+        {canAddAgents ? (
+          <DropdownMenuItem
+            onSelect={() =>
+              addAgents.mutate({ threadId: thread.id, requestId: crypto.randomUUID() })
+            }
+          >
+            <UsersIcon />
+            Add agents
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onSelect={() => openDialog({ kind: "fork" }, trigger.current)}>
           <GitForkIcon />
           Fork conversation

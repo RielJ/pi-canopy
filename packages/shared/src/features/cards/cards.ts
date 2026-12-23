@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { KeySchema, TsSchema } from "../keys";
+import { SplitAgentsSchema, SplitProposalSchema } from "./split";
 
 /** Who an ask is about, set by the asker. `product`, `secret` and `permission` go to the user. */
 export const ASK_KINDS = ["brief", "code", "product", "secret", "permission"] as const;
@@ -93,8 +94,8 @@ export const PromptCardSchema = z.object({
 });
 export type PromptCard = z.infer<typeof PromptCardSchema>;
 
-/** Where a session can change files, as the Ready to build card offers it. */
-export const BUILD_OPTIONS = ["own_worktree", "project_folder"] as const;
+/** How a session builds, as the Ready to build card offers it. */
+export const BUILD_OPTIONS = ["split", "own_worktree", "project_folder"] as const;
 export const BuildOptionSchema = z.enum(BUILD_OPTIONS);
 export type BuildOption = z.infer<typeof BuildOptionSchema>;
 
@@ -125,6 +126,8 @@ export const BuildCardSchema = z.object({
   recommended: BuildOptionSchema.nullable(),
   /** Another open session that already changes files in the project folder. */
   folderUsedBy: z.string().nullable(),
+  /** The agents to review; there exactly when `options` has `split`. */
+  split: SplitProposalSchema.optional(),
   createdAt: TsSchema,
 });
 export type BuildCard = z.infer<typeof BuildCardSchema>;
@@ -179,6 +182,10 @@ export const CardAnswerSchema = z.discriminatedUnion("kind", [
     choice: BuildOptionSchema,
     /** Needed for a choice that cuts a worktree while the project folder has uncommitted files. */
     uncommitted: UncommittedChoiceSchema.optional(),
+    /** Only with `split`, which needs them: the agents as the user left them. */
+    agents: SplitAgentsSchema.optional(),
+    /** Only with `split`: later splits of this session start without a card. */
+    dontAskAgain: z.boolean().optional(),
   }),
   /** For `input` and `editor`. */
   z.object({ kind: z.literal("text"), text: z.string() }),
