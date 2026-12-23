@@ -11,6 +11,8 @@
  *   reports. Landing commits what each child left.
  * - The last report makes the HEAD answer the user.
  *
+ * `graft`: the tree of `pi-tree` under a chat that moved to Build, so the work lands on its branch.
+ *
  * `lineage`: the HEAD proposes three children, two of which stay drafts while they wait.
  *
  * `improve`: a Grow driver asks to launch a tree. Once the user agreed it proposes its feature as
@@ -101,5 +103,11 @@ const REPORTS_BELOW_BRIEF = "\n\n[canopy] What the nodes you waited for reported
 /** The steps for a node whose newest prompt is `text`, if a tree journey scripted it. */
 export function treeScenario(text: string): readonly ScriptStep[] | undefined {
   const [brief = text] = text.split(REPORTS_BELOW_BRIEF, 1);
-  return BY_BRIEF[brief] ?? BY_PREFIX.find(([prefix]) => text.startsWith(prefix))?.[1];
+  // Canopy's notes sit above what the user wrote, such as the one to a chat that moved to Build.
+  const belowNotes = brief.split("\n\n").at(-1) ?? brief;
+  return (
+    BY_BRIEF[brief] ??
+    BY_BRIEF[belowNotes] ??
+    BY_PREFIX.find(([prefix]) => text.startsWith(prefix))?.[1]
+  );
 }

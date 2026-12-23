@@ -27,6 +27,8 @@
 #   pi-tree      a whole pi tree: children on the graph, a guard approval on a child, a Discuss
 #                child moving into its worktree, the HEAD's report, its Changes by node, a fork,
 #                a review comment sent to its node (journeys/pi-tree.sh)
+#   graft        a Build HEAD's tree: Approve in its Changes, then Graft into main from the same
+#                header (journeys/graft.sh)
 #   restart      the server restarts and crashes: a running turn goes on in the open page, and an
 #                approval still waits (journeys/restart.sh)
 #   improve      Grow: Start a driver, its launch card, the launched tree, the Feature complete
@@ -52,7 +54,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree restart improve"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft restart improve"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
@@ -62,6 +64,8 @@ source "$HERE/journeys/decisions.sh"
 source "$HERE/journeys/bg-run.sh"
 # shellcheck source=journeys/pi-tree.sh
 source "$HERE/journeys/pi-tree.sh"
+# shellcheck source=journeys/graft.sh
+source "$HERE/journeys/graft.sh"
 # shellcheck source=journeys/restart.sh
 source "$HERE/journeys/restart.sh"
 # shellcheck source=journeys/improve.sh
