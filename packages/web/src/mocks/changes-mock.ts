@@ -4,6 +4,7 @@ import type {
   FileChange,
   NodeChanges,
 } from "@pi-canopy/shared/changes/changes";
+import type { ReviewDraft } from "@pi-canopy/shared/review/review";
 import type { ChatListItem } from "./chat-list-item";
 import { mockContractRoute, mockError } from "./mock-route";
 
@@ -109,7 +110,7 @@ function changesOf(thread: ChatListItem, { turn, commit }: ChangesQuery): NodeCh
   };
 }
 
-/** `GET /threads/:id/changes` and `/changes/tree`. */
+/** `GET /threads/:id/changes` and `/changes/tree`, and the comments on them. */
 export function changesHandlers({
   threads,
   wait,
@@ -124,7 +125,34 @@ export function changesHandlers({
       .filter(({ parentId }) => parentId === root.id)
       .flatMap(subtree),
   ];
+  const drafts = new Map<string, ReviewDraft>();
+  const noDraft: ReviewDraft = { comments: [], updatedAt: null };
   return [
+    mockContractRoute("getReviewDraft", ({ params }) => drafts.get(params.id) ?? noDraft),
+    mockContractRoute("putReviewDraft", ({ params, body }) => {
+      const draft = { comments: body.comments, updatedAt: Date.now() };
+      drafts.set(params.id, draft);
+      return draft;
+    }),
+    mockContractRoute("sendReview", async ({ params }) => {
+      await wait();
+      const { comments } = drafts.get(params.id) ?? noDraft;
+      if (comments.length === 0) {
+        return mockError({
+          status: 409,
+          code: "conflict",
+          message: "There are no comments to send.",
+        });
+      }
+      drafts.delete(params.id);
+      const targets = [...new Set(comments.map(({ targetThreadId }) => targetThreadId))];
+      return {
+        batches: targets.map((threadId) => ({
+          threadId,
+          commentCount: comments.filter((each) => each.targetThreadId === threadId).length,
+        })),
+      };
+    }),
     mockContractRoute("changes", async ({ params, query }) => {
       await wait();
       const thread = threads().find(({ id }) => id === params.id);

@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import type { FileChange, TreeChangesNode } from "@pi-canopy/shared/changes/changes";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
-import { NetworkIcon } from "lucide-react";
+import { MessageSquareIcon, NetworkIcon } from "lucide-react";
 import { useMemo } from "react";
 import { countLines, filesByFolder, splitPath, type LineCounts } from "./changes-model";
 import { StatusDot } from "./node-dot";
@@ -35,6 +35,18 @@ export function Counts({ added, removed }: LineCounts) {
   );
 }
 
+/** How many comments a file has that were not sent yet. */
+function CommentCount({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <span className="flex shrink-0 items-center gap-1 text-xs text-primary tabular-nums">
+      <MessageSquareIcon aria-hidden className="size-3" />
+      {count}
+      <span className="sr-only">{count === 1 ? "comment" : "comments"}</span>
+    </span>
+  );
+}
+
 /** A file of the view and the node that changed it. */
 export type NodeFile = { readonly nodeId: string; readonly file: FileChange };
 
@@ -45,6 +57,7 @@ export function isSameFile(a: NodeFile | undefined, b: NodeFile): boolean {
 type ListProps = {
   readonly current: NodeFile | undefined;
   readonly onSelect: (file: NodeFile) => void;
+  readonly commentsOn: (path: string) => number;
 };
 
 /** One node's changed files under their folders. */
@@ -53,6 +66,7 @@ export function FileList({
   files,
   current,
   onSelect,
+  commentsOn,
 }: ListProps & { nodeId: string; files: readonly FileChange[] }) {
   const folders = useMemo(() => filesByFolder(files), [files]);
   return folders.map(({ folder, files: inFolder }) => (
@@ -85,6 +99,7 @@ export function FileList({
                 <span className="min-w-0 flex-1 truncate font-mono text-small">
                   {splitPath(file.path).name}
                 </span>
+                <CommentCount count={commentsOn(file.path)} />
                 {file.hunks.length === 0 ? null : <Counts {...countLines([file])} />}
               </button>
             </li>
@@ -103,6 +118,7 @@ export function TreeFileList({
   nodes,
   current,
   onSelect,
+  commentsOn,
 }: ListProps & { nodes: readonly TreeChangesNode[] }) {
   const parents = new Set(
     nodes.flatMap(({ subHeadId, files }) =>
@@ -130,7 +146,13 @@ export function TreeFileList({
             {formatThreadStatus(node.status)}
           </span>
         </h3>
-        <FileList nodeId={node.threadId} files={node.files} current={current} onSelect={onSelect} />
+        <FileList
+          nodeId={node.threadId}
+          files={node.files}
+          current={current}
+          onSelect={onSelect}
+          commentsOn={commentsOn}
+        />
       </section>
     ));
 }

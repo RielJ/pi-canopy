@@ -2,6 +2,7 @@ import type {
   ChangesQuery,
   ChangesTurn,
   DiffHunk,
+  DiffLine,
   FileChange,
   TreeChangesNode,
 } from "@pi-canopy/shared/changes/changes";
@@ -24,24 +25,21 @@ export function countLines(files: readonly FileChange[]): LineCounts {
 }
 
 /** A diff line with its number on each side it exists on. */
-export type NumberedLine =
-  | {
-      readonly kind: "context";
-      readonly oldLine: number;
-      readonly newLine: number;
-      readonly text: string;
-    }
-  | { readonly kind: "add"; readonly newLine: number; readonly text: string }
-  | { readonly kind: "remove"; readonly oldLine: number; readonly text: string };
+export type NumberedLine = Pick<DiffLine, "text" | "changedInTurn"> &
+  (
+    | { readonly kind: "context"; readonly oldLine: number; readonly newLine: number }
+    | { readonly kind: "add"; readonly newLine: number }
+    | { readonly kind: "remove"; readonly oldLine: number }
+  );
 
 /** Pure: a hunk's lines, numbered from where each side starts. */
 export function numberedLines(hunk: DiffHunk): NumberedLine[] {
   let oldLine = hunk.oldStart;
   let newLine = hunk.newStart;
-  return hunk.lines.map(({ kind, text }): NumberedLine => {
-    if (kind === "add") return { kind, newLine: newLine++, text };
-    if (kind === "remove") return { kind, oldLine: oldLine++, text };
-    return { kind, oldLine: oldLine++, newLine: newLine++, text };
+  return hunk.lines.map(({ kind, ...line }): NumberedLine => {
+    if (kind === "add") return { kind, newLine: newLine++, ...line };
+    if (kind === "remove") return { kind, oldLine: oldLine++, ...line };
+    return { kind, oldLine: oldLine++, newLine: newLine++, ...line };
   });
 }
 

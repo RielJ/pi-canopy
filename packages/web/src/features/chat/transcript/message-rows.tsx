@@ -51,6 +51,7 @@ import type { TurnWork } from "./turn-work";
 import { WorkedDivider } from "./worked-divider";
 import { TreeMilestoneRow } from "./tree-milestone-row";
 import { ChangedFilesRow } from "./changed-files-row";
+import { ReviewCard } from "./review-card";
 import { NoticeLine } from "./notice-line";
 import {
   formatCount,
@@ -725,9 +726,8 @@ function StaticRowBody({
       );
     case "changedFiles":
       return <ChangedFilesRow files={row.files} />;
-    // A pi-kit row: the contract has it; the view comes with the review card (K6).
     case "reviewBatch":
-      return null;
+      return <ReviewCard comments={row.comments} />;
     default: {
       const exhaustive: never = row;
       return exhaustive;

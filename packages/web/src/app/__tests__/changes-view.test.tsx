@@ -1,7 +1,8 @@
+import { Toaster } from "@/components/ui/sonner";
 import type { ChatListItem } from "@/mocks/chat-list-item";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
 import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,6 +30,7 @@ beforeEach(() => {
   // Radix Select uses pointer capture and scrolls its options, which jsdom lacks.
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.releasePointerCapture = () => {};
+  Element.prototype.setPointerCapture = () => {};
   Element.prototype.scrollIntoView = () => {};
 });
 afterEach(() => {
@@ -166,5 +168,81 @@ describe("the Changes view of a HEAD", () => {
     expect(await view.findByRole("button", { name: /^Node: ?All nodes$/ })).toBeVisible();
     await userEvent.keyboard("]");
     expect(await view.findByRole("button", { name: /^Node: ?Trip editor$/ })).toBeVisible();
+  });
+});
+
+describe("comments on the diff", () => {
+  const FIRST_LINE = "Comment on line 1";
+  const pickStops = async (view: ReturnType<typeof within>) =>
+    userEvent.click(await view.findByRole("button", { name: /stops\.ts/ }));
+
+  it("keeps a comment under its line through a reload, then sends it", async () => {
+    openThread(EDITOR);
+    render(<Toaster />);
+    let view = await openChanges();
+    await pickStops(view);
+    await userEvent.click(await view.findByRole("button", { name: FIRST_LINE }));
+    await userEvent.type(view.getByRole("textbox", { name: "Comment" }), "Name the type.");
+    // Shift stretches the open comment and keeps its text.
+    const user = userEvent.setup();
+    await user.keyboard("{Shift>}");
+    await user.click(view.getByRole("button", { name: "Comment on line 3" }));
+    await user.keyboard("{/Shift}");
+    expect(view.getByText("stops.ts:1-3")).toBeVisible();
+    expect(view.getByRole("textbox", { name: "Comment" })).toHaveValue("Name the type.");
+    await userEvent.click(view.getByRole("button", { name: "Add comment" }));
+    expect(view.getByRole("region", { name: "Comment on stops.ts:1-3" })).toHaveTextContent(
+      "Name the type.",
+    );
+    expect(view.getByText("1 comment on 1 file")).toBeVisible();
+
+    await userEvent.click(view.getByRole("button", { name: "Close changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    view = await openChanges();
+    await userEvent.click(await view.findByRole("tab", { name: /^Comments/ }));
+    const saved = await view.findByRole("region", { name: "Comment on stops.ts:1-3" });
+    await userEvent.click(within(saved).getByRole("button", { name: "Edit" }));
+    await userEvent.type(within(saved).getByRole("textbox"), " Please.{Meta>}{Enter}{/Meta}");
+    expect(saved).toHaveTextContent("Name the type. Please.");
+
+    await userEvent.click(view.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Sent 1 comment on 1 file")).toBeInTheDocument();
+    view = await openChanges();
+    expect(view.queryByRole("button", { name: "Send" })).toBeNull();
+  });
+
+  it("closes the comment on Esc, not the view, and asks before it discards all", async () => {
+    openThread(EDITOR);
+    const view = await openChanges();
+    await pickStops(view);
+    await userEvent.click(await view.findByRole("button", { name: FIRST_LINE }));
+    await userEvent.keyboard("{Escape}");
+    expect(view.queryByRole("textbox", { name: "Comment" })).toBeNull();
+    // From the keyboard: the arrows reach the next line, Enter opens it.
+    view.getByRole("button", { name: FIRST_LINE }).focus();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await userEvent.type(view.getByRole("textbox", { name: "Comment" }), "No.");
+    await userEvent.click(view.getByRole("button", { name: "Add comment" }));
+    expect(view.getByRole("region", { name: "Comment on stops.ts:2" })).toBeVisible();
+    await userEvent.click(view.getByRole("button", { name: "Discard" }));
+    await userEvent.click(view.getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(view.queryByRole("region", { name: /^Comment on/ })).toBeNull());
+  });
+
+  it("lets the user pick which node of a HEAD gets the comment", async () => {
+    openThread(HEAD);
+    const view = await openChanges();
+    const group = await view.findByRole("region", { name: "Trip editor" });
+    await userEvent.click(within(group).getByRole("button", { name: /stops\.ts/ }));
+    await userEvent.click(await view.findByRole("button", { name: FIRST_LINE }));
+    await userEvent.type(view.getByRole("textbox", { name: "Comment" }), "Yours.");
+    await userEvent.click(view.getByRole("combobox", { name: "Send this comment to" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Stops" }));
+    await userEvent.click(view.getByRole("button", { name: "Add comment" }));
+    await userEvent.click(view.getByRole("tab", { name: /^Comments/ }));
+    expect(await view.findByRole("region", { name: "Comments for Stops" })).toHaveTextContent(
+      "Yours.",
+    );
   });
 });

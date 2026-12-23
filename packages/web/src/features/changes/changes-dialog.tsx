@@ -14,17 +14,21 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { GraphSync } from "@/features/sync/graph-store";
 import { statusTone } from "@/features/threads/status-chip";
 import { errorMessage } from "@/lib/api/errors";
 import { useMediaQuery } from "@/lib/use-media-query";
 import type { ChangesQuery, ChangesTurn } from "@pi-canopy/shared/changes/changes";
+import type { DraftReviewComment } from "@pi-canopy/shared/review/review-comment";
 import { ChevronLeftIcon, ChevronRightIcon, FolderTreeIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { useStore } from "zustand";
 import {
   countLines,
   filesInListOrder,
+  numberedLines,
   recordingNote,
   scopeOfValue,
   scopeValue,
@@ -33,6 +37,10 @@ import {
   turnsOfAll,
 } from "./changes-model";
 import type { ChangesView } from "./changes-route";
+import { CommentsBar } from "./comments/comments-bar";
+import { byTarget, commentCount, hasLines } from "./comments/comments-model";
+import { CommentsTab } from "./comments/comments-tab";
+import { useCommenting } from "./comments/use-commenting";
 import { FileDiff } from "./file-diff";
 import { Counts, FileList, isSameFile, TreeFileList, type NodeFile } from "./file-list";
 import { fileCount, NodePicker } from "./node-picker";
@@ -234,6 +242,47 @@ export function ChangesDialog({
   }, [currentKey]);
 
   const showNode = (id: string | undefined) => onShow({ nodeId: id, scope: {} });
+  const nodes = useStore(graph.store, (state) => state.nodes);
+  const targets = useMemo(
+    () =>
+      isTree
+        ? pickable.map(({ threadId: id, title: name }) => ({ id, title: name }))
+        : [{ id: threadId, title }],
+    [isTree, pickable, threadId, title],
+  );
+  const [tab, setTab] = useState<"changes" | "comments">("changes");
+  const { draft, comments, ofFile, sheet } = useCommenting({
+    threadId,
+    treeNodes: treeNodes ?? [],
+    targets,
+    isWide,
+  });
+  const commentsOn = (path: string) => comments.filter((each) => each.path === path).length;
+  const showComment = (comment: DraftReviewComment) => {
+    const inPath = files.filter(({ file }) => file.path === comment.path);
+    const file =
+      inPath.find((each) =>
+        each.file.hunks.some((hunk) => hasLines(numberedLines(hunk), comment)),
+      ) ?? inPath[0];
+    if (file !== undefined) setPicked(file);
+    setTab("changes");
+  };
+  const send = () =>
+    draft.send.mutate(comments, {
+      onSuccess: () => {
+        const waiting = byTarget(comments).flatMap(([id]) => {
+          const node = nodes.get(id);
+          return node !== undefined && statusTone(node.status) === "running" ? [node.title] : [];
+        });
+        toast.success(
+          `Sent ${commentCount(comments)}`,
+          waiting.length === 0
+            ? {}
+            : { description: `Delivered when the turn ends: ${waiting.join(", ")}` },
+        );
+        onClose();
+      },
+    });
   const turns =
     shownId === undefined
       ? turnsOfAll(pickable).map((turn): ChangesTurn => ({ turn, recorded: "full" }))
@@ -255,13 +304,19 @@ export function ChangesDialog({
       />
       <nav aria-label="Changed files" className="flex min-h-0 flex-col">
         {shownId === undefined ? (
-          <TreeFileList nodes={treeNodes ?? []} current={current} onSelect={pickFromList} />
+          <TreeFileList
+            nodes={treeNodes ?? []}
+            current={current}
+            onSelect={pickFromList}
+            commentsOn={commentsOn}
+          />
         ) : (
           <FileList
             nodeId={shownId}
             files={one.data?.files ?? []}
             current={current}
             onSelect={pickFromList}
+            commentsOn={commentsOn}
           />
         )}
       </nav>
@@ -276,6 +331,10 @@ export function ChangesDialog({
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           if (event.target instanceof HTMLElement) event.target.focus();
+        }}
+        // Esc in a comment closes the comment; its editor does that.
+        onEscapeKeyDown={(event) => {
+          if (isTyping(event.target)) event.preventDefault();
         }}
         onKeyDown={(event) => {
           if (!isTree || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -318,55 +377,101 @@ export function ChangesDialog({
             <XIcon aria-hidden />
           </Button>
         </header>
-        {!isWide && current !== undefined ? (
-          <FileBar
-            files={files}
-            current={current}
-            onSelect={setPicked}
-            isListOpen={isListOpen}
-            onListOpenChange={setIsListOpen}
-          >
-            {list}
-          </FileBar>
-        ) : null}
-        <div className="flex min-h-0 flex-1">
-          {isWide ? (
-            <aside className="flex w-72 shrink-0 flex-col gap-2 overflow-y-auto overscroll-contain border-r p-2">
-              {list}
-            </aside>
-          ) : null}
-          <div
-            ref={main}
-            className="flex min-w-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-2 lg:p-4"
-          >
-            {note === undefined ? null : (
-              <p role="note" className="rounded-lg border px-3 py-2 text-sm text-muted-foreground">
-                {note}
-              </p>
-            )}
-            {current !== undefined ? (
-              <FileDiff key={currentKey} file={current.file} isSplit={isWide} />
-            ) : query.isError ? (
-              <Notice>Couldn't load the changes: {errorMessage(query.error)}</Notice>
-            ) : query.data === undefined ? (
-              <Notice>Loading…</Notice>
-            ) : isNarrowed ? (
-              <div className="flex flex-col items-start gap-2 p-4 text-sm text-muted-foreground">
-                <p>No files changed here.</p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onShow({ nodeId, scope: {} })}
-                >
-                  Show all turns
-                </Button>
+        <Tabs
+          value={tab}
+          onValueChange={(value) => setTab(value === "comments" ? "comments" : "changes")}
+          className="min-h-0 flex-1 gap-0"
+        >
+          <TabsList variant="line" className="mx-1.5 h-10 pointer-coarse:h-11 lg:mx-2.5">
+            <TabsTrigger value="changes" className="flex-none px-2">
+              Changes
+            </TabsTrigger>
+            <TabsTrigger value="comments" className="flex-none px-2">
+              Comments
+              {comments.length === 0 ? null : (
+                <span className="text-xs text-primary tabular-nums">{comments.length}</span>
+              )}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="changes" className="flex min-h-0 flex-1 flex-col border-t">
+            {!isWide && current !== undefined ? (
+              <FileBar
+                files={files}
+                current={current}
+                onSelect={setPicked}
+                isListOpen={isListOpen}
+                onListOpenChange={setIsListOpen}
+              >
+                {list}
+              </FileBar>
+            ) : null}
+            <div className="flex min-h-0 flex-1">
+              {isWide ? (
+                <aside className="flex w-72 shrink-0 flex-col gap-2 overflow-y-auto overscroll-contain border-r p-2">
+                  {list}
+                </aside>
+              ) : null}
+              <div
+                ref={main}
+                data-diff-scroll
+                className="flex min-w-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-2 lg:p-4"
+              >
+                {note === undefined ? null : (
+                  <p
+                    role="note"
+                    className="rounded-lg border px-3 py-2 text-sm text-muted-foreground"
+                  >
+                    {note}
+                  </p>
+                )}
+                {current !== undefined ? (
+                  <FileDiff
+                    key={currentKey}
+                    file={current.file}
+                    isSplit={isWide}
+                    {...ofFile(current.nodeId, current.file.path)}
+                  />
+                ) : query.isError ? (
+                  <Notice>Couldn't load the changes: {errorMessage(query.error)}</Notice>
+                ) : query.data === undefined ? (
+                  <Notice>Loading…</Notice>
+                ) : isNarrowed ? (
+                  <div className="flex flex-col items-start gap-2 p-4 text-sm text-muted-foreground">
+                    <p>No files changed here.</p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onShow({ nodeId, scope: {} })}
+                    >
+                      Show all turns
+                    </Button>
+                  </div>
+                ) : (
+                  <Notice>No changes recorded yet.</Notice>
+                )}
               </div>
+            </div>
+          </TabsContent>
+          <TabsContent
+            value="comments"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t p-3 lg:p-4"
+          >
+            {draft.loadError === null ? (
+              <CommentsTab
+                comments={comments}
+                nodes={targets}
+                statusOf={(id) => nodes.get(id)?.status}
+                draft={draft}
+                onJump={showComment}
+              />
             ) : (
-              <Notice>No changes recorded yet.</Notice>
+              <Notice>Couldn't load the comments: {errorMessage(draft.loadError)}</Notice>
             )}
-          </div>
-        </div>
+          </TabsContent>
+        </Tabs>
+        <CommentsBar comments={comments} draft={draft} onSend={send} />
+        {sheet}
       </DialogContent>
     </Dialog>
   );
