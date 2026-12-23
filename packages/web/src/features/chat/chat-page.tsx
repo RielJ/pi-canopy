@@ -18,6 +18,9 @@ import { ThreadFilesPane } from "@/features/thread-panel/files/thread-files-pane
 import { useChangedFileCount } from "@/features/thread-panel/files/changed-file-count";
 import type { ThreadPanes } from "@/features/thread-panel/panel-tabs";
 import { DiffView } from "@/features/thread-panel/files/diff-view";
+import { ChangesButton } from "@/features/changes/changes-button";
+import { ChangesDialog } from "@/features/changes/changes-dialog";
+import { useChangesRoute } from "@/features/changes/changes-route";
 import { useDiffRoute } from "@/features/thread-panel/files/diff-route";
 import { groupLabel } from "@/features/thread-panel/files/head-files-model";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -214,6 +217,7 @@ function ChatBody({
   const node = useGraphNode(graph, threadId);
   const diff = useDiffRoute(threadId);
   const peek = usePeekRoute();
+  const changes = useChangesRoute();
   const diffNode = useGraphNode(graph, diff.nodeId);
   const filesCount = useChangedFileCount({ threadId, node, graph });
   const panes: ThreadPanes | undefined =
@@ -391,18 +395,21 @@ function ChatBody({
                 path={path}
                 executionInSubline={executionInSubline}
                 trailing={
-                  graphOpen ? null : (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      className="hidden shrink-0 text-muted-foreground lg:-mr-2 lg:inline-flex"
-                      aria-label="Show graph"
-                      onClick={() => onGraphOpenChange(true)}
-                    >
-                      <PanelRightOpenIcon />
-                    </Button>
-                  )
+                  <>
+                    <ChangesButton graph={graph} node={node} onOpen={changes.open} />
+                    {graphOpen ? null : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="hidden shrink-0 text-muted-foreground lg:-mr-2 lg:inline-flex"
+                        aria-label="Show graph"
+                        onClick={() => onGraphOpenChange(true)}
+                      >
+                        <PanelRightOpenIcon />
+                      </Button>
+                    )}
+                  </>
                 }
                 leading={
                   <>
@@ -453,6 +460,16 @@ function ChatBody({
               />
             </ChatDropzone>
           </ChatColumns>
+          {changes.view === undefined ? null : (
+            <ChangesDialog
+              threadId={threadId}
+              title={node?.title ?? thread?.title ?? "Changes"}
+              graph={graph}
+              view={changes.view}
+              onShow={changes.show}
+              onClose={changes.close}
+            />
+          )}
         </FileViewerProvider>
       </TranscriptNavContext>
     </ThreadActionsProvider>

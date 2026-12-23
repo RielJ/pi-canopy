@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { fetchFile } from "@/features/files/api";
+import { CodeTokens } from "@/features/files/code-tokens";
 import { CopyButton, copyText } from "@/features/files/copy-button";
 import { languageForPath } from "@/features/files/file-language";
 import { CodeLines, fileQueryKey } from "@/features/files/file-viewer";
@@ -10,20 +11,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { StructuredPatchHunk } from "diff";
 import { XIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { HighlightToken } from "streamdown";
 import { changedLines, hunkRows, parseDiff, type DiffFile, type DiffRow } from "./files-model";
 import { useThreadDiff } from "./queries";
-
-/** The token styles the file viewer uses, so a diff reads the same as the full file. */
-function tokenStyle(token: HighlightToken): Record<string, string> {
-  const style: Record<string, string> = {};
-  if (token.color !== undefined) style["--sdm-c"] = token.color;
-  for (const [key, value] of Object.entries(token.htmlStyle ?? {})) {
-    if (key === "color") style["--sdm-c"] = value;
-    else if (key !== "background-color") style[key] = value;
-  }
-  return style;
-}
 
 const ROW_TINT = {
   context: "",
@@ -90,19 +79,15 @@ function Hunk({ hunk, path }: { hunk: StructuredPatchHunk; path: string }) {
               {SIGN[row.kind]}
             </span>
             <span className="whitespace-pre">
-              {tokens.length === 0
-                ? row.text === ""
-                  ? "\n"
-                  : row.text
-                : tokens.map((token, tokenIndex) => (
-                    <span
-                      key={tokenIndex}
-                      className="text-[var(--sdm-c,inherit)] dark:text-[var(--shiki-dark,var(--sdm-c,inherit))]"
-                      style={tokenStyle(token)}
-                    >
-                      {token.content}
-                    </span>
-                  ))}
+              {tokens.length === 0 ? (
+                row.text === "" ? (
+                  "\n"
+                ) : (
+                  row.text
+                )
+              ) : (
+                <CodeTokens tokens={tokens} />
+              )}
             </span>
           </div>
         );

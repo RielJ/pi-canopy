@@ -1,0 +1,170 @@
+import type { ChatListItem } from "@/mocks/chat-list-item";
+import { threadView, userEntry } from "@/mocks/thread-fixtures";
+import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { SetupServer } from "msw/node";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderApp } from "../render-app";
+
+let server: SetupServer | undefined;
+let isWide = true;
+
+beforeEach(() => {
+  isWide = true;
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    media: query,
+    matches: isWide && query.startsWith("(min-width"),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  // Radix Select uses pointer capture and scrolls its options, which jsdom lacks.
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.releasePointerCapture = () => {};
+  Element.prototype.scrollIntoView = () => {};
+});
+afterEach(() => {
+  server?.close();
+  server = undefined;
+  vi.unstubAllGlobals();
+});
+
+const HEAD: ChatListItem = {
+  id: "head-1",
+  rootId: "head-1",
+  parentId: null,
+  kind: "head",
+  title: "Trips",
+  mode: "discuss",
+  lifecycle: "active",
+  archived: false,
+  messageCount: 1,
+  status: { kind: "idle" },
+  dependsOn: [],
+  pulledFrom: [],
+  settings: defaultRunSettingsView(),
+  lastActivityAt: 1_700_000_000_000,
+};
+const EDITOR: ChatListItem = {
+  ...HEAD,
+  id: "node-editor",
+  parentId: HEAD.id,
+  kind: "fork",
+  title: "Trip editor",
+  mode: "build",
+};
+const STOPS: ChatListItem = { ...EDITOR, id: "node-stops", title: "Stops" };
+
+function openThread(thread: ChatListItem, search = "") {
+  const app = renderApp({
+    path: `/r/${HEAD.id}/t/${thread.id}${search}`,
+    api: {
+      signedIn: true,
+      threads: [HEAD, EDITOR, STOPS],
+      threadViews: { [thread.id]: threadView({ entries: [userEntry(1, "Hi")] }) },
+    },
+  });
+  server = app.server;
+  return app;
+}
+
+async function openChanges() {
+  await userEvent.click(await screen.findByRole("button", { name: "Changes" }));
+  return within(await screen.findByRole("dialog", { name: /^Changes:/ }));
+}
+
+const files = (scope: ReturnType<typeof within>) =>
+  within(scope.getByRole("navigation", { name: "Changed files" }))
+    .queryAllByRole("button")
+    .map((button) => button.title.split("/").at(-1));
+
+describe("the Changes view of a node", () => {
+  it("shows every turn's changes, narrows to one, and closes back to the chat", async () => {
+    const { router } = openThread(EDITOR);
+    const view = await openChanges();
+    await waitFor(() =>
+      expect(files(view)).toEqual(["old-trips.md", "trip.png", "stops.ts", "trip-editor.tsx"]),
+    );
+    expect(view.getByRole("note")).toHaveTextContent("Turn 2 was recorded late");
+    // A node has nothing to pick between.
+    expect(view.queryByRole("button", { name: /^Node:/ })).toBeNull();
+
+    await userEvent.click(view.getByRole("button", { name: /trip\.png/ }));
+    expect(view.getByText(/^No lines to show\./)).toBeVisible();
+
+    await userEvent.click(view.getByRole("combobox", { name: "Turn or commit" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Turn 1" }));
+    await waitFor(() => expect(files(view)).toEqual(["stops.ts", "trip-editor.tsx"]));
+    expect(view.queryByRole("note")).toBeNull();
+    expect(router.state.location.search).toMatchObject({ changes: "all", turn: 1 });
+
+    await userEvent.click(view.getByRole("button", { name: "Close changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("form", { name: "Message" })).toBeVisible();
+    expect(router.state.location.search).not.toHaveProperty("turn");
+  });
+
+  it("opens from a link, narrowed to a commit", async () => {
+    openThread(EDITOR, "?changes=all&commit=a41f2c9");
+    const view = within(await screen.findByRole("dialog", { name: /^Changes:/ }));
+    await waitFor(() => expect(files(view)).toEqual(["stops.ts", "trip-editor.tsx"]));
+    expect(view.getByRole("combobox", { name: "Turn or commit" })).toHaveTextContent(
+      "Commit a41f2c9",
+    );
+  });
+
+  it("shows one file at a time on a phone, with steps to the next", async () => {
+    isWide = false;
+    openThread(EDITOR);
+    const view = await openChanges();
+    expect(await view.findByText("1 of 4")).toBeVisible();
+    expect(view.getByRole("button", { name: "Previous file" })).toBeDisabled();
+    // The steps follow the list as shown: by folder, not in the order the server sent.
+    expect(view.getByRole("button", { name: /^Files: ?old-trips\.md$/ })).toBeVisible();
+    await userEvent.click(view.getByRole("button", { name: "Next file" }));
+    expect(view.getByText("2 of 4")).toBeVisible();
+  });
+
+  it("closes the phone's file sheet on a pick, and keeps it closed on the way back", async () => {
+    isWide = false;
+    openThread(EDITOR);
+    const view = await openChanges();
+    await userEvent.click(await view.findByRole("button", { name: /^Files: ?old-trips\.md$/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Changed files" });
+    await userEvent.click(within(sheet).getByRole("button", { name: /trip\.png/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Changed files" })).toBeNull());
+    await userEvent.click(view.getByRole("button", { name: "Previous file" }));
+    expect(view.getByText("1 of 4")).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "Changed files" })).toBeNull();
+  });
+});
+
+describe("the Changes view of a HEAD", () => {
+  it("groups files by node, and picks one node by the picker or the bracket keys", async () => {
+    const { router } = openThread(HEAD);
+    const view = await openChanges();
+    const group = await view.findByRole("region", { name: "Trip editor" });
+    expect(within(group).getAllByRole("button")).toHaveLength(4);
+    expect(view.getByRole("region", { name: "Stops" })).toBeVisible();
+
+    await userEvent.click(view.getByRole("button", { name: /^Node: ?All nodes$/ }));
+    await userEvent.type(await screen.findByRole("combobox", { name: "Filter nodes" }), "sto");
+    await userEvent.keyboard("{Enter}");
+    expect(await view.findByRole("button", { name: /^Node: ?Stops$/ })).toBeVisible();
+    await waitFor(() => expect(files(view)).toHaveLength(4));
+    expect(router.state.location.search).toMatchObject({ changes: STOPS.id });
+
+    await userEvent.keyboard("]");
+    expect(await view.findByRole("button", { name: /^Node: ?All nodes$/ })).toBeVisible();
+    await userEvent.keyboard("]");
+    expect(await view.findByRole("button", { name: /^Node: ?Trip editor$/ })).toBeVisible();
+  });
+});

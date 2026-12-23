@@ -1,3 +1,4 @@
+import { CodeTokens } from "./code-tokens";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api/errors";
@@ -259,17 +260,6 @@ function fitRows(lines: HighlightToken[][], count: number): HighlightToken[][] {
   return [...lines, ...Array.from({ length: count - lines.length }, (): HighlightToken[] => [])];
 }
 
-/** The token styles streamdown's code blocks use, so both read the same in light and dark. */
-function tokenStyle(token: HighlightToken): Record<string, string> {
-  const style: Record<string, string> = {};
-  if (token.color !== undefined) style["--sdm-c"] = token.color;
-  for (const [key, value] of Object.entries(token.htmlStyle ?? {})) {
-    if (key === "color") style["--sdm-c"] = value;
-    else if (key !== "background-color") style[key] = value;
-  }
-  return style;
-}
-
 /**
  * A file's text with line numbers, highlighted. `lines` is selected and scrolled to; `marked`
  * tints the lines a diff changed (side panel SP-19).
@@ -333,15 +323,7 @@ export function CodeLines({
                 {number}
               </span>
               <span className="whitespace-pre">
-                {tokens.map((token, tokenIndex) => (
-                  <span
-                    key={tokenIndex}
-                    className="text-[var(--sdm-c,inherit)] dark:text-[var(--shiki-dark,var(--sdm-c,inherit))]"
-                    style={tokenStyle(token)}
-                  >
-                    {token.content}
-                  </span>
-                ))}
+                <CodeTokens tokens={tokens} />
                 {tokens.length === 0 && "\n"}
               </span>
             </div>

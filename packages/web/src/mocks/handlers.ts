@@ -41,6 +41,7 @@ import { streamFakeReply } from "./fake-reply";
 import { interruptMockRun } from "./live-mock";
 import { previewsHandlers } from "./previews-mock";
 import { threadStatsHandlers } from "./thread-stats-mock";
+import { changesHandlers } from "./changes-mock";
 import { diffHandlers } from "./diff-mock";
 import type { ChatListItem } from "./chat-list-item";
 import type { RootSummary } from "./root-summary";
@@ -1233,6 +1234,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       wait,
     }),
     ...diffHandlers({ threads: () => state.threads, wait }),
+    ...changesHandlers({ threads: () => state.threads, wait }),
   ];
 
   return {

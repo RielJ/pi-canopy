@@ -111,12 +111,16 @@ function validateGraphSearch(search: Record<string, unknown>): GraphSearch {
  * A chat's search: `diff` names the changed file open in the centre column, and `node` the thread
  * whose change it is when that is not the chat's own (a head's child; side panel SP-18). `run`
  * names the background run open in the peek overlay, and `peek` its member, or `compare`.
+ * `changes` opens the Changes view (`all`, or one node's id), narrowed to a `turn` or a `commit`.
  */
 interface ChatSearch {
   diff?: string;
   node?: string;
   run?: string;
   peek?: string;
+  changes?: string;
+  turn?: number;
+  commit?: string;
 }
 
 const ChatSearchSchema = z.object({
@@ -124,12 +128,19 @@ const ChatSearchSchema = z.object({
   node: z.string().min(1).optional().catch(undefined),
   run: z.string().min(1).optional().catch(undefined),
   peek: z.string().min(1).optional().catch(undefined),
+  changes: z.string().min(1).optional().catch(undefined),
+  turn: z.number().int().positive().optional().catch(undefined),
+  commit: z
+    .string()
+    .regex(/^[0-9a-f]{7,40}$/)
+    .optional()
+    .catch(undefined),
 });
 
 function validateChatSearch(search: Record<string, unknown>): ChatSearch {
   // Every key, even when undefined, for the same reason as `validateGraphSearch`.
-  const { diff, node, run, peek } = ChatSearchSchema.parse(search);
-  return { diff, node, run, peek };
+  const { diff, node, run, peek, changes, turn, commit } = ChatSearchSchema.parse(search);
+  return { diff, node, run, peek, changes, turn, commit };
 }
 
 /**
