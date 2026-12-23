@@ -21,6 +21,11 @@ export function registerCardRoutes({
     ({ params: { cardId }, body: { answer, from } }) =>
       answers.answer({ cardId, answer, ...(from === undefined ? {} : { from }) }),
   );
+  registerRoute<typeof contractRoutes.cardCheckout, ApiEnv>(
+    api,
+    contractRoutes.cardCheckout,
+    ({ params: { cardId } }) => answers.checkout(cardId),
+  );
   registerRoute<typeof contractRoutes.decideApproval, ApiEnv>(
     api,
     contractRoutes.decideApproval,

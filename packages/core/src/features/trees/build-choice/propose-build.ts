@@ -7,9 +7,17 @@
  * - Own worktree: the head moves when it is quiet (`editing/start-editing.ts`), and hears it there.
  * - Not now: nothing changes, and the head can propose again later.
  */
-import { BUILD_OPTIONS, type BuildOption, BuildOptionSchema } from "@pi-canopy/shared/cards/cards";
+import {
+  BUILD_OPTIONS,
+  type BuildOption,
+  BuildOptionSchema,
+  type CardAnswer,
+} from "@pi-canopy/shared/cards/cards";
+import type { CheckoutView } from "@pi-canopy/shared/cards/project-cards";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
+import { ApiRouteError } from "@/app/errors";
 import { END_YOUR_TURN } from "../cards/ask-user";
 import type { CardStore } from "../cards/card-store";
 import type { Editing } from "../editing/start-editing";
@@ -17,18 +25,35 @@ import { canopyNote } from "../messages/node-texts";
 import type { ThreadRecords, TreeRecord } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
+import { commitCheckout, readCheckout, startRepo } from "./checkout";
 
 export interface BuildChoices {
   readonly tool: NodeTool;
+  /** The project folder of the thread's tree, as it is now. */
+  checkout(threadId: ThreadId): Promise<CheckoutView>;
+  /**
+   * Before a worktree is cut: commits the uncommitted files when the user said so, and returns
+   * where the worktree starts. Undefined when the answer cuts none. Throws an `ApiRouteError` when
+   * the user has not said what happens to the files, or they changed since the user looked.
+   */
+  prepare(args: {
+    readonly threadId: ThreadId;
+    readonly answer: CardAnswer;
+  }): Promise<Repo | undefined>;
   /** Saves the choice and tells the head; null is "Not now". Use inside a batch. */
   answered(args: {
     readonly threadId: ThreadId;
     readonly choice: BuildOption | null;
+    /** What `prepare` returned. */
+    readonly start: Repo | undefined;
     readonly key: string;
   }): void;
 }
 
 const REASON_MAX = 300;
+
+const conflict = (message: string): ApiRouteError =>
+  new ApiRouteError({ status: 409, code: "conflict", message });
 
 export function createBuildChoices({
   records,
@@ -58,7 +83,46 @@ export function createBuildChoices({
     return other?.title ?? null;
   }
 
+  function repoOf(threadId: ThreadId): Repo {
+    const treeId = records.getThread(threadId)?.treeId;
+    const tree = treeId === undefined ? undefined : records.getTree(treeId);
+    if (tree === undefined) {
+      throw new ApiRouteError({ status: 404, code: "not_found", message: "This session is gone." });
+    }
+    return tree.repo;
+  }
+
+  async function checkout(threadId: ThreadId): Promise<CheckoutView> {
+    const view = await readCheckout(repoOf(threadId));
+    if (!view.ok) throw conflict(`Canopy cannot read the project folder: ${view.error}`);
+    return view.value;
+  }
+
   return {
+    checkout,
+
+    async prepare({ threadId, answer }) {
+      if (answer.kind !== "build" || answer.choice !== "own_worktree") return undefined;
+      const repo = repoOf(threadId);
+      const { uncommitted } = answer;
+      if (uncommitted?.kind !== "leave") {
+        const view = await checkout(threadId);
+        if (uncommitted === undefined) {
+          if (view.total > 0) throw conflict("The project folder has uncommitted files.");
+        } else {
+          if (view.version !== uncommitted.seen) {
+            throw conflict("The files in the project folder changed. Check the list again.");
+          }
+          if (view.commitProblem !== null) throw conflict(view.commitProblem);
+          if (view.total > 0) {
+            const done = await commitCheckout({ path: repo.path, message: uncommitted.message });
+            if (!done.ok) throw conflict(`The commit failed: ${done.error}`);
+          }
+        }
+      }
+      return startRepo(repo);
+    },
+
     tool: defineNodeTool({
       name: "propose_build",
       description:
@@ -117,7 +181,7 @@ export function createBuildChoices({
       },
     }),
 
-    answered({ threadId, choice, key }) {
+    answered({ threadId, choice, start, key }) {
       const thread = records.getThread(threadId);
       if (thread === undefined) return;
       if (choice === null) {
@@ -131,7 +195,10 @@ export function createBuildChoices({
         });
         return;
       }
-      records.updateTree({ id: thread.treeId, patch: { buildChoice: choice } });
+      records.updateTree({
+        id: thread.treeId,
+        patch: { buildChoice: choice, ...(start === undefined ? {} : { base: start }) },
+      });
       if (choice === "own_worktree") {
         editing.request(threadId);
         return;

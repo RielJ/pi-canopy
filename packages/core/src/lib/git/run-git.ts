@@ -63,15 +63,22 @@ export function runGit(input: {
   readonly stdin?: string;
   /** `latin1` keeps every byte of the output as one character, for output that is not all text. */
   readonly encoding?: "utf8" | "latin1";
+  /**
+   * Reads the user's global git config too. Only for the user's own checkout, where their identity,
+   * ignore file and filters count. The overrides above still win.
+   */
+  readonly userConfig?: boolean;
 }): Promise<GitResult> {
   const { signal } = input;
+  const { GIT_CONFIG_GLOBAL: noConfig = "/dev/null", ...scrubbed } = scrubbedEnv();
+  const config = input.userConfig === true ? {} : { GIT_CONFIG_GLOBAL: noConfig };
   return new Promise((resolve) => {
     const child = execFile(
       "git",
       [...SAFE_FLAGS, ...input.args],
       {
         cwd: input.cwd,
-        env: { ...scrubbedEnv(), ...input.env },
+        env: { ...scrubbed, ...config, ...input.env },
         encoding: input.encoding ?? "utf8",
         maxBuffer: MAX_OUTPUT_BYTES,
         timeout: READ_ONLY.has(input.args[0] ?? "") ? READ_TIMEOUT_MS : 0,

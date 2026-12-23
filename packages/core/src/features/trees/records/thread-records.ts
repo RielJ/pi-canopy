@@ -149,7 +149,12 @@ export type NewTree = Pick<TreeRecord, "harness" | "projectId" | "repo" | "title
   Partial<Pick<TreeRecord, "createdAt" | "system" | "driverId" | "buildChoice">>;
 
 /** Fields a tree write may change. `harness` is not one of them. */
-export type TreePatch = Partial<Pick<TreeRecord, "title" | "projectId" | "closed" | "buildChoice">>;
+export type TreePatch = Partial<
+  Pick<TreeRecord, "title" | "projectId" | "closed" | "buildChoice"> & {
+    /** Where its worktrees start and land. The folder never changes. */
+    readonly base: Pick<Repo, "baseBranch" | "baseSha">;
+  }
+>;
 
 /** Fields a thread write may change. */
 export type ThreadPatch = Partial<
@@ -583,6 +588,13 @@ export function createThreadRecords({
         }
         if (patch.buildChoice !== undefined) {
           db.prepare("UPDATE trees SET build_choice = ? WHERE id = ?").run(patch.buildChoice, id);
+        }
+        if (patch.base !== undefined) {
+          db.prepare("UPDATE trees SET base_branch = ?, base_sha = ? WHERE id = ?").run(
+            patch.base.baseBranch,
+            patch.base.baseSha,
+            id,
+          );
         }
         if (patch.closed !== undefined) {
           db.prepare(

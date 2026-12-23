@@ -12,8 +12,9 @@ import type {
   CardId,
   CardPrompt,
 } from "@pi-canopy/shared/cards/cards";
-import type { AnswerCardResponse } from "@pi-canopy/shared/cards/project-cards";
+import type { AnswerCardResponse, CheckoutView } from "@pi-canopy/shared/cards/project-cards";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import { ApiRouteError } from "@/app/errors";
 import type { HarnessEvent } from "@/features/harness/port/events";
@@ -38,6 +39,8 @@ export interface CardAnswers {
     readonly answer: CardAnswer;
     readonly from?: ThreadId;
   }): Promise<AnswerCardResponse>;
+  /** The project folder an open Ready to build card asks about. */
+  checkout(cardId: CardId): Promise<CheckoutView>;
   /**
    * The harness asks again about a call that has a card, as pi does after a server restart. An
    * answer given in between reached nobody, so the call gets it now.
@@ -73,9 +76,12 @@ export function misfit(card: AnswerableCard, answer: CardAnswer): string | undef
   }
   if (card.kind === "build") {
     if (answer.kind !== "build") return "This card takes one of its build choices.";
-    return card.options.includes(answer.choice)
-      ? undefined
-      : `This card does not offer "${answer.choice}".`;
+    if (!card.options.includes(answer.choice)) {
+      return `This card does not offer "${answer.choice}".`;
+    }
+    return answer.uncommitted !== undefined && answer.choice === "project_folder"
+      ? "The project folder keeps its uncommitted files."
+      : undefined;
   }
   const { prompt } = card;
   switch (prompt.kind) {
@@ -163,7 +169,7 @@ export function createCardAnswers({
   sessions: Pick<NodeSessions, "answerHeld">;
   removal: Pick<NodeRemoval, "answered">;
   launch: Pick<TreeLaunch, "prepare" | "declined">;
-  buildChoices: Pick<BuildChoices, "answered">;
+  buildChoices: Pick<BuildChoices, "answered" | "checkout" | "prepare">;
   /** The node waits for one thing less. */
   advance: (node: { readonly threadId: ThreadId; readonly treeId: TreeId }) => void;
   log: Logger;
@@ -205,12 +211,13 @@ export function createCardAnswers({
 
   /**
    * Does what the answer asks for and tells the node. For use inside a batch; run what it returns
-   * once that committed. `launchTree` is what `prepareLaunch` returned.
+   * once that committed. `launchTree` is what `prepareLaunch` returned, and `start` what
+   * `buildChoices.prepare` did.
    */
   function apply(
     { threadId, card, purpose }: StoredCard,
     answer: CardAnswer,
-    launchTree: WriteLaunch | undefined,
+    { launchTree, start }: { launchTree: WriteLaunch | undefined; start: Repo | undefined },
   ): (() => Promise<void>) | undefined {
     switch (purpose.kind) {
       case "askUser":
@@ -236,6 +243,7 @@ export function createCardAnswers({
         buildChoices.answered({
           threadId,
           choice: answer.kind === "build" ? answer.choice : null,
+          start,
           key: `card-answer:${card.id}`,
         });
         return undefined;
@@ -323,12 +331,13 @@ export function createCardAnswers({
     if (problem !== undefined) throw badRequest(problem);
     const { threadId, treeId } = found;
     const launchTree = await prepareLaunch(found, answer);
+    const start = await buildChoices.prepare({ threadId, answer });
     const delivery = await handOver(found, answer);
     // The node can be removed while the harness takes the answer.
     if (cards.get(cardId)?.state.kind !== "open") throw conflict("This question was withdrawn.");
     const afterCommit = records.batch(() => {
       cards.answer({ id: cardId, answer, delivery, from: from ?? threadId });
-      return delivery === "queued" ? apply(found, answer, launchTree) : undefined;
+      return delivery === "queued" ? apply(found, answer, { launchTree, start }) : undefined;
     });
     advance({ threadId, treeId });
     try {
@@ -349,6 +358,13 @@ export function createCardAnswers({
       } finally {
         if (answering.get(cardId) === mine) answering.delete(cardId);
       }
+    },
+
+    async checkout(cardId) {
+      const found = lookup(cardId);
+      if ("delivery" in found) throw conflict("This card is already answered.");
+      if (found.card.kind !== "build") throw badRequest("This card asks about no folder.");
+      return buildChoices.checkout(found.threadId);
     },
 
     askedAgain(threadId, { sessionId, turnId, callId }) {

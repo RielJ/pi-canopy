@@ -98,6 +98,20 @@ export const BUILD_OPTIONS = ["own_worktree", "project_folder"] as const;
 export const BuildOptionSchema = z.enum(BUILD_OPTIONS);
 export type BuildOption = z.infer<typeof BuildOptionSchema>;
 
+/**
+ * What happens to the project folder's uncommitted files when a worktree is cut (BU-8). `seen` is
+ * the `version` of the list the user agreed to commit.
+ */
+export const UncommittedChoiceSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("commit"),
+    message: z.string().trim().min(1).max(2000),
+    seen: z.string().min(1),
+  }),
+  z.object({ kind: z.literal("leave") }),
+]);
+export type UncommittedChoice = z.infer<typeof UncommittedChoiceSchema>;
+
 /** Ready to build: the session wants to change files, and the user says where. */
 export const BuildCardSchema = z.object({
   kind: z.literal("build"),
@@ -160,7 +174,12 @@ export const CardAnswerSchema = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("confirm"), value: z.boolean() }),
   /** For a `build` card; `reject` is "Not now". */
-  z.object({ kind: z.literal("build"), choice: BuildOptionSchema }),
+  z.object({
+    kind: z.literal("build"),
+    choice: BuildOptionSchema,
+    /** Needed for a choice that cuts a worktree while the project folder has uncommitted files. */
+    uncommitted: UncommittedChoiceSchema.optional(),
+  }),
   /** For `input` and `editor`. */
   z.object({ kind: z.literal("text"), text: z.string() }),
   z.object({

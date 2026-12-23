@@ -26,3 +26,30 @@ export const AnswerCardResponseSchema = z.object({
   delivery: z.enum(["now", "queued"]),
 });
 export type AnswerCardResponse = z.infer<typeof AnswerCardResponseSchema>;
+
+/** The most files a checkout lists; `total` counts them all. */
+export const CHECKOUT_MAX_FILES = 200;
+
+export const CheckoutFileSchema = z.object({
+  path: z.string().min(1),
+  change: z.enum(["added", "modified", "deleted"]),
+  /** Lines; null when they are not counted, as for a binary file. */
+  added: z.number().int().nullable(),
+  removed: z.number().int().nullable(),
+});
+export type CheckoutFile = z.infer<typeof CheckoutFileSchema>;
+
+/** The project folder as it is now, for a Ready to build card (BU-8, BU-9). */
+export const CheckoutViewSchema = z.object({
+  /** The checked-out branch, which a worktree starts from; null when detached. */
+  branch: z.string().nullable(),
+  /** The session's base branch. A worktree starts from it when `branch` is null. */
+  baseBranch: z.string().min(1),
+  files: z.array(CheckoutFileSchema).max(CHECKOUT_MAX_FILES),
+  total: z.number().int().nonnegative(),
+  /** Why canopy cannot commit the files; null when it can, or when there are none. */
+  commitProblem: z.string().nullable(),
+  /** Changes when the files do. */
+  version: z.string().min(1),
+});
+export type CheckoutView = z.infer<typeof CheckoutViewSchema>;

@@ -24,6 +24,7 @@ import type { SessionId } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { Store } from "@/features/store/store";
+import { startRepo } from "../build-choice/checkout";
 import type { CardStore } from "../cards/card-store";
 import type { ChildNotes } from "../children/child-notes";
 import { type Child, isStarted } from "../children/settle";
@@ -220,6 +221,11 @@ export function createEditing({
       if (activity.value.kind !== "idle") {
         return err({ kind: "session_busy", message: SESSION_BUSY.message });
       }
+    }
+    const tree = isHead ? records.getTree(node.treeId) : undefined;
+    if (tree !== undefined && node.worktreePath === null) {
+      // It starts from the branch the user has checked out (BU-9).
+      records.updateTree({ id: tree.id, patch: { base: await startRepo(tree.repo) } });
     }
     const folder = await cut(node);
     if (folder.kind === "failed") return err({ kind: "worktree_failed", message: folder.message });
