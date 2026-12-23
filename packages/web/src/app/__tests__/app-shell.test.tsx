@@ -119,7 +119,7 @@ describe("the header nav", () => {
 
   it("titles the settings page Settings and marks no tab (FR-U2)", async () => {
     expect(await currentNavLinks("/p/p-canopy/settings")).toEqual([]);
-    // The app header is named by its title, so other banners on the page cannot match.
+    // The app header is named by its page, so other banners on the page cannot match.
     expect(screen.getByRole("banner", { name: "Settings" })).toBeInTheDocument();
   });
 });
@@ -133,6 +133,20 @@ function openApp(path: string) {
   server = app.server;
   return app;
 }
+
+describe("the project name in the header (SE-4)", () => {
+  it("names the open project and switches to the same page of another", async () => {
+    const user = userEvent.setup();
+    const { router } = openApp("/p/p-canopy/next");
+    await user.click(await screen.findByRole("button", { name: "Project pi-canopy" }));
+    const switcher = await screen.findByRole("dialog", { name: "Switch project" });
+    const list = await within(switcher).findByRole("list", { name: "Projects" });
+    await user.click(within(list).getByRole("button", { name: /^Ship/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/p/p-ship/next"));
+    expect(screen.queryByRole("dialog", { name: "Switch project" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Project Ship" })).toBeInTheDocument();
+  });
+});
 
 describe("the ⋯ menu (FR-U1)", () => {
   it("lists the status card rows and the actions", async () => {

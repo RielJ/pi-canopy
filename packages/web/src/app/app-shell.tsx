@@ -1,6 +1,7 @@
 import { DemoBanner, IS_DEMO } from "@/app/demo-banner";
 import { CountBadge } from "@/components/ui/count-badge";
 import { AppMenu } from "@/features/app-menu/app-menu";
+import { ProjectMenu } from "@/features/app-menu/project-menu";
 import { useThreads } from "@/features/chat-list/queries";
 import { PAGE_FRAME } from "@/features/chat/page-frame";
 import { useActiveProjectId } from "@/features/projects/active-project";
@@ -13,7 +14,7 @@ import { CanopyIcon, CanopyMark, GrowIcon, SeedIcon, YourTurnIcon } from "@/lib/
 import { cn } from "@/lib/utils";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { SquareTerminalIcon } from "lucide-react";
-import { useId, type ComponentType, type ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 type Section = "next" | "graph" | "tracker" | "improve" | "terminal" | "settings" | "setup";
 
@@ -139,10 +140,10 @@ function TrackerNavItem({ projectId, active }: { projectId: string; active: bool
 }
 
 /**
- * Top bar plus content: the section title on the left, the nav and ⋯ on the right. One layout for
+ * Top bar plus content: the project on the left, the nav and ⋯ on the right. One layout for
  * phone and desktop; on a phone the nav keeps its icons and badges and drops the labels. A page's
  * own controls (`HeaderSlot`) take a second header row in the same frame, so they line up under the
- * title on the left and under the nav on the right.
+ * project on the left and under the nav on the right.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -152,12 +153,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const nextCount = useNextRows().length;
   const improveCount = useImproveBadgeCount();
   const building = useBuildingCount();
-  const titleId = useId();
   return (
     <HeaderSlotProvider>
       <div className="flex min-h-dvh flex-col">
         <header
-          aria-labelledby={titleId}
+          aria-label={SECTION_TITLE[section]}
           className="sticky top-0 z-10 border-b bg-background pt-[env(safe-area-inset-top)]"
         >
           {IS_DEMO ? <DemoBanner /> : null}
@@ -169,12 +169,19 @@ export function AppShell({ children }: { children: ReactNode }) {
               "flex min-h-14 flex-wrap items-center gap-x-2 gap-y-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] has-[[data-header-slot]:not(:empty)]:pb-2 sm:gap-x-4 sm:pr-[max(1rem,env(safe-area-inset-right))] lg:px-6",
             )}
           >
-            <span className="flex h-14 shrink-0 items-center gap-2.5">
+            <div className="flex h-14 min-w-0 flex-1 items-center gap-2.5">
               <CanopyMark className="size-6 shrink-0" />
-              <span id={titleId} className="page-title">
-                {SECTION_TITLE[section]}
-              </span>
-            </span>
+              {projectId === undefined ? (
+                <span className="page-title">{SECTION_TITLE[section]}</span>
+              ) : (
+                <ProjectMenu projectId={projectId} />
+              )}
+              {projectId !== undefined && (section === "settings" || section === "setup") ? (
+                <span className="shrink-0 text-sm text-muted-foreground max-sm:sr-only">
+                  {SECTION_TITLE[section]}
+                </span>
+              ) : null}
+            </div>
             <HeaderSlotTarget className="order-last min-w-0 basis-full empty:hidden" />
             {projectId === undefined ? (
               <div className="ml-auto" />
