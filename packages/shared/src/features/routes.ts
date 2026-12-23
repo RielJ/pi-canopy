@@ -13,6 +13,7 @@ import { reviewRoutes } from "./review/review-routes";
 import type { ContractRoute } from "./route";
 import { modelRoutes } from "./settings/model-routes";
 import { settingsRoutes } from "./settings/settings-routes";
+import { shellRoutes } from "./shells/shell-routes";
 import { sidePanelRoutes } from "./side-panel/side-panel-routes";
 import { taskRoutes } from "./tasks/task-routes";
 import { planRoutes } from "./threads/plan-routes";
@@ -52,6 +53,7 @@ export const contractRoutes = {
   ...reviewRoutes,
   ...needsYouRoutes,
   ...projectSetupRoutes,
+  ...shellRoutes,
 } as const satisfies Record<string, ContractRoute>;
 
 export type ContractRouteName = keyof typeof contractRoutes;

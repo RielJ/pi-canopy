@@ -4,6 +4,7 @@
  * as they are ported; C1 has the pairing-link route and the sync socket (no topics until CP6).
  */
 import type { ProjectId } from "@pi-canopy/shared/keys";
+import { shellIdInPath } from "@pi-canopy/shared/shells/shell-socket";
 import { join } from "node:path";
 import { type Logger, pino } from "pino";
 import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
@@ -37,6 +38,8 @@ import { gracefulShutdown } from "@/features/restart/graceful-shutdown";
 import { createRestartTrigger, type RestartTrigger } from "@/features/restart/restart-trigger";
 import { createSettingsFeature } from "@/features/settings/feature";
 import { applySwitches, enabledSkills } from "@/features/skills/catalog";
+import { createShellsFeature } from "@/features/shells/feature";
+import { createTmux, tmuxSocketFor } from "@/features/shells/tmux";
 import { createSkillsFeature } from "@/features/skills/feature";
 import { createStatusFeature } from "@/features/status/feature";
 import { createSyncFeature } from "@/features/sync/feature";
@@ -153,10 +156,24 @@ export function composeFeatures({
       },
     },
   });
+  const shells = createShellsFeature({
+    projectPath,
+    records: () => trees.parts().records,
+    tmux: createTmux({
+      socket: tmuxSocketFor({
+        dataDir: paths.dataDir,
+        defaultDataDir: defaultServerPaths({ env: {} }).dataDir,
+      }),
+    }),
+  });
   return [
     createPairLinkFeature(),
-    createShellAccessFeature(),
-    createSyncFeature({ registry: topics }),
+    createShellAccessFeature({ onChanged: () => shells.recheckAccess() }),
+    createSyncFeature({
+      registry: topics,
+      isTaken: (path) => shellIdInPath(path) !== undefined,
+    }),
+    shells,
     // Before the features that read settings.
     settings,
     // Before the trees: a node that settles at boot moves its task.
@@ -171,7 +188,10 @@ export function composeFeatures({
       trees,
       registry,
       topics,
-      onRemoved: (projectId) => projectSetup.closeAgent(projectId),
+      onRemoved: (projectId) => {
+        projectSetup.closeAgent(projectId);
+        shells.closeProject(projectId);
+      },
     }),
     projectSetup,
     createHarnessSettingsFeature({ settings, registry }),

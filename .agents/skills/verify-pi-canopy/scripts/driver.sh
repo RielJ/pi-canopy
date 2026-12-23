@@ -347,6 +347,10 @@ cmd_cleanup() {
     kill -0 -- -"$PGID" 2>/dev/null && kill -KILL -- -"$PGID" 2>/dev/null || true
   fi
   stop_hosts "$(data_dir "$SCRATCH_HOME")" || hosts_ok=0
+  # Shells outlive the server on purpose. The socket name is core's `tmuxSocketFor`.
+  local shells; shells="pi-canopy-$(printf %s "$(data_dir "$SCRATCH_HOME")" | shasum -a 256 | cut -c1-8)"
+  tmux -L "$shells" kill-server 2>/dev/null || true
+  rm -f "/tmp/tmux-$(id -u)/$shells"
   # Scratch only. RUN_DIR (screenshots, results, server.log) stays.
   [[ "$SCRATCH_HOME" == "${TMPDIR:-/tmp}"*/pi-canopy-verify-home.* ]] && rm -rf "$SCRATCH_HOME"
   if [[ -n "${SCRATCH_REPO:-}" && "$SCRATCH_REPO" == "${TMPDIR:-/tmp}"*/pi-canopy-verify-repo.* ]]; then

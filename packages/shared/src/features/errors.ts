@@ -50,6 +50,8 @@ export const ApiErrorCodeSchema = z.enum([
   "unsupported",
   /** 403: only the machine canopy runs on may do this (allow another device's shells). */
   "local_only",
+  /** 403: this device may not open shells. */
+  "shells_off",
   "internal",
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCodeSchema>;

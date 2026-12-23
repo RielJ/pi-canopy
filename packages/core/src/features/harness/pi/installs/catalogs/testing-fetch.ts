@@ -9,10 +9,14 @@ export type FakeFetch = {
 
 export function fakeFetch(answer: (url: URL) => Response | Promise<Response>): FakeFetch {
   const calls: FetchCall[] = [];
-  const fetch: typeof globalThis.fetch = async (input, init) => {
+  const answerCall = async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : input);
     calls.push({ url, headers: new Headers(init?.headers), signal: init?.signal });
     return answer(url);
   };
-  return { fetch, calls };
+  // Bun's `fetch` type has a `preconnect` of its own.
+  return { fetch: Object.assign(answerCall, { preconnect: () => undefined }), calls };
 }

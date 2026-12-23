@@ -764,6 +764,24 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Shells (`features/shells/shell-records.ts`). A shell outlives the session it was opened from.
+    id: 40,
+    name: "shells",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE shells (
+          id TEXT PRIMARY KEY,
+          request_id TEXT NOT NULL UNIQUE,
+          project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+          thread_id TEXT REFERENCES threads (id) ON DELETE SET NULL,
+          title TEXT,
+          folder TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

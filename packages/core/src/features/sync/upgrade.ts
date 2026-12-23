@@ -1,19 +1,37 @@
 /**
- * Who may open `/ws` (spec §5.5, §8, AC-8). The checks run on the HTTP upgrade request, before a
- * socket exists, in the order the HTTP app uses: Host (DNS-rebinding guard), then `Origin` against
- * the trusted origins and the origin the request was sent to (a browser always sends it on a
- * WebSocket handshake; a missing one is refused too, so a non-browser client must name one), then
- * the better-auth session from the cookie or a `Bearer` token.
+ * Who may open a socket, `/ws` or `/ws/shells/<id>` (spec §5.5, §8, AC-8). The checks run on the
+ * HTTP upgrade request, before a socket exists, in the order the HTTP app uses: Host (DNS-rebinding
+ * guard), then `Origin` against the trusted origins and the origin the request was sent to (a
+ * browser always sends it on a WebSocket handshake; a missing one is refused too, so a non-browser
+ * client must name one), then the better-auth session from the cookie or a `Bearer` token.
  */
 import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
 import type { CanopyAuth } from "@/features/auth/create-auth";
-import { getSessionFromRequest } from "@/features/auth/session";
+import { type AuthSession, getSessionFromRequest } from "@/features/auth/session";
 
 export const WS_PATH = "/ws";
 
 export type UpgradeDecision =
-  | { readonly kind: "accept"; readonly setCookie: readonly string[] }
+  | {
+      readonly kind: "accept";
+      readonly session: AuthSession;
+      readonly setCookie: readonly string[];
+    }
   | { readonly kind: "refuse"; readonly status: 401 | 403 | 404; readonly reason: string };
+
+/** Answers the upgrade with a plain HTTP error; no socket opens. */
+export function refuseUpgrade(
+  socket: Duplex,
+  { status, reason }: Extract<UpgradeDecision, { kind: "refuse" }>,
+): void {
+  socket.end(
+    `HTTP/1.1 ${status} ${reason}\r\n` +
+      "Connection: close\r\n" +
+      "Content-Type: text/plain; charset=utf-8\r\n" +
+      `Content-Length: ${Buffer.byteLength(reason)}\r\n\r\n${reason}`,
+  );
+}
 
 /** The request's headers as a Fetch `Headers`, repeated headers joined as Node joins them. */
 export function headersOf(req: IncomingMessage): Headers {
@@ -38,7 +56,7 @@ function hostnameOf(host: string | undefined): string | undefined {
 }
 
 /** The path of a request URL without its query, or undefined if it does not parse. */
-function pathOf(url: string | undefined): string | undefined {
+export function pathOf(url: string | undefined): string | undefined {
   if (url === undefined) return undefined;
   try {
     return new URL(url, "http://localhost").pathname;
@@ -47,6 +65,7 @@ function pathOf(url: string | undefined): string | undefined {
   }
 }
 
+/** The caller has matched the path. */
 export async function decideUpgrade({
   req,
   auth,
@@ -58,7 +77,6 @@ export async function decideUpgrade({
   allowedHosts: ReadonlySet<string>;
   trustedOrigins: ReadonlySet<string>;
 }): Promise<UpgradeDecision> {
-  if (pathOf(req.url) !== WS_PATH) return { kind: "refuse", status: 404, reason: "Not Found" };
   const host = hostnameOf(req.headers.host);
   if (host === undefined || !allowedHosts.has(host)) {
     return { kind: "refuse", status: 403, reason: "Host not allowed" };
@@ -72,5 +90,5 @@ export async function decideUpgrade({
   }
   const { session, setCookie } = await getSessionFromRequest({ auth, headers: headersOf(req) });
   if (session === null) return { kind: "refuse", status: 401, reason: "Unauthorized" };
-  return { kind: "accept", setCookie };
+  return { kind: "accept", session, setCookie };
 }

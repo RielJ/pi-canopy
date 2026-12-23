@@ -30,7 +30,24 @@ function isLocalRequest(context: Context<ApiEnv>): boolean {
   });
 }
 
-export function createShellAccessFeature(): ServerFeature {
+/** 403s a device that may not open shells. */
+export function requireShellAccess(context: Context<ApiEnv>): void {
+  const local = isLocalRequest(context);
+  if (mayOpenShells({ local, session: context.var.session })) return;
+  throw new ApiRouteError({
+    status: 403,
+    code: "shells_off",
+    message:
+      "Shells are off on this device. Turn them on in Settings on the machine canopy runs on.",
+  });
+}
+
+export function createShellAccessFeature({
+  onChanged,
+}: {
+  /** A device was allowed or stopped; its open shells must be checked now. */
+  onChanged?: () => void;
+} = {}): ServerFeature {
   return {
     name: "shell-access",
     routes({ api, auth, log }) {
@@ -63,6 +80,7 @@ export function createShellAccessFeature(): ServerFeature {
             });
           }
           log.info({ sessionId: params.id, allowed }, "shell access changed");
+          onChanged?.();
           return { ok: true as const };
         },
       );

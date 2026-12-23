@@ -14,6 +14,7 @@ import { reviewRoutes } from "../review/review-routes";
 import { contractRoutes, type ContractRouteName } from "../routes";
 import { modelRoutes } from "../settings/model-routes";
 import { settingsRoutes } from "../settings/settings-routes";
+import { shellRoutes } from "../shells/shell-routes";
 import { sidePanelRoutes } from "../side-panel/side-panel-routes";
 import { taskRoutes } from "../tasks/task-routes";
 import { planRoutes } from "../threads/plan-routes";
@@ -49,6 +50,7 @@ const featureRoutes = {
   reviewRoutes,
   needsYouRoutes,
   projectSetupRoutes,
+  shellRoutes,
 };
 
 /** The pi-kit routes (CP3b-K0). */
@@ -64,6 +66,13 @@ const PI_KIT_ROUTE_NAMES = [
   "sendReview",
   "sendSetupMessage",
   "treeChanges",
+] as const satisfies readonly ContractRouteName[];
+
+const SHELL_ROUTE_NAMES = [
+  "closeShell",
+  "createShell",
+  "projectShells",
+  "renameShell",
 ] as const satisfies readonly ContractRouteName[];
 
 /** The route names before the table was split by feature, sorted. */
@@ -204,7 +213,7 @@ describe("contractRoutes", () => {
 
   it("keeps the route names it had before the split", () => {
     expect(Object.keys(contractRoutes).sort()).toEqual(
-      [...ROUTE_NAMES_BEFORE_SPLIT, ...PI_KIT_ROUTE_NAMES].sort(),
+      [...ROUTE_NAMES_BEFORE_SPLIT, ...PI_KIT_ROUTE_NAMES, ...SHELL_ROUTE_NAMES].sort(),
     );
   });
 

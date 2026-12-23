@@ -32,7 +32,7 @@ import type { CanopyAuth } from "@/features/auth/create-auth";
 import { getSessionFromRequest } from "@/features/auth/session";
 import type { Logger } from "pino";
 import { createTopicRegistry, type TopicRegistry, type Unsubscribe } from "./topics";
-import { decideUpgrade, headersOf, type UpgradeDecision } from "./upgrade";
+import { decideUpgrade, headersOf, pathOf, refuseUpgrade, WS_PATH } from "./upgrade";
 
 /** Client frames are subscribe/unsubscribe only; 16 KiB is far above any valid one. */
 export const DEFAULT_MAX_PAYLOAD_BYTES = 16 * 1024;
@@ -48,6 +48,8 @@ export type SyncFeatureOptions = {
   readonly maxBufferedBytes?: number;
   readonly heartbeatMs?: number;
   readonly closeGraceMs?: number;
+  /** Whether another feature answers upgrades on `path`. Every other path but `/ws` gets a 404. */
+  readonly isTaken?: (path: string) => boolean;
 };
 
 export type SyncFeature = ServerFeature & {
@@ -70,16 +72,6 @@ type Client = {
   /** Bytes sent and not yet written to the socket. */
   unwritten: number;
 };
-
-function refuseUpgrade(socket: Duplex, decision: Extract<UpgradeDecision, { kind: "refuse" }>) {
-  const body = decision.reason;
-  socket.end(
-    `HTTP/1.1 ${decision.status} ${body}\r\n` +
-      "Connection: close\r\n" +
-      "Content-Type: text/plain; charset=utf-8\r\n" +
-      `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
-  );
-}
 
 function textOf(data: RawData): string {
   if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
@@ -280,7 +272,13 @@ export function createSyncFeature(options: SyncFeatureOptions = {}): SyncFeature
       }
 
       const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+        const path = pathOf(req.url);
+        if (path !== undefined && options.isTaken?.(path) === true) return;
         socket.on("error", (err) => log.debug({ err }, "upgrade socket error"));
+        if (path !== WS_PATH) {
+          refuseUpgrade(socket, { kind: "refuse", status: 404, reason: "Not Found" });
+          return;
+        }
         void upgrade({ req, socket, head }).catch((err: unknown) => {
           log.error({ err }, "WebSocket upgrade failed");
           socket.destroy();
