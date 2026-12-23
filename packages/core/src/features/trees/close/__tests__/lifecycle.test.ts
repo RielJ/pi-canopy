@@ -282,6 +282,26 @@ describe("POST /roots/:id/merge-feature", () => {
     expect(repo.git("rev-parse", "main").trim()).toBe(merged.sha);
   });
 
+  it("lands what came after a merge, also on lines the merge changed", async () => {
+    const treeId = await createTree();
+    const worktree = await featureWorktree(treeId, { "README.md": "two\n" }, true);
+    const merge = async () =>
+      MergeFeatureResultSchema.parse(
+        (await call(`/roots/${treeId}/merge-feature`, { requestId: nextRequest() })).json,
+      );
+    expect((await merge()).result).toBe("merged");
+
+    await writeFile(join(repo.path, "other.md"), "base\n");
+    repo.commit("base goes on");
+    await writeFile(join(worktree.path, "README.md"), "three\n");
+    repo.git("-C", worktree.path, "commit", "--quiet", "--no-gpg-sign", "-am", "more work");
+
+    expect((await merge()).result).toBe("merged");
+    expect(repo.git("show", "main:README.md")).toBe("three\n");
+    expect(repo.git("show", "main:other.md")).toBe("base\n");
+    expect((await merge()).result).toBe("already_merged");
+  });
+
   it("marks a Discuss node's edit worktree landed and lets cleanup remove it", async () => {
     const treeId = await createTree();
     const edit = await featureWorktree(treeId, { "a.ts": "a\n" }, true, "edit");

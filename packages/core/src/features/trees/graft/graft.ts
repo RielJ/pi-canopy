@@ -3,7 +3,8 @@
  * worktree branch is squashed into base as one commit named after the tree (`graft-git.ts`).
  *
  * - A conflict changes nothing; the answer names the files and the record says `conflict`.
- * - Base already holding the feature is `already_merged`, and so is a repeat after a merge.
+ * - Base already holding the feature is `already_merged`, and so is a repeat after a merge. Work
+ *   that reached the feature branch since then lands as one more commit.
  * - The squash record is stored before base moves, so a restart between the two still knows which
  *   branches a later cleanup may delete.
  * - A merge marks the edit worktrees of the tree whose branch the squash took as landed (CL-2) and
@@ -17,7 +18,7 @@ import type { MergeFeatureResult } from "@pi-canopy/shared/grow/grow";
 import { stat } from "node:fs/promises";
 import type { Logger } from "pino";
 import type { ThreadRecords } from "../records/thread-records";
-import { uncommittedFiles } from "../worktrees/worktree-git";
+import { commitOf, uncommittedFiles } from "../worktrees/worktree-git";
 import type { WorktreeRecord, WorktreeRecords } from "../worktrees/worktree-records";
 import { commitInBase, squashIntoBase } from "./graft-git";
 import type { GraftRecords } from "./graft-records";
@@ -96,19 +97,23 @@ export function createGraft({
     const baseBranch = tree.repo.baseBranch;
     const prior = grafts.get(treeId);
 
-    if (
+    const inBase =
       prior?.squash !== undefined &&
       (await commitInBase({
         repoPath: tree.repo.path,
         baseBranch,
         commit: prior.squash.commit,
       }))
-    ) {
-      if (prior.state !== "merged") {
+        ? prior.squash
+        : undefined;
+    if (prior !== undefined && inBase !== undefined) {
+      const tip = await commitOf(tree.repo.path, `refs/heads/${featureBranch}`);
+      // No branch: Clean up deleted it after the merge.
+      if (tip === undefined || tip === inBase.branches[featureBranch]) {
         grafts.save({ ...prior, state: "merged", conflictFiles: [], updatedAt: now() });
+        markLanded(treeId, inBase.branches);
+        return { result: "already_merged" };
       }
-      markLanded(treeId, prior.squash.branches);
-      return { result: "already_merged" };
     }
 
     if (feature.removedAt === null && (await folderExists(feature.path))) {
@@ -129,6 +134,7 @@ export function createGraft({
       featureBranch,
       branches: all.flatMap((record) => (record.branch === null ? [] : [record.branch])),
       message: tree.title,
+      prior: inBase,
       beforeMove: (squash) =>
         grafts.save({
           treeId,

@@ -88,8 +88,17 @@ async function mergedTree(
   repo: string,
   ours: string,
   theirs: string,
+  mergeBase: string | undefined,
 ): Promise<{ readonly tree: string } | { readonly files: readonly string[] }> {
-  const args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", ours, theirs];
+  const args = [
+    "merge-tree",
+    "--write-tree",
+    "--name-only",
+    "--no-messages",
+    ...(mergeBase === undefined ? [] : [`--merge-base=${mergeBase}`]),
+    ours,
+    theirs,
+  ];
   const result = await runGit({ cwd: repo, args });
   if (result.kind === "failed") throw fail(describeFailure(args, result));
   const [tree = "", ...rest] = result.stdout.split("\n");
@@ -114,6 +123,24 @@ export async function commitInBase(input: {
   return result.kind === "ok";
 }
 
+/**
+ * Where a graft after an earlier one starts from: the feature tip that one squashed. Git knows no
+ * link between the squash and the branch, so it would merge the squashed work again, and conflict
+ * where later work changed the same lines. Undefined when git's own merge base is right: the branch
+ * holds the squash commit (it was cut from it, or merged base), or no longer holds that tip.
+ */
+async function lastSquashedTip(
+  repo: string,
+  tip: string,
+  featureBranch: string,
+  prior: SquashRecord | undefined,
+): Promise<string | undefined> {
+  const before = prior?.branches[featureBranch];
+  if (prior === undefined || before === undefined) return undefined;
+  if (await ask(repo, ["merge-base", "--is-ancestor", prior.commit, tip])) return undefined;
+  return (await ask(repo, ["merge-base", "--is-ancestor", before, tip])) ? before : undefined;
+}
+
 /** Squash `featureBranch` into `baseBranch` as one commit with `message`. */
 export async function squashIntoBase(input: {
   readonly repoPath: string;
@@ -122,6 +149,8 @@ export async function squashIntoBase(input: {
   /** The tree's other branches; each one the feature tip contains is recorded for cleanup. */
   readonly branches: readonly string[];
   readonly message: string;
+  /** The tree's last squash, when base holds it. */
+  readonly prior?: SquashRecord | undefined;
   /** Called with the squash commit after it exists and before base moves to it. */
   readonly beforeMove?: (squash: SquashRecord) => void;
 }): Promise<SquashResult> {
@@ -160,7 +189,8 @@ export async function squashIntoBase(input: {
       }
     }
 
-    const merged = await mergedTree(repo, base, tip);
+    const since = await lastSquashedTip(repo, tip, input.featureBranch, input.prior);
+    const merged = await mergedTree(repo, base, tip, since);
     if ("files" in merged) return { kind: "conflict", files: merged.files };
     const baseTree = (await must(repo, ["rev-parse", `${base}^{tree}`])).trim();
     if (merged.tree === baseTree) return { kind: "already_merged" };
