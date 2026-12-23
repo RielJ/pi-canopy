@@ -10,7 +10,12 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { isLostConnection, ProtocolError } from "@pi-canopy/host/protocol/connection";
-import { type DenyEntry, NODE_DENY_LIST } from "@pi-canopy/host/protocol/deny-defaults";
+import {
+  type DenyEntry,
+  NODE_DENY_LIST,
+  REPLACED_DENY_LIST,
+  TERMINAL_DENY_LIST,
+} from "@pi-canopy/host/protocol/deny-defaults";
 import {
   type DialogRequest,
   HOST_ERROR,
@@ -404,14 +409,23 @@ export class PiHarness implements Harness {
   }
 
   private denyIn(folder: string): DenyEntry[] {
-    return this.denyWith(this.options.switches?.(folder).extensions);
+    return this.denyWith("shared", this.options.switches?.(folder).extensions);
   }
 
-  /** The extensions a session leaves out: the deny list, and those switched off. */
-  private denyWith(extensions: Switches = {}): DenyEntry[] {
-    const list = this.options.denyLists?.().tree;
+  /**
+   * The extensions a session leaves out: its deny list, and those switched off. One with a host of
+   * its own can load what breaks when sessions share a process.
+   */
+  private denyWith(process: SessionProcess, extensions: Switches = {}): DenyEntry[] {
+    const saved = this.options.denyLists?.() ?? {};
+    const own = process === "own";
+    const list = (own ? saved.interactive : saved.tree)?.map(({ extension, reason }) => ({
+      name: extension,
+      reason,
+    }));
     return [
-      ...(list?.map(({ extension, reason }) => ({ name: extension, reason })) ?? NODE_DENY_LIST),
+      ...(list ?? (own ? TERMINAL_DENY_LIST : NODE_DENY_LIST)),
+      ...(own ? REPLACED_DENY_LIST : []),
       ...switchedOff(extensions),
     ];
   }
@@ -993,7 +1007,7 @@ export class PiHarness implements Harness {
           ...source,
           canopyTools: live.tools.map(toDescriptor),
           policy: this.policyOf(live),
-          deny: this.denyWith(switches?.extensions),
+          deny: this.denyWith(live.process, switches?.extensions),
           ...(switches === undefined
             ? {}
             : { skills: { modes: { ...switches.skills }, otherwise: DEFAULT_SKILL_MODE } }),

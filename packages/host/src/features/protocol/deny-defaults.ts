@@ -44,7 +44,13 @@ export function packageName(source: string): string {
 const PROCESS_STATE = "keeps process-wide state that breaks with two sessions in one host";
 const HEADLESS = "does nothing without a terminal, or writes to stdout";
 
-/** Nodes share a host, so process-wide state and terminal-only extensions stay out (SP4, SP15). */
+/** Canopy gives its sessions a version of its own of these. */
+export const REPLACED_DENY_LIST: readonly DenyEntry[] = [
+  { name: "subagents", reason: "canopy's child nodes replace it" },
+  { name: "@juicesharp/rpiv-ask-user-question", reason: "canopy's ask card replaces it" },
+];
+
+/** Agents share a host, so process-wide state and terminal-only extensions stay out (SP4, SP15). */
 export const NODE_DENY_LIST: readonly DenyEntry[] = [
   { name: "idle", reason: `${PROCESS_STATE}: one heartbeat per pid; /idle close stops the host` },
   { name: "subagents", reason: `${PROCESS_STATE}: each load aborts the previous session's poller` },

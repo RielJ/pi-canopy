@@ -47,6 +47,15 @@ describe("a new tree's title", () => {
     expect(oneShot).toHaveBeenCalledTimes(1);
   });
 
+  it("stays the first line when that was a slash command, which is no message", async () => {
+    fx = await createRouteFixture();
+    fx.fake.store.commands.add("plan-stop");
+    const oneShot = vi.spyOn(fx.fake, "oneShot");
+    const id = await create({ message: "/plan-stop all" });
+    expect(fx.thread(id).messageCount).toBe(0);
+    expect(oneShot).not.toHaveBeenCalled();
+  });
+
   it.each(["My name", "Fix the login"])("keeps %j typed while the call ran", async (title) => {
     fx = await createRouteFixture();
     const { answer } = holdOneShot();

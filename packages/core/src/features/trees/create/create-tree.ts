@@ -216,6 +216,7 @@ export function createTreeHandler({
       }
     };
     const { tree } = await writeTree();
+    let isCommand = false;
     if (parts !== undefined) {
       const delivered = await harness.deliver({
         sessionId,
@@ -230,9 +231,11 @@ export function createTreeHandler({
           message: `the new head's session ${sessionId} is gone`,
         });
       }
-      records.updateThread({ id: tree.id, patch: { messageCount: 1, lastActivityAt: now() } });
+      isCommand = delivered.value.kind === "handled";
+      const patch = { ...(isCommand ? {} : { messageCount: 1 }), lastActivityAt: now() };
+      records.updateThread({ id: tree.id, patch });
     }
-    if (isUnnamed && body.message !== undefined) {
+    if (isUnnamed && body.message !== undefined && !isCommand) {
       nameThread({ threadId: tree.id, message: body.message });
     }
     const summary = await readModel.treeSummary(tree.id);
