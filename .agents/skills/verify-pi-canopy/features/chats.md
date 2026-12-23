@@ -1,48 +1,33 @@
-# Chats
+# Sessions
 
-A chat is a root conversation bound to a git repository on the server machine. The chat list at
-`/chats` shows every chat with its status; `New chat` opens a dialog that creates one and opens it.
+A session is a main pi conversation in a project. `Terminals` lists the open ones with their agents
+nested below; `All sessions` also has the archived ones and the sessions pi saved in a terminal.
+The old `/chats` address opens `All sessions`.
 
 ## Sub-features
 
-- `chat-empty` an empty list shows `No chats yet` and a `New chat` button.
-- `chat-create` the dialog with a title and an absolute repo path creates the chat and opens it.
-- `chat-first-message` an optional first message starts a run right away.
-- `chat-bad-repo` a path that is not a git repo shows an inline error on `Repo path`.
-- `chat-listed` the new chat appears in the `Chats` list.
+- `create-chat` New session's first message starts the session and opens it.
+- `chat-listed` the session is a row in `All sessions`.
+- `resume-saved` a session pi saved in a terminal opens with its messages and goes on.
 
 ## How to get to it (user POV)
 
-- `Chats` in the main navigation, then `New chat` (header or empty state).
+- `Terminals` in the main navigation, then `New session` (+) or `All sessions` (the clock).
 
 ## Driving it with agent-browser
 
-Preconditions:
+Precondition: paired (see pairing.md), with a project. The journeys add the scratch repo.
 
-- Paired (see pairing.md). A scratch git repo with one commit, for example
-  `git init -b main && git commit --allow-empty -m init` under `mktemp -d`. Record it as
-  `SCRATCH_REPO` in `$RUN/state.env` so cleanup removes it.
-
-- **Open the dialog.** `agent-browser find role button click --name "New chat"`. A dialog with
-  heading `New chat` and textboxes `Title`, `Repo path`, `Base branch`, `First message` shows.
-- **Fill it.** `agent-browser find label "Title" fill "Verify chat"` and
-  `agent-browser find label "Repo path" fill "$SCRATCH_REPO"`.
-- **Create.** `agent-browser find role button click --name "Start chat"`. The URL becomes
-  `/r/<id>/t/<id>`, a toast reads `Started "Verify chat"`, and the `Message text` box shows.
-- **Listed.** `agent-browser find role link click --name "Threads"`. A list named `Threads` has a row
-  `Verify chat`.
-- **Bad repo.** Repeat with `Repo path` = a directory that is not a git repo (the journey uses
-  `$SCRATCH_HOME`). `#root-repo` gets `aria-invalid="true"`, the field shows
-  `<path> has no .git`, and the dialog stays open. Choose `Cancel`.
-- **Proof.** Journey steps `create-chat`, `chat-listed`, `bad-repo-refused`; screenshots
-  `02-new-chat-dialog`, `03-chat-created`, `08b-chat-list`, `08c-bad-repo`.
+- **Start.** Open `/p/<projectId>/terminal/new`, fill `First message`, choose `Send`. The URL becomes
+  `/p/<projectId>/r/<id>/t/<id>`, a toast reads `Started “<title>”`, and `Message text` shows.
+- **Listed.** The current row of the `Sessions` navigation is the session. Choose `All sessions`: the
+  list under that heading has its row.
+- **Proof.** Journey `core`: `create-chat`, `chat-listed`. Journey `terminal`: `new-session`,
+  `resume-saved`, `phone`.
 
 ## Gotchas
 
-- `New chat` appears twice on an empty list (header and empty state). `find role button` clicks
-  the first; both open the same dialog.
-- With the phone outline sheet open, the rest of the page is aria-hidden, so `find role link
-  --name "Threads"` fails until the sheet has closed. Wait for `[role=dialog]` to go away.
-- The repo path is read on the server, so it must exist on the server machine.
-- Creating a chat adds a git worktree under the server's data dir, not inside the repo. Cleanup
-  removes both the scratch HOME (data dir) and the scratch repo.
+- With the phone outline sheet open, the rest of the page is aria-hidden, so `find role link` fails
+  until the sheet has closed. Wait for `[role=dialog]` to go away.
+- Below 1024 px the `Sessions` list is its own page at `/terminal`; a session does not show it.
+- A session in Discuss works in the project folder. Moving it to Build makes a worktree.

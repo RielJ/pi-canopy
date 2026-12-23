@@ -18,8 +18,8 @@
 #                lines, Escape closes it and returns focus, a missing file, the phone sheet
 #   pair-dialog  ⋯ → Pair a device: the loopback warning, the QR code, a fresh link per open, the
 #                minted link pairs a new browser, the dialog fits a 375px phone
-#   terminal     a Terminal tab on a real pi host (scripted model): open, send, answer a confirm
-#                card, switch model, reload (journeys/terminal.sh)
+#   terminal     Terminals on a real pi host (scripted model): a new session, a confirm card, the
+#                model, reload, a session pi saved in a terminal, phone (journeys/terminal.sh)
 #   decisions    decision mode on a chat: the stepper in place of the composer, the marker, Write
 #                instead and Review, the receipt, phone (journeys/decisions.sh)
 #   bg-run       a background run on a pi chat: the run card and status line, the graph badge,
@@ -290,10 +290,10 @@ return 'ok';")"
 session_paired() { [[ "$(js 'fetch("/api/chats").then(r => r.status)' 2>/dev/null)" == 200 ]]; }
 
 
-# After pairing, the legacy /chats opens the project's Chats page, or Add project when the
+# After pairing, the legacy /chats opens the project's All sessions, or Add project when the
 # instance has no project yet (FR-P4).
 FOLDER_FIELD='!!document.querySelector("[role=dialog] input[role=combobox]")'
-LANDED="location.pathname.endsWith('/chats') || $FOLDER_FIELD"
+LANDED="location.pathname.endsWith('/terminal/all') || $FOLDER_FIELD"
 
 # ensure_paired: records `pair`. Reuses the session's cookie when an earlier journey paired it.
 ensure_paired() {
@@ -343,7 +343,7 @@ ensure_project() {
     record add-project PASS "project $PROJECT_ID already holds $SCRATCH_REPO"
     return
   fi
-  # /chats counts as landed before the dialog has rendered over it.
+  # All sessions counts as landed before the dialog has rendered over it.
   if ! wait_js "$FOLDER_FIELD" 10; then
     record add-project FAIL "no Add project dialog and no project at $SCRATCH_REPO (use a fresh instance); at $(js 'location.href' 2>/dev/null)"
     return
@@ -356,7 +356,7 @@ ensure_project() {
   if wait_jsf 'return /^\/p\/[^/]+\/setup$/.test(location.pathname) && all("button").some((b) => txt(b) === "Finish later");' 15; then
     ab find role button click --name "Finish later" >/dev/null
   fi
-  if wait_js '/^\/p\/[^/]+(\/chats)?$/.test(location.pathname) && !document.querySelector("[role=dialog]")' 15 &&
+  if wait_js '/^\/p\/[^/]+(\/terminal\/all)?$/.test(location.pathname) && !document.querySelector("[role=dialog]")' 15 &&
     PROJECT_ID="$(project_id 2>/dev/null)" && [[ -n "$PROJECT_ID" ]]; then
     record add-project PASS "added $SCRATCH_REPO as project $PROJECT_ID; on $(js 'location.pathname')"
   else
@@ -364,21 +364,18 @@ ensure_project() {
   fi
 }
 
-# start_chat MESSAGE [SHOT]: New chat in the project from its Chats page, started with MESSAGE (the
-# dialog is only a composer; the repo is the project's). SHOT names a screenshot of the filled
-# dialog. True once the chat page and its composer show; it does not wait for a reply. Use it
+# start_chat MESSAGE [SHOT]: a session in the project from New session, started with MESSAGE. SHOT
+# names a screenshot of the filled page. True once the chat page and its composer show; it does not wait for a reply. Use it
 # for scripted turns (journeys/decisions.sh, journeys/bg-run.sh), which never echo MESSAGE.
 start_chat() {
   [[ -n "${PROJECT_ID:-}" ]] || return 1
-  ab open "$ORIGIN/p/$PROJECT_ID/chats" >/dev/null
-  wait_js "location.pathname === $(json "/p/$PROJECT_ID/chats")" 10 || return 1
-  ab find role button click --name "New chat" >/dev/null || return 1
-  wait_js '!!document.querySelector("[role=dialog] textarea[aria-label=\"First message\"]")' 5 || return 1
+  ab open "$ORIGIN/p/$PROJECT_ID/terminal/new" >/dev/null
+  wait_js '!!document.querySelector("textarea[aria-label=\"First message\"]")' 15 || return 1
   ab find label "First message" fill "$1" >/dev/null || return 1
   # Send stays disabled until the text is non-empty and the project record has loaded.
-  wait_js '!!document.querySelector("[role=dialog] button[aria-label=Send]:not(:disabled)")' 10 || return 1
+  wait_js '!!document.querySelector("button[aria-label=Send]:not(:disabled)")' 10 || return 1
   [[ -z "${2:-}" ]] || shot "$2"
-  click_el 'return document.querySelector("[role=dialog] button[aria-label=Send]");' || return 1
+  click_el 'return document.querySelector("button[aria-label=Send]");' || return 1
   # A turn that asks the user at once shows the card stepper where the composer would be.
   wait_js '/^\/p\/[^/]+\/r\//.test(location.pathname) && !!document.querySelector("textarea[aria-label=\"Message text\"], [data-role=card-stepper]")' 15
 }
@@ -502,9 +499,9 @@ return txt(d).includes("Not a git repository.") && all("button[type=submit]", d)
   fi
   ensure_project
 
-  # 2. New chat: the dialog is only a composer; its first message starts the chat.
+  # 2. New session: its first message starts the session.
   if need add-project create-chat; then
-    if new_chat "Verify chat" 02-new-chat-dialog; then
+    if new_chat "Verify chat" 02-new-session; then
       record create-chat PASS "on $(js 'location.pathname') with the composer; the scripted model answered the first message"
     else
       record create-chat FAIL "no chat with a reply to its first message; at $(js 'location.href')"
@@ -531,30 +528,36 @@ return txt(d).includes("Not a git repository.") && all("button[type=submit]", d)
     shot 04-streamed
   fi
 
-  # 4. Outline: desktop sidebar lists both messages; clicking one moves there.
-  if wait_js 'document.querySelectorAll("nav[aria-label=Outline] [data-outline-key]").length >= 2' 5; then
-    # Click an entry that is not current yet, so becoming current proves the click moved there.
-    # "Current" is the section at the top of the transcript, which can only change when the page
-    # scrolls: one short exchange fits 1280x900, so this step uses a short viewport.
-    local target
-    ab set viewport 1280 360 >/dev/null
-    wait_js 'document.documentElement.scrollHeight > innerHeight' 5 || true
-    target="$(jsf 'const b = all("nav[aria-label=Outline] [data-outline-key] button").find((x) => x.getAttribute("aria-current") !== "location");
+  # 4. Outline on desktop: the session list has the left column, so the outline is a sheet. Picking
+  # an entry closes the sheet and moves there; opened again, the sheet marks that entry current.
+  # "Current" is the section at the top of the transcript, which can only change when the page
+  # scrolls: one short exchange fits 1280x900, so this step uses a short viewport.
+  local entries='[role=dialog] [data-outline-key]' target
+  ab set viewport 1280 360 >/dev/null
+  wait_js 'document.documentElement.scrollHeight > innerHeight' 5 || true
+  ab find role button click --name "Outline" >/dev/null
+  if wait_js "document.querySelectorAll('$entries').length >= 2" 5; then
+    target="$(jsf 'const b = all("[role=dialog] [data-outline-key] button").find((x) => x.getAttribute("aria-current") !== "location");
 return b ? b.closest("[data-outline-key]").getAttribute("data-outline-key") : "";')"
     if [[ -z "$target" ]]; then
       record outline-desktop FAIL "every outline entry was already current; nothing to move to"
-    elif ! click_el "return document.querySelector('nav[aria-label=Outline] [data-outline-key=\"$target\"] button');"; then
+    elif ! click_el "return document.querySelector('[role=dialog] [data-outline-key=\"$target\"] button');"; then
       record outline-desktop FAIL "could not click outline entry $target"
-    elif wait_js "document.querySelector('nav[aria-label=Outline] [data-outline-key=\"$target\"] button')?.getAttribute('aria-current') === 'location'" 5; then
-      record outline-desktop PASS "sidebar lists $(js 'document.querySelectorAll("nav[aria-label=Outline] [data-outline-key]").length') entries; entry $target was not current, became current after the click"
+    elif ! wait_js '!document.querySelector("[role=dialog]")' 5; then
+      record outline-desktop FAIL "the sheet stayed open after picking entry $target"
+    elif ab find role button click --name "Outline" >/dev/null &&
+      wait_js "document.querySelector('[role=dialog] [data-outline-key=\"$target\"] button')?.getAttribute('aria-current') === 'location'" 5; then
+      record outline-desktop PASS "sheet lists $(js "document.querySelectorAll('$entries').length") entries; entry $target was not current, is current after picking it"
     else
-      record outline-desktop FAIL "entry $target never became aria-current after the click (scrollHeight $(js 'document.documentElement.scrollHeight'), viewport $(js 'innerHeight'))"
+      record outline-desktop FAIL "entry $target is not current after picking it (scrollHeight $(js 'document.documentElement.scrollHeight'), viewport $(js 'innerHeight'))"
     fi
-    ab set viewport 1280 900 >/dev/null
   else
-    record outline-desktop FAIL "sidebar has $(js 'document.querySelectorAll("nav[aria-label=Outline] [data-outline-key]").length') entries"
+    record outline-desktop FAIL "sheet has $(js "document.querySelectorAll('$entries').length") entries"
   fi
   shot 05-outline-desktop
+  ab press Escape >/dev/null
+  wait_js '!document.querySelector("[role=dialog]")' 5 || true
+  ab set viewport 1280 900 >/dev/null
 
   # 5. Paste an image into the composer and send it; after a reload the sent message still shows it,
   # so the server stored it. What the model received is not checked: the scripted models take text
@@ -610,13 +613,13 @@ return b ? b.closest("[data-outline-key]").getAttribute("data-outline-key") : ""
   wait_js '!document.querySelector("[role=dialog]")' 5 || true
   ab set viewport 1280 900 >/dev/null
 
-  # 6b. The chat list shows the new chat. Its title is the first message's first line, or the
+  # 6b. All sessions shows the new session. Its title is the first message's first line, or the
   # model-written title, which on the faux model echoes that message: match with includes.
-  ab find role link click --name "Threads" >/dev/null
-  if wait_js '[...document.querySelectorAll("ul[aria-label=Threads] li")].some(li => li.innerText.includes("Verify chat"))' 10; then
-    record chat-listed PASS "Threads list has the chat: $(jsf 'return txt(all("ul[aria-label=Threads] li").find((li) => txt(li).includes("Verify chat"))).replace(/\s+/g, " ");')"
+  ab find role link click --name "All sessions" >/dev/null
+  if wait_js '[...document.querySelectorAll("ul[aria-labelledby=all-sessions-title] li")].some(li => li.innerText.includes("Verify chat"))' 10; then
+    record chat-listed PASS "All sessions has it: $(jsf 'return txt(all("ul[aria-labelledby=all-sessions-title] li").find((li) => txt(li).includes("Verify chat"))).replace(/\s+/g, " ");')"
   else
-    record chat-listed FAIL "no Verify chat in the Chats list"
+    record chat-listed FAIL "no Verify chat in All sessions"
   fi
   shot 08b-chat-list
 
@@ -1066,7 +1069,7 @@ journey_pair_dialog() {
   # 1. The ⋯ menu lists Pair a device, and the row opens the dialog with a fresh link. The faux
   #    instance listens on 127.0.0.1, so the server answers reachable: false and the dialog warns.
   if need add-project open-dialog; then
-    ab open "$ORIGIN/p/$PROJECT_ID/chats" >/dev/null
+    ab open "$ORIGIN/p/$PROJECT_ID/terminal/all" >/dev/null
     wait_js '!!document.querySelector("button[aria-label=More]")' 15 || true
     if open_pair_dialog; then
       first_link="$(js "$PAIR_LINK_VALUE")"

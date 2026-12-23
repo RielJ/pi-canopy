@@ -40,7 +40,7 @@ sections in this order: `Sub-features`, `How to get to it (user POV)`,
 ## Features
 
 - [Pairing](./pairing.md): open the printed link, get a session; a used or bad link shows why.
-- [Chats](./chats.md): create a chat on a git repo; it appears in the list.
+- [Sessions](./chats.md): start a session in a project; it appears in the lists.
 - [Messaging](./messaging.md): send a message; the reply streams in.
 - [Outline](./outline.md): jump through the conversation from the sidebar or the phone sheet.
 - [Images](./images.md): paste, pick, or drop an image into the composer and send it.
