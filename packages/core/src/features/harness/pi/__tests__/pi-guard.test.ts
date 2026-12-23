@@ -164,6 +164,9 @@ it("refuses canopy's folders and pi's credentials without asking, but not the no
   writeFileSync(auth, "{}");
   const inData = join(fixture.root, "data", "stolen.txt");
   const mine = join(worktree, "a.txt");
+  // The calls run side by side, so nothing reads the file another call writes.
+  const saved = join(worktree, "b.txt");
+  writeFileSync(saved, "mine");
   const docs = join(fixture.root, "data", "pi-runtime", "1.0.0", "docs");
   mkdirSync(docs, { recursive: true });
   writeFileSync(join(docs, "sdk.md"), "pi's docs");
@@ -172,7 +175,7 @@ it("refuses canopy's folders and pi's credentials without asking, but not the no
     ["read", { path: auth }],
     ["write", { path: inData, content: "x" }],
     ["write", { path: mine, content: "mine" }],
-    ["bash", { command: `cat ${mine}` }],
+    ["bash", { command: `cat ${saved}` }],
     ["read", { path: join(docs, "sdk.md") }],
   ]);
   await log.waitFor("turnEnded");
@@ -184,7 +187,7 @@ it("refuses canopy's folders and pi's credentials without asking, but not the no
     expect(ended[index]?.result?.text).toContain(`${path} is protected`);
   }
   expect(ended.slice(3).map((call) => call.status)).not.toContain("error");
-  // The calls run side by side, so `cat` can end after the last read.
+  // `cat` can end after the last read.
   const texts = ended.slice(3).map((call) => call.result?.text.trim());
   expect(texts).toEqual(expect.arrayContaining(["mine", "pi's docs"]));
   expect(existsSync(inData)).toBe(false);
