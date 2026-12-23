@@ -97,8 +97,10 @@ export type SetupProposal = z.infer<typeof SetupProposalSchema>;
 /**
  * `paused`: Finish later. The detected commands are saved for the steps not reached; files to copy
  * are not, as they can be secrets.
+ * `imported`: came from the old store (C6) and was never set up here. The Canopy page offers setup
+ * until it is started or dismissed (PS-7); dismissing it is `done` and changes nothing else.
  */
-export const SetupPhaseSchema = z.enum(["setup", "paused", "done"]);
+export const SetupPhaseSchema = z.enum(["setup", "paused", "imported", "done"]);
 export type SetupPhase = z.infer<typeof SetupPhaseSchema>;
 
 /**

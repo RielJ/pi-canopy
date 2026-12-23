@@ -174,6 +174,16 @@ describe("the setup routes", () => {
     expect(discuss).not.toContain("registry is down");
   });
 
+  it("dismisses the prompt of an imported project and changes nothing else (PS-7)", async () => {
+    await repo.write("justfile", "test:\n  bun test\n");
+    app.server.store.db
+      .prepare("UPDATE project_setups SET phase = 'imported', steps = ?")
+      .run(JSON.stringify({ harness: "done" }));
+    expect(await read()).toMatchObject({ phase: "imported", defaultHarness: "pi" });
+    await put({ phase: "done" });
+    expect(await read()).toMatchObject({ phase: "done", checks: {}, worktree: { install: null } });
+  });
+
   it("treats a project from before setup existed as done", async () => {
     app.server.store.db.prepare("DELETE FROM project_setups").run();
     expect(await read()).toMatchObject({ phase: "done", defaultHarness: "pi" });

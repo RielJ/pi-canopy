@@ -2,6 +2,7 @@ import { AddProjectDialog } from "@/features/projects/add-project-dialog";
 import { SettingsPage, type SettingsPageProps } from "@/features/settings/settings-page";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { SetupPrompt } from "./setup-prompt";
 
 /**
  * The settings route body. `settings-route-page.tsx` renders this under `/p/$projectId/settings`
@@ -17,6 +18,7 @@ export function SettingsRouteView(props: SettingsPageProps) {
     void navigate({ to: "/p/$projectId", params: { projectId } });
   return (
     <>
+      <SetupPrompt projectId={props.projectId} page="settings" />
       <SettingsPage
         {...props}
         onRemoved={(next) => {

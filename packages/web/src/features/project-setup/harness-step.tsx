@@ -1,13 +1,12 @@
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Spinner } from "@/components/ui/spinner";
 import { harnessRow } from "@/features/settings/harness-row";
 import { useHarnesses } from "@/features/settings/queries";
 import { SettingsSection } from "@/features/settings/settings-section";
 import { TabStatus } from "@/features/settings/settings-form-status";
 import type { ProjectSetupView } from "@pi-canopy/shared/project-setup/project-setup";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { HarnessPicker } from "./harness-picker";
 import type { SetupChange } from "./queries";
 
 /**
@@ -23,7 +22,6 @@ export function HarnessStep({
   formId: string;
   onSave: (change: SetupChange) => void;
 }) {
-  const id = useId();
   const harnesses = useHarnesses();
   const rows = harnesses.data?.harnesses.map(harnessRow);
   const usable = rows?.filter((row) => row.usable) ?? [];
@@ -72,39 +70,7 @@ export function HarnessStep({
           if (picked !== undefined) onSave({ defaultHarness: picked });
         }}
       >
-        <RadioGroup
-          aria-label="Default harness"
-          value={picked ?? ""}
-          onValueChange={(value) => setChoice(rows.find((row) => row.name === value)?.name)}
-          className="gap-0 divide-y rounded-lg border"
-        >
-          {rows.map((row) => (
-            <label
-              key={row.name}
-              htmlFor={`${id}-${row.name}`}
-              className="flex min-w-0 items-start gap-3 px-3 py-3 text-sm has-disabled:cursor-not-allowed"
-            >
-              <RadioGroupItem
-                id={`${id}-${row.name}`}
-                value={row.name}
-                disabled={!row.usable}
-                className="mt-0.5"
-              />
-              <span className="flex min-w-0 flex-col gap-1">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{row.name}</span>
-                  <Badge variant={row.tone}>{row.label}</Badge>
-                </span>
-                <span className="text-pretty wrap-anywhere text-muted-foreground">
-                  {row.summary}
-                </span>
-                {row.fixHint === undefined ? null : (
-                  <span className="text-pretty wrap-anywhere">{row.fixHint}</span>
-                )}
-              </span>
-            </label>
-          ))}
-        </RadioGroup>
+        <HarnessPicker rows={rows} value={picked} onPick={setChoice} />
       </form>
     </SettingsSection>
   );

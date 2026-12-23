@@ -30,6 +30,13 @@ export function checksDraft(view: ProjectSetupView): ChecksDraft {
   return { test: start("test"), lint: start("lint"), typecheck: start("typecheck") };
 }
 
+/** What Settings starts with: only what is saved. A found command is offered below its field. */
+export const savedChecks = (checks: CheckCommands): ChecksDraft => ({
+  test: checks.test ?? "",
+  lint: checks.lint ?? "",
+  typecheck: checks.typecheck ?? "",
+});
+
 export function checksOf(draft: ChecksDraft): CheckCommands {
   return Object.fromEntries(
     CHECK_FIELDS.map((field) => [field, draft[field].trim()]).filter(([, value]) => value !== ""),
@@ -41,9 +48,15 @@ export type WorktreeDraft = { readonly install: string; readonly copyFiles: read
 export const detectedFiles = (view: Pick<ProjectSetupView, "detected">): string[] =>
   view.detected.filter((one) => one.field === "copyFile").map((one) => one.value);
 
+/** {@link savedChecks} for the worktree setup. */
+export const savedWorktree = ({ install, copyFiles }: WorktreeSetup): WorktreeDraft => ({
+  install: install ?? "",
+  copyFiles,
+});
+
 export function worktreeDraft(view: ProjectSetupView): WorktreeDraft {
   const { install, copyFiles } = view.worktree;
-  if (!isOpen(view, "worktree")) return { install: install ?? "", copyFiles };
+  if (!isOpen(view, "worktree")) return savedWorktree(view.worktree);
   return {
     install: install ?? detectedValue(view, "install")?.value ?? "",
     copyFiles: copyFiles.length > 0 ? copyFiles : detectedFiles(view),

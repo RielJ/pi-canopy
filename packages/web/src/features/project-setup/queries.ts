@@ -1,4 +1,4 @@
-import { projectSettingsKey, projectsKey } from "@/features/settings/queries";
+import { projectSettingsKey, projectSetupKey } from "@/features/settings/queries";
 import { contractRequest } from "@/lib/api/client";
 import type {
   ProjectSetupView,
@@ -6,8 +6,6 @@ import type {
 } from "@pi-canopy/shared/project-setup/project-setup";
 import type { ProjectSettingsResponse } from "@pi-canopy/shared/settings/settings-routes";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-
-export const projectSetupKey = (projectId: string) => [...projectsKey, projectId, "setup"] as const;
 
 export function useProjectSetup(projectId: string) {
   return useQuery({

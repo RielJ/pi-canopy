@@ -106,9 +106,34 @@ describe("SettingsPage", () => {
     ]);
   });
 
+  it("edits what project setup saved, and keeps an unsaved General draft (PS-6)", async () => {
+    const { state } = renderPage();
+    const saved = () => state.projectSettings.get("p-ship");
+    await userEvent.type(await screen.findByLabelText("Name"), " front");
+    const checks = within(section("Check commands"));
+    // Found in the repo but never saved: offered, not shown as the project's command.
+    expect(await checks.findByLabelText("Test")).toHaveValue("");
+    await userEvent.click(checks.getByRole("button", { name: /^Use just test/ }));
+    await userEvent.click(checks.getByRole("button", { name: "Save check commands" }));
+    await waitFor(() => expect(saved()?.checkCommands).toEqual({ test: "just test" }));
+
+    const worktree = within(section("Worktree setup"));
+    await userEvent.type(worktree.getByLabelText("Install command"), "bun install");
+    await userEvent.click(worktree.getByRole("checkbox", { name: "packages/web/.env.local" }));
+    await userEvent.click(worktree.getByRole("button", { name: "Save worktree setup" }));
+    await waitFor(() =>
+      expect(saved()?.worktreeSetup).toEqual({
+        install: "bun install",
+        copyFiles: ["packages/web/.env.local"],
+      }),
+    );
+    expect(saved()).toMatchObject({ name: "shop", checkCommands: { test: "just test" } });
+    expect(screen.getByLabelText("Name")).toHaveValue("shop front");
+  });
+
   it("edits shared pi-check settings", async () => {
     const { state } = renderPage();
-    const checks = within(await screen.findByRole("region", { name: "Checks" }));
+    const checks = within(await screen.findByRole("region", { name: "Check reuse" }));
     const reuse = await checks.findByRole("switch", { name: "Reuse matching passes" });
     expect(reuse).toBeChecked();
     await userEvent.click(reuse);

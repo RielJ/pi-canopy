@@ -12,7 +12,7 @@ export function ProjectChecksSection({ projectId }: { projectId: string }) {
   if (query.data === undefined) {
     return (
       <SettingsSection
-        title="Checks"
+        title="Check reuse"
         description="Shared pi-check reuse and cache key settings. Blank lists inherit global rules."
       >
         <TabStatus error={query.error} onRetry={() => void query.refetch()} />
@@ -22,7 +22,7 @@ export function ProjectChecksSection({ projectId }: { projectId: string }) {
   if (!query.data.available) return <ChecksUnavailable />;
   return (
     <SettingsSection
-      title="Checks"
+      title="Check reuse"
       description="Shared pi-check reuse and cache key settings. Blank lists inherit global rules."
     >
       <ChecksForm
@@ -37,7 +37,7 @@ export function ProjectChecksSection({ projectId }: { projectId: string }) {
 function ChecksUnavailable() {
   return (
     <SettingsSection
-      title="Checks"
+      title="Check reuse"
       description="Shared pi-check reuse and cache key settings. Blank lists inherit global rules."
     >
       <p className="text-sm text-muted-foreground">

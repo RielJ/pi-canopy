@@ -17,6 +17,8 @@ import { withChange, type SwitchChange } from "./switches/switches";
 export const projectsKey = ["projects"] as const;
 export const projectSettingsKey = (projectId: string) =>
   [...projectsKey, projectId, "settings"] as const;
+/** First-time setup, which shows some of the same settings (`features/project-setup`, PS-6). */
+export const projectSetupKey = (projectId: string) => [...projectsKey, projectId, "setup"] as const;
 export const globalSettingsKey = ["settings", "global"] as const;
 export const projectCheckConfigKey = (projectId: string) =>
   [...projectsKey, projectId, "check-config"] as const;
@@ -151,8 +153,11 @@ export function usePutProjectSettings(projectId: string) {
       contractRequest("putProjectSettings", { params: { id: projectId }, body: { settings } }),
     onSuccess: async (response: ProjectSettingsResponse) => {
       queryClient.setQueryData(projectSettingsKey(projectId), response);
-      // Name and base branch also live on the project record the switcher lists.
-      await queryClient.invalidateQueries({ queryKey: projectsKey, exact: true });
+      await Promise.all([
+        // Name and base branch also live on the project record the switcher lists.
+        queryClient.invalidateQueries({ queryKey: projectsKey, exact: true }),
+        queryClient.invalidateQueries({ queryKey: projectSetupKey(projectId) }),
+      ]);
     },
   });
 }

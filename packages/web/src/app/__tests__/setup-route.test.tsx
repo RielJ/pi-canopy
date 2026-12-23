@@ -102,6 +102,17 @@ describe("project setup", () => {
     expect(settings.projectSetups.get(ID)?.phase).toBe("paused");
   });
 
+  it("offers a paused setup in Settings", async () => {
+    const settings = createSettingsMockState();
+    settings.projectSetups.set(ID, { phase: "paused", steps: PI_DONE });
+    const app = renderApp({ path: `/p/${ID}/settings`, api: { signedIn: true, settings } });
+    stop = () => app.server.close();
+    const prompt = await screen.findByRole("complementary", { name: "Project setup" });
+    expect(within(prompt).queryByRole("button", { name: "Dismiss" })).toBeNull();
+    await userEvent.click(within(prompt).getByRole("link", { name: "Finish setup" }));
+    expect(await screen.findByRole("heading", { name: "Checks" })).toBeInTheDocument();
+  });
+
   it("keeps the saved checks when a skill mode changes after them", async () => {
     const { saved } = openSetup({ steps: { ...PI_DONE, "pi:skills": "todo" } });
     expect(await screen.findByRole("list", { name: "Skills" })).toBeInTheDocument();

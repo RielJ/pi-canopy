@@ -1,4 +1,9 @@
 import {
+  CheckCommandsSection,
+  DefaultHarnessSection,
+  WorktreeSetupSection,
+} from "@/features/project-setup/settings-sections";
+import {
   DEFAULT_BUILD_CAP,
   ProjectSettingsViewSchema,
   type ProjectSettingsView,
@@ -23,8 +28,8 @@ import { ExtensionsSection } from "./switches/extensions-section";
 import { SkillsSection } from "./switches/skills-section";
 
 /**
- * The Project tab (FR-U3): General, Skills, Extensions, Allowed commands, Project config and the
- * danger zone.
+ * The Project tab (FR-U3): General, what project setup saved (PS-6), Skills, Extensions, Allowed
+ * commands, Project config and the danger zone.
  */
 export function ProjectSettingsTab({
   projectId,
@@ -54,12 +59,16 @@ export function ProjectSettingsTab({
   // Remount the forms when the server's copy changes, so they show what was saved. A switch flip
   // leaves the General form alone, so it keeps an unsaved draft.
   const version = JSON.stringify(current);
-  // runCommands and previews are left out too: saving either keeps an unsaved General draft.
+  // The settings with a section of their own are left out too: saving one keeps an unsaved General
+  // draft.
   const {
     skills,
     extensions,
     runCommands: _runCommands,
     previews: _previews,
+    harness: _harness,
+    checkCommands: _checkCommands,
+    worktreeSetup: _worktreeSetup,
     ...general
   } = current;
   const generalVersion = JSON.stringify(general);
@@ -85,6 +94,7 @@ export function ProjectSettingsTab({
           buildCap={buildCap}
         />
       </SettingsSection>
+      <DefaultHarnessSection projectId={projectId} harness={current.harness} />
       <SkillsSection
         projectId={projectId}
         global={globalSwitches?.skills ?? {}}
@@ -101,6 +111,8 @@ export function ProjectSettingsTab({
       />
       <AllowedCommandsSection projectId={projectId} settings={current} />
       <PreviewsSection projectId={projectId} settings={current} />
+      <CheckCommandsSection projectId={projectId} checks={current.checkCommands} />
+      <WorktreeSetupSection projectId={projectId} worktree={current.worktreeSetup} />
       <ProjectChecksSection projectId={projectId} />
       <SettingsSection
         id="config"
