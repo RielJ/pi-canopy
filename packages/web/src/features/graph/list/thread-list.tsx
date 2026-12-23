@@ -182,6 +182,7 @@ export function ThreadList({
                   </span>
                   <ThreadStatusChip
                     status={node.status}
+                    sleep={node.sleep}
                     className="h-5 max-w-36 shrink-0 truncate text-xs"
                   />
                 </span>

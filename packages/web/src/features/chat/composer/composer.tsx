@@ -112,6 +112,7 @@ export function ChatDropzone({
   slots,
   startable = false,
   queued = false,
+  wake,
   placeholder = composerPlaceholder("discuss", "queued"),
   projectId,
   mode = "discuss",
@@ -146,6 +147,11 @@ export function ChatDropzone({
    * the queued bubble's Cancel is the only action; typing still brings Send back.
    */
   queued?: boolean;
+  /**
+   * The session sleeps: a send goes here and leaves the composer at once, because the chat shows
+   * the message while the session wakes, and when it could not.
+   */
+  wake?: ((input: SendInput) => void) | undefined;
   /** Floats just above the composer (the outline button and "↓ Latest"). */
   above?: ReactNode;
   /** FR-10 "Waiting on N open branches" line; replying stays enabled. */
@@ -191,6 +197,7 @@ export function ChatDropzone({
           slots={slots ?? {}}
           startable={startable}
           queued={queued}
+          wake={wake}
           placeholder={placeholder}
           projectId={projectId}
           commands={commands}
@@ -235,6 +242,7 @@ function Composer({
   slots,
   startable,
   queued,
+  wake,
   placeholder,
   projectId,
   commands,
@@ -253,6 +261,7 @@ function Composer({
   slots: ComposerSlots;
   startable: boolean;
   queued: boolean;
+  wake: ((input: SendInput) => void) | undefined;
 }) {
   const [text, setText] = useState("");
   const textbox = useRef<HTMLTextAreaElement>(null);
@@ -285,16 +294,23 @@ function Composer({
     const typed = text;
     const sentIds = draft.attachments.map((attachment) => attachment.id);
     draft.seal();
+    const clear = () => {
+      setText((current) =>
+        current.startsWith(typed) ? current.slice(typed.length).trimStart() : current,
+      );
+      draft.clearSent(sentIds);
+      attempt.current = null;
+      setRefused(undefined);
+      setWhenBusy("steer");
+    };
+    if (wake !== undefined) {
+      wake(input);
+      send.reset();
+      clear();
+      return;
+    }
     send.mutate(input, {
-      onSuccess: () => {
-        setText((current) =>
-          current.startsWith(typed) ? current.slice(typed.length).trimStart() : current,
-        );
-        draft.clearSent(sentIds);
-        attempt.current = null;
-        setRefused(undefined);
-        setWhenBusy("steer");
-      },
+      onSuccess: clear,
       onError: (error) => {
         if (apiErrorCode(error) === "waiting_on_sibling") {
           setRefused({ input, reason: errorMessage(error) });

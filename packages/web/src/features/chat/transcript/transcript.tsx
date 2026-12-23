@@ -47,6 +47,8 @@ type ListContext = {
   readonly actions?: ReactNode;
   /** W7.2: the build message waiting in the queue, under the actions. */
   readonly queued?: ReactNode;
+  /** Messages a sleeping session does not have yet, last of all. */
+  readonly waking?: ReactNode;
   /**
    * Activity groups the user opened or closed, by key; kept while a group grows or scrolls away.
    * A group nobody toggled is open while its run is in flight and closed after.
@@ -324,6 +326,9 @@ function AfterRows({ context }: { context: ListContext }) {
           </div>
         </div>
       )}
+      {context.waking === undefined ? null : (
+        <div className="mx-auto w-full max-w-3xl px-4 py-3">{context.waking}</div>
+      )}
       <div aria-hidden className="h-12" />
     </>
   );
@@ -386,6 +391,7 @@ export function Transcript({
   origin,
   actions,
   queued,
+  waking,
   hash = "",
   retry,
 }: {
@@ -398,6 +404,8 @@ export function Transcript({
   actions?: ReactNode;
   /** W7.2: the waiting build message; it stands in for "No messages yet." on an empty thread. */
   queued?: ReactNode;
+  /** Messages a sleeping session does not have yet, under everything else. */
+  waking?: ReactNode;
   /** The location hash; `plan-<planId>` scrolls to that plan's card (W11.2). */
   hash?: string;
   /** Retry for a failed thread, drawn on its failed turn; undefined unless the thread failed. */
@@ -438,6 +446,7 @@ export function Transcript({
     renderGroup,
     actions,
     queued,
+    waking,
     expanded,
     setExpanded,
     quietLive: followsRunningGroup(items),
@@ -505,11 +514,11 @@ export function Transcript({
       <div className="mx-auto w-full max-w-3xl px-4">
         {origin === undefined ? null : <div className="pt-4 pb-1">{origin}</div>}
         <ActionCards>{actions}</ActionCards>
-        {queued === undefined ? (
+        {queued === undefined && waking === undefined ? (
           <p className="py-10 text-center text-sm text-muted-foreground">No messages yet.</p>
-        ) : (
-          <div className="py-3">{queued}</div>
-        )}
+        ) : null}
+        {queued === undefined ? null : <div className="py-3">{queued}</div>}
+        {waking === undefined ? null : <div className="py-3">{waking}</div>}
       </div>
     );
   }

@@ -96,3 +96,16 @@ describe("ThreadStatusChip", () => {
     );
   });
 });
+
+describe("a session that sleeps", () => {
+  it.each([
+    { status: SAMPLES.idle, sleep: "asleep", text: "Asleep", tone: "neutral" },
+    { status: SAMPLES.idle, sleep: "waking", text: "Waking", tone: "running" },
+    { status: SAMPLES.done, sleep: "waking", text: "Waking", tone: "running" },
+    { status: SAMPLES.done, sleep: "asleep", text: "Done, asleep", tone: "done" },
+  ] as const)("$status.kind and $sleep reads $text", ({ status, sleep, text, tone }) => {
+    const { container } = render(<ThreadStatusChip status={status} sleep={sleep} />);
+    expect(container).toHaveTextContent(text);
+    expect(container.querySelector("[data-tone]")).toHaveAttribute("data-tone", tone);
+  });
+});

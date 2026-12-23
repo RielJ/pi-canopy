@@ -64,6 +64,8 @@ import { usePeekRoute } from "@/features/background-runs/peek-route";
 import { RunPeek } from "@/features/background-runs/run-peek";
 import { QueuedBubble, useQueuedBubble } from "./queued/queued-bubble";
 import { RetryTurnButton } from "./transcript/retry-turn";
+import { WakingBubbles } from "./waking/waking-bubbles";
+import { useWakingSends } from "./waking/waking-sends";
 import { ScrollerContext } from "./transcript/scroll/scroller";
 import { Transcript } from "./transcript/transcript";
 import { inheritedTokens } from "./transcript/transcript-model";
@@ -187,6 +189,7 @@ function ChatBody({
 }) {
   const [nav] = useState(createTranscriptNav);
   const source = useThreadChatSource(threadId);
+  const waking = useWakingSends(source, sync.store);
   const hasOutline = useHasOutline(sync.store);
   const graphSide = useGraphSide(graphOpen);
   // The composer's lineage chip shows only while no Graph section is on screen.
@@ -335,6 +338,7 @@ function ChatBody({
               startable={canStartBranch(thread)}
               // `position` is set only while the status is `queued`.
               queued={queued?.position !== undefined}
+              wake={(node ?? thread)?.sleep === undefined ? undefined : waking.send}
               placeholder={composerPlaceholder(
                 mode,
                 thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
@@ -457,6 +461,7 @@ function ChatBody({
                     <QueuedBubble threadId={threadId} view={queued} />
                   )
                 }
+                waking={waking.sends.length === 0 ? undefined : <WakingBubbles sends={waking} />}
               />
             </ChatDropzone>
           </ChatColumns>

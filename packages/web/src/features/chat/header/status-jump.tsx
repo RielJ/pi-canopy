@@ -1,5 +1,6 @@
 import { statusTone, ThreadStatusChip } from "@/features/threads/status-chip";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
+import type { SessionSleepState } from "@pi-canopy/shared/threads/thread-summary";
 import { ArrowDownIcon } from "lucide-react";
 import { useStore } from "zustand";
 import { waitingLine, type JumpTargets } from "../transcript/jump-targets";
@@ -26,22 +27,28 @@ function jumpFor(status: ThreadStatus, jumps: JumpTargets): Jump | undefined {
   }
 }
 
+type Shown = {
+  readonly status: ThreadStatus;
+  readonly sleep?: SessionSleepState | undefined;
+};
+
 /**
  * The header's status chip. Needs you, Failed and the running statuses are buttons that scroll to
  * what the status is about: the open question, the error, the live step (the transcript's end). On
  * phones those show only the dot and the arrow, so the title keeps the room; the button's name
  * still says the status.
  */
-export function StatusJump({ status }: { status: ThreadStatus }) {
+export function StatusJump({ status, sleep }: Shown) {
   const nav = useTranscriptNav();
-  if (nav === null) return <ThreadStatusChip status={status} />;
-  return <StatusJumpIn status={status} nav={nav} />;
+  if (nav === null) return <ThreadStatusChip status={status} sleep={sleep} />;
+  return <StatusJumpIn status={status} sleep={sleep} nav={nav} />;
 }
 
-function StatusJumpIn({ status, nav }: { status: ThreadStatus; nav: TranscriptNav }) {
+function StatusJumpIn({ status, sleep, nav }: Shown & { readonly nav: TranscriptNav }) {
   const jumps = useStore(nav.store, (state) => state.jumps);
-  const jump = jumpFor(status, jumps);
-  if (jump === undefined) return <ThreadStatusChip status={status} />;
+  // A waking session has nothing to jump to yet.
+  const jump = sleep === "waking" ? undefined : jumpFor(status, jumps);
+  if (jump === undefined) return <ThreadStatusChip status={status} sleep={sleep} />;
   const { row } = jump;
   return (
     <button
@@ -52,6 +59,7 @@ function StatusJumpIn({ status, nav }: { status: ThreadStatus; nav: TranscriptNa
     >
       <ThreadStatusChip
         status={status}
+        sleep={sleep}
         className="hover:brightness-125"
         labelClassName="max-sm:sr-only"
       >

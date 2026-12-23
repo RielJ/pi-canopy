@@ -209,7 +209,13 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
                     ) : undefined
                   }
                   meta={<MetaLine parts={metaParts(meta)} />}
-                  status={<ThreadStatusChip status={row.status} className="whitespace-nowrap" />}
+                  status={
+                    <ThreadStatusChip
+                      status={row.status}
+                      sleep={row.sleep}
+                      className="whitespace-nowrap"
+                    />
+                  }
                   actions={
                     <>
                       {closed === undefined ? (

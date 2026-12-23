@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { assertNever, formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
+import type { SessionSleepState } from "@pi-canopy/shared/threads/thread-summary";
 import { cva } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
@@ -128,18 +129,36 @@ export function StatusGlyph({ tone }: { tone: StatusTone }) {
   );
 }
 
+/** A moon: no process holds the session. Quiet, because nothing is wrong and nothing is lost. */
+function SleepGlyph() {
+  return (
+    <svg viewBox="0 0 12 12" aria-hidden="true" data-glyph="moon" className="size-2.5 shrink-0">
+      <path
+        d="M10.4 6.3a4.5 4.5 0 1 1-4.7-4.7 3.4 3.4 0 0 0 4.7 4.7z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.3}
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 /**
  * The status chip used by the chat list, and later the chat header and graph cards. `label`
- * replaces the status text where the caller knows more (a fork row's "Summary failed").
+ * replaces the status text where the caller knows more (a fork row's "Summary failed"). `sleep`
+ * takes the place of Idle; beside any other status it is a moon, and Waking replaces them all.
  */
 export function ThreadStatusChip({
   status,
+  sleep,
   label,
   className,
   labelClassName,
   children,
 }: {
   status: ThreadStatus;
+  sleep?: SessionSleepState | undefined;
   label?: string;
   className?: string;
   /** On the text alone, e.g. the chat header hides it on phones and keeps the dot. */
@@ -147,21 +166,28 @@ export function ThreadStatusChip({
   /** After the text, e.g. the header's jump arrow. */
   children?: ReactNode;
 }) {
-  const tone = statusTone(status);
+  const waking = sleep === "waking";
+  const asleep = sleep === "asleep";
+  const resting = asleep && status.kind === "idle";
+  const tone = waking ? "running" : statusTone(status);
+  const text = waking ? "Waking" : resting ? "Asleep" : (label ?? formatThreadStatus(status));
   return (
     <Badge
       variant="outline"
       data-tone={tone}
       data-status={status.kind}
+      data-sleep={sleep}
       title={status.kind === "failed" ? status.reason : undefined}
       className={cn(chipVariants({ tone }), className)}
     >
-      <StatusGlyph tone={tone} />
-      {labelClassName === undefined ? (
-        (label ?? formatThreadStatus(status))
-      ) : (
-        <span className={labelClassName}>{label ?? formatThreadStatus(status)}</span>
-      )}
+      {resting ? <SleepGlyph /> : <StatusGlyph tone={tone} />}
+      {labelClassName === undefined ? text : <span className={labelClassName}>{text}</span>}
+      {asleep && !resting ? (
+        <span className="inline-flex text-muted-foreground" title="Asleep. A message wakes it.">
+          <SleepGlyph />
+          <span className="sr-only">, asleep</span>
+        </span>
+      ) : null}
       {children}
     </Badge>
   );

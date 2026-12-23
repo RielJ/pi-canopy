@@ -120,7 +120,7 @@ export function ChatTopBar({
                 {closedRoot === undefined ? null : (
                   <OutcomeChip closed={closedRoot} className="max-sm:hidden" />
                 )}
-                <StatusJump status={live?.status ?? thread.status} />
+                <StatusJump status={live?.status ?? thread.status} sleep={(live ?? thread).sleep} />
               </>
             )}
             {trailing}
