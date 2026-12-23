@@ -43,9 +43,12 @@ import type { Worktrees } from "../worktrees/worktrees";
 import { createNodeFolders, type NodeFolders } from "./node-folders";
 import { createNodeOutbox, isFromUser, type NodeOutbox } from "./node-outbox";
 import { createNodeSessions, type NodeSessions } from "./node-sessions";
+import { createSessionSleep, type SessionSleep } from "./session-sleep";
 
 export interface NodeRuntime {
   readonly sessions: NodeSessions;
+  /** Puts idle sessions to sleep. */
+  readonly sleep: SessionSleep;
   readonly folders: NodeFolders;
   /** Canopy's own messages to nodes. */
   readonly outbox: NodeOutbox;
@@ -126,6 +129,7 @@ export function createNodeRuntime({
       // The last events of a deleted node: there is nothing left to write them to.
       const thread = records.getThread(threadId);
       if (thread === undefined) return;
+      sleep.touch(threadId);
       if (event.type === "turnStarted") onTurnStarted?.(thread.treeId);
       if (event.type === "userMessage" && event.requestId !== undefined) {
         sent.claim({ threadId, requestId: event.requestId, entry: event.entry });
@@ -171,6 +175,7 @@ export function createNodeRuntime({
     log,
     now,
   });
+  const sleep = createSessionSleep({ records, sessions, outbox, waits, log, now });
   const notes = createChildNotes({ store, outbox, now });
   const editing = createEditing({
     store,
@@ -256,6 +261,7 @@ export function createNodeRuntime({
   };
   return {
     sessions,
+    sleep,
     folders,
     outbox,
     sent,
@@ -274,9 +280,10 @@ export function createNodeRuntime({
     start() {
       scheduler.start();
       snapshots.start();
+      sleep.start();
     },
     async stop() {
-      await Promise.all([scheduler.stop(), outbox.stop()]);
+      await Promise.all([scheduler.stop(), sleep.stop(), outbox.stop()]);
       sessions.stop();
       await snapshots.stop();
     },

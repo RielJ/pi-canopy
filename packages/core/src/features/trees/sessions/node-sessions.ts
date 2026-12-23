@@ -122,6 +122,12 @@ export interface NodeSessions {
   isQuiet(threadId: ThreadId): Promise<boolean>;
   /** Whether the harness has the node's session open, so a turn can run in it. Attaches nothing. */
   isHeld(threadId: ThreadId): Promise<boolean>;
+  /** The nodes whose session this server attached or started, asleep or awake. */
+  attached(): ThreadId[];
+  /** Whether an attached node's session runs a turn, a compaction or background work. */
+  isWorking(threadId: ThreadId): Promise<boolean>;
+  /** Frees the process of an attached node's session. False when it was in use. */
+  sleep(threadId: ThreadId): Promise<boolean>;
   /** Gives the session the node has its settings now, not at its next turn. */
   applySettings(threadId: ThreadId): Promise<Result<void, SessionFailure>>;
   /** Stops the node's running turn; does nothing for a node without a session. */
@@ -194,7 +200,10 @@ export function createNodeSessions({
   onEvent?: (threadId: ThreadId, event: Parameters<HarnessEventListener>[0]) => void;
 }): NodeSessions {
   const pending = new Map<ThreadId, Promise<Result<NodeSession, SessionFailure>>>();
-  const watched = new Map<SessionId, Unsubscribe>();
+  const watched = new Map<
+    SessionId,
+    { readonly threadId: ThreadId; readonly harness: Harness; readonly unsubscribe: Unsubscribe }
+  >();
   /**
    * What each session runs with, as far as this process set it; null is the harness's default. An
    * absent field is unknown (attached after a restart, or a fork), so it is set again.
@@ -220,7 +229,14 @@ export function createNodeSessions({
       sessionId,
       listener: (event) => onEvent(threadId, event),
     });
-    if (subscribed.ok) watched.set(sessionId, subscribed.value);
+    if (subscribed.ok) watched.set(sessionId, { threadId, harness, unsubscribe: subscribed.value });
+  }
+
+  /** The node's own session, when it is attached. */
+  function attachedSession(threadId: ThreadId): NodeSession | undefined {
+    const sessionId = records.getThread(threadId)?.sessionId ?? null;
+    const harness = sessionId === null ? undefined : watched.get(sessionId)?.harness;
+    return sessionId === null || harness === undefined ? undefined : { sessionId, harness };
   }
 
   /** Sets the model and thinking level the session does not have yet. */
@@ -255,7 +271,7 @@ export function createNodeSessions({
 
   /** Removes a session no thread has. */
   async function discardSession({ sessionId, harness }: NodeSession): Promise<void> {
-    watched.get(sessionId)?.();
+    watched.get(sessionId)?.unsubscribe();
     watched.delete(sessionId);
     applied.delete(sessionId);
     try {
@@ -443,6 +459,24 @@ export function createNodeSessions({
       return harness.ok && (await harness.value.isHeld({ sessionId }));
     },
 
+    attached: () =>
+      [...watched].flatMap(([sessionId, { threadId }]) =>
+        records.getThread(threadId)?.sessionId === sessionId ? [threadId] : [],
+      ),
+
+    async isWorking(threadId) {
+      const session = attachedSession(threadId);
+      if (session === undefined) return false;
+      const activity = await session.harness.activity({ sessionId: session.sessionId });
+      return activity.ok && activity.value.kind !== "idle";
+    },
+
+    async sleep(threadId) {
+      const session = attachedSession(threadId);
+      if (session === undefined) return true;
+      return (await session.harness.sleep({ sessionId: session.sessionId })).ok;
+    },
+
     async applySettings(threadId) {
       if ((records.getThread(threadId)?.sessionId ?? null) === null) return ok(undefined);
       const session = await sessionForTurn(threadId);
@@ -534,7 +568,7 @@ export function createNodeSessions({
     },
 
     stop() {
-      for (const unsubscribe of watched.values()) unsubscribe();
+      for (const { unsubscribe } of watched.values()) unsubscribe();
       watched.clear();
     },
   };
