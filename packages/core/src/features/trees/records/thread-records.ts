@@ -208,6 +208,8 @@ export interface ThreadRecords {
   listTrees(args?: { readonly projectId?: ProjectId; readonly driverId?: ThreadId }): TreeRecord[];
   getThread(id: ThreadId): ThreadRecord | undefined;
   listThreads(query?: ThreadQuery): ThreadRecord[];
+  /** The thread that runs this harness session, archived ones too. */
+  threadOfSession(sessionId: SessionId): ThreadRecord | undefined;
   /** `undefined` when the tree does not exist. */
   updateTree(args: { readonly id: TreeId; readonly patch: TreePatch }): TreeRecord | undefined;
   /** `undefined` when the thread does not exist. */
@@ -523,6 +525,11 @@ export function createThreadRecords({
         .prepare(`SELECT * FROM trees ${filter} ORDER BY created_at, id`)
         .all(...params)
         .map((row) => TreeRowSchema.parse(row));
+    },
+
+    threadOfSession(sessionId) {
+      const row = db.prepare("SELECT * FROM threads WHERE session_id = ?").get(sessionId);
+      return row === undefined ? undefined : threadFromRow(db, row);
     },
 
     listThreads({ treeId, projectId, archived = false } = {}) {

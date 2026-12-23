@@ -24,11 +24,13 @@ import {
   ListRowsResponseSchema,
   threadRoutes,
 } from "../threads/thread-routes";
+import { savedSessionRoutes } from "../tree/saved-sessions";
 import { treeRoutes } from "../tree/tree-routes";
 
 /** Every feature route object, by name, as `contractRoutes` spreads them. */
 const featureRoutes = {
   treeRoutes,
+  savedSessionRoutes,
   threadRoutes,
   threadActionRoutes,
   planRoutes,
@@ -123,6 +125,7 @@ const ROUTE_NAMES_BEFORE_SPLIT = [
   "listProjectCards",
   "listProjects",
   "listRows",
+  "listSavedSessions",
   "listSkills",
   "listTasks",
   "listTerminalTabs",
@@ -151,6 +154,7 @@ const ROUTE_NAMES_BEFORE_SPLIT = [
   "restartServer",
   "restartStatus",
   "restorePlan",
+  "resumeSession",
   "retry",
   "searchPackageCatalog",
   "searchSkillCatalog",

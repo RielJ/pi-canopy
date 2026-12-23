@@ -18,6 +18,7 @@ import { registerChangesRoutes } from "./changes/changes-routes";
 import { createAckOnce } from "./create/ack-once";
 import { createTreeHandler, type ResolveTreeProject } from "./create/create-tree";
 import { createRequestReplays } from "./create/request-replays";
+import { createSavedSessions } from "./create/saved-sessions";
 import { type ResolveRepo, resolveRepo as gitResolveRepo } from "./create/resolve-repo";
 import { createCompleteNode } from "./finish/complete-node";
 import { createDropNode, createDropNodes } from "./finish/drop-nodes";
@@ -289,6 +290,31 @@ export function createTreesFeature({
         ({ params, body }) => startDriver({ projectId: params.id, body }),
       );
       const patchThread = createPatchThread({ records, ...nodes, cleanup, log });
+      const savedSessions = createSavedSessions({
+        records,
+        readModel,
+        replays,
+        registry,
+        resolveProject,
+        resolveRepo,
+        harness,
+        sessions: nodes.sessions,
+        unarchive: (id) =>
+          cleanup.whileIdle([id], () => {
+            records.updateThread({ id, patch: { archived: false } });
+          }),
+        now,
+      });
+      registerRoute<typeof contractRoutes.listSavedSessions, ApiEnv>(
+        api,
+        contractRoutes.listSavedSessions,
+        async ({ params }) => ({ sessions: await savedSessions.list(params.id) }),
+      );
+      registerRoute<typeof contractRoutes.resumeSession, ApiEnv>(
+        api,
+        contractRoutes.resumeSession,
+        ({ params, body }) => savedSessions.resume({ projectId: params.id, body }),
+      );
       const dropNodes = createDropNodes({ records, nodes, lifecycle, log });
       const deleteThread = createDeleteThread({ records, nodes, dropNodes, log });
       const summaryOf = createSummaryOf({ records, sessions: nodes.sessions });

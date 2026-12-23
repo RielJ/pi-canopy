@@ -19,6 +19,7 @@ import { terminalRoutes } from "./terminal/terminal-routes";
 import { planRoutes } from "./threads/plan-routes";
 import { threadActionRoutes } from "./threads/thread-action-routes";
 import { threadRoutes } from "./threads/thread-routes";
+import { savedSessionRoutes } from "./tree/saved-sessions";
 import { treeRoutes } from "./tree/tree-routes";
 
 /**
@@ -32,6 +33,7 @@ import { treeRoutes } from "./tree/tree-routes";
  */
 export const contractRoutes = {
   ...treeRoutes,
+  ...savedSessionRoutes,
   ...threadRoutes,
   ...threadActionRoutes,
   ...planRoutes,
