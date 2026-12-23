@@ -207,3 +207,15 @@ export function createWorktreeRecords({ store }: { store: Store }): WorktreeReco
     },
   };
 }
+
+/** The HEAD's worktree whose branch the tree's work lands on. Also once its folder is gone. */
+export function featureWorktree(
+  worktrees: Pick<WorktreeRecords, "list">,
+  treeId: TreeId,
+): (WorktreeRecord & { readonly branch: string }) | undefined {
+  for (const record of worktrees.list({ treeId, threadId: treeId, all: true })) {
+    const { branch } = record;
+    if (branch !== null && record.kind !== "scratch") return { ...record, branch };
+  }
+  return undefined;
+}

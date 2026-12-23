@@ -6,11 +6,12 @@ import type {
   BackgroundRun,
   BackgroundRunBadge,
 } from "@pi-canopy/shared/background-runs/background-runs";
-import type { GrowView } from "@pi-canopy/shared/grow/grow";
+import type { FeatureView, GrowView } from "@pi-canopy/shared/grow/grow";
 import type { TreeHarness } from "@pi-canopy/shared/harness";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import type { ComposerState, WhenBusy } from "@pi-canopy/shared/transcript/composer";
+import type { ReviewState } from "@pi-canopy/shared/review/review";
 import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
@@ -120,8 +121,9 @@ export function treeSummary(args: {
   readonly harness: TreeHarness;
   /** The tree's threads, archived ones included. */
   readonly threads: readonly ThreadRecord[];
+  readonly feature?: FeatureView | undefined;
 }): TreeSummary {
-  const { tree, harness, threads } = args;
+  const { tree, harness, threads, feature } = args;
   const lastActivityAt = threads.reduce(
     (latest, thread) => Math.max(latest, thread.lastActivityAt),
     tree.createdAt,
@@ -137,6 +139,7 @@ export function treeSummary(args: {
     createdAt: tree.createdAt,
     lastActivityAt,
     threadCount: threads.length,
+    ...(feature === undefined ? {} : { feature }),
     ...withClosed(tree),
   };
 }
@@ -271,8 +274,11 @@ export function treeNode(args: {
   /** The open asks for the user from this node and the ones below it. */
   readonly needsYou?: number | undefined;
   readonly backgroundRuns?: readonly BackgroundRunBadge[] | undefined;
+  /** On a feature root's head only. */
+  readonly reviewState?: ReviewState | undefined;
 }): TreeNode {
   const { summary, thread, tree, threads, badges, needsYou = 0, backgroundRuns = [] } = args;
+  const { reviewState } = args;
   return {
     ...summary,
     label: nodeLabel(thread),
@@ -282,6 +288,7 @@ export function treeNode(args: {
     modelShortName: thread.runSettings.model?.id ?? null,
     unblocks: threads.filter((other) => other.dependsOn.includes(thread.id)).length,
     ...badges,
+    ...(reviewState === undefined ? {} : { reviewState }),
     // The contract counts for a head or a sub-head; another node shows its own status.
     ...(needsYou > 0 && thread.role === "lead" ? { needsYou } : {}),
     ...(backgroundRuns.length > 0 ? { backgroundRuns: [...backgroundRuns] } : {}),

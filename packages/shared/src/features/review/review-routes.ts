@@ -43,6 +43,5 @@ export const reviewRoutes = {
     params: ThreadParamsSchema,
     body: RequestOnlySchema,
     response: ReviewViewSchema,
-    deferred: true,
   },
 } as const satisfies Record<string, ContractRoute>;

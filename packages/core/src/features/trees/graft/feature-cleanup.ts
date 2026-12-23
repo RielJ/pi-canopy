@@ -47,9 +47,9 @@ export function createFeatureCleanup({
   log,
   now,
 }: {
-  records: Pick<ThreadRecords, "getTree" | "getThread" | "listThreads" | "updateThread">;
+  records: Pick<ThreadRecords, "getTree" | "getThread" | "listThreads" | "updateThread" | "touch">;
   worktrees: Pick<WorktreeRecords, "list" | "markRemoved" | "setBase">;
-  grafts: Pick<GraftRecords, "get">;
+  grafts: Pick<GraftRecords, "get" | "save">;
   registry: Pick<HarnessRegistry, "get">;
   graft: Pick<Graft, "between">;
   cleanup: Pick<WorktreeCleanup, "whileIdle">;
@@ -91,11 +91,17 @@ export function createFeatureCleanup({
   ): Promise<CleanupFeatureResult | FeatureCleanupFailure> {
     const tree = records.getTree(treeId);
     if (tree === undefined) return { kind: "not_found", message: `No tree ${treeId}.` };
-    const { state, squash } = grafts.get(treeId) ?? {};
-    if (state !== "merged") {
+    const graft = grafts.get(treeId);
+    if (graft?.state !== "merged") {
       return { kind: "conflict", message: "This tree is not merged into its base branch yet." };
     }
+    const { squash } = graft;
+    const settle = (choice: "done" | "kept"): void => {
+      grafts.save({ ...graft, cleanup: choice, updatedAt: now() });
+      records.touch(treeId);
+    };
     if (keep) {
+      settle("kept");
       return { cleanup: "kept", removedWorktrees: [], deletedBranches: [], unmergedBranches: [] };
     }
     const live = await liveThreads({ tree, records, registry });
@@ -139,6 +145,7 @@ export function createFeatureCleanup({
         unmergedBranches.push(branch);
       }
     }
+    settle("done");
     log.info({ treeId, removedWorktrees, deletedBranches, unmergedBranches }, "feature cleaned up");
     return { cleanup: "done", removedWorktrees, deletedBranches, unmergedBranches };
   }

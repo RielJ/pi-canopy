@@ -616,6 +616,21 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // The user's approval of a tree's changes (`features/trees/review/review-approvals.ts`), and
+    // what they chose at the Clean up offer after a graft; null while it is open.
+    id: 31,
+    name: "review_approvals",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE review_approvals (
+          tree_id TEXT PRIMARY KEY REFERENCES trees (id) ON DELETE CASCADE,
+          approved_at INTEGER NOT NULL
+        ) STRICT;
+        ALTER TABLE grafts ADD COLUMN cleanup TEXT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

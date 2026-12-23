@@ -51,11 +51,16 @@ function commentText(comment: SentReviewComment, at: number): string {
   ].join("\n");
 }
 
-export function reviewText(comments: readonly SentReviewComment[]): string {
+/** `mustReport`: the node's parent waits for its report, so it is told to give one again. */
+export function reviewText(
+  comments: readonly SentReviewComment[],
+  { mustReport = false }: { readonly mustReport?: boolean } = {},
+): string {
   const files = new Set(comments.map(({ path }) => path)).size;
   return [
     OPEN,
-    `The user reviewed your changes: ${count(comments.length, "comment")} on ${count(files, "file")}.`,
+    `The user reviewed your changes: ${count(comments.length, "comment")} on ${count(files, "file")}.` +
+      (mustReport ? " Call `report` again once you are done with them." : ""),
     "",
     comments.toSorted(byPlace).map(commentText).join("\n\n"),
     CLOSE,

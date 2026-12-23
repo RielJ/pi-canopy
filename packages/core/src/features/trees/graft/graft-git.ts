@@ -20,8 +20,11 @@ import { registeredWorktrees } from "../worktrees/worktree-git";
 import { BRANCH_PREFIX } from "../worktrees/worktrees";
 
 export type SquashResult =
-  /** Base already holds everything on the feature branch; nothing changed. */
-  | { readonly kind: "already_merged" }
+  /**
+   * Base already holds everything on the feature branch; nothing changed. `squash` names base's tip,
+   * so work that reaches the branch later is told apart from this.
+   */
+  | { readonly kind: "already_merged"; readonly squash: SquashRecord }
   | {
       readonly kind: "squashed";
       /** The squash commit, now base's tip. */
@@ -141,6 +144,27 @@ async function lastSquashedTip(
   return (await ask(repo, ["merge-base", "--is-ancestor", before, tip])) ? before : undefined;
 }
 
+/** Each core branch `tip` contains, the feature's own included, with its sha. */
+async function branchesIn(
+  repo: string,
+  tip: string,
+  input: {
+    readonly featureBranch: string;
+    readonly baseBranch: string;
+    readonly branches: readonly string[];
+  },
+): Promise<Record<string, string>> {
+  const branches: Record<string, string> = { [input.featureBranch]: tip };
+  for (const name of new Set(input.branches)) {
+    if (!name.startsWith(BRANCH_PREFIX) || name === input.baseBranch) continue;
+    const sha = await shaOf(repo, `refs/heads/${name}`);
+    if (sha !== undefined && (await ask(repo, ["merge-base", "--is-ancestor", sha, tip]))) {
+      branches[name] = sha;
+    }
+  }
+  return branches;
+}
+
 /** Squash `featureBranch` into `baseBranch` as one commit with `message`. */
 export async function squashIntoBase(input: {
   readonly repoPath: string;
@@ -160,9 +184,11 @@ export async function squashIntoBase(input: {
     if (tip === undefined) throw fail(`Branch "${input.featureBranch}" does not exist.`);
     const base = await shaOf(repo, `refs/heads/${input.baseBranch}`);
     if (base === undefined) throw fail(`Branch "${input.baseBranch}" does not exist.`);
-    if (await ask(repo, ["merge-base", "--is-ancestor", tip, base])) {
-      return { kind: "already_merged" };
-    }
+    const alreadyMerged = async (): Promise<SquashResult> => ({
+      kind: "already_merged",
+      squash: { commit: base, branches: await branchesIn(repo, tip, input) },
+    });
+    if (await ask(repo, ["merge-base", "--is-ancestor", tip, base])) return await alreadyMerged();
 
     const listed = await registeredWorktrees(repo);
     if (typeof listed === "string") throw fail(listed);
@@ -193,17 +219,8 @@ export async function squashIntoBase(input: {
     const merged = await mergedTree(repo, base, tip, since);
     if ("files" in merged) return { kind: "conflict", files: merged.files };
     const baseTree = (await must(repo, ["rev-parse", `${base}^{tree}`])).trim();
-    if (merged.tree === baseTree) return { kind: "already_merged" };
-
-    const branches: Record<string, string> = { [input.featureBranch]: tip };
-    for (const name of new Set(input.branches)) {
-      if (!name.startsWith(BRANCH_PREFIX) || name === input.baseBranch) continue;
-      const sha = await shaOf(repo, `refs/heads/${name}`);
-      if (sha !== undefined && (await ask(repo, ["merge-base", "--is-ancestor", sha, tip]))) {
-        branches[name] = sha;
-      }
-    }
-
+    if (merged.tree === baseTree) return await alreadyMerged();
+    const branches = await branchesIn(repo, tip, input);
     const commit = (
       await must(
         repo,

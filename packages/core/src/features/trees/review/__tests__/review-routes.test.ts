@@ -104,6 +104,8 @@ describe("send a review", () => {
     await eventually(() => expect(batches("b")).toEqual([["For b"]]));
     expect(batches(head)).toEqual([]);
     expect(fx.thread("a").lifecycle).toBe("active");
+    // It has to report again, so its new work lands.
+    expect(fx.messages("a").at(-1)).toContain("Call `report` again");
   });
 
   it("sends nothing and keeps the draft when one node cannot get its comments", async () => {

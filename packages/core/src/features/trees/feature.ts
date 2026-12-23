@@ -32,7 +32,9 @@ import { createSideQuests } from "./forks/side-quest";
 import { createConfirmFeatureComplete } from "./grow/propose-complete";
 import { registerMessageRoutes } from "./messages/message-routes";
 import { createNodeMessages } from "./messages/send-message";
+import { createReviewApprovals } from "./review/review-approvals";
 import { createReviewDrafts } from "./review/review-drafts";
+import { createApproveReview } from "./review/approve-review";
 import { registerReviewRoutes } from "./review/review-routes";
 import { createSendReview } from "./review/send-review";
 import { registerNeedsYouRoutes } from "./needs-you/needs-you-routes";
@@ -144,6 +146,7 @@ export function createTreesFeature({
         now,
         ...(retryMs === undefined ? {} : { retryMs }),
       });
+      const approvals = createReviewApprovals({ store, now });
       const nodes = createNodeRuntime({
         store,
         records,
@@ -153,11 +156,21 @@ export function createTreesFeature({
         log,
         now,
         tasks,
+        onTurnStarted: (treeId) => approvals.turnStarted(treeId),
       });
       const { waits, needsYou } = nodes;
       const pulls = createPullRecords({ store, now });
       const splits = createSplitRecords({ store });
-      const readModel = createReadModel({ records, registry, waits, needsYou, pulls, log });
+      const readModel = createReadModel({
+        records,
+        registry,
+        waits,
+        needsYou,
+        pulls,
+        featureMerge: lifecycle.featureMerge,
+        approvals,
+        log,
+      });
       const readTranscript = createReadTranscript({ records, registry });
       const sources = createBackgroundSources({ records, registry, other: otherBackgroundRuns });
       if (topics !== undefined) {
@@ -244,7 +257,8 @@ export function createTreesFeature({
       registerMessageRoutes({ api, once, messages });
       const drafts = createReviewDrafts({ store, now });
       const sendReview = createSendReview({ records, drafts, replays, ...nodes, cleanup });
-      registerReviewRoutes({ api, records, drafts, sendReview });
+      const approve = createApproveReview({ records, readModel, approvals, replays });
+      registerReviewRoutes({ api, records, drafts, sendReview, approve });
       const startDriver = createStartDriver({
         records,
         replays,

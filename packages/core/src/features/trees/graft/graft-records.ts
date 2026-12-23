@@ -19,6 +19,8 @@ export type GraftRecord = {
   /** `conflict` only. */
   readonly conflictFiles: readonly string[];
   readonly squash: SquashRecord | undefined;
+  /** The user's choice at the Clean up offer. Absent: still open. */
+  readonly cleanup?: "done" | "kept" | undefined;
   readonly updatedAt: Ts;
 };
 
@@ -35,6 +37,7 @@ const RowSchema = z
     conflict_files: jsonOf(z.array(z.string())),
     squash_commit: z.string().nullable(),
     squash_branches: jsonOf(z.record(z.string(), z.string())),
+    cleanup: z.enum(["done", "kept"]).nullable(),
     updated_at: z.number(),
   })
   .transform((row): GraftRecord => ({
@@ -45,6 +48,7 @@ const RowSchema = z
       row.squash_commit === null
         ? undefined
         : { commit: row.squash_commit, branches: row.squash_branches },
+    cleanup: row.cleanup ?? undefined,
     updatedAt: row.updated_at,
   }));
 
@@ -62,17 +66,20 @@ export function createGraftRecords({ store }: { store: Store }): GraftRecords {
     },
     save(record) {
       db.prepare(
-        `INSERT INTO grafts (tree_id, state, conflict_files, squash_commit, squash_branches, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO grafts (tree_id, state, conflict_files, squash_commit, squash_branches,
+           cleanup, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(tree_id) DO UPDATE SET state = excluded.state,
            conflict_files = excluded.conflict_files, squash_commit = excluded.squash_commit,
-           squash_branches = excluded.squash_branches, updated_at = excluded.updated_at`,
+           squash_branches = excluded.squash_branches, cleanup = excluded.cleanup,
+           updated_at = excluded.updated_at`,
       ).run(
         record.treeId,
         record.state,
         JSON.stringify(record.conflictFiles),
         record.squash?.commit ?? null,
         JSON.stringify(record.squash?.branches ?? {}),
+        record.cleanup ?? null,
         record.updatedAt,
       );
     },

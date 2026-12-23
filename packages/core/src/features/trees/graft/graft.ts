@@ -19,7 +19,7 @@ import { stat } from "node:fs/promises";
 import type { Logger } from "pino";
 import type { ThreadRecords } from "../records/thread-records";
 import { commitOf, uncommittedFiles } from "../worktrees/worktree-git";
-import type { WorktreeRecord, WorktreeRecords } from "../worktrees/worktree-records";
+import { featureWorktree, type WorktreeRecords } from "../worktrees/worktree-records";
 import { commitInBase, squashIntoBase } from "./graft-git";
 import type { GraftRecords } from "./graft-records";
 
@@ -87,10 +87,8 @@ export function createGraft({
       return { kind: "refused", message: "This tree is closed. Reopen it to merge." };
     }
     const all = worktrees.list({ treeId, all: true });
-    const feature: WorktreeRecord | undefined = all.find(
-      (record) => record.threadId === treeId && record.branch !== null && record.kind !== "scratch",
-    );
-    if (feature?.branch === undefined || feature.branch === null) {
+    const feature = featureWorktree(worktrees, treeId);
+    if (feature === undefined) {
       return { kind: "refused", message: "This tree has no feature branch to merge." };
     }
     const featureBranch = feature.branch;
@@ -161,10 +159,10 @@ export function createGraft({
           treeId,
           state: "merged",
           conflictFiles: [],
-          squash: prior?.squash,
+          squash: result.squash,
           updatedAt: now(),
         });
-        markLanded(treeId, { [featureBranch]: "" });
+        markLanded(treeId, result.squash.branches);
         return { result: "already_merged" };
       case "conflict":
         grafts.save({
@@ -181,5 +179,14 @@ export function createGraft({
     }
   }
 
-  return { mergeFeature: (treeId) => serial(treeId, () => merge(treeId)), between: serial };
+  return {
+    mergeFeature: (treeId) =>
+      serial(treeId, async () => {
+        const result = await merge(treeId);
+        // Every open graph shows the new merge state, not only the one that asked.
+        if ("result" in result) records.touch(treeId);
+        return result;
+      }),
+    between: serial,
+  };
 }

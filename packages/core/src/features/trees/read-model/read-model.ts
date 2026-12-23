@@ -5,8 +5,10 @@
 import type { BackgroundRunBadge } from "@pi-canopy/shared/background-runs/background-runs";
 import type { TreeHarness } from "@pi-canopy/shared/harness";
 import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
+import type { FeatureView } from "@pi-canopy/shared/grow/grow";
 import type { ProjectId, ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { NeedsYouView } from "@pi-canopy/shared/needs-you/needs-you";
+import type { ReviewView } from "@pi-canopy/shared/review/review";
 import type { ComposerState } from "@pi-canopy/shared/transcript/composer";
 import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
 import type { NextRow } from "@pi-canopy/shared/sync/next-rows";
@@ -19,12 +21,16 @@ import type { SessionActivity } from "@/features/harness/port/harness";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { treeHarnessView } from "@/features/harness/registry/tree-harness";
 import type { NodeWaits } from "../cards/node-waits";
+import { isAwaited } from "../children/child-state";
 import { openBelow } from "../children/settle";
-import { type LaunchedTree, driverState } from "../grow/driver-state";
+import type { ReadFeatureMerge } from "../graft/feature-merge-state";
+import { type LaunchedTree, driverState, progressOf } from "../grow/driver-state";
 import type { NeedsYou } from "../needs-you/needs-you";
 import { firstLine, nextRows } from "../next/next-rows";
 import type { PullRecords } from "../pulls/pull-records";
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
+import type { ReviewApprovals } from "../review/review-approvals";
+import { reviewView } from "../review/review-view";
 import { lastReplyText, turnResult } from "./users-move";
 import {
   chatRow,
@@ -63,6 +69,8 @@ export interface ReadModel {
     readonly projectId?: ProjectId | undefined;
   }): Promise<NextRow[]>;
   treeNodes(id: TreeId): Promise<TreeNode[] | undefined>;
+  /** The tree's review gate; undefined when it has nothing to graft. */
+  review(id: TreeId): Promise<ReviewView | undefined>;
   /** Includes archived threads, like `treeNodes`. */
   treeEdges(id: TreeId): TreeEdge[] | undefined;
   treeHarness(tree: TreeRecord): TreeHarness;
@@ -74,6 +82,8 @@ export function createReadModel({
   waits,
   needsYou,
   pulls,
+  featureMerge,
+  approvals,
   log,
 }: {
   records: ThreadRecords;
@@ -84,6 +94,9 @@ export function createReadModel({
   needsYou?: NeedsYou;
   /** Absent: no header names a pulled node. */
   pulls?: Pick<PullRecords, "pulledFrom">;
+  /** Absent: no tree has a feature to graft. */
+  featureMerge?: ReadFeatureMerge;
+  approvals?: Pick<ReviewApprovals, "approvedAt">;
   /** Absent: a transcript that cannot be read is not logged. */
   log?: Pick<Logger, "warn">;
 }): ReadModel {
@@ -156,6 +169,40 @@ export function createReadModel({
     return (id) => ids.get(id) ?? id;
   };
 
+  const statusOf = (thread: ThreadRecord, tree: TreeRecord, activity: SessionActivity) =>
+    threadStatus({
+      thread,
+      activity,
+      wait: waits?.waitOf(thread.id),
+      turn:
+        tree.closed === null
+          ? turnResult(thread, () => openBelow(records, thread).length > 0)
+          : undefined,
+    });
+
+  /**
+   * The tree's feature, once nodes report to its HEAD. Side quests and the user's forks are not
+   * part of it: they never report, so a graft would wait for them forever.
+   */
+  const featureOf = async (tree: TreeRecord): Promise<FeatureView | undefined> => {
+    const nodes = records.listThreads({ treeId: tree.id }).filter(isAwaited);
+    const merge = nodes.length === 0 ? undefined : await featureMerge?.(tree);
+    if (merge === undefined) return undefined;
+    const statuses = await Promise.all(
+      nodes.map(async (node) => ({
+        kind: node.kind,
+        status: statusOf(node, tree, await activityOf(node, tree)),
+      })),
+    );
+    return {
+      ...merge,
+      ...(tree.driverId === null ? {} : { of: tree.driverId }),
+      progress: progressOf(statuses),
+    };
+  };
+  const reviewOf = async (tree: TreeRecord): Promise<ReviewView | undefined> =>
+    reviewView(await featureOf(tree), approvals?.approvedAt(tree.id));
+
   const summaries = async (
     threads: readonly ThreadRecord[],
   ): Promise<
@@ -177,15 +224,7 @@ export function createReadModel({
         const tree = treeOf(thread.treeId);
         if (tree === undefined) return undefined;
         const activity = await activityOf(thread, tree);
-        const status = threadStatus({
-          thread,
-          activity,
-          wait: waits?.waitOf(thread.id),
-          turn:
-            tree.closed === null
-              ? turnResult(thread, () => openBelow(records, thread).length > 0)
-              : undefined,
-        });
+        const status = statusOf(thread, tree, activity);
         return {
           thread,
           tree,
@@ -197,11 +236,12 @@ export function createReadModel({
     return built.filter((entry) => entry !== undefined);
   };
 
-  const summaryOfTree = (tree: TreeRecord): TreeSummary =>
+  const summaryOfTree = async (tree: TreeRecord): Promise<TreeSummary> =>
     treeSummary({
       tree,
       harness: treeHarness(tree),
       threads: records.listThreads({ treeId: tree.id, archived: true }),
+      feature: await featureOf(tree),
     });
 
   const launchedTrees = (driverId: ThreadId): Promise<LaunchedTree[]> =>
@@ -219,7 +259,7 @@ export function createReadModel({
 
     async listTrees({ projectId }) {
       const trees = records.listTrees(projectId === undefined ? {} : { projectId });
-      return trees.map(summaryOfTree);
+      return Promise.all(trees.map(summaryOfTree));
     },
 
     async treeSummary(id) {
@@ -308,12 +348,18 @@ export function createReadModel({
       return treeEdges(records.listThreads({ treeId: id, archived: true }));
     },
 
+    async review(id) {
+      const tree = records.getTree(id);
+      return tree === undefined ? undefined : reviewOf(tree);
+    },
+
     async treeNodes(id) {
       const tree = records.getTree(id);
       if (tree === undefined) return undefined;
       const threads = records.listThreads({ treeId: id, archived: true });
       const built = await summaries(threads);
       const counts = needsYou?.openCounts(id);
+      const review = await reviewOf(tree);
       return Promise.all(
         built.map(async ({ activity, ...entry }) =>
           treeNode({
@@ -321,6 +367,7 @@ export function createReadModel({
             threads,
             badges: waits?.badgesOf(entry.thread.id),
             needsYou: counts?.get(entry.thread.id),
+            reviewState: entry.thread.id === id ? review?.state : undefined,
             backgroundRuns: await backgroundOf(entry.thread, entry.tree, activity),
           }),
         ),

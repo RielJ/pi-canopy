@@ -81,6 +81,7 @@ export function createNodeRuntime({
   log,
   now = Date.now,
   tasks,
+  onTurnStarted,
 }: {
   store: Store;
   /** The server's one `ThreadRecords`. */
@@ -93,6 +94,8 @@ export function createNodeRuntime({
   now?: () => number;
   /** Called only when a task tool runs. Absent: the tools answer with an error. */
   tasks?: (() => TaskService) | undefined;
+  /** Runs before the records tell anyone of the turn. */
+  onTurnStarted?: ((treeId: TreeId) => void) | undefined;
 }): NodeRuntime {
   const sent = createSentMessages({ store });
   const calls = createToolCalls({ store, records, log, now });
@@ -118,6 +121,7 @@ export function createNodeRuntime({
       // The last events of a deleted node: there is nothing left to write them to.
       const thread = records.getThread(threadId);
       if (thread === undefined) return;
+      if (event.type === "turnStarted") onTurnStarted?.(thread.treeId);
       if (event.type === "userMessage" && event.requestId !== undefined) {
         sent.claim({ threadId, requestId: event.requestId, entry: event.entry });
       }

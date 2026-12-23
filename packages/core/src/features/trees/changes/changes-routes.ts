@@ -47,7 +47,7 @@ export function registerChangesRoutes({
 }: {
   api: Hono<ApiEnv>;
   records: Pick<ThreadRecords, "getThread" | "getTree" | "listThreads">;
-  readModel: Pick<ReadModel, "treeNodes">;
+  readModel: Pick<ReadModel, "treeNodes" | "review">;
   snapshots: Pick<Snapshots, "list" | "current" | "gitDirOf">;
 }): void {
   function threadOf(id: ThreadId): ThreadRecord {
@@ -100,7 +100,8 @@ export function registerChangesRoutes({
           return [{ threadId: thread.id, title, modelShortName, status, subHeadId, ...changes }];
         }),
       );
-      return { nodes: nodes.flat(), review: null };
+      const review = head.id === head.treeId ? await readModel.review(head.treeId) : undefined;
+      return { nodes: nodes.flat(), review: review ?? null };
     },
   );
 }

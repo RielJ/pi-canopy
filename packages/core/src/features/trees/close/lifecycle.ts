@@ -17,6 +17,7 @@ import { registerRoute } from "@/app/register-route";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { Store } from "@/features/store/store";
 import { createFeatureCleanup, type FeatureCleanup } from "../graft/feature-cleanup";
+import { createReadFeatureMerge, type ReadFeatureMerge } from "../graft/feature-merge-state";
 import { createGraft, type Graft } from "../graft/graft";
 import { createGraftRecords } from "../graft/graft-records";
 import type { ThreadRecords } from "../records/thread-records";
@@ -33,6 +34,7 @@ export type TreeLifecycle = {
   readonly close: TreeClose;
   readonly graft: Graft;
   readonly cleanUpFeature: FeatureCleanup;
+  readonly featureMerge: ReadFeatureMerge;
   /**
    * Commits what is uncommitted in the nodes' worktrees and removes the folders, also those kept
    * for a person's edits. The branches stay.
@@ -112,6 +114,7 @@ export function createTreeLifecycle({
       log,
       now,
     }),
+    featureMerge: createReadFeatureMerge({ worktrees: worktreeRecords, grafts }),
     shelve: (threadIds) =>
       shelveWorktrees(
         { records, worktrees: worktreeRecords, now },

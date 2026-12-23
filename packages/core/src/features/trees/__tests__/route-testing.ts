@@ -80,7 +80,7 @@ export async function createRouteFixture({
     ...root,
   });
   const headId = CreateTreeResponseSchema.parse(created.json).tree.id;
-  const { records, nodes, lifecycle } = trees.parts();
+  const { records, readModel, nodes, lifecycle } = trees.parts();
   let requests = 0;
 
   return {
@@ -90,6 +90,7 @@ export async function createRouteFixture({
     registry,
     store: server.store,
     records,
+    readModel,
     nodes,
     lifecycle,
     headId,

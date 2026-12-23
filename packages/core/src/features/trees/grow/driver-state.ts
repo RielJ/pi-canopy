@@ -15,7 +15,7 @@ export type LaunchedTree = {
 };
 
 /** The head runs the feature, so it is not counted as one of its nodes. */
-function progressOf(nodes: LaunchedTree["nodes"]): DriverProgress {
+export function progressOf(nodes: LaunchedTree["nodes"]): DriverProgress {
   const kinds = nodes.filter(({ kind }) => kind !== "head").map(({ status }) => status.kind);
   const count = (kind: (typeof kinds)[number]) => kinds.filter((each) => each === kind).length;
   const dropped = count("dropped");

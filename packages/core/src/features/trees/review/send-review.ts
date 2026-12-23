@@ -11,6 +11,7 @@ import type { DraftReviewComment } from "@pi-canopy/shared/review/review-comment
 import { ApiRouteError } from "@/app/errors";
 import { conflict } from "../cards/answer-card";
 import type { ChildNotes } from "../children/child-notes";
+import { isAwaited } from "../children/child-state";
 import { reactivate } from "../children/reactivate";
 import type { ChildScheduler } from "../children/scheduler";
 import type { RequestReplays } from "../create/request-replays";
@@ -83,7 +84,10 @@ export function createSendReview({
           batches: [...byNode].map(([id, own]) => ({ threadId: id, commentCount: own.length })),
         };
         for (const [id, own] of byNode) {
-          outbox.post({ key: `review:${requestId}:${id}`, threadId: id, text: reviewText(own) });
+          const target = records.getThread(id);
+          const mustReport = target !== undefined && isAwaited(target);
+          const text = reviewText(own, { mustReport });
+          outbox.post({ key: `review:${requestId}:${id}`, threadId: id, text });
         }
         // A comment written while this ran is not in the messages, so it stays.
         const sent = new Set(comments.map((comment) => JSON.stringify(comment)));
