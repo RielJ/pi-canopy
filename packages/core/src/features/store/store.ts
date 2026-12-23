@@ -646,6 +646,14 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // What went wrong when a worktree was made ready (`trees/worktrees/prepare-worktree.ts`).
+    id: 33,
+    name: "worktree_setup_problem",
+    up: (db) => {
+      db.exec("ALTER TABLE worktrees ADD COLUMN setup_problem TEXT");
+    },
+  },
 ];
 
 export class MigrationError extends Error {

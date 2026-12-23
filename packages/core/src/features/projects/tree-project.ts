@@ -8,9 +8,26 @@ import { effectiveDefaultModel } from "@pi-canopy/shared/settings/project-settin
 import { ApiRouteError } from "@/app/errors";
 import type { SettingsStore } from "@/features/settings/settings-store";
 import type { ResolveTreeProject } from "@/features/trees/create/create-tree";
+import type { ProjectSetup } from "@/features/trees/feature";
 
 const isLive = (project: Project | undefined): project is Project =>
   project !== undefined && project.removedAt === undefined;
+
+/** The checks and the worktree setup of the project at a tree's repo path. */
+export function createProjectSetupReader({
+  settings: settingsOf,
+}: {
+  settings: () => Pick<SettingsStore, "projectAt" | "projectSettings">;
+}): (repoPath: string) => ProjectSetup | undefined {
+  return (repoPath) => {
+    const settings = settingsOf();
+    const project = settings.projectAt(repoPath);
+    const own = project === undefined ? undefined : settings.projectSettings(project.id);
+    return own === undefined
+      ? undefined
+      : { checks: own.checkCommands, worktree: own.worktreeSetup };
+  };
+}
 
 export function createTreeProjectResolver({
   settings: settingsOf,

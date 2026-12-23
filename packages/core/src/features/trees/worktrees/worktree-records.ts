@@ -94,6 +94,14 @@ export interface WorktreeRecords {
     readonly kind: WorktreeKind;
     readonly reason: string;
   }): void;
+  /** What went wrong when the folder was made ready; null when nothing did. */
+  setSetupProblem(args: {
+    readonly threadId: ThreadId;
+    readonly kind: WorktreeKind;
+    readonly problem: string | null;
+  }): void;
+  /** By folder: a node can work in the worktree of a node above it. */
+  setupProblemAt(path: string): string | null;
   /** Where the branch is cut when the worktree is made again after its branch was deleted. */
   setBase(args: {
     readonly threadId: ThreadId;
@@ -188,6 +196,24 @@ export function createWorktreeRecords({ store }: { store: Store }): WorktreeReco
         threadId,
         kind,
       );
+    },
+
+    setSetupProblem({ threadId, kind, problem }) {
+      db.prepare("UPDATE worktrees SET setup_problem = ? WHERE thread_id = ? AND kind = ?").run(
+        problem,
+        threadId,
+        kind,
+      );
+    },
+
+    setupProblemAt(path) {
+      const row = db
+        .prepare("SELECT setup_problem FROM worktrees WHERE path = ? AND removed_at IS NULL")
+        .get(path);
+      return z
+        .string()
+        .nullable()
+        .parse(row?.["setup_problem"] ?? null);
     },
 
     setBase({ threadId, kind, baseSha }) {

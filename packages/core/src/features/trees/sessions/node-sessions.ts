@@ -5,6 +5,7 @@
  */
 import type { HarnessId } from "@pi-canopy/shared/harness";
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { CheckCommands } from "@pi-canopy/shared/project-setup/project-setup";
 import type { Repo, ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
 import type { Logger } from "pino";
@@ -18,6 +19,7 @@ import { taskStartInstructions } from "../create/task-start-instructions";
 import type { RunSettings } from "../records/run-settings";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { systemPromptFor } from "../roles/prompts";
+import { folderNotes } from "./folder-notes";
 import type { ThreadRole } from "../roles/roles";
 import { discardWorktree } from "../worktrees/discard-worktree";
 import type { Worktrees } from "../worktrees/worktrees";
@@ -164,6 +166,7 @@ export function createNodeSessions({
   records,
   registry,
   worktrees,
+  checksOf = () => undefined,
   folders,
   toolsFor,
   log,
@@ -171,7 +174,9 @@ export function createNodeSessions({
 }: {
   records: ThreadRecords;
   registry: HarnessRegistry;
-  worktrees: Pick<Worktrees, "ensure" | "recordOf">;
+  worktrees: Pick<Worktrees, "ensure" | "recordOf" | "setupProblemAt">;
+  /** The check commands of the project at `repoPath`. */
+  checksOf?: ((repoPath: string) => CheckCommands | undefined) | undefined;
   folders: Pick<NodeFolders, "folderOf">;
   toolsFor: (node: NodeIdentity) => readonly CanopyTool[];
   log: Logger;
@@ -257,6 +262,9 @@ export function createNodeSessions({
     log.warn({ ...args, problem }, "removing the worktree of a head that did not start failed");
   }
 
+  const notesOn = ({ cwd, repo }: { cwd: string; repo: Repo }): string[] =>
+    folderNotes({ checks: checksOf(repo.path), setupProblem: worktrees.setupProblemAt(cwd) });
+
   async function start(
     node: NodeIdentity & {
       readonly harness: Harness;
@@ -272,6 +280,7 @@ export function createNodeSessions({
       cwd,
       systemPrompt: [
         systemPromptFor({ ...who, extraInstructions }),
+        ...notesOn({ cwd, repo }),
         ...(startInstructions === undefined ? [] : [startInstructions]),
       ].join("\n\n"),
       tools: toolsFor(who),
@@ -390,6 +399,7 @@ export function createNodeSessions({
         cwd,
         systemPrompt: [
           systemPromptFor({ ...node, extraInstructions }),
+          ...notesOn({ cwd, repo: tree.repo }),
           ...(startInstructions === undefined ? [] : [startInstructions]),
         ].join("\n\n"),
         tools: toolsFor(node),

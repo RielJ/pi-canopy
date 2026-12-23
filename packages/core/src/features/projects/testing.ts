@@ -9,7 +9,7 @@ import { createSettingsFeature, type SettingsFeature } from "@/features/settings
 import { createTopicRegistry, type TopicRegistry } from "@/features/sync/topics";
 import { createTreesFeature, type TreesFeature } from "@/features/trees/feature";
 import { createProjectsFeature } from "./feature";
-import { createTreeProjectResolver } from "./tree-project";
+import { createProjectSetupReader, createTreeProjectResolver } from "./tree-project";
 
 export type ProjectsTestServer = {
   readonly server: CanopyServer;
@@ -53,6 +53,7 @@ export async function bootProjects({
     registry,
     harness: fake.id,
     resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
+    projectSetup: createProjectSetupReader({ settings: () => settings.settings() }),
   });
   const topics = createTopicRegistry();
   const projects = createProjectsFeature({

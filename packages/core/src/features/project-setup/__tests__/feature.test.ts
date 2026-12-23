@@ -7,6 +7,7 @@ import {
 } from "@pi-canopy/shared/project-setup/project-setup";
 import { ProjectResponseSchema } from "@pi-canopy/shared/projects/project-requests";
 import { ProjectSettingsResponseSchema } from "@pi-canopy/shared/settings/settings-routes";
+import { CreateTreeResponseSchema } from "@pi-canopy/shared/tree/tree-routes";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bootProjects, type ProjectsTestServer } from "@/features/projects/testing";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "@/lib/git/testing/temp-repo";
@@ -129,6 +130,34 @@ describe("the setup routes", () => {
       expect({ file, status: res.status }).toEqual({ file, status: 400 });
     }
     expect((await read()).checks).toEqual({});
+  });
+
+  it("tells a new head the checks, and what went wrong with its folder", async () => {
+    await put({
+      checks: { test: "just test", typecheck: "just types" },
+      worktree: { install: "echo registry is down; exit 1", copyFiles: [] },
+    });
+    const promptOf = async (mode: "build" | "discuss"): Promise<string> => {
+      const settings = app.settings.settings();
+      settings.putGlobalSettings({ ...settings.globalSettings(), defaultMode: mode });
+      const res = await app.call("POST", "/roots", {
+        requestId: mode,
+        projectId,
+        repoPath: repo.path,
+        message: "hello",
+      });
+      const { tree } = CreateTreeResponseSchema.parse(res.json);
+      const sessionId = app.trees.parts().records.getThread(tree.id)?.sessionId ?? null;
+      if (sessionId === null) throw new Error(`no session for ${tree.id}`);
+      return app.fake.store.sessions.get(sessionId)?.systemPrompt ?? "";
+    };
+    const checks = "This project's checks: test with `just test`, typecheck with `just types`.";
+    const build = await promptOf("build");
+    expect(build).toContain(checks);
+    expect(build).toContain("registry is down");
+    const discuss = await promptOf("discuss");
+    expect(discuss).toContain(checks);
+    expect(discuss).not.toContain("registry is down");
   });
 
   it("treats a project from before setup existed as done", async () => {

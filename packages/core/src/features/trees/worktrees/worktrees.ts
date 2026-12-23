@@ -7,21 +7,29 @@
  *   `pi-canopy/<slug>-<id6>`, cut from `base` (default: the tree's base branch). The branches of
  *   the node's done dependencies that `base` lacks are merged in first.
  *
+ * A new folder is made ready the way its project says (`prepare-worktree.ts`) before `ensure` ends.
+ *
  * `ensure` is idempotent: a second call returns the same folder, and a node whose worktree was
  * removed gets it back on the branch it kept (CL-6).
  */
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import type { WorktreeSetup } from "@pi-canopy/shared/project-setup/project-setup";
 import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import { mergeBranches } from "../landing/landing-git";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import { prepareWorktree } from "./prepare-worktree";
 import { addWorktree, canonicalPath, commitOf } from "./worktree-git";
 import type { WorktreeKind, WorktreeRecord, WorktreeRecords } from "./worktree-records";
 
 /** Every branch core creates starts with this; core never deletes or pushes any other. */
 export const BRANCH_PREFIX = "pi-canopy/";
+
+/** On record while the setup runs. Still there after the server stopped: the setup runs again. */
+const SETUP_UNFINISHED =
+  "Canopy stopped before it had copied the files and run the install command.";
 
 const MAX_SLUG_LENGTH = 40;
 const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -75,6 +83,8 @@ export interface Worktrees {
     readonly threadId: ThreadId;
     readonly kind: WorktreeKind;
   }): WorktreeRecord | undefined;
+  /** What went wrong when the worktree at `path` was made ready; null when nothing did. */
+  setupProblemAt(path: string): string | null;
   /** Notes that canopy changed the folder, so a later check does not take it for a person (CL-4). */
   touch(threadId: ThreadId): void;
   /** An edit worktree's edits landed (CL-2). */
@@ -85,11 +95,14 @@ export function createWorktrees({
   records,
   worktrees,
   dataDir,
+  setupOf = () => undefined,
   now = Date.now,
   log,
 }: {
   records: ThreadRecords;
   worktrees: WorktreeRecords;
+  /** How the project at `repoPath` gets a new worktree ready. */
+  setupOf?: ((repoPath: string) => WorktreeSetup | undefined) | undefined;
   /** Worktrees go under `<dataDir>/worktrees` and `<dataDir>/scratch`. */
   dataDir: string;
   now?: () => number;
@@ -177,6 +190,23 @@ export function createWorktrees({
     }
   }
 
+  async function prepare(record: WorktreeRecord): Promise<void> {
+    const { threadId, kind, path, repoPath } = record;
+    const setup = setupOf(repoPath);
+    // Also clears what a removed folder of this node left on record.
+    const note = (problem: string | null) => worktrees.setSetupProblem({ threadId, kind, problem });
+    if (setup === undefined || (setup.install === null && setup.copyFiles.length === 0)) {
+      note(null);
+      return;
+    }
+    note(SETUP_UNFINISHED);
+    const problem = await prepareWorktree({ repoPath, path, setup });
+    note(problem);
+    if (problem !== null) log.warn({ threadId, path, problem }, "worktree setup failed");
+    // What the install wrote is canopy's, not a person's (CL-4).
+    worktrees.touch({ threadId, at: now() });
+  }
+
   async function create(input: {
     readonly threadId: ThreadId;
     readonly kind: WorktreeKind;
@@ -244,10 +274,14 @@ export function createWorktrees({
       baseSha: place.baseSha,
       at: now(),
     });
-    records.updateThread({ id: threadId, patch: { worktreePath: record.path } });
     if (added.created) {
       log.info({ threadId, kind: input.kind, path: record.path }, "worktree added");
     }
+    if (added.created || worktrees.setupProblemAt(record.path) === SETUP_UNFINISHED) {
+      await prepare(record);
+    }
+    // Last: a path on the thread means the folder can be worked in.
+    records.updateThread({ id: threadId, patch: { worktreePath: record.path } });
     return {
       kind: "ready",
       path: record.path,
@@ -267,6 +301,7 @@ export function createWorktrees({
       return started;
     },
     recordOf: (args) => worktrees.get(args),
+    setupProblemAt: (path) => worktrees.setupProblemAt(path),
     touch: (threadId) => worktrees.touch({ threadId, at: now() }),
     markLanded: (threadId) => worktrees.markLanded({ threadId, at: now() }),
   };

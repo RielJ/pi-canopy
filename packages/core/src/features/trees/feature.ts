@@ -5,6 +5,7 @@
  * because `onChange` only sees writes made through the same instance.
  */
 import type { HarnessId } from "@pi-canopy/shared/harness";
+import type { CheckCommands, WorktreeSetup } from "@pi-canopy/shared/project-setup/project-setup";
 import { contractRoutes } from "@pi-canopy/shared/routes";
 import { ApiRouteError } from "@/app/errors";
 import type { ApiEnv, ServerFeature } from "@/app/feature";
@@ -83,6 +84,12 @@ export interface TreesFeature extends ServerFeature {
   parts(): TreesParts;
 }
 
+/** What a project's nodes get from its setup (pi-kit PS-4, PS-5). */
+export type ProjectSetup = {
+  readonly checks: CheckCommands;
+  readonly worktree: WorktreeSetup;
+};
+
 export function createTreesFeature({
   registry,
   harness,
@@ -91,6 +98,7 @@ export function createTreesFeature({
   now = Date.now,
   retryMs,
   resolveProject,
+  projectSetup,
   tasks,
   answerOtherCard,
   otherBackgroundRuns,
@@ -107,6 +115,8 @@ export function createTreesFeature({
   retryMs?: number;
   /** Finds the project of a `POST /roots` and its defaults. */
   resolveProject?: ResolveTreeProject;
+  /** The checks and the worktree setup of the project at `repoPath`. */
+  projectSetup?: (repoPath: string) => ProjectSetup | undefined;
   /**
    * The task service, for `file_task`, trees that start on a task, and tasks that follow their
    * thread. Called once this feature's routes run, so list the tasks feature before it.
@@ -142,6 +152,7 @@ export function createTreesFeature({
         records,
         registry,
         dataDir: paths.dataDir,
+        worktreeSetupOf: (repoPath) => projectSetup?.(repoPath)?.worktree,
         log,
         now,
         ...(retryMs === undefined ? {} : { retryMs }),
@@ -152,6 +163,7 @@ export function createTreesFeature({
         records,
         registry,
         worktrees: lifecycle.worktrees,
+        checksOf: (repoPath) => projectSetup?.(repoPath)?.checks,
         dataDir: paths.dataDir,
         log,
         now,

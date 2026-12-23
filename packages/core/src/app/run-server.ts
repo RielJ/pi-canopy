@@ -23,7 +23,10 @@ import { createPreviewsFeature } from "@/features/previews/feature";
 import { createProjectSetupFeature } from "@/features/project-setup/feature";
 import { createProjectsFeature } from "@/features/projects/feature";
 import { liveThreads } from "@/features/projects/live-work";
-import { createTreeProjectResolver } from "@/features/projects/tree-project";
+import {
+  createProjectSetupReader,
+  createTreeProjectResolver,
+} from "@/features/projects/tree-project";
 import {
   createRestartFeature,
   isSupervised,
@@ -108,6 +111,7 @@ export function composeFeatures({
     // The trees own the `thread` topic; a Terminal tab's id on it goes to the terminal.
     topics: terminal.threadTopics(topics),
     resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
+    projectSetup: createProjectSetupReader({ settings: () => settings.settings() }),
     tasks: () => tasks.service(),
     answerOtherCard: terminal.answerCard,
   });

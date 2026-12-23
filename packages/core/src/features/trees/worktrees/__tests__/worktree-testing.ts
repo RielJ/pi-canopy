@@ -1,5 +1,6 @@
 /** A store, a temp git repo, a tree with a head and worktrees over them, for the worktree tests. */
 import { join } from "node:path";
+import type { WorktreeSetup } from "@pi-canopy/shared/project-setup/project-setup";
 import { pino } from "pino";
 import { openStore, type Store } from "@/features/store/store";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "@/lib/git/testing/temp-repo";
@@ -22,7 +23,11 @@ export type WorktreeFixture = {
   close(): Promise<void>;
 };
 
-export async function createWorktreeFixture(): Promise<WorktreeFixture> {
+export async function createWorktreeFixture({
+  setupOf,
+}: {
+  setupOf?: (repoPath: string) => WorktreeSetup | undefined;
+} = {}): Promise<WorktreeFixture> {
   const dir = await tempDir("pi-canopy-worktrees-");
   const dataDir = join(dir, "data");
   const store = await openStore({ path: join(dir, "canopy.sqlite") });
@@ -36,6 +41,7 @@ export async function createWorktreeFixture(): Promise<WorktreeFixture> {
     records,
     worktrees: worktreeRecords,
     dataDir,
+    setupOf,
     now: () => clock.now,
     log: pino({ level: "silent" }),
   });

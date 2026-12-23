@@ -5,6 +5,7 @@
 import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import type { CheckCommands } from "@pi-canopy/shared/project-setup/project-setup";
 import type { Store } from "@/features/store/store";
 import { createFileTaskTool } from "@/features/tasks/file-task-tool";
 import type { TaskService } from "@/features/tasks/task-service";
@@ -77,6 +78,7 @@ export function createNodeRuntime({
   records,
   registry,
   worktrees,
+  checksOf,
   dataDir,
   log,
   now = Date.now,
@@ -88,6 +90,8 @@ export function createNodeRuntime({
   records: ThreadRecords;
   registry: HarnessRegistry;
   worktrees: Worktrees;
+  /** The check commands of the project at `repoPath`. */
+  checksOf?: ((repoPath: string) => CheckCommands | undefined) | undefined;
   /** Snapshots go under `<dataDir>/snapshots`. */
   dataDir: string;
   log: Logger;
@@ -113,6 +117,7 @@ export function createNodeRuntime({
     records,
     registry,
     worktrees,
+    checksOf,
     folders,
     log,
     toolsFor: ({ threadId, ...node }) =>

@@ -10,6 +10,7 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
 import { contractRoutes } from "@pi-canopy/shared/routes";
 import type { Hono } from "hono";
+import type { WorktreeSetup } from "@pi-canopy/shared/project-setup/project-setup";
 import type { Logger } from "pino";
 import { ApiRouteError } from "@/app/errors";
 import type { ApiEnv } from "@/app/feature";
@@ -50,6 +51,7 @@ export function createTreeLifecycle({
   records,
   registry,
   dataDir,
+  worktreeSetupOf,
   log,
   now = Date.now,
   retryMs,
@@ -63,13 +65,22 @@ export function createTreeLifecycle({
   registry: HarnessRegistry;
   /** Worktrees go under `<dataDir>/worktrees` and `<dataDir>/scratch`. */
   dataDir: string;
+  /** How the project at `repoPath` gets a new worktree ready. */
+  worktreeSetupOf?: ((repoPath: string) => WorktreeSetup | undefined) | undefined;
   log: Logger;
   now?: () => number;
   /** How often a worktree waiting on a running node is checked again. */
   retryMs?: number;
 }): TreeLifecycle {
   const worktreeRecords = createWorktreeRecords({ store });
-  const worktrees = createWorktrees({ records, worktrees: worktreeRecords, dataDir, now, log });
+  const worktrees = createWorktrees({
+    records,
+    worktrees: worktreeRecords,
+    dataDir,
+    setupOf: worktreeSetupOf,
+    now,
+    log,
+  });
   const cleanup = createWorktreeCleanup({
     records,
     worktrees: worktreeRecords,
