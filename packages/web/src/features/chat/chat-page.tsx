@@ -417,7 +417,17 @@ function ChatBody({
               <ChatTopBar
                 threadId={threadId}
                 rootId={rootId}
-                notice={notice}
+                notice={
+                  <>
+                    {notice}
+                    {thread?.started === undefined || params.projectId === undefined ? null : (
+                      <StartedStrip
+                        sessions={thread.started.sessions}
+                        projectId={params.projectId}
+                      />
+                    )}
+                  </>
+                }
                 back={back}
                 titleNote={titleNote}
                 path={path}
@@ -464,9 +474,6 @@ function ChatBody({
                   </>
                 }
               />
-              {thread?.started === undefined || params.projectId === undefined ? null : (
-                <StartedStrip sessions={thread.started.sessions} projectId={params.projectId} />
-              )}
               {strip === undefined || strip === null ? null : (
                 <div className="mx-auto w-full max-w-3xl px-4">
                   {/* The rule spans the content edges, like the header's. */}

@@ -60,11 +60,17 @@ function List({ nav, scroller = null }: { nav: TranscriptNav; scroller?: HTMLEle
   );
 }
 
+/** The reader takes hold of the page; only then does a scroll up let go of its end. */
+function readerInput() {
+  window.dispatchEvent(new Event("wheel"));
+}
+
 /** Scroll the window so the list ends at `listBottom`: a lower end is a scroll further down. */
 function scrollTo(listBottom: number) {
   boxes.set("list", { top: listBottom - 2000, bottom: listBottom });
   window.scrollY = 10_000 - listBottom;
   act(() => {
+    readerInput();
     window.dispatchEvent(new Event("scroll"));
   });
 }
@@ -157,6 +163,7 @@ describe("useWindowFollow in the chat card (lg+)", () => {
     expect(scroller.scrollTop).toBe(4000 - 800);
 
     // Scrolled up: the list ends far below the card's bottom edge.
+    readerInput();
     scroller.scrollTop = 1000;
     scrollCard(scroller, 1600);
     act(() => resize?.());
@@ -185,6 +192,7 @@ describe("useWindowFollow in the chat card (lg+)", () => {
     expect(scroller.scrollTop).toBe(3200);
 
     // One wheel tick up: the list's end is still above the card's bottom, under the composer.
+    readerInput();
     scroller.scrollTop = 3100;
     scrollCard(scroller, 846);
     // Rows above the old view render as the reader moves up, which resizes the content.
@@ -201,6 +209,35 @@ describe("useWindowFollow in the chat card (lg+)", () => {
     scrollCard(scroller, 900);
     act(() => resize?.());
     expect(scroller.scrollTop).toBe(4000 - 800);
+  });
+
+  it("stays stuck when the list itself scrolls up while it opens", () => {
+    composer();
+    const nav = createTranscriptNav();
+    const scroller = card();
+    render(<List nav={nav} scroller={scroller} />);
+    scroller.scrollTop = 3200;
+    scrollCard(scroller, 746);
+    // Virtuoso then aligns its last row with the card's bottom, under the composer.
+    scroller.scrollTop = 3086;
+    scrollCard(scroller, 860);
+    expect(nav.store.getState().atBottom).toBe(true);
+    act(() => resize?.());
+    expect(scroller.scrollTop).toBe(3200);
+  });
+
+  it("lets go when a link jumps to a row, without the reader's input", () => {
+    composer();
+    const nav = createTranscriptNav();
+    const scroller = card();
+    render(<List nav={nav} scroller={scroller} />);
+    scroller.scrollTop = 3200;
+    scrollCard(scroller, 746);
+    nav.scrollToRow(4);
+    scroller.scrollTop = 1000;
+    scrollCard(scroller, 2946);
+    act(() => resize?.());
+    expect(scroller.scrollTop).toBe(1000);
   });
 
   it("ignores the window's scroll and reads the top row under the card's top edge", () => {
@@ -220,6 +257,7 @@ describe("useWindowFollow in the chat card (lg+)", () => {
     });
     expect(nav.store.getState()).toMatchObject({ topRow: 0, headingsAbove: 0, atBottom: true });
 
+    readerInput();
     scroller.scrollTop = 3000;
     scrollCard(scroller, 1000);
     expect(nav.store.getState()).toMatchObject({

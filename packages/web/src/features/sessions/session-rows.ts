@@ -67,13 +67,16 @@ function statusNote(thread: ChatRow): SessionRow["note"] {
 const isDone = (thread: ChatRow) =>
   thread.lifecycle === "completed" || thread.lifecycle === "dropped";
 
-/** Whether `thread` is in an open session: not put away, and not a chat of the Improve root. */
+/** Whether `thread` is in an open session: not closed or put away, nor a chat of the Improve root. */
 export function isInOpenSession(
-  thread: Pick<ChatRow, "rootId" | "archived" | "archivedAncestor">,
+  thread: Pick<ChatRow, "rootId" | "archived" | "archivedAncestor" | "closed">,
   hiddenRootId: string | null | undefined,
 ): boolean {
   return (
-    thread.rootId !== hiddenRootId && !thread.archived && thread.archivedAncestor === undefined
+    thread.rootId !== hiddenRootId &&
+    thread.closed === undefined &&
+    !thread.archived &&
+    thread.archivedAncestor === undefined
   );
 }
 

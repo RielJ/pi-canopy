@@ -56,6 +56,11 @@ const drawn = (list: readonly SessionGroup[]) =>
   );
 
 describe("sessionGroups", () => {
+  it("leaves out a closed session", () => {
+    const closed = { rootId: "old", outcome: "abandoned", reason: null, at: 1 } as const;
+    expect(drawn(groups([session("quick"), session("old", { closed })]))).toEqual([["quick"]]);
+  });
+
   it("nests a session's agents below it, and opens only the session on screen", () => {
     expect(drawn(groups(PROJECT, { currentId: "a1-cookies" }))).toEqual([
       ["web", "├ a-router", "│ └ a1-cookies", "├ b-mock", "└ c-list"],

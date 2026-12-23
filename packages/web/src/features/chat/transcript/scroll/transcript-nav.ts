@@ -15,6 +15,8 @@ export type NavState = {
    */
   readonly headingsAbove: number;
   readonly atBottom: boolean;
+  /** Whether a move here went to a row: from then on a scroll up may leave the end. */
+  readonly hasJumped: boolean;
   /** The last row whose end shows above the composer: rows after it end out of view. */
   readonly bottomRow: number;
   /** Where the header's status chip jumps to; written by the transcript. */
@@ -65,6 +67,7 @@ export function createTranscriptNav(): TranscriptNav {
     topRow: 0,
     headingsAbove: 0,
     atBottom: true,
+    hasJumped: false,
     bottomRow: 0,
     jumps: NO_JUMP_TARGETS,
     runRows: new Map(),
@@ -74,6 +77,7 @@ export function createTranscriptNav(): TranscriptNav {
 
   // The row would land under the sticky bars: the app header (window only) and the chat header.
   const scrollToRow = (row: number) => {
+    store.setState({ hasJumped: true });
     // `0 - x`, not `-x`: no `-0` when nothing covers the top.
     const offset = 0 - coveredTop(scroller);
     handle.current?.scrollToIndex({ index: row, align: "start", offset });

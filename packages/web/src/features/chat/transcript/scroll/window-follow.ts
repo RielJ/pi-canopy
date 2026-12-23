@@ -12,6 +12,9 @@ import { HEADING_REACHED_PX, MARKDOWN_HEADINGS, type TranscriptNav } from "./tra
 /** How far below the composer's top the list may end and still count as "at the bottom". */
 const AT_BOTTOM_PX = 32;
 
+/** What a reader scrolls with: wheel, finger, the scrollbar (or a button that jumps), keys. */
+const READER_INPUT = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+
 /**
  * The first row whose bottom shows below the view's top (or 0), how many of its markdown headings
  * have reached that top (the outline marks the section at the top, heading by heading), and the
@@ -55,6 +58,11 @@ export function useWindowFollow(
   useEffect(() => {
     // Start stuck: Virtuoso opens at the last row, and the first resize takes the scroller's end.
     let stuck = true;
+    // Virtuoso scrolls by itself while it opens, also up: that must not count as the reader leaving.
+    let readerMoved = false;
+    const onInput = () => {
+      readerMoved = true;
+    };
     let lastTop = scrollTopOf(scroller);
     let frame = 0;
     const report = () => {
@@ -65,12 +73,15 @@ export function useWindowFollow(
     const onScroll = () => {
       // The list ends at the sticky composer's top, not the view's bottom: measured against the
       // view's bottom, a reader had to scroll up the composer's height in one go, and every row
-      // that rendered on the way snapped them back. Only a scroll up lets go: Virtuoso's opening
-      // jump scrolls down and can leave the list's end under the composer.
+      // that rendered on the way snapped them back. Only a scroll up lets go, and only the reader's
+      // own or a jump to a row: Virtuoso's opening jumps go both ways and can leave the list's
+      // end under the composer.
       const top = scrollTopOf(scroller);
       const end = list.current?.getBoundingClientRect().bottom;
       if (end !== undefined && end - readableBottom(scroller) <= AT_BOTTOM_PX) stuck = true;
-      else if (top < lastTop) stuck = false;
+      else if (top < lastTop && (readerMoved || nav?.store.getState().hasJumped === true)) {
+        stuck = false;
+      }
       lastTop = top;
       if (frame === 0) frame = requestAnimationFrame(report);
     };
@@ -79,6 +90,8 @@ export function useWindowFollow(
     };
     const target = scroller ?? window;
     target.addEventListener("scroll", onScroll, { passive: true });
+    const listening = { passive: true, capture: true };
+    for (const type of READER_INPUT) window.addEventListener(type, onInput, listening);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onResize);
     if (scroller === null) {
       observer?.observe(document.documentElement);
@@ -89,6 +102,7 @@ export function useWindowFollow(
     }
     return () => {
       target.removeEventListener("scroll", onScroll);
+      for (const type of READER_INPUT) window.removeEventListener(type, onInput, listening);
       observer?.disconnect();
       cancelAnimationFrame(frame);
     };
