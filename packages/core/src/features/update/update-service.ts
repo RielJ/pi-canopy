@@ -7,9 +7,13 @@
  * `scripts/run-release.sh`). Single-flight: one `release.sh` at a time. The state lives in
  * `<dataDir>/update.json`, so the restart it ends in does not lose it; the output goes to
  * `<dataDir>/update.log`.
+ *
+ * It also builds on its own: once `main` has had no new commit for {@link QUIET_MS}, the same script
+ * builds it without the restart. The server moves onto a finished build when a page is loaded
+ * (`switchIfBuilt`), so a refresh is the update and an open page never changes by itself.
  */
 import { spawn } from "node:child_process";
-import { open } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { UpdateStatus } from "@pi-canopy/shared/devices/server-update";
 import type { Logger } from "pino";
@@ -26,6 +30,12 @@ import {
   updateFiles,
   writeUpdateRecord,
 } from "./update-file";
+
+/** How long `main` must be without a new commit before it is built: agents commit in bursts. */
+export const QUIET_MS = 60_000;
+
+/** A restart asked for by a request waits this long, so its answer leaves before the server does. */
+const ANSWER_MS = 250;
 
 /** The env var `scripts/run-release.sh` sets to the repo it lives in. */
 export const REPO_ENV = "PI_CANOPY_REPO";
@@ -109,6 +119,10 @@ export type UpdateService = {
   readonly init: () => Promise<void>;
   readonly status: () => Promise<UpdateStatus>;
   readonly start: () => Promise<StartResult>;
+  /** Builds `main` if it is new and quiet, without a restart. Does nothing while anything builds. */
+  readonly buildInBackground: () => Promise<void>;
+  /** Restarts if `current` is a newer build than this server. True while a restart is due. */
+  readonly switchIfBuilt: () => Promise<boolean>;
 };
 
 export function createUpdateService({
@@ -132,6 +146,7 @@ export function createUpdateService({
   log?: Pick<Logger, "info" | "warn">;
 }): UpdateService {
   const files = updateFiles(dataDir);
+  const currentRelease = join(dataDir, "current", "RELEASE");
   let record: UpdateRecord = IDLE;
   let starting = false;
   /** Whether this server started the running `release.sh` and so hears it exit. */
@@ -165,13 +180,17 @@ export function createUpdateService({
     const job = record.job;
     if (watching || job.state !== "building") return;
     if (record.pid !== undefined && isAlive(record.pid)) return;
-    const current = await readReleaseInfo(join(dataDir, "current", "RELEASE"));
+    const current = await readReleaseInfo(currentRelease);
     if (current?.sha !== job.target) {
       log?.warn({ target: job.target }, "update: a build this server did not start failed");
       await failed(job.target, job.startedAt);
       return;
     }
     log?.info({ target: job.target }, "update: a build this server did not start is done");
+    if (record.background === true) {
+      await save(IDLE);
+      return;
+    }
     await save({
       job: { state: "restarting", target: job.target, startedAt: job.startedAt },
       ...(record.from === undefined ? {} : { from: record.from }),
@@ -199,7 +218,105 @@ export function createUpdateService({
     return { available: true, running, latest, behind, ...record.job };
   }
 
+  const busy = (): boolean =>
+    starting || record.job.state === "building" || record.job.state === "restarting";
+
+  /** Moves onto `target`, which `current` already is. */
+  async function restartOnto(target: string): Promise<void> {
+    if (!availability.available) return;
+    log?.info({ target }, "update: restarting onto the finished build");
+    await save({
+      job: { state: "restarting", target, startedAt: new Date(now()).toISOString() },
+      from: availability.running,
+    });
+    setTimeout(onBuilt, ANSWER_MS);
+  }
+
+  /** Starts `release.sh` on `main` and records how it ends. The caller holds `starting`. */
+  async function build({
+    target,
+    background,
+  }: {
+    target: string;
+    background: boolean;
+  }): Promise<void> {
+    if (!availability.available) return;
+    const { repo, running } = availability;
+    const startedAt = new Date(now()).toISOString();
+    const { pid, exited } = await spawnRelease({
+      script: join(repo, "scripts", "release.sh"),
+      args: [UPDATE_REF],
+      cwd: repo,
+      env: {
+        ...scrubbedEnv(env),
+        PI_CANOPY_DATA_DIR: dataDir,
+        ...(background ? { PI_CANOPY_RELEASE_RESTART: "no" } : {}),
+      },
+      log: files.log,
+    });
+    log?.info({ pid, target, background }, "update: release.sh started");
+    watching = true;
+    const job = { state: "building", target, startedAt } as const;
+    // No `from` in the background: a server that moved onto an earlier build must keep waiting for
+    // this one, not take the move as its end.
+    await save(background ? { job, pid, background } : { job, pid, from: running });
+    // Nothing awaits this chain, so a failed write (the data dir gone, a full disk) is logged
+    // here instead of becoming an unhandled rejection, which would stop the server.
+    void exited
+      .then(async (code) => {
+        watching = false;
+        if (code !== 0) {
+          log?.warn({ target, code }, "update: release.sh failed");
+          await failed(target, startedAt);
+        } else if (background) {
+          log?.info({ target }, "update: built; the next page load switches to it");
+          await save(IDLE);
+        } else {
+          log?.info({ target }, "update: release built, restarting");
+          await save({ job: { state: "restarting", target, startedAt }, from: running });
+          onBuilt();
+        }
+      })
+      .catch((error: unknown) => {
+        log?.warn({ err: error, target }, "update: could not record how release.sh ended");
+      });
+  }
+
+  /** Whether `current` was built from `main`. A rollback (`just release <sha>`) was not: it stays. */
+  async function followsMain(): Promise<boolean> {
+    const text = await readFile(currentRelease, "utf8").catch(() => "");
+    return /^ref=(.+)$/m.exec(text)?.[1] === UPDATE_REF;
+  }
+
   return {
+    async buildInBackground() {
+      if (!availability.available) return;
+      await settle();
+      if (busy()) return;
+      starting = true;
+      try {
+        const main = await readMain(availability.repo);
+        if (now() - Date.parse(main.committedAt) < QUIET_MS) return;
+        const { job } = record;
+        if (job.state === "failed" && job.target === main.sha) return;
+        const current = await readReleaseInfo(currentRelease);
+        if (current === null || current.sha === main.sha || !(await followsMain())) return;
+        await build({ target: main.sha, background: true });
+      } finally {
+        starting = false;
+      }
+    },
+    async switchIfBuilt() {
+      if (!availability.available) return false;
+      if (record.job.state === "restarting") return true;
+      const current = await readReleaseInfo(currentRelease);
+      if (current === null || current.sha === availability.running) return false;
+      // A build may be going on for a later commit. It runs on, and the next server adopts it, so
+      // its record stays.
+      if (record.job.state === "building" || starting) setTimeout(onBuilt, ANSWER_MS);
+      else await restartOnto(current.sha);
+      return true;
+    },
     async init() {
       if (!availability.available) return;
       const saved = await readUpdateRecord(files.json);
@@ -226,40 +343,16 @@ export function createUpdateService({
     async start() {
       if (!availability.available) return { kind: "unavailable", reason: availability.reason };
       await settle();
-      const state = record.job.state;
-      if (starting || state === "building" || state === "restarting") return { kind: "running" };
+      if (busy()) return { kind: "running" };
       starting = true;
       try {
-        const { repo, running } = availability;
-        const target = (await readMain(repo)).sha;
-        const startedAt = new Date(now()).toISOString();
-        const { pid, exited } = await spawnRelease({
-          script: join(repo, "scripts", "release.sh"),
-          args: [UPDATE_REF],
-          cwd: repo,
-          env: { ...scrubbedEnv(env), PI_CANOPY_DATA_DIR: dataDir },
-          log: files.log,
-        });
-        log?.info({ pid, target }, "update: release.sh started");
-        watching = true;
-        await save({ job: { state: "building", target, startedAt }, pid, from: running });
-        // Nothing awaits this chain, so a failed write (the data dir gone, a full disk) is logged
-        // here instead of becoming an unhandled rejection, which would stop the server.
-        void exited
-          .then(async (code) => {
-            watching = false;
-            if (code === 0) {
-              log?.info({ target }, "update: release built, restarting");
-              await save({ job: { state: "restarting", target, startedAt }, from: running });
-              onBuilt();
-            } else {
-              log?.warn({ target, code }, "update: release.sh failed");
-              await failed(target, startedAt);
-            }
-          })
-          .catch((error: unknown) => {
-            log?.warn({ err: error, target }, "update: could not record how release.sh ended");
-          });
+        const target = (await readMain(availability.repo)).sha;
+        const current = await readReleaseInfo(currentRelease);
+        if (current?.sha === target && target !== availability.running) {
+          await restartOnto(target);
+        } else {
+          await build({ target, background: false });
+        }
         return { kind: "started", status: await status() };
       } finally {
         starting = false;

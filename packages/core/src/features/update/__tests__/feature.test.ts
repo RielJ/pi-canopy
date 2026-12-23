@@ -14,6 +14,7 @@ import { createUpdateFeature } from "@/features/update/feature";
 import { updateFiles, writeUpdateRecord } from "@/features/update/update-file";
 import {
   createUpdateService,
+  QUIET_MS,
   REPO_ENV,
   updateAvailability,
 } from "@/features/update/update-service";
@@ -226,6 +227,94 @@ describe("update routes", () => {
     });
     await boot();
     expect(await getStatus()).toMatchObject({ state: "failed", target: head() });
+  });
+});
+
+describe("background builds", () => {
+  /** Points `current` at a release of `sha`, as `release.sh` does. */
+  async function release(sha: string, ref = "main"): Promise<void> {
+    await mkdir(join(dataDir(), "current"), { recursive: true });
+    await writeFile(
+      join(dataDir(), "current", "RELEASE"),
+      `sha=${sha}\nref=${ref}\nbuilt=${new Date().toISOString()}\n`,
+    );
+  }
+
+  /** A service running `first`, with a `release.sh` the test ends by hand. */
+  async function background({ sinceCommit = QUIET_MS + 1_000 } = {}) {
+    await release(first);
+    const builds: { env: NodeJS.ProcessEnv; exit: (code: number) => void }[] = [];
+    const onBuilt = vi.fn<() => void>();
+    const service = createUpdateService({
+      dataDir: dataDir(),
+      availability: { available: true, repo: repo.path, running: first },
+      now: () => Date.parse(repo.git("log", "-1", "--format=%cI").trim()) + sinceCommit,
+      isAlive: () => true,
+      spawnRelease: async ({ env }) => {
+        const { promise, resolve } = Promise.withResolvers<number | null>();
+        builds.push({ env, exit: resolve });
+        return { pid: 4242, exited: promise };
+      },
+      onBuilt,
+    });
+    await service.init();
+    return { service, builds, onBuilt };
+  }
+
+  it("builds a quiet main without a restart, then switches when asked", async () => {
+    const { service, builds, onBuilt } = await background();
+    await service.buildInBackground();
+    await service.buildInBackground();
+    expect(builds).toHaveLength(1);
+    expect(builds[0]?.env.PI_CANOPY_RELEASE_RESTART).toBe("no");
+    expect(await service.switchIfBuilt()).toBe(false);
+
+    await release(head());
+    builds[0]?.exit(0);
+    await vi.waitFor(async () => expect(await service.status()).toMatchObject({ state: "idle" }));
+    expect(onBuilt).not.toHaveBeenCalled();
+    await service.buildInBackground();
+    expect(builds).toHaveLength(1);
+
+    expect(await service.switchIfBuilt()).toBe(true);
+    // Not yet: the page that asked must get its answer first.
+    expect(onBuilt).not.toHaveBeenCalled();
+    expect(await service.switchIfBuilt()).toBe(true);
+    await vi.waitFor(() => expect(onBuilt).toHaveBeenCalledOnce());
+  });
+
+  it("waits while main is still getting commits", async () => {
+    const { service, builds } = await background({ sinceCommit: QUIET_MS - 1_000 });
+    await service.buildInBackground();
+    expect(builds).toHaveLength(0);
+  });
+
+  it("does not build the same failed commit again", async () => {
+    const { service, builds } = await background();
+    await service.buildInBackground();
+    builds[0]?.exit(1);
+    await vi.waitFor(async () => expect(await service.status()).toMatchObject({ state: "failed" }));
+    await service.buildInBackground();
+    expect(builds).toHaveLength(1);
+    expect(await service.switchIfBuilt()).toBe(false);
+  });
+
+  it("stays on a rollback", async () => {
+    const { service, builds } = await background();
+    await release(first, first.slice(0, 7));
+    await service.buildInBackground();
+    expect(builds).toHaveLength(0);
+  });
+
+  it("Update restarts onto a finished build instead of building it again", async () => {
+    const { service, builds, onBuilt } = await background();
+    await release(head());
+    expect(await service.start()).toMatchObject({
+      kind: "started",
+      status: { state: "restarting", target: head() },
+    });
+    expect(builds).toHaveLength(0);
+    await vi.waitFor(() => expect(onBuilt).toHaveBeenCalledOnce());
   });
 });
 

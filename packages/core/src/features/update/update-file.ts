@@ -18,6 +18,8 @@ export const UpdateRecordSchema = z.object({
   pid: z.int().optional(),
   /** The sha the server ran when the update started. */
   from: z.string().optional(),
+  /** The server started this build itself: it swaps `current` and restarts nothing. */
+  background: z.boolean().optional(),
 });
 export type UpdateRecord = z.infer<typeof UpdateRecordSchema>;
 

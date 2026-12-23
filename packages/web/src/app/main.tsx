@@ -15,6 +15,17 @@ async function enableMocks(): Promise<void> {
   await startMockWorker();
 }
 
+// A tab left open over an update asks for a lazy chunk the new build no longer has. Load the page
+// again, but not twice in a row: a chunk that is really broken must show its error.
+const RELOADED_AT = "canopy.reloaded-for-chunk";
+window.addEventListener("vite:preloadError", (event) => {
+  const last = Number(sessionStorage.getItem(RELOADED_AT) ?? 0);
+  if (Date.now() - last < 10_000) return;
+  sessionStorage.setItem(RELOADED_AT, String(Date.now()));
+  event.preventDefault();
+  window.location.reload();
+});
+
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("Missing #root element");
 const root = rootElement;

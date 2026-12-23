@@ -12,7 +12,7 @@ import { apiErrorResponse, handleApiError } from "./errors";
 import type { ApiEnv } from "./feature";
 import { registerNotBuilt } from "./register-route";
 import { version } from "./version";
-import { mountWebApp } from "./web-app";
+import { BOOT_HEADER, BOOT_ID, mountWebApp } from "./web-app";
 
 /** Body limit for every `/api` route except the ones that take images. */
 export const DEFAULT_API_BODY_BYTES = 64 * 1024;
@@ -77,6 +77,7 @@ export async function createApp({
   network,
   log,
   webDistDir,
+  switchesOnPageLoad,
   mountRoutes,
 }: {
   auth: CanopyAuth;
@@ -84,6 +85,8 @@ export async function createApp({
   log: Logger;
   /** The web build output; see {@link mountWebApp}. */
   webDistDir: string;
+  /** See `ServerFeature.switchesOnPageLoad`. */
+  switchesOnPageLoad: () => Promise<boolean>;
   /** Adds feature routes to the session-checked `/api` router. Awaited before the app is built. */
   mountRoutes: (api: Hono<ApiEnv>) => void | Promise<void>;
 }): Promise<Hono> {
@@ -91,7 +94,7 @@ export async function createApp({
   app.onError(handleApiError({ log }));
   app.use(hostCheck(network));
 
-  app.get("/healthz", (c) => c.json({ ok: true, version }));
+  app.get("/healthz", (c) => c.json({ ok: true, version }, 200, { [BOOT_HEADER]: BOOT_ID }));
 
   app.use("/api/*", originCheck(network));
   app.use("/api/*", (c, next) =>
@@ -120,7 +123,7 @@ export async function createApp({
   );
   app.route("/api", api);
 
-  mountWebApp({ app, distDir: webDistDir, log });
+  mountWebApp({ app, distDir: webDistDir, log, switchesOnPageLoad });
 
   return app;
 }

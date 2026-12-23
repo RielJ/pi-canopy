@@ -9,15 +9,32 @@ import type { ApiEnv, ServerFeature } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
 import { createUpdateService, type UpdateService } from "./update-service";
 
+/** How often the server looks for a new commit on `main`. */
+const CHECK_EVERY_MS = 15_000;
+
 export function createUpdateFeature(
   options: Omit<Parameters<typeof createUpdateService>[0], "dataDir" | "log">,
 ): ServerFeature & { readonly service: () => UpdateService } {
   let service: UpdateService | undefined;
+  let timer: NodeJS.Timeout | undefined;
   return {
     name: "update",
     service() {
       if (service === undefined) throw new Error("update feature not booted");
       return service;
+    },
+    switchesOnPageLoad: async () => (await service?.switchIfBuilt()) ?? false,
+    listening({ log }) {
+      if (!options.availability.available) return;
+      timer = setInterval(() => {
+        service?.buildInBackground().catch((error: unknown) => {
+          log.warn({ err: error }, "update: background build did not start");
+        });
+      }, CHECK_EVERY_MS);
+      timer.unref();
+    },
+    close() {
+      clearInterval(timer);
     },
     async routes({ api, log, paths }) {
       const updates = createUpdateService({ ...options, dataDir: paths.dataDir, log });

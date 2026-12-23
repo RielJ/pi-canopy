@@ -5,11 +5,15 @@
 #      <root>/releases/<shortsha>-<YYYYMMDDHHMM>, so uncommitted files never ship.
 #   2. bun install --frozen-lockfile, build the web app, typecheck. On failure: delete the
 #      half-built release, leave `current` alone, exit non-zero.
+#      Then start its server once, on an empty home and a free port: a release that cannot start
+#      must never become `current`.
 #   3. Write RELEASE (sha=, ref=, built= lines).
 #   4. Point <root>/current at it with an atomic rename.
 #   5. Keep the newest 3 releases, plus `current` and any release a running process uses.
-#   6. Send SIGUSR2 to the server named in <root>/server.json, if it is alive. It pauses its
-#      runs, restarts onto the new release and resumes them.
+#   6. Send SIGUSR2 to the server named in <root>/server.json, if it is alive. It restarts onto the
+#      new release; its agents run on in their own processes. Skipped with
+#      PI_CANOPY_RELEASE_RESTART=no: the server's own background builds, which it switches to when
+#      a page is loaded.
 #
 # <root> is $PI_CANOPY_DATA_DIR, or ~/.local/share/pi-canopy: the server's data dir.
 set -euo pipefail
@@ -49,7 +53,11 @@ releases="$(cd "$releases" && pwd -P)"
 dir="$releases/$name"
 mkdir "$dir"
 built=0
+probe=""
+probe_pid=""
 cleanup() {
+  if [ -n "$probe_pid" ]; then kill -KILL "$probe_pid" 2>/dev/null || true; fi
+  if [ -n "$probe" ]; then rm -rf "$probe"; fi
   if [ "$built" -eq 0 ]; then
     say "failed: removing $dir; current is unchanged"
     rm -rf "$dir"
@@ -62,9 +70,43 @@ git -C "$repo" archive --format=tar "$sha" | tar -x -C "$dir"
 (
   cd "$dir"
   bun install --frozen-lockfile
-  bun run --cwd packages/web build
-  bun run typecheck
+  # At the same time: neither reads the other's output. `typecheck` covers the web app, so this
+  # runs vite alone rather than the web package's `build`, which would check it a second time.
+  bun run typecheck >.typecheck.log 2>&1 &
+  typecheck=$!
+  web=0
+  (cd packages/web && bun --bun vite build) || web=$?
+  # Wait even when vite failed: the cleanup removes this directory.
+  if ! wait "$typecheck"; then
+    cat .typecheck.log
+    say "typecheck failed"
+    exit 1
+  fi
+  rm .typecheck.log
+  exit "$web"
 )
+
+probe="$(mktemp -d "${TMPDIR:-/tmp}/pi-canopy-start.XXXXXX")"
+(
+  cd "$dir/packages/core"
+  unset PI_CANOPY_SUPERVISED PI_CANOPY_REPO
+  exec env HOME="$probe" PI_CANOPY_DATA_DIR="$probe/data" PI_CODING_AGENT_DIR="$probe/agent" \
+    PI_CANOPY_PORT=0 PI_OFFLINE=1 NODE_ENV=production bun src/app/main.ts
+) >"$probe/out" 2>&1 &
+probe_pid=$!
+for _ in $(seq 200); do
+  if grep -q '"server listening"' "$probe/out" || ! kill -0 "$probe_pid" 2>/dev/null; then break; fi
+  sleep 0.1
+done
+if ! grep -q '"server listening"' "$probe/out"; then
+  tail -n 20 "$probe/out"
+  say "the new server did not start"
+  exit 1
+fi
+kill -TERM "$probe_pid" 2>/dev/null || true
+wait "$probe_pid" || true
+probe_pid=""
+
 printf 'sha=%s\nref=%s\nbuilt=%s\n' "$sha" "$ref" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$dir/RELEASE"
 
 # Atomic swap: a new symlink under a temp name, renamed over `current`. GNU mv needs -T and BSD
@@ -87,9 +129,15 @@ in_use() {
   lsof -d cwd -Fn 2>/dev/null | sed -n "s|^n$releases/\([^/]*\).*|\1|p" | sort -u
 }
 
+# Release directories named in a running process's command line: the pi hosts, which work in the
+# project's folder, outlive the server that started them and still load code from its release.
+started_from() {
+  ps -axww -o command= | grep -o "/releases/[0-9a-f]*-[0-9]*/" | cut -d/ -f3 | sort -u || true
+}
+
 if command -v lsof >/dev/null 2>&1; then
   current_target="$(basename "$(readlink "$root/current")")"
-  busy="$(in_use)"
+  busy="$(in_use; started_from)"
   # Newest first by the timestamp after the sha (a seconds-suffixed name sorts as minutes + SS).
   kept=0
   while IFS= read -r old; do
@@ -115,6 +163,11 @@ else
   say "lsof not found: not removing old releases (cannot tell which one is running)"
 fi
 
+if [ "${PI_CANOPY_RELEASE_RESTART:-yes}" = no ]; then
+  say "not restarting the server"
+  exit 0
+fi
+
 # The running server. server.json names it while it holds the data dir lock.
 pid=""
 if [ -f "$root/server.json" ] && [ -d "$root/server.lock" ]; then
@@ -123,7 +176,7 @@ fi
 if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && ps -o command= -p "$pid" | grep -Eq 'node|bun'; then
   kill -USR2 "$pid"
   say "sent SIGUSR2 to the server (pid $pid). It restarts onto $name now."
-  say "Runs pause and resume on their own. Reload the browser tab once it is back."
+  say "Running agents go on. Reload the browser tab once it is back."
 else
   old="$(in_use | grep -vxF "$name" | head -n 1 || true)"
   if [ -n "$old" ]; then

@@ -139,6 +139,12 @@ export async function createServer(input: CreateServerInput): Promise<CanopyServ
       network,
       log,
       webDistDir: input.webDistDir ?? DEFAULT_WEB_DIST_DIR,
+      switchesOnPageLoad: async () => {
+        for (const feature of input.features) {
+          if ((await feature.switchesOnPageLoad?.()) === true) return true;
+        }
+        return false;
+      },
       mountRoutes: async (api) => {
         for (const feature of input.features) {
           await feature.routes?.({ ...baseFor(feature), api, auth });

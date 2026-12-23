@@ -290,8 +290,8 @@ just release <ref>    # builds any commit, branch or tag
 
 `just release` exports the committed tree with `git archive` (uncommitted files never ship) into
 `~/.local/share/pi-canopy/releases/<shortsha>-<YYYYMMDDHHMM>`. It then runs
-`bun install --frozen-lockfile`, the web build and the typecheck there, writes a `RELEASE` file,
-and points `~/.local/share/pi-canopy/current` at the new release. If any step fails, it deletes the
+`bun install --frozen-lockfile`, the web build and the typecheck there, starts the new server once
+on an empty data dir to check that it can start, writes a `RELEASE` file, and points `~/.local/share/pi-canopy/current` at the new release. If any step fails, it deletes the
 half-built release and leaves `current` unchanged. It keeps the 3 newest releases, plus the current
 one and any release a running process uses.
 
@@ -309,16 +309,16 @@ at a time; a second one exits with `another pi-canopy server (pid N, port P) is 
 
 ### Update
 
-Run `just release` again while `just canopy` is running. After the swap, the release script sends
-the server `SIGUSR2`:
+Refresh the page. While `just canopy` runs, it builds `main` in the background once `main` has had
+no new commit for a minute. The next page load restarts the server onto the finished build, shows
+"Updating pi-canopy…" until it answers, and then loads the page. Until you load a page, nothing
+changes. Files you have not committed are never included. If a build fails, the server stays on the
+release it has, and **⋯ → Update** shows the error.
 
-1. The server shuts down at once, and running agents pause. It does not wait for tool calls, so a
-   `bash` command that is running can be cut off.
-2. `just canopy` starts the server again from the new `current`, and the paused runs resume.
-3. Reload the browser tab.
+Running agents continue through the restart, because they run in their own processes.
 
-You can also update from the app: **⋯ → Update** builds and installs a release of `main` the same
-way.
+To update without waiting for the background build, use **⋯ → Update** or run `just release`. Both
+build `main` and restart the server when the build is done.
 
 ### Roll back
 
@@ -328,6 +328,8 @@ just release <older-sha>
 
 A rollback is a new release of an older commit, and it updates the same way. `just release` refuses
 a commit from before the switch to `packages/core`: that server cannot read the current data.
+Background builds stop after a rollback, so a refresh does not undo it. Run `just release` to follow
+`main` again.
 
 ### Dev and test servers
 

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_WEB_DIST_DIR } from "../config";
 import type { CanopyServer } from "../create-server";
 import { bootTestServer, TEST_ORIGIN } from "../testing";
-import { IMMUTABLE_CACHE, NO_CACHE } from "../web-app";
+import { IMMUTABLE_CACHE, NO_CACHE, UPDATING_HTML } from "../web-app";
 
 const INDEX_HTML = '<!doctype html><html><body><div id="root">canopy-index</div></body></html>';
 const ASSET_JS = "console.log('canopy-asset');";
@@ -59,6 +59,37 @@ function rawGet(port: number, path: string): Promise<{ status: number; body: str
     req.end();
   });
 }
+
+describe("a page load that switches to a new build", () => {
+  const navigation = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
+
+  it("gets the waiting page; assets, scripts and prefetches do not ask", async () => {
+    let asked = 0;
+    server = await bootTestServer({
+      dir,
+      webDistDir: distDir,
+      features: [
+        {
+          name: "switches",
+          switchesOnPageLoad: async () => {
+            asked += 1;
+            return true;
+          },
+        },
+      ],
+    });
+    const load = async (path: string, headers: Record<string, string>) => {
+      const res = await server?.app.request(`${TEST_ORIGIN}${path}`, { headers });
+      return res?.text();
+    };
+    expect(await load("/chats/x", {})).toBe(INDEX_HTML);
+    expect(await load("/", { ...navigation, "sec-purpose": "prefetch" })).toBe(INDEX_HTML);
+    expect(await load("/assets/index-abc123.js", { "sec-fetch-mode": "cors" })).toBe(ASSET_JS);
+    expect(asked).toBe(0);
+    expect(await load("/chats/x", navigation)).toBe(UPDATING_HTML);
+    expect(asked).toBe(1);
+  });
+});
 
 describe("serving the built web app", () => {
   beforeEach(async () => {

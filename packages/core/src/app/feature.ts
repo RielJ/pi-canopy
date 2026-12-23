@@ -54,4 +54,9 @@ export type ServerFeature = {
   readonly routes?: (ctx: FeatureRouteContext) => void | Promise<void>;
   readonly listening?: (ctx: FeatureListeningContext) => void | Promise<void>;
   readonly close?: () => void | Promise<void>;
+  /**
+   * Asked when a browser loads a page. True: the server is about to restart, so the browser gets a
+   * page that waits and loads again instead of the app.
+   */
+  readonly switchesOnPageLoad?: () => Promise<boolean>;
 };
