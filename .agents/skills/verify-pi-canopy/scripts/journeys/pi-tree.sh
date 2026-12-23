@@ -155,4 +155,37 @@ journey_pi_tree() {
     fi
     shot 08-fork
   fi
+
+  # 8. Comment on a.txt from the HEAD's Changes: the draft survives a reload, and Send reopens
+  # "Write a", whose line it is, with the comment as a review card (RV-4 to RV-9). Last, because it
+  # starts a turn on a node that had landed.
+  if need changes review; then
+    local note="Say why this file is needed."
+    local bar='all("[role=dialog] button").find((b) => txt(b) === "Send")'
+    ab open "$ORIGIN/p/$PROJECT_ID/r/$root/t/$root?changes=all" >/dev/null
+    wait_jsf 'return all("[role=dialog] nav[aria-label=\"Changed files\"] button").some((b) => txt(b).includes("a.txt"));' 20 || true
+    click_el 'return all("[role=dialog] nav[aria-label=\"Changed files\"] button").find((b) => txt(b).includes("a.txt"));' || true
+    wait_jsf 'return !!document.querySelector("article[aria-label=\"a.txt\"] [data-line-handle]");' 10 || true
+    click_el 'return document.querySelector("article[aria-label=\"a.txt\"] [data-line-handle]");' || true
+    ab find label "Comment" fill "$note" --exact >/dev/null || true
+    click_el 'return all("[role=dialog] button").find((b) => txt(b) === "Add comment");' || true
+    wait_jsf "return !!($bar);" 10 || true
+    # The draft is saved shortly after the change.
+    sleep 1.5
+    ab open "$ORIGIN/p/$PROJECT_ID/r/$root/t/$root?changes=all" >/dev/null
+    if wait_jsf "return !!($bar) && txt(document.querySelector('[role=dialog]')).includes('1 comment on 1 file');" 20; then
+      shot 09-review-draft
+      click_el "return $bar;" || true
+      wait_jsf 'return document.body.innerText.includes("Sent 1 comment");' 15 || true
+      ab open "$ORIGIN/p/$PROJECT_ID/r/$root/t/$write_a" >/dev/null
+      if wait_jsf "const c = all('[data-role=review]').at(-1); return !!c && txt(c).includes('a.txt:1') && txt(c).includes($(json "$note"));" 30; then
+        record review PASS "Write a got: $(jsf 'return txt(all("[data-role=review]").at(-1)).replace(/\s+/g, " ").slice(0, 160);')"
+      else
+        record review FAIL "no review card on Write a: $(jsf 'return flat().slice(-300);' 2>/dev/null)"
+      fi
+    else
+      record review FAIL "no draft after a reload: $(jsf 'return txt(document.querySelector("[role=dialog]") ?? document.body).replace(/\s+/g, " ").slice(0, 300);' 2>/dev/null)"
+    fi
+    shot 09-review
+  fi
 }

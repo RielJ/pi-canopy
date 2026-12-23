@@ -25,8 +25,8 @@
 #   bg-run       a background run on a pi chat: the run card and status line, the graph badge,
 #                the peek (transcript, prompt), Compare, the settled card, phone (journeys/bg-run.sh)
 #   pi-tree      a whole pi tree: children on the graph, a guard approval on a child, a Discuss
-#                child moving into its worktree, the HEAD's report, its Changes by node, a fork
-#                (journeys/pi-tree.sh)
+#                child moving into its worktree, the HEAD's report, its Changes by node, a fork,
+#                a review comment sent to its node (journeys/pi-tree.sh)
 #   restart      the server restarts and crashes: a running turn goes on in the open page, and an
 #                approval still waits (journeys/restart.sh)
 #   improve      Grow: Start a driver, its launch card, the launched tree, the Feature complete
