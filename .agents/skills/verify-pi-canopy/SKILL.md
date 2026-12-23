@@ -89,6 +89,7 @@ Run named journeys. Never improvise a browser session for something a journey co
 | `bg-run`      | Background runs (S42b) | `pair`, `add-project`, `card` (the scripted `plan_multi` call becomes a run card with two member rows; status line segment), `graph-badge` (`plan_multi n/2` on the node's graph card), `peek` (Plan B's transcript, then its Prompt tab), `compare` (both outputs once the members exit), `settled` (card reads 2 done; status line lets go), `phone` (card fits 390 px) (`journeys/bg-run.sh`) |
 | `pi-tree`     | Trees on pi   | `pair`, `add-project`, `grow` (the HEAD's children on the graph), `approval` (a write outside the worktree asks on a card), `head-dock` (the HEAD answers it from its dock), `approve`, `discuss-edit` (a Discuss child moves into its worktree), `head-report`, `changes` (the HEAD's Changes groups the landed files by node), `fork`, `review` (a comment from the HEAD's Changes survives a reload and reaches its node as a review card) (`journeys/pi-tree.sh`) |
 | `graft`       | Review gate   | `pair`, `add-project`, `build-tree` (a chat moved to Build proposes two children; both finish), `approve` (Changes offers Approve, then Graft), `graft` (the toast says so, and git has both files on `main`) (`journeys/graft.sh`) |
+| `setup`       | Project setup | `pair`, `add-project`, `steps` (Harness, Skills, Extensions), `detected` (the test script and the ignored `.env` come filled in; the summary shows), `in-settings` (Settings holds the same values), `worktree` (a chat moved to Build has `.env` copied and the install run). Once per instance: setup is answered once (`journeys/setup.sh`) |
 | `restart`     | Server stops  | `pair`, `add-project`, `approval` (a write outside the project folder asks on a card), `run-restart` (a running turn goes on in the open page after `SIGUSR2`), `run-crash` (the same after `SIGKILL`), `approval-kept` (the card still waits, and approving it runs the call) |
 
 - No name runs `core`. Several names run in one instance; each journey starts a new browser and
@@ -140,7 +141,7 @@ ab find role button click --name "New chat"                       # agent-browse
 ```
 
 Handles: use `find role|label …` with the accessible names in the feature files (`Folder path`,
-`Add project`, `Skip`, `New chat`, `First message`, `Message text`, `Send`, `Outline`,
+`Add project`, `Finish later`, `New chat`, `First message`, `Message text`, `Send`, `Outline`,
 `Thread actions`). New chat is only a composer: it starts the chat in the current project, and
 `First message` becomes the title until the server renames it.
 Snapshot refs (`@e12`) change between snapshots; do not script with them.

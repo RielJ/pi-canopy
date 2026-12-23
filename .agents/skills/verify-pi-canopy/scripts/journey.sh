@@ -29,6 +29,8 @@
 #                a review comment sent to its node (journeys/pi-tree.sh)
 #   graft        a Build HEAD's tree: Approve in its Changes, then Graft into main from the same
 #                header (journeys/graft.sh)
+#   setup        first-time project setup: every step, the same values in Settings, and a new
+#                worktree with its file copied and its install run (journeys/setup.sh)
 #   restart      the server restarts and crashes: a running turn goes on in the open page, and an
 #                approval still waits (journeys/restart.sh)
 #   improve      Grow: Start a driver, its launch card, the launched tree, the Feature complete
@@ -54,7 +56,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft restart improve"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft setup restart improve"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
@@ -66,6 +68,8 @@ source "$HERE/journeys/bg-run.sh"
 source "$HERE/journeys/pi-tree.sh"
 # shellcheck source=journeys/graft.sh
 source "$HERE/journeys/graft.sh"
+# shellcheck source=journeys/setup.sh
+source "$HERE/journeys/setup.sh"
 # shellcheck source=journeys/restart.sh
 source "$HERE/journeys/restart.sh"
 # shellcheck source=journeys/improve.sh
@@ -323,7 +327,8 @@ project_id() {
 }
 
 # ensure_project: records `add-project` and sets PROJECT_ID. Reuses the scratch repo's project when
-# this instance has it, else adds the repo in the first-run Add project dialog (Skip on setup).
+# this instance has it, else adds the repo in the first-run Add project dialog and leaves the setup
+# page it opens with Finish later (journeys/setup.sh goes through it).
 ensure_project() {
   PROJECT_ID=""
   ensure_scratch_repo
@@ -343,10 +348,9 @@ ensure_project() {
   wait_jsf 'return all("[role=dialog] button[type=submit]").some((b) => txt(b) === "Add project" && !b.disabled);' 10 || true
   shot add-project
   ab find role button click --name "Add project" >/dev/null
-  # The setup step (Save / Skip) shows once the project exists; the redirect waits for it to close.
-  if wait_jsf 'return all("[role=dialog] button").some((b) => txt(b) === "Skip") || /^\/p\/[^/]+/.test(location.pathname);' 10 &&
-    [[ "$(jsf 'return all("[role=dialog] button").some((b) => txt(b) === "Skip");')" == true ]]; then
-    ab find role button click --name "Skip" >/dev/null
+  # Adding opens the project's setup page.
+  if wait_jsf 'return /^\/p\/[^/]+\/setup$/.test(location.pathname) && all("button").some((b) => txt(b) === "Finish later");' 15; then
+    ab find role button click --name "Finish later" >/dev/null
   fi
   if wait_js '/^\/p\/[^/]+(\/chats)?$/.test(location.pathname) && !document.querySelector("[role=dialog]")' 15 &&
     PROJECT_ID="$(project_id 2>/dev/null)" && [[ -n "$PROJECT_ID" ]]; then
