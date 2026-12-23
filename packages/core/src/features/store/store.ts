@@ -670,6 +670,15 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // The thread a Terminal tab became (`features/trees/create/tabs-to-trees.ts`); null until then.
+    // No reference: it stays when that thread is deleted, or the tab would come back.
+    id: 35,
+    name: "terminal_tab_threads",
+    up: (db) => {
+      db.exec("ALTER TABLE terminal_tabs ADD COLUMN thread_id TEXT");
+    },
+  },
 ];
 
 export class MigrationError extends Error {
