@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # restart: runs and approvals that outlive the server (option1-rewrite.md; findings F156, F165, F166).
-# Sourced by journey.sh, which defines record, need, shot, js, jsf, wait_jsf, click_el and the rest.
+# Sourced by journey.sh, which defines record, need, shot, js, jsf, wait_jsf, click_el and the rest;
+# card_says and card_click are in split.sh.
 #
 # `just start-faux` runs the server under scripts/relaunch.sh, which starts it again after SIGUSR2
 # (exit 75, as POST /api/server/restart does) and after a crash. The pi hosts keep running meanwhile.
@@ -55,6 +56,13 @@ run_outlives() {
   else
     record "$step" FAIL "after SIG$signal (reloaded: $(js 'window.__notReloaded !== true')): $(jsf 'return flat().slice(-300);' 2>/dev/null)"
   fi
+}
+
+# build_in_folder: on the open chat's Ready to build card, choose the project folder and start.
+build_in_folder() {
+  card_says "Project folder" 30 &&
+    click_el "return all('label', $BUILD_CARD).find((l) => txt(l).startsWith('Project folder'));" &&
+    card_click "Start building"
 }
 
 # The sleep state of the chat header's chip, "" when the session is awake.
@@ -117,7 +125,8 @@ journey_restart() {
   if need add-project approval; then
     # An earlier run on this instance left it.
     rm -f "$SCRATCH_HOME/$OUTSIDE_FILE"
-    if start_chat "$OUTSIDE_PROMPT" &&
+    # A session asks where to build before its first write.
+    if start_chat "$OUTSIDE_PROMPT" && build_in_folder &&
       wait_jsf "return txt($stepper).includes('$OUTSIDE_FILE');" 30; then
       asked="$(js 'location.pathname')"
       record approval PASS "stepper: $(jsf "return txt($stepper).replace(/\\s+/g, ' ').slice(0, 160);")"

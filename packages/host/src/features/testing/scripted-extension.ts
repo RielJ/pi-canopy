@@ -102,19 +102,22 @@ export const SCENARIOS: Readonly<Record<string, readonly ScriptStep[]>> = {
     },
     { kind: "text", text: "Part two is here.", delayMs: 20_000 },
   ],
-  /** Browser journey `restart`: the guard asks the user first. */
+  /**
+   * Browser journey `restart`: the session asks where to build. `scripted-tree.ts` holds the write
+   * that follows the choice, which the guard asks the user about first.
+   */
   "write outside the folder": [
     {
       kind: "tools",
       calls: [
         {
-          name: "write",
-          arguments: { path: "../restart-outside.txt", content: "approved\n" },
-          id: "call_outside",
+          name: "propose_build",
+          arguments: { recommend: "project_folder", reason: "It is one small file." },
+          id: "call_outside_build",
         },
       ],
     },
-    { kind: "text", text: "Wrote it outside." },
+    { kind: "text", text: "Choose where I build." },
   ],
   /** Browser journey `file-viewer`: a path that exists in its repo, and one that does not. */
   "Open `src/verify.ts:3-5` and `nope/missing.ts`": [

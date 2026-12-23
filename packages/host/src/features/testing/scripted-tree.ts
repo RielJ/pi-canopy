@@ -96,6 +96,14 @@ const BY_PREFIX: readonly (readonly [string, readonly ScriptStep[]])[] = [
     "[canopy] The user approved ",
     [tools("call_report_a", "report", { text: "Wrote `a.txt`." }), say("Done.")],
   ],
+  // `restart`: the only journey whose session builds in the project folder.
+  [
+    "[canopy] The user chose the project folder",
+    [
+      tools("call_outside", "write", { path: "../restart-outside.txt", content: "approved\n" }),
+      say("Wrote it outside."),
+    ],
+  ],
   ['[canopy] The session "Search" you started was merged', [say("Search is merged.")]],
   [
     '[canopy] The session "Export" you started was abandoned',

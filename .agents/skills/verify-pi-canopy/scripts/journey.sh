@@ -180,7 +180,21 @@ begin_journey() {
   ab set viewport 1280 900 >/dev/null 2>&1 || true
 }
 
+# browser_draws: false when the test browser stopped drawing frames, which happens now and then after
+# many screenshots. A page in it never lays out its list, so later steps fail through no fault of
+# the app. A healthy page draws about 60 frames a second; a frozen one draws 1.
+browser_draws() {
+  local frames
+  frames="$(js 'new Promise((done) => { let n = 0; const next = () => { n += 1; requestAnimationFrame(next); }; next(); setTimeout(() => done(n), 1000); })' 2>/dev/null)"
+  [[ ! "$frames" =~ ^[0-9]+$ ]] || ((frames > 5))
+}
+
 end_journey() {
+  if ((J_FAIL > 0)) && ! browser_draws; then
+    echo "note: the test browser stopped drawing. Close it (agent-browser close, with AGENT_BROWSER_SESSION=$BROWSER_SESSION) and run $J again before you suspect the app."
+    TOTALS="$TOTALS
+note: $J ran in a test browser that stopped drawing; close it and run again"
+  fi
   echo "== journey $J: $J_PASS pass, $J_FAIL fail, $J_SKIP skip ($J_DIR/results.tsv)"
   TOTALS="$TOTALS
 journey $J: $J_PASS pass, $J_FAIL fail, $J_SKIP skip"
