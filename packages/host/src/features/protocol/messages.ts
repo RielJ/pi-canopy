@@ -102,8 +102,16 @@ export type ToolDescriptor = z.infer<typeof ToolDescriptor>;
 export const NodePolicy = z.object({
   /** The node's worktree. A write outside it asks the user; `.git` inside it is refused. */
   root: z.string().min(1),
-  /** False for nodes that only read (discuss, plan): every write is refused. */
+  /**
+   * False for nodes that only read (discuss, plan): every write is refused, and so is a command that
+   * plainly changes files (`canopy-node/shell-writes`).
+   */
   writes: z.boolean(),
+  /**
+   * What a refused write tells the node to do instead. Added within protocol 3: a host older than it
+   * ignores the field.
+   */
+  writeRefusal: z.string().min(1).optional(),
   /** Folders outside `root` the node may read (granted outside reads). */
   readable: z.array(z.string().min(1)).default([]),
   /**

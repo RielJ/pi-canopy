@@ -15,6 +15,7 @@ import type { HarnessEventListener } from "@/features/harness/port/events";
 import type {
   CanopyTool,
   Harness,
+  SessionGuard,
   SessionProcess,
   Unsubscribe,
 } from "@/features/harness/port/harness";
@@ -331,6 +332,16 @@ export function createNodeSessions({
     log.warn({ ...args, problem }, "removing the worktree of a head that did not start failed");
   }
 
+  /** A head has its tree's id. A tree that is not saved yet has no build choice. */
+  const guardOf = (
+    node: Pick<Parameters<typeof guardFor>[0], "threadId" | "isHead" | "folder" | "repo">,
+  ): SessionGuard =>
+    guardFor({
+      ...node,
+      worktrees,
+      buildChoice: node.isHead ? (records.getTree(node.threadId)?.buildChoice ?? null) : null,
+    });
+
   const notesOn = ({ cwd, repo }: { cwd: string; repo: Repo }): string[] =>
     folderNotes({ checks: checksOf(repo.path), setupProblem: worktrees.setupProblemAt(cwd) });
 
@@ -353,7 +364,7 @@ export function createNodeSessions({
         ...(startInstructions === undefined ? [] : [startInstructions]),
       ].join("\n\n"),
       tools: toolsFor(who),
-      guard: guardFor({ worktrees, ...who, folder: cwd, repo }),
+      guard: guardOf({ ...who, folder: cwd, repo }),
       process: processOf(who),
       ...(model === undefined ? {} : { model }),
     });
@@ -402,7 +413,7 @@ export function createNodeSessions({
       const attached = await harness.value.attach({
         sessionId,
         tools: toolsFor(who),
-        guard: guardFor({ worktrees, ...who, folder: cwd.value, repo: tree.repo }),
+        guard: guardOf({ ...who, folder: cwd.value, repo: tree.repo }),
         process: processOf(who),
       });
       if (!attached.ok) {
@@ -475,7 +486,7 @@ export function createNodeSessions({
           ...(startInstructions === undefined ? [] : [startInstructions]),
         ].join("\n\n"),
         tools: toolsFor(node),
-        guard: guardFor({ worktrees, ...node, folder: cwd, repo: tree.repo }),
+        guard: guardOf({ ...node, folder: cwd, repo: tree.repo }),
         process: processOf(node),
         ...(at === undefined ? {} : { at }),
       });
@@ -598,7 +609,7 @@ export function createNodeSessions({
         cwd,
         systemPrompt: [systemPromptFor(who), ...notesOn({ cwd, repo })].join("\n\n"),
         tools: toolsFor(who),
-        guard: guardFor({ worktrees, ...who, folder: cwd, repo }),
+        guard: guardOf({ ...who, folder: cwd, repo }),
         process: processOf(who),
       });
       if (!resumed.ok) {

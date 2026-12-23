@@ -6,19 +6,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import {
   type AnswerableCard,
   type CardAnswer,
-  type CardId,
   type DecisionCard,
   isAnswerableCard,
 } from "@pi-canopy/shared/cards/cards";
-import { useMutation } from "@tanstack/react-query";
 import { PauseIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
+import { useAnswerCard } from "./answer-card";
 import { SelectOptions } from "./select-answer";
+
+/** A card the stepper shows. Ready to build has its own (`build-card.tsx`). */
+type StepperCard = Exclude<AnswerableCard, { kind: "build" }>;
 
 /** The thread's cards the user answers through `answerCard` (prompts and approvals), in order. */
 export function answerableCards(cards: readonly DecisionCard[]): AnswerableCard[] {
@@ -102,21 +103,12 @@ export function DeferredHint({ count, onReview }: { count: number; onReview: () 
   );
 }
 
-/** The card leaves through `thread.cards` once the server stored the answer. */
-function useAnswerCard(cardId: CardId) {
-  return useMutation({
-    mutationKey: ["answerCard", cardId],
-    mutationFn: (answer: CardAnswer) =>
-      contractRequest("answerCard", { params: { cardId }, body: { answer } }),
-  });
-}
-
 /** One card's prompt and its answer controls. `onAnswered` runs when the user sends an answer. */
 export function CardBody({
   card,
   onAnswered,
 }: {
-  card: AnswerableCard;
+  card: StepperCard;
   onAnswered?: (answer: CardAnswer) => void;
 }) {
   const answer = useAnswerCard(card.id);
@@ -157,7 +149,7 @@ function PromptBody({
   send,
   reject,
 }: {
-  card: AnswerableCard;
+  card: StepperCard;
   busy: boolean;
   send: (answer: CardAnswer) => void;
   reject: ReactNode;

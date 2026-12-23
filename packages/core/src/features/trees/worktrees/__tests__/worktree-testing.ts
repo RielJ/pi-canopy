@@ -25,8 +25,10 @@ export type WorktreeFixture = {
 
 export async function createWorktreeFixture({
   setupOf,
+  headMode = "build",
 }: {
   setupOf?: (repoPath: string) => WorktreeSetup | undefined;
+  headMode?: "discuss" | "build";
 } = {}): Promise<WorktreeFixture> {
   const dir = await tempDir("pi-canopy-worktrees-");
   const dataDir = join(dir, "data");
@@ -53,7 +55,7 @@ export async function createWorktreeFixture({
       repo: { path: repo.path, baseBranch: "main", baseSha },
       title: "Port the trees",
     },
-    head: { id: headId, title: "Port the trees", mode: "build" },
+    head: { id: headId, title: "Port the trees", mode: headMode },
   });
   return {
     dir,

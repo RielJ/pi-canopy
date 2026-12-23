@@ -86,7 +86,10 @@ export function createNodeWaits({
       return {
         kind: "user",
         cause: first?.card.kind === "approval" ? "approval" : "ask_user",
-        isHeld: open.some(({ card }) => card.kind === "approval" || card.origin === "harness"),
+        isHeld: open.some(
+          ({ card }) =>
+            card.kind === "approval" || (card.kind === "prompt" && card.origin === "harness"),
+        ),
       };
     },
     cardsOf: (threadId) =>

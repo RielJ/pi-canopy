@@ -111,7 +111,15 @@ export function createTabsToTrees({
     try {
       records.batch(() => {
         records.createTree({
-          tree: { harness: harnessId, projectId: tab.project_id, repo, title, createdAt },
+          tree: {
+            harness: harnessId,
+            projectId: tab.project_id,
+            repo,
+            title,
+            createdAt,
+            // Where the tab already changed files.
+            buildChoice: "project_folder",
+          },
           head: {
             id,
             title,

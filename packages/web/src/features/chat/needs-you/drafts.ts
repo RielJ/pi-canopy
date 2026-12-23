@@ -9,8 +9,8 @@ import type {
   NeedsYouView,
 } from "@pi-canopy/shared/needs-you/needs-you";
 
-/** A card the dock can answer. */
-export type DockCard = AskCard | AnswerableCard;
+/** A card the dock can answer. Only a head asks where to build, and the dock shows nodes below one. */
+export type DockCard = AskCard | Exclude<AnswerableCard, { kind: "build" }>;
 export type DockItem = { node: NeedsYouNode; askedAt: number; card: DockCard };
 /** One tab: a node and its open asks, oldest first. */
 export type DockGroup = { node: NeedsYouNode; items: DockItem[] };
@@ -25,6 +25,7 @@ export function dockGroups(view: NeedsYouView, threadId: string): DockGroup[] {
   const groups = new Map<string, DockGroup>();
   for (const { node, askedAt, card } of view.open) {
     if (node.threadId === threadId || card.kind === "outsideRead") continue;
+    if (card.kind === "build") continue;
     const group = groups.get(node.threadId) ?? { node, items: [] };
     group.items.push({ node, askedAt, card });
     groups.set(node.threadId, group);
@@ -57,6 +58,7 @@ export function readyAnswer(draft: CardAnswer | undefined): CardAnswer | undefin
       return draft.approve || reason === "" ? decision : { ...decision, note: reason };
     }
     case "confirm":
+    case "build":
     case "reject":
       return draft;
     default: {

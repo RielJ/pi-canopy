@@ -11,8 +11,11 @@
  * From then on it lands and is reminded like any build child. The move stays on record until its
  * last step commits, so a server that stopped in between does it at the next start.
  *
- * The user moves a node with {@link Editing.moveNow}, the head too, which stays a lead. That starts
- * no turn: the note about the new folder goes before the node's next message.
+ * A head moves the same way after the user chose "Own worktree" (`build-choice/propose-build.ts`),
+ * and stays a lead.
+ *
+ * The user moves a node with {@link Editing.moveNow}, the head too. That starts no turn: the note
+ * about the new folder goes before the node's next message.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { Logger } from "pino";
@@ -21,6 +24,7 @@ import type { SessionId } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { Store } from "@/features/store/store";
+import type { CardStore } from "../cards/card-store";
 import type { ChildNotes } from "../children/child-notes";
 import { type Child, isStarted } from "../children/settle";
 import { canopyNote } from "../messages/node-texts";
@@ -60,6 +64,7 @@ export interface Editing {
   refusal(threadId: ThreadId): MoveRefusal | undefined;
   /** Puts the move on record. `moveIfPending` does it when the node is quiet. */
   request(threadId: ThreadId): void;
+  isPending(threadId: ThreadId): boolean;
   /** Call it when the node may be quiet, before deciding that it is done. */
   moveIfPending(threadId: ThreadId): Promise<MoveResult>;
   /**
@@ -78,6 +83,7 @@ export function createEditing({
   sessions,
   outbox,
   notes,
+  cards,
   log,
   now = Date.now,
 }: {
@@ -89,6 +95,7 @@ export function createEditing({
   sessions: Pick<NodeSessions, "ensureSession" | "forkSession" | "isQuiet">;
   outbox: Pick<NodeOutbox, "post" | "postRider" | "between">;
   notes: Pick<ChildNotes, "count">;
+  cards: Pick<CardStore, "list" | "withdrawCard">;
   log: Logger;
   now?: () => number;
 }): Editing {
@@ -147,16 +154,23 @@ export function createEditing({
     );
   }
 
-  function giveUp(threadId: ThreadId, asked: number, problem: string): MoveResult {
+  function giveUp(node: ThreadRecord, asked: number, problem: string): MoveResult {
+    const threadId = node.id;
+    const isHead = node.parentId === null;
+    const next = isHead
+      ? "Tell the user. Call `propose_build` again when they want to try again or choose another place."
+      : "Call `start_editing` to try again, or describe the change in your report.";
     log.warn({ threadId, problem }, "a node did not move into a worktree of its own");
     return records.batch((): MoveResult => {
       forget(threadId);
+      // Nothing was cut, so the user chooses again.
+      if (isHead) records.updateTree({ id: node.treeId, patch: { buildChoice: null } });
       outbox.post({
         key: `move-failed:${threadId}:${asked}`,
         threadId,
         text: canopyNote(
           `You did not get a worktree of your own: ${problem}\n\nYou still cannot change ` +
-            "files. Call `start_editing` to try again, or describe the change in your report.",
+            `files. ${next}`,
         ),
       });
       return "told";
@@ -172,6 +186,13 @@ export function createEditing({
         id: node.id,
         patch: { mode: "build", sessionId, ...(node.parentId === null ? {} : { role: "build" }) },
       });
+      if (node.parentId === null) {
+        records.updateTree({ id: node.treeId, patch: { buildChoice: "own_worktree" } });
+        // The user can move the head themselves while its card is open.
+        for (const { card, state } of cards.list({ threadId: node.id })) {
+          if (card.kind === "build" && state.kind === "open") cards.withdrawCard(card.id);
+        }
+      }
       forget(node.id);
       tell();
       return true;
@@ -234,21 +255,23 @@ export function createEditing({
   async function move(threadId: ThreadId): Promise<MoveResult> {
     const asked = requestedAt(threadId);
     if (asked === undefined) return "none";
-    const node = startedNode(threadId);
+    const isHead = records.getThread(threadId)?.parentId === null;
+    const node = isHead ? movable(threadId) : startedNode(threadId);
     if (node === undefined) return "none";
-    // Moving sends a message, which would run a node the user stopped.
-    if (notes.count(threadId, "aborted") > 0) return "waiting";
+    // Moving sends a message, which would run a node the user stopped. A head moves because the user
+    // just chose it.
+    if (!isHead && notes.count(threadId, "aborted") > 0) return "waiting";
     if (!(await sessions.isQuiet(threadId))) return "waiting";
     const folder = await cut(node);
-    if (folder.kind === "failed") return giveUp(threadId, asked, folder.message);
+    if (folder.kind === "failed") return giveUp(node, asked, folder.message);
     const forked = await sessions.forkSession({
       source: threadId,
-      node: { threadId, role: "build", isHead: false },
+      node: { threadId, role: isHead ? node.role : "build", isHead },
       cwd: folder.path,
     });
     if (!forked.ok) {
       if (forked.error.kind === "session_busy") return "waiting";
-      return giveUp(threadId, asked, forked.error.message);
+      return giveUp(node, asked, forked.error.message);
     }
     const { sessionId } = forked.value;
     const isMoved = settleIn(node, sessionId, () =>
@@ -258,7 +281,10 @@ export function createEditing({
         text: canopyNote(
           `You are now in your own worktree \`${folder.path}\`, on branch ` +
             `\`${folder.branch}\`. You can change files here, and only here. Go on with the change ` +
-            "you started, and commit it on your branch. Call `report` when you are done.",
+            "you started, and commit it on your branch." +
+            (isHead
+              ? " Uncommitted files of the project folder are not here."
+              : " Call `report` when you are done."),
         ),
       }),
     );
@@ -304,6 +330,7 @@ export function createEditing({
     }),
     refusal,
     request,
+    isPending: (threadId) => requestedAt(threadId) !== undefined,
     moveNow,
     async moveIfPending(threadId) {
       const thread = records.getThread(threadId);

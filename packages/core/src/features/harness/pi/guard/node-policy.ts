@@ -26,6 +26,7 @@ export function nodePolicy({
   return {
     root: guard.folder,
     writes: guard.writes,
+    ...(guard.writeRefusal === undefined ? {} : { writeRefusal: guard.writeRefusal }),
     // Of the agent folder only the skills: the folder itself holds credentials.
     readable: [
       join(agentDir, "skills"),

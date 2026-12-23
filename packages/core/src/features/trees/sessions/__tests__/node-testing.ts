@@ -23,8 +23,11 @@ export type NodeFixture = WorktreeFixture & {
   restart(): Promise<Pick<NodeFixture, "fake" | "started" | "attached" | "nodes" | "registry">>;
 };
 
-export async function createNodeFixture(harness = new FakeHarness()): Promise<NodeFixture> {
-  const fx = await createWorktreeFixture();
+export async function createNodeFixture(
+  harness = new FakeHarness(),
+  { headMode }: { headMode?: "discuss" | "build" } = {},
+): Promise<NodeFixture> {
+  const fx = await createWorktreeFixture({ headMode });
   const runtimes: NodeRuntime[] = [];
   const log = pino({ level: "silent" });
   const boot = async (fake: FakeHarness) => {

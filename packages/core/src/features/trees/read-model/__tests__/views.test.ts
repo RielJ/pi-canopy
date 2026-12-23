@@ -37,6 +37,7 @@ describe("treeNode", () => {
     projectId: null,
     system: null,
     driverId: null,
+    buildChoice: null,
     repo: { path: "/repo", baseBranch: "main", baseSha: "abc" },
     title: "Head",
     closed: null,

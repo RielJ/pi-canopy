@@ -16,13 +16,15 @@
  * - Every string under a command-like key (`command`, `cmd`, `script`) runs through
  *   `policy.commands`; the first matching rule blocks or asks. With `policy.git`, each command
  *   also runs through the git guard: a push or leaving the node's branch blocks, remote and
- *   worktree changes ask.
+ *   worktree changes ask. When `writes` is false, a command that changes files is refused too
+ *   (`shell-writes.ts`).
  */
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBuildCommand } from "./push-guard";
+import { shellWrite } from "./shell-writes";
 import type { NodePolicy } from "@/features/protocol/messages";
 
 export type GuardDecision =
@@ -200,6 +202,8 @@ export async function checkToolCall(args: {
   for (const command of commands) {
     const rule = policy.commands.find((candidate) => new RegExp(candidate.pattern).test(command));
     if (rule) return { kind: rule.action === "block" ? "blocked" : "ask", reason: rule.reason };
+    const change = policy.writes ? undefined : shellWrite(command);
+    if (change !== undefined) return writeRefused(policy, `${change} would change files`);
     if (policy.git === undefined) continue;
     const git = checkBuildCommand(command, policy.git);
     if (git.kind === "rejected") return { kind: "blocked", reason: git.reason };
@@ -225,10 +229,13 @@ function checkRead(root: string, readable: readonly string[], target: string): G
   return { kind: "ask", reason: `reads ${target}, outside the node's worktree` };
 }
 
+function writeRefused(policy: NodePolicy, what: string): GuardDecision {
+  const next = policy.writeRefusal === undefined ? "" : `. ${policy.writeRefusal}`;
+  return { kind: "blocked", reason: `this node only reads; ${what}${next}` };
+}
+
 function checkWrite(policy: NodePolicy, root: string, target: string): GuardDecision {
-  if (!policy.writes) {
-    return { kind: "blocked", reason: `this node only reads; ${target} would be written` };
-  }
+  if (!policy.writes) return writeRefused(policy, `${target} would be written`);
   if (inside(join(root, ".git"), target)) {
     return {
       kind: "blocked",

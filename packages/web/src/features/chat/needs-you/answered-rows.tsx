@@ -94,6 +94,8 @@ function questionOf(card: AnsweredNeedsYouItem["card"]): string {
       return `Allow ${card.tool}? ${card.reason}`;
     case "prompt":
       return card.prompt.title;
+    case "build":
+      return `Ready to build. ${card.reason}`;
     case "outsideRead":
       return `Read ${card.path}?`;
     default: {

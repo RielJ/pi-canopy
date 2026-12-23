@@ -32,6 +32,8 @@ function cardMeta(card: DecisionCard): string {
       return firstLine(card.prompt.title);
     case "approval":
       return firstLine(card.reason) || firstLine(card.detail);
+    case "build":
+      return firstLine(`Ready to build: ${card.reason}`);
     case "outsideRead":
       return firstLine(card.path);
     default: {

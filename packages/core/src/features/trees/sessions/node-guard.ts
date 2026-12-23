@@ -2,7 +2,17 @@
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import type { SessionGuard } from "@/features/harness/port/harness";
+import type { BuildChoice } from "../records/thread-records";
 import type { Worktrees } from "../worktrees/worktrees";
+
+function headRefusal(choice: BuildChoice | null): string {
+  if (choice === null) {
+    return "Call `propose_build` first: the user chooses where you change files";
+  }
+  return choice === "separate"
+    ? "Other sessions build this; describe the change to the user instead"
+    : "End your turn now: canopy moves you into your own worktree";
+}
 
 export function guardFor({
   worktrees,
@@ -10,6 +20,7 @@ export function guardFor({
   isHead,
   folder,
   repo,
+  buildChoice,
 }: {
   readonly worktrees: Pick<Worktrees, "recordOf">;
   readonly threadId: ThreadId;
@@ -17,6 +28,8 @@ export function guardFor({
   /** Where the session works. */
   readonly folder: string;
   readonly repo: Pick<Repo, "baseBranch">;
+  /** The tree's. */
+  readonly buildChoice: BuildChoice | null;
 }): SessionGuard {
   const own = worktrees.recordOf({ threadId, kind: isHead ? "build" : "edit" });
   // A node that asked for a worktree has one on record before it moves there.
@@ -27,6 +40,11 @@ export function guardFor({
       git: { branch: own.branch, baseBranch: repo.baseBranch },
     };
   }
-  // The head has the project folder; a child is a guest in the folder of a node above it.
-  return { folder, writes: isHead };
+  if (!isHead) {
+    // A guest in the folder of a node above it.
+    return { folder, writes: false, writeRefusal: "Call `start_editing` first" };
+  }
+  return buildChoice === "project_folder"
+    ? { folder, writes: true }
+    : { folder, writes: false, writeRefusal: headRefusal(buildChoice) };
 }

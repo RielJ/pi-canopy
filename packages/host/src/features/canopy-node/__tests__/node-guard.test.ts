@@ -81,6 +81,12 @@ describe("checkToolCall", () => {
 
   it("refuses every write for a node that only reads", async () => {
     expect((await check("write", { path: "src/a.ts" }, { writes: false })).kind).toBe("blocked");
+    const gate = { writes: false, writeRefusal: "Call `propose_build` first." };
+    expect(await check("bash", { command: "rm src/a.ts" }, gate)).toEqual({
+      kind: "blocked",
+      reason: "this node only reads; rm would change files. Call `propose_build` first.",
+    });
+    expect((await check("bash", { command: "ls src" }, gate)).kind).toBe("allowed");
   });
 
   it("lets read tools read granted folders and asks elsewhere", async () => {

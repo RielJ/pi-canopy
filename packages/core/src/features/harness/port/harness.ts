@@ -47,6 +47,8 @@ export interface SessionGuard {
   readonly folder: string;
   /** False: the node only reads, and every write is refused. */
   readonly writes: boolean;
+  /** With `writes` false: what a refused write tells the node to do instead. */
+  readonly writeRefusal?: string;
   /**
    * Set when `folder` is the node's own worktree: the node stays on `branch`, leaves `baseBranch`
    * alone and never pushes.

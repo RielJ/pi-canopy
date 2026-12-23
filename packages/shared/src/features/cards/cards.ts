@@ -93,6 +93,28 @@ export const PromptCardSchema = z.object({
 });
 export type PromptCard = z.infer<typeof PromptCardSchema>;
 
+/** Where a session can change files, as the Ready to build card offers it. */
+export const BUILD_OPTIONS = ["own_worktree", "project_folder"] as const;
+export const BuildOptionSchema = z.enum(BUILD_OPTIONS);
+export type BuildOption = z.infer<typeof BuildOptionSchema>;
+
+/** Ready to build: the session wants to change files, and the user says where. */
+export const BuildCardSchema = z.object({
+  kind: z.literal("build"),
+  key: KeySchema,
+  id: CardIdSchema,
+  /** Why the agent recommends its choice, in one line. */
+  reason: CardText,
+  /** In the order they are shown. */
+  options: z.array(BuildOptionSchema).min(1),
+  /** One of `options`; null when canopy advises against what the agent chose. */
+  recommended: BuildOptionSchema.nullable(),
+  /** Another open session that already changes files in the project folder. */
+  folderUsedBy: z.string().nullable(),
+  createdAt: TsSchema,
+});
+export type BuildCard = z.infer<typeof BuildCardSchema>;
+
 /** A read outside the repo: allow or deny. */
 export const OutsideReadCardSchema = z.object({
   kind: z.literal("outsideRead"),
@@ -108,6 +130,7 @@ export const DecisionCardSchema = z.discriminatedUnion("kind", [
   AskCardSchema,
   ApprovalCardSchema,
   PromptCardSchema,
+  BuildCardSchema,
   OutsideReadCardSchema,
 ]);
 export type DecisionCard = z.infer<typeof DecisionCardSchema>;
@@ -116,11 +139,12 @@ export type DecisionCard = z.infer<typeof DecisionCardSchema>;
 export const AnswerableCardSchema = z.discriminatedUnion("kind", [
   ApprovalCardSchema,
   PromptCardSchema,
+  BuildCardSchema,
 ]);
 export type AnswerableCard = z.infer<typeof AnswerableCardSchema>;
 
 export function isAnswerableCard(card: DecisionCard): card is AnswerableCard {
-  return card.kind === "approval" || card.kind === "prompt";
+  return card.kind === "approval" || card.kind === "prompt" || card.kind === "build";
 }
 
 /**
@@ -135,6 +159,8 @@ export const CardAnswerSchema = z.discriminatedUnion("kind", [
     choices: z.array(z.string()).min(1).max(CARD_MAX_OPTIONS),
   }),
   z.object({ kind: z.literal("confirm"), value: z.boolean() }),
+  /** For a `build` card; `reject` is "Not now". */
+  z.object({ kind: z.literal("build"), choice: BuildOptionSchema }),
   /** For `input` and `editor`. */
   z.object({ kind: z.literal("text"), text: z.string() }),
   z.object({

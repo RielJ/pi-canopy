@@ -274,7 +274,7 @@ describe("the guard of a session", () => {
     expect(after.attached.mock.lastCall?.[0].guard).toEqual(own("t-build", "edit"));
   });
 
-  it("lets a head without a worktree write in the project folder", async () => {
+  it("keeps a new head from writing in the project folder until the user chose where to build", async () => {
     const head = await fx.nodes.sessions.startHead({
       id: "t-new",
       title: "New",
@@ -285,14 +285,19 @@ describe("the guard of a session", () => {
     if (!head.ok) throw new Error(head.error.message);
     expect(fx.fake.store.sessions.get(head.value.sessionId)?.guard).toEqual({
       folder: fx.repo.path,
-      writes: true,
+      writes: false,
+      writeRefusal: expect.stringContaining("propose_build"),
     });
   });
 
   it("only lets a child read in its parent's folder, and a fork too", async () => {
     addChild("t-talk", "discuss");
     await fx.nodes.sessions.ensureSession("t-talk");
-    const reads = { folder: headFolder(), writes: false };
+    const reads = {
+      folder: headFolder(),
+      writes: false,
+      writeRefusal: "Call `start_editing` first",
+    };
     expect(guardOf("t-talk")).toEqual(reads);
     const fork = await fx.nodes.sessions.forkSession({
       source: fx.headId,

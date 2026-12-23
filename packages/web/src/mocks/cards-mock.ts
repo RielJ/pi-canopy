@@ -1,4 +1,4 @@
-import type { CardAnswer } from "@pi-canopy/shared/cards/cards";
+import { type CardAnswer, isAnswerableCard } from "@pi-canopy/shared/cards/cards";
 import type { ThreadCardsMessage } from "@pi-canopy/shared/sync/sync";
 import { mockContractRoute, mockError } from "./mock-route";
 import type { ThreadView } from "./thread-fixtures";
@@ -29,9 +29,7 @@ export function cardsHandlers({
       const views = state.threadViews;
       const found = Object.entries(views).flatMap(([threadId, view]) =>
         view.cards.flatMap((card) =>
-          (card.kind === "prompt" || card.kind === "approval") && card.id === params.cardId
-            ? [{ threadId, view, card }]
-            : [],
+          isAnswerableCard(card) && card.id === params.cardId ? [{ threadId, view, card }] : [],
         ),
       )[0];
       if (found === undefined) {

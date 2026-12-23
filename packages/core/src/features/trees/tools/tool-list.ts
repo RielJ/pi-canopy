@@ -14,6 +14,7 @@ export type NodeToolName =
   | "move_node"
   | "update_node"
   | "start_editing"
+  | "propose_build"
   | "launch_tree"
   | "propose_complete"
   | AskUserToolName
@@ -43,14 +44,22 @@ const SHARED: readonly NodeToolName[] = [
 ];
 
 const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {
-  lead: ["propose_children", "list_nodes", "remove_node", "move_node", "update_node", "report"],
+  lead: [
+    "propose_build",
+    "propose_children",
+    "list_nodes",
+    "remove_node",
+    "move_node",
+    "update_node",
+    "report",
+  ],
   build: ["list_nodes", "report"],
   discuss: ["list_nodes", "start_editing", "report"],
   // It answers to the user, and the other nodes of its tree are other features.
   driver: ["launch_tree", "propose_complete"],
 };
 
-/** The tree's head has no parent, so it gets no `report`. */
+/** The tree's head has no parent, so it gets no `report`. Only the head has a build choice. */
 export function toolNamesFor({
   role,
   isHead,
@@ -58,5 +67,7 @@ export function toolNamesFor({
   readonly role: ThreadRole;
   readonly isHead: boolean;
 }): readonly NodeToolName[] {
-  return [...TOOLS_BY_ROLE[role], ...SHARED].filter((name) => !(isHead && name === "report"));
+  return [...TOOLS_BY_ROLE[role], ...SHARED].filter(
+    (name) => name !== (isHead ? "report" : "propose_build"),
+  );
 }

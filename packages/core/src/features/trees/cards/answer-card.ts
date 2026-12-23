@@ -5,12 +5,19 @@
  * A harness that still holds the call gets the answer at once (`now`). One that stopped waiting
  * gets it as a message, like the answer to canopy's own questions (`queued`).
  */
-import type { AnswerableCard, CardAnswer, CardId, CardPrompt } from "@pi-canopy/shared/cards/cards";
+import type {
+  AnswerableCard,
+  BuildOption,
+  CardAnswer,
+  CardId,
+  CardPrompt,
+} from "@pi-canopy/shared/cards/cards";
 import type { AnswerCardResponse } from "@pi-canopy/shared/cards/project-cards";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { Logger } from "pino";
 import { ApiRouteError } from "@/app/errors";
 import type { HarnessEvent } from "@/features/harness/port/events";
+import type { BuildChoices } from "../build-choice/propose-build";
 import type { NodeRemoval } from "../children/remove-node";
 import { isWithin } from "../children/subtree";
 import { canopyNote, cardAnswersText } from "../messages/node-texts";
@@ -64,6 +71,12 @@ export function misfit(card: AnswerableCard, answer: CardAnswer): string | undef
     if (!answer.approve) return "A denial cannot carry a grant.";
     return card.grants.includes(grant) ? undefined : `This card does not offer "${grant}".`;
   }
+  if (card.kind === "build") {
+    if (answer.kind !== "build") return "This card takes one of its build choices.";
+    return card.options.includes(answer.choice)
+      ? undefined
+      : `This card does not offer "${answer.choice}".`;
+  }
   const { prompt } = card;
   switch (prompt.kind) {
     case "select":
@@ -96,11 +109,19 @@ function choicesMisfit(
 const emptyText = (text: string): string | undefined =>
   text.trim() === "" ? "The answer is empty." : undefined;
 
+const BUILD_LABEL: Record<BuildOption, string> = {
+  own_worktree: "Own worktree",
+  project_folder: "Project folder",
+};
+
 /** The answer in words, for the node and the Needs-you view. */
 export function answerText(card: AnswerableCard, answer: CardAnswer): string {
   switch (answer.kind) {
     case "reject":
+      if (card.kind === "build") return "Not now";
       return card.kind === "approval" ? "Denied" : "Declined";
+    case "build":
+      return BUILD_LABEL[answer.choice];
     case "select":
       return answer.choices.join(", ");
     case "confirm":
@@ -132,6 +153,7 @@ export function createCardAnswers({
   sessions,
   removal,
   launch,
+  buildChoices,
   advance,
   log,
 }: {
@@ -141,6 +163,7 @@ export function createCardAnswers({
   sessions: Pick<NodeSessions, "answerHeld">;
   removal: Pick<NodeRemoval, "answered">;
   launch: Pick<TreeLaunch, "prepare" | "declined">;
+  buildChoices: Pick<BuildChoices, "answered">;
   /** The node waits for one thing less. */
   advance: (node: { readonly threadId: ThreadId; readonly treeId: TreeId }) => void;
   log: Logger;
@@ -206,6 +229,13 @@ export function createCardAnswers({
         launch.declined({
           driverId: threadId,
           title: purpose.title,
+          key: `card-answer:${card.id}`,
+        });
+        return undefined;
+      case "buildChoice":
+        buildChoices.answered({
+          threadId,
+          choice: answer.kind === "build" ? answer.choice : null,
           key: `card-answer:${card.id}`,
         });
         return undefined;

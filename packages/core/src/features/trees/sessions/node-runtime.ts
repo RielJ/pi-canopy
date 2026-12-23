@@ -14,6 +14,7 @@ import { createAskStore } from "../asks/ask-store";
 import { createAskTools } from "../asks/ask-tools";
 import { type Asks, createAsks } from "../asks/asks";
 import { type CardAnswers, createCardAnswers } from "../cards/answer-card";
+import { createBuildChoices } from "../build-choice/propose-build";
 import { createAskUserTools } from "../cards/ask-user";
 import { createCardStore } from "../cards/card-store";
 import { createHarnessCards } from "../cards/harness-cards";
@@ -186,6 +187,7 @@ export function createNodeRuntime({
     sessions,
     outbox,
     notes,
+    cards,
     log,
     now,
   });
@@ -226,6 +228,7 @@ export function createNodeRuntime({
   });
   const kick = (treeId: TreeId): void => scheduler.kick(treeId);
   const launch = createTreeLaunch({ records, cards, outbox, kick, now });
+  const buildChoices = createBuildChoices({ records, cards, outbox, editing, kick });
   const answers = createCardAnswers({
     records,
     cards,
@@ -233,6 +236,7 @@ export function createNodeRuntime({
     sessions,
     removal,
     launch,
+    buildChoices,
     advance,
     log,
   });
@@ -250,6 +254,7 @@ export function createNodeRuntime({
     remove_node: removal.tool,
     ...createEditTools({ records, outbox, scheduler, notes }),
     start_editing: editing.tool,
+    propose_build: buildChoices.tool,
     launch_tree: launch.tool,
     propose_complete: createProposeCompleteTool({ records }),
     report: createReportTool({ records, outbox, scheduler, now }),

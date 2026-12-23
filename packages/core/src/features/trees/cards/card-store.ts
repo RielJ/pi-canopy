@@ -46,6 +46,8 @@ export const CardPurposeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("removeNode"), targetId: ThreadIdSchema, title: z.string() }),
   /** A Grow driver wants to start a tree with this brief. */
   z.object({ kind: z.literal("launchTree"), title: z.string().min(1), brief: z.string().min(1) }),
+  /** The head asks where it may change files. */
+  z.object({ kind: z.literal("buildChoice") }),
 ]);
 export type CardPurpose = z.infer<typeof CardPurposeSchema>;
 
@@ -76,6 +78,7 @@ export type StoredCard = {
 /** The part of a card its opener decides; the store gives it an id. */
 export type CardContent =
   | Omit<Extract<AnswerableCard, { kind: "prompt" }>, "id" | "key" | "createdAt">
+  | Omit<Extract<AnswerableCard, { kind: "build" }>, "id" | "key" | "createdAt">
   | Omit<Extract<AnswerableCard, { kind: "approval" }>, "id" | "key">;
 
 export type CardScope = { readonly threadId: ThreadId } | { readonly treeId: TreeId };
@@ -163,9 +166,9 @@ export function createCardStore({
       const id = randomUUID();
       const createdAt = now();
       const card: AnswerableCard =
-        content.kind === "prompt"
-          ? { ...content, id, key: `card:${id}`, createdAt }
-          : { ...content, id, key: `card:${id}` };
+        content.kind === "approval"
+          ? { ...content, id, key: `card:${id}` }
+          : { ...content, id, key: `card:${id}`, createdAt };
       const { changes } = db
         .prepare(
           `INSERT INTO cards (id, thread_id, source_key, card, purpose, state, created_at)

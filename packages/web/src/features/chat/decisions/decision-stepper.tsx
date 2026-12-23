@@ -3,7 +3,8 @@
  * waits on replaces the composer as a stepper, one item at a time. Skip for now moves on; Write
  * instead sets every item aside and brings the composer back with a hint line whose Review
  * reopens the stepper. Nothing is pinned under the transcript: each item leaves a one-line marker
- * there that opens the stepper on it, and a receipt once the user resolved it.
+ * there that opens the stepper on it, and a receipt once the user resolved it. Ready to build is
+ * the exception: its card sits there whole, beside the composer.
  */
 import type { CardAnswer } from "@pi-canopy/shared/cards/cards";
 import type { NodeAsk } from "@pi-canopy/shared/tree/tree";
@@ -13,6 +14,7 @@ import type { ThreadSync } from "@/features/sync/thread-store";
 import { clockTime } from "@/lib/clock-time";
 import { ApprovalCard } from "../approvals/approval-card";
 import { AskCard } from "../asks/ask-card";
+import { BuildChoiceCard } from "./build-card";
 import { answerableCards, CardBody, DeferredHint, StepperFrame } from "./card-body";
 import {
   type DecisionItem,
@@ -47,6 +49,7 @@ export function useDecisionStepper({
   const decisionCards = useStore(store, (state) => state.cards);
   const cards = useMemo(() => answerableCards(decisionCards), [decisionCards]);
   const items = useMemo(() => decisionItems({ ask, cards }), [ask, cards]);
+  const build = cards.find((card) => card.kind === "build");
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   // The item a marker opened; the stepper shows it first while it still waits.
   const [focus, setFocus] = useState<string | undefined>();
@@ -94,13 +97,16 @@ export function useDecisionStepper({
         <DeferredHint count={deferred} onReview={() => setSkipped(new Set())} />
       ) : undefined,
     markers:
-      items.length === 0 && receipts.length === 0 ? undefined : (
-        <SourceMarkers
-          items={items}
-          // A receipt shows once the server dropped its item.
-          receipts={receipts.filter((receipt) => !waiting.has(receipt.key))}
-          onOpen={open}
-        />
+      items.length === 0 && receipts.length === 0 && build === undefined ? undefined : (
+        <>
+          <SourceMarkers
+            items={items}
+            // A receipt shows once the server dropped its item.
+            receipts={receipts.filter((receipt) => !waiting.has(receipt.key))}
+            onOpen={open}
+          />
+          {build === undefined ? null : <BuildChoiceCard key={build.key} card={build} />}
+        </>
       ),
   };
 }

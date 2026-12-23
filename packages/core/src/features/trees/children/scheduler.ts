@@ -39,7 +39,7 @@ export function createChildScheduler(
   deps: SettleDeps & {
     readonly outbox: NodeOutbox;
     readonly sessions: Pick<NodeSessions, "ensureSession" | "isHeld" | "isQuiet">;
-    readonly editing: Pick<Editing, "moveIfPending">;
+    readonly editing: Pick<Editing, "isPending" | "moveIfPending">;
     readonly owns: Pick<OwnsCheck, "check">;
     readonly asks: Pick<Asks, "chaseWhenQuiet" | "owesAnswer">;
   },
@@ -111,7 +111,7 @@ export function createChildScheduler(
       await outbox.flush(treeId);
       for (const { id } of startedIn(treeId)) await settle(id);
       // The tree's id is its head's id. No turn end comes for one that a restart cut off.
-      if (asks.owesAnswer(treeId)) await settle(treeId);
+      if (asks.owesAnswer(treeId) || editing.isPending(treeId)) await settle(treeId);
     });
   }
 

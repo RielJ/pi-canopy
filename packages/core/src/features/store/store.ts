@@ -679,6 +679,22 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("ALTER TABLE terminal_tabs ADD COLUMN thread_id TEXT");
     },
   },
+  {
+    // Where a session changes files (`BuildChoiceSchema` in `trees/records/thread-records.ts`); null
+    // until the user chose. A tab worked in the project folder, so its session goes on there.
+    id: 36,
+    name: "tree_build_choice",
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE trees ADD COLUMN build_choice TEXT;
+        UPDATE trees SET build_choice = 'own_worktree'
+          WHERE id IN (SELECT id FROM threads WHERE parent_id IS NULL AND mode = 'build');
+        UPDATE trees SET build_choice = 'project_folder'
+          WHERE build_choice IS NULL
+            AND id IN (SELECT thread_id FROM terminal_tabs WHERE thread_id IS NOT NULL);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

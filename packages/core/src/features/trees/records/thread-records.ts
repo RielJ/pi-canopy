@@ -42,6 +42,17 @@ export type ClosedTree = {
 const TreeSystemSchema = z.enum(["improve"]);
 export type TreeSystem = z.infer<typeof TreeSystemSchema>;
 
+/**
+ * Where a session's changes to files go (sessions-spec.md, BU-6).
+ *
+ * - `project_folder`: the head edits the user's checkout.
+ * - `own_worktree`: the head has a worktree and a branch.
+ * - `split`: as `own_worktree`, and agents land on that branch.
+ * - `separate`: other sessions build; this one changes no files.
+ */
+const BuildChoiceSchema = z.enum(["project_folder", "own_worktree", "split", "separate"]);
+export type BuildChoice = z.infer<typeof BuildChoiceSchema>;
+
 export type TreeRecord = {
   readonly id: TreeId;
   /** Set on create, never changes (a trigger refuses the update). */
@@ -51,6 +62,8 @@ export type TreeRecord = {
   readonly system: TreeSystem | null;
   /** The Grow driver that launched it, a thread of the Improve tree. It can be deleted since. */
   readonly driverId: ThreadId | null;
+  /** Null until the user chose; the head changes no files before that. */
+  readonly buildChoice: BuildChoice | null;
   readonly repo: Repo;
   readonly title: string;
   readonly createdAt: Ts;
@@ -131,11 +144,12 @@ export type NewThread = Pick<
     >
   >;
 
+/** Without a `buildChoice`, a tree whose head starts in `build` mode has `own_worktree`. */
 export type NewTree = Pick<TreeRecord, "harness" | "projectId" | "repo" | "title"> &
-  Partial<Pick<TreeRecord, "createdAt" | "system" | "driverId">>;
+  Partial<Pick<TreeRecord, "createdAt" | "system" | "driverId" | "buildChoice">>;
 
 /** Fields a tree write may change. `harness` is not one of them. */
-export type TreePatch = Partial<Pick<TreeRecord, "title" | "projectId" | "closed">>;
+export type TreePatch = Partial<Pick<TreeRecord, "title" | "projectId" | "closed" | "buildChoice">>;
 
 /** Fields a thread write may change. */
 export type ThreadPatch = Partial<
@@ -257,6 +271,7 @@ const TreeRowSchema = z
     project_id: nullable(z.string().min(1)),
     system: nullable(TreeSystemSchema),
     driver_id: nullable(z.string().min(1)),
+    build_choice: nullable(BuildChoiceSchema),
     repo_path: z.string(),
     base_branch: z.string(),
     base_sha: z.string(),
@@ -272,6 +287,7 @@ const TreeRowSchema = z
     projectId: row.project_id,
     system: row.system,
     driverId: row.driver_id,
+    buildChoice: row.build_choice,
     repo: { path: row.repo_path, baseBranch: row.base_branch, baseSha: row.base_sha },
     title: row.title,
     createdAt: row.created_at,
@@ -466,7 +482,8 @@ export function createThreadRecords({
       const result = store.transaction(() => {
         db.prepare(
           `INSERT INTO trees (id, harness, project_id, repo_path, base_branch, base_sha, title,
-             created_at, system, driver_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             created_at, system, driver_id, build_choice)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           head.id,
           tree.harness,
@@ -478,6 +495,7 @@ export function createThreadRecords({
           createdAt,
           tree.system ?? null,
           tree.driverId ?? null,
+          tree.buildChoice ?? (head.mode === "build" ? "own_worktree" : null),
         );
         insertThread({
           createdAt,
@@ -562,6 +580,9 @@ export function createThreadRecords({
         }
         if (patch.projectId !== undefined) {
           db.prepare("UPDATE trees SET project_id = ? WHERE id = ?").run(patch.projectId, id);
+        }
+        if (patch.buildChoice !== undefined) {
+          db.prepare("UPDATE trees SET build_choice = ? WHERE id = ?").run(patch.buildChoice, id);
         }
         if (patch.closed !== undefined) {
           db.prepare(
