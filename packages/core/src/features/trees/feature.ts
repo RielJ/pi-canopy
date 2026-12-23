@@ -32,6 +32,9 @@ import { createSideQuests } from "./forks/side-quest";
 import { createConfirmFeatureComplete } from "./grow/propose-complete";
 import { registerMessageRoutes } from "./messages/message-routes";
 import { createNodeMessages } from "./messages/send-message";
+import { createReviewDrafts } from "./review/review-drafts";
+import { registerReviewRoutes } from "./review/review-routes";
+import { createSendReview } from "./review/send-review";
 import { registerNeedsYouRoutes } from "./needs-you/needs-you-routes";
 import { createReadModel } from "./read-model/read-model";
 import { listRows } from "./read-model/rows";
@@ -239,6 +242,9 @@ export function createTreesFeature({
       const { cleanup } = lifecycle;
       const messages = createNodeMessages({ records, registry, ...nodes, cleanup });
       registerMessageRoutes({ api, once, messages });
+      const drafts = createReviewDrafts({ store, now });
+      const sendReview = createSendReview({ records, drafts, replays, ...nodes, cleanup });
+      registerReviewRoutes({ api, records, drafts, sendReview });
       const startDriver = createStartDriver({
         records,
         replays,

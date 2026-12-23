@@ -8,6 +8,7 @@ import type {
   ChangedFilesRow,
   NoticeRow,
   PulledRow,
+  ReviewBatchRow,
   TranscriptRow,
   UserRow,
 } from "@pi-canopy/shared/transcript/transcript-rows";
@@ -19,7 +20,8 @@ export type UserEntry = Extract<TranscriptEntry, { readonly kind: "user" }>;
 export type UserBody =
   | { readonly kind: "user"; readonly text?: string }
   | ({ readonly kind: "pulled" } & Pick<PulledRow, "via" | "fromThreadId" | "title" | "summary">)
-  | ({ readonly kind: "notice" } & Pick<NoticeRow, "notice" | "text" | "files">);
+  | ({ readonly kind: "notice" } & Pick<NoticeRow, "notice" | "text" | "files">)
+  | ({ readonly kind: "reviewBatch" } & Pick<ReviewBatchRow, "comments">);
 
 export type UserEntryView = {
   /**
@@ -100,6 +102,9 @@ export function userRowsFrom(args: {
       return rows;
     case "notice":
       rows.push({ ...body, key, seq, startsTurn: true });
+      return rows;
+    case "reviewBatch":
+      rows.push({ ...body, key, seq, at: entry.at ?? UNKNOWN_AT });
       return rows;
     default: {
       const _exhaustive: never = body;

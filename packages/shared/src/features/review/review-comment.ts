@@ -16,7 +16,7 @@ const CommentFields = z.object({
   endLine: z.number().int().positive().optional(),
   /** The code the comment quotes, as the commented side shows it. */
   quote: z.string(),
-  text: z.string().min(1),
+  text: z.string().regex(/\S/, "a comment needs words"),
   /** Outdated (RV-4b): a later turn changed or removed the line. The entry says "changed in turn N". */
   changedInTurn: z.number().int().positive().optional(),
 });

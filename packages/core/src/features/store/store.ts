@@ -601,6 +601,21 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // The comments of a node's Changes view that were not sent yet, as JSON
+    // (`features/trees/review/review-drafts.ts`).
+    id: 30,
+    name: "review_drafts",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE review_drafts (
+          thread_id TEXT PRIMARY KEY REFERENCES threads (id) ON DELETE CASCADE,
+          comments TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

@@ -212,7 +212,14 @@ describe("contractRoutes", () => {
 
   it("marks every pi-kit route deferred, bar the built ones", () => {
     const built = PI_KIT_ROUTE_NAMES.filter((name) => !("deferred" in contractRoutes[name]));
-    expect(built.toSorted()).toEqual(["changes", "needsYou", "treeChanges"]);
+    expect(built.toSorted()).toEqual([
+      "changes",
+      "getReviewDraft",
+      "needsYou",
+      "putReviewDraft",
+      "sendReview",
+      "treeChanges",
+    ]);
   });
 
   it("gives every mutating route a body", () => {

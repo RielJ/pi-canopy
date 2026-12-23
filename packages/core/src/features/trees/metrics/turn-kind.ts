@@ -16,6 +16,7 @@ const KINDS: Readonly<Record<string, TurnKind>> = {
   report: "roll_up",
   complete: "roll_up",
   "child-branch": "roll_up",
+  review: "review",
   "node-move": "message",
   "node-update": "message",
 };

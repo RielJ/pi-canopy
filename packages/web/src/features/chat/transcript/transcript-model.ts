@@ -31,6 +31,7 @@ export function startsTurn(row: TranscriptRow): boolean {
     row.kind === "user" ||
     row.kind === "synthesis" ||
     row.kind === "pulled" ||
+    row.kind === "reviewBatch" ||
     (row.kind === "notice" && row.startsTurn === true)
   );
 }

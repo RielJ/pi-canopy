@@ -9,6 +9,7 @@ import { listRows } from "../../read-model/rows";
 import { createNodeFixture, type NodeFixture } from "../../sessions/__tests__/node-testing";
 import { createBackgroundSources } from "../../sessions/background-sources";
 import { registerThreadTopic } from "../../sync/thread-topic";
+import { reviewText } from "../../review/review-text";
 import { canopyNote, reportText } from "../node-texts";
 
 let fx: NodeFixture;
@@ -53,7 +54,7 @@ afterEach(async () => {
 });
 
 const isInput = (row: TranscriptRow): boolean =>
-  ["user", "pulled", "notice", "changedFiles"].includes(row.kind);
+  ["user", "pulled", "notice", "changedFiles", "reviewBatch"].includes(row.kind);
 
 async function saved(threadId = fx.headId): Promise<TranscriptRow[]> {
   const { records, registry, nodes } = fx;
@@ -126,6 +127,13 @@ it("shows the files that changed as a row of their own, once, before the message
     { kind: "user", parts: [{ type: "text", markdown: "Go on" }] },
     { kind: "user", parts: [{ type: "text", markdown: "And on" }] },
   ]);
+});
+
+it("shows a sent review as its comments", async () => {
+  const comments = [{ path: "a.ts", side: "new" as const, line: 2, quote: "b", text: "Name it." }];
+  fx.nodes.outbox.post({ key: "review:1", threadId: fx.headId, text: reviewText(comments) });
+  await fx.nodes.outbox.flush(fx.headId);
+  expect(await shown(1)).toMatchObject([{ kind: "reviewBatch", comments }]);
 });
 
 it("marks a note that starts a turn", async () => {

@@ -27,6 +27,7 @@ import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions, SessionFailure } from "../sessions/node-sessions";
 import type { WorktreeCleanup } from "../worktrees/cleanup";
+import { runnable, threadOf } from "./runnable";
 
 export interface NodeMessages {
   send(threadId: ThreadId, message: SendMessageRequest): Promise<void>;
@@ -108,25 +109,6 @@ export function createNodeMessages({
   editing: Pick<Editing, "moveNow">;
   cleanup: Pick<WorktreeCleanup, "whileIdle">;
 }): NodeMessages {
-  function threadOf(threadId: ThreadId): ThreadRecord {
-    const thread = records.getThread(threadId);
-    if (thread === undefined) throw notFound(`No thread ${threadId}`);
-    return thread;
-  }
-
-  /** The thread when it can run. */
-  function runnable(threadId: ThreadId): ThreadRecord {
-    const thread = threadOf(threadId);
-    if (records.getTree(thread.treeId)?.closed !== null) {
-      throw conflict("This tree is closed. Reopen it first.");
-    }
-    if (thread.archived) throw conflict("This node is archived. Unarchive it first.");
-    if (thread.lifecycle === "dropped") {
-      throw conflict("This node was dropped. Send the message to its parent instead.");
-    }
-    return thread;
-  }
-
   function refuseWaiting(thread: ThreadRecord): void {
     const waitsFor = openDeps(thread, records);
     if (waitsFor.length === 0) return;
@@ -140,7 +122,7 @@ export function createNodeMessages({
 
   /** The node when its harness can do this and it has a session to do it on. */
   function withSession(threadId: ThreadId, capability: "compact" | "retry"): ThreadRecord {
-    const thread = runnable(threadId);
+    const thread = runnable(records, threadId);
     const harness = records.getTree(thread.treeId)?.harness ?? "";
     const flags = registry.capabilities(harness);
     const flag = flags.ok ? flags.value[capability] : undefined;
@@ -168,10 +150,10 @@ export function createNodeMessages({
 
   return {
     async send(threadId, message) {
-      const { treeId } = runnable(threadId);
+      const { treeId } = runnable(records, threadId);
       await outbox.between(treeId, async () => {
         // Again: the node can change while other messages of its tree are on their way.
-        const thread = runnable(threadId);
+        const thread = runnable(records, threadId);
         if (message.mode === "discuss" && thread.mode === "build") {
           throw badRequest("This node builds. No harness has a read-only turn to discuss in.");
         }
@@ -209,12 +191,12 @@ export function createNodeMessages({
     },
 
     async abort(threadId) {
-      threadOf(threadId);
+      threadOf(records, threadId);
       await sessions.stopRun(threadId);
     },
 
     start(threadId, onStarted) {
-      const thread = runnable(threadId);
+      const thread = runnable(records, threadId);
       if (thread.lifecycle !== "draft") throw conflict("This node has already started.");
       refuseWaiting(thread);
       records.batch(() => {

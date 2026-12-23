@@ -14,7 +14,6 @@ export const reviewRoutes = {
     path: "/threads/:id/review/draft",
     params: ThreadParamsSchema,
     response: ReviewDraftSchema,
-    deferred: true,
   },
   putReviewDraft: {
     method: "PUT",
@@ -22,7 +21,6 @@ export const reviewRoutes = {
     params: ThreadParamsSchema,
     body: PutReviewDraftRequestSchema,
     response: ReviewDraftSchema,
-    deferred: true,
   },
   /**
    * Sends the draft as one batch per target node and clears it. A running node gets it as a
@@ -34,7 +32,6 @@ export const reviewRoutes = {
     params: ThreadParamsSchema,
     body: RequestOnlySchema,
     response: SendReviewResponseSchema,
-    deferred: true,
   },
   /**
    * `:id` is a feature root. 409 `conflict` unless its review state is `ready_for_review`, which

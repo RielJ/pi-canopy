@@ -7,6 +7,7 @@
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { UserBody } from "@/features/transcript/user-rows";
+import { readReviewText } from "../review/review-text";
 
 export type NodeRef = { readonly id: ThreadId; readonly title: string };
 
@@ -138,6 +139,8 @@ export function noteForUser(text: string): string {
 
 /** What the transcript shows for a text canopy sent. A text in no known form, a brief, stays as is. */
 export function readNodeText(text: string): UserBody {
+  const comments = readReviewText(text);
+  if (comments !== undefined) return { kind: "reviewBatch", comments };
   for (const { via, pattern } of FROM_NODES) {
     const [, title, fromThreadId, summary] = pattern.exec(text) ?? [];
     if (title !== undefined && fromThreadId !== undefined && summary !== undefined) {
