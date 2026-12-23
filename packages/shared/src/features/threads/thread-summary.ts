@@ -8,6 +8,13 @@ import {
   ThreadStatusSchema,
 } from "./thread-fields";
 
+/**
+ * `asleep`: no process holds the thread's session; its history can be read, and the next message
+ * wakes it. `waking`: a message is on its way to it and its process starts.
+ */
+export const SessionSleepStateSchema = z.enum(["asleep", "waking"]);
+export type SessionSleepState = z.infer<typeof SessionSleepStateSchema>;
+
 /** One thread anywhere in a list. The base of `ChatRow`, `TreeNode` and `ThreadHeader`. */
 export const ThreadSummarySchema = z.object({
   id: ThreadIdSchema,
@@ -20,6 +27,8 @@ export const ThreadSummarySchema = z.object({
   lifecycle: ThreadLifecycleSchema,
   /** Derived by the server; the client never computes it. */
   status: ThreadStatusSchema,
+  /** Beside the status: a chat that sleeps can still be your turn. Absent while it is awake. */
+  sleep: SessionSleepStateSchema.optional(),
   archived: z.boolean(),
   lastActivityAt: TsSchema,
   tags: z.array(TagSchema),

@@ -181,6 +181,7 @@ export function createTreesFeature({
         pulls,
         featureMerge: lifecycle.featureMerge,
         approvals,
+        sleepOf: (threadId) => nodes.sessions.sleepState(threadId),
         log,
       });
       const readTranscript = createReadTranscript({ records, registry });

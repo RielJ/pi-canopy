@@ -158,6 +158,9 @@ it(
     expect(
       (await after.attach({ sessionId, tools: [], guard: writesIn(cwd), process: "shared" })).ok,
     ).toBe(true);
+    // No host held it, so the session sleeps until something is sent.
+    expect(loaded()).toEqual([]);
+    await say(after, sessionId, "say hello again");
     expect(loaded()).toEqual(["global guard"]);
 
     extensions = {};

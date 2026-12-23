@@ -91,3 +91,34 @@ it("a sleep leaves the other sessions of a shared process alone", async () => {
   expect(await pidOf(one)).toBeUndefined();
   expect(await pidOf(two)).toBe(pid);
 });
+
+it("a session taken back after a restart starts no host until something is sent", async () => {
+  const { fixture, harness, start, say } = setup();
+  const sessionId = await start("own");
+  const log = new EventLog({ harness, sessionId });
+  await say(sessionId, "r1", "one");
+  await log.waitFor("turnEnded");
+  await harness.sleep({ sessionId });
+
+  const after = await fixture.restart();
+  const attached = await after.attach({
+    sessionId,
+    tools: [],
+    guard: writesIn(fixture.cwd),
+    process: "own",
+  });
+  expect(attached.ok).toBe(true);
+  expect(await after.isHeld({ sessionId })).toBe(false);
+  expect(await after.transcript({ sessionId })).toMatchObject({ ok: true });
+
+  const next = new EventLog({ harness: after, sessionId });
+  fixture.script([{ steps: [{ kind: "text", text: "re: two" }], usage: null }]);
+  await after.deliver({
+    sessionId,
+    requestId: RequestIdSchema.parse("r2"),
+    parts: [{ type: "text", markdown: "two" }],
+    whenBusy: "followUp",
+  });
+  expect((await next.waitFor("turnEnded")).outcome).toEqual({ kind: "completed" });
+  expect(await after.isHeld({ sessionId })).toBe(true);
+});

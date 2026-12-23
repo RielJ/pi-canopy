@@ -97,7 +97,7 @@ export function createNodeOutbox({
 }: {
   store: Store;
   records: ThreadRecords;
-  sessions: Pick<NodeSessions, "sessionForTurn">;
+  sessions: Pick<NodeSessions, "sessionForTurn" | "whileWaking">;
   sent: Pick<SentMessages, "record" | "forget">;
   /** What goes before the node's next message without a message of its own. */
   riderFor?: OwnsCheck["riderFor"];
@@ -170,8 +170,14 @@ export function createNodeOutbox({
       : [{ type: "text", markdown: text }, ...parts];
   }
 
+  /** A session that sleeps shows as waking until it has the message. */
+  const handOver = (
+    ...args: Parameters<typeof handOverAwake>
+  ): Promise<Result<Delivered, SessionFailure>> =>
+    sessions.whileWaking(args[0], () => handOverAwake(...args));
+
   /** `stored`: a message of canopy itself; it leaves the outbox when its delivery is recorded. */
-  async function handOver(
+  async function handOverAwake(
     threadId: ThreadId,
     message: NodeMessage,
     stored?: OutboxRow,
@@ -203,7 +209,17 @@ export function createNodeOutbox({
       lead: rider?.text,
       isCanopy: stored !== undefined,
     });
-    const delivered = await harness.deliver({ ...message, sessionId, parts });
+    let delivered: Awaited<ReturnType<typeof harness.deliver>>;
+    try {
+      delivered = await harness.deliver({ ...message, sessionId, parts });
+    } catch (error) {
+      // Its process did not start or stopped. What was sent stays recorded: the harness can have
+      // the message already, and a retry has the same id.
+      return err({
+        kind: "harness_unavailable",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
     if (!delivered.ok) {
       sent.forget({ threadId, requestId });
       return err({

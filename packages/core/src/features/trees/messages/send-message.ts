@@ -103,7 +103,7 @@ export function createNodeMessages({
   records: ThreadRecords;
   registry: Pick<HarnessRegistry, "capabilities">;
   outbox: NodeOutbox;
-  sessions: Pick<NodeSessions, "ensureSession" | "sessionForTurn" | "stopRun">;
+  sessions: Pick<NodeSessions, "ensureSession" | "sessionForTurn" | "stopRun" | "whileWaking">;
   scheduler: Pick<ChildScheduler, "kick" | "wentQuiet">;
   notes: Pick<ChildNotes, "clear">;
   editing: Pick<Editing, "moveNow">;
@@ -234,7 +234,9 @@ export function createNodeMessages({
           const { sessionId, harness } = session.value;
           const { retry } = harness.capabilities;
           if (!retry.on) throw unsupported({ capability: "retry", message: retry.reason });
-          const run = await retry.retry({ sessionId, requestId: RequestIdSchema.parse(requestId) });
+          const run = await sessions.whileWaking(threadId, () =>
+            retry.retry({ sessionId, requestId: RequestIdSchema.parse(requestId) }),
+          );
           if (!run.ok) throw turnError(run.error);
           return true;
         }),

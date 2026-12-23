@@ -148,7 +148,7 @@ describe("a message in build mode", () => {
     fx = await createRouteFixture();
     vi.spyOn(fx.fake, "deliver").mockRejectedValueOnce(new Error("stopped"));
     const body = { requestId: "go" };
-    expect((await build(fx.headId, body)).status).toBe(500);
+    expect((await build(fx.headId, body)).status).toBe(503);
     expect(fx.thread(fx.headId).mode).toBe("build");
     // The note alone starts no turn.
     await fx.nodes.outbox.flush(fx.headId);

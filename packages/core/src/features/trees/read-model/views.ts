@@ -16,7 +16,11 @@ import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tre
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
 import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
-import type { ClosedTreeView, ThreadSummary } from "@pi-canopy/shared/threads/thread-summary";
+import type {
+  ClosedTreeView,
+  SessionSleepState,
+  ThreadSummary,
+} from "@pi-canopy/shared/threads/thread-summary";
 import type { SessionActivity } from "@/features/harness/port/harness";
 import type { NodeWait, WaitBadges } from "../cards/node-waits";
 import { isUserFork } from "../children/child-state";
@@ -78,8 +82,9 @@ export function threadSummary(args: {
   readonly thread: ThreadRecord;
   readonly shortId: string;
   readonly status: ThreadStatus;
+  readonly sleep?: SessionSleepState | undefined;
 }): ThreadSummary {
-  const { thread, shortId, status } = args;
+  const { thread, shortId, status, sleep } = args;
   return {
     id: thread.id,
     shortId,
@@ -90,6 +95,7 @@ export function threadSummary(args: {
     mode: thread.mode,
     lifecycle: thread.lifecycle,
     status,
+    ...(sleep === undefined ? {} : { sleep }),
     archived: thread.archived,
     lastActivityAt: thread.lastActivityAt,
     tags: [...thread.tags],

@@ -491,11 +491,14 @@ export class PiHarness implements Harness {
     if (systemPrompt === undefined) return err(UNKNOWN_SESSION);
     const { tools, guard, process: placement } = request;
     const live = newLive({ ref, systemPrompt, tools, guard, process: placement });
-    try {
-      await this.reopen(live);
-    } catch (error) {
-      this.options.log.warn({ err: error, key: ref.key }, "pi session did not reattach");
-      return err(UNKNOWN_SESSION);
+    // One no host holds stays asleep: the first call that needs a process opens it.
+    if ((await this.hosts()).hostFor(ref.key) !== undefined) {
+      try {
+        await this.reopen(live);
+      } catch (error) {
+        this.options.log.warn({ err: error, key: ref.key }, "pi session did not reattach");
+        return err(UNKNOWN_SESSION);
+      }
     }
     this.sessions.set(ref.key, live);
     return ok(undefined);

@@ -28,6 +28,7 @@ import { type LaunchedTree, driverState, progressOf } from "../grow/driver-state
 import type { NeedsYou } from "../needs-you/needs-you";
 import { firstLine, nextRows } from "../next/next-rows";
 import type { PullRecords } from "../pulls/pull-records";
+import type { NodeSessions } from "../sessions/node-sessions";
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
 import type { ReviewApprovals } from "../review/review-approvals";
 import { reviewView } from "../review/review-view";
@@ -84,6 +85,7 @@ export function createReadModel({
   pulls,
   featureMerge,
   approvals,
+  sleepOf,
   log,
 }: {
   records: ThreadRecords;
@@ -97,6 +99,8 @@ export function createReadModel({
   /** Absent: no tree has a feature to graft. */
   featureMerge?: ReadFeatureMerge;
   approvals?: Pick<ReviewApprovals, "approvedAt">;
+  /** Whether a thread's session sleeps. Absent: every session shows as awake. */
+  sleepOf?: NodeSessions["sleepState"];
   /** Absent: a transcript that cannot be read is not logged. */
   log?: Pick<Logger, "warn">;
 }): ReadModel {
@@ -225,11 +229,13 @@ export function createReadModel({
         if (tree === undefined) return undefined;
         const activity = await activityOf(thread, tree);
         const status = statusOf(thread, tree, activity);
+        const mayRest = activity.kind === "idle" && thread.lifecycle === "active";
+        const sleep = mayRest && !thread.archived ? await sleepOf?.(thread.id) : undefined;
         return {
           thread,
           tree,
           activity,
-          summary: threadSummary({ thread, shortId: shortId(thread.id), status }),
+          summary: threadSummary({ thread, shortId: shortId(thread.id), status, sleep }),
         };
       }),
     );

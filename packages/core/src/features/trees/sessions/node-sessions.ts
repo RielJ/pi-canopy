@@ -4,6 +4,7 @@
  * where a session runs.
  */
 import type { HarnessId } from "@pi-canopy/shared/harness";
+import type { SessionSleepState } from "@pi-canopy/shared/threads/thread-summary";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { CheckCommands } from "@pi-canopy/shared/project-setup/project-setup";
 import type { Repo, ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
@@ -128,6 +129,10 @@ export interface NodeSessions {
   isWorking(threadId: ThreadId): Promise<boolean>;
   /** Frees the process of an attached node's session. False when it was in use. */
   sleep(threadId: ThreadId): Promise<boolean>;
+  /** Whether the node's session sleeps or wakes up. Undefined when it is awake or not started. */
+  sleepState(threadId: ThreadId): Promise<SessionSleepState | undefined>;
+  /** Runs `work`, which needs the node's session. One that sleeps shows as waking until then. */
+  whileWaking<T>(threadId: ThreadId, work: () => Promise<T>): Promise<T>;
   /** Gives the session the node has its settings now, not at its next turn. */
   applySettings(threadId: ThreadId): Promise<Result<void, SessionFailure>>;
   /** Stops the node's running turn; does nothing for a node without a session. */
@@ -213,6 +218,9 @@ export function createNodeSessions({
     { readonly model?: ModelRef | null; readonly level?: ThinkingLevel | null }
   >();
 
+  /** Asleep when their message came, and not awake yet. */
+  const waking = new Set<ThreadId>();
+
   function harnessOf(id: HarnessId): Result<Harness, SessionFailure> {
     const harness = registry.get(id);
     return harness.ok
@@ -237,6 +245,21 @@ export function createNodeSessions({
     const sessionId = records.getThread(threadId)?.sessionId ?? null;
     const harness = sessionId === null ? undefined : watched.get(sessionId)?.harness;
     return sessionId === null || harness === undefined ? undefined : { sessionId, harness };
+  }
+
+  async function isHeld(threadId: ThreadId): Promise<boolean> {
+    const thread = records.getThread(threadId);
+    const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
+    const sessionId = thread?.sessionId ?? null;
+    if (tree === undefined || sessionId === null) return false;
+    const harness = harnessOf(tree.harness);
+    return harness.ok && (await harness.value.isHeld({ sessionId }));
+  }
+
+  async function sleepState(threadId: ThreadId): Promise<SessionSleepState | undefined> {
+    if (waking.has(threadId)) return "waking";
+    if ((records.getThread(threadId)?.sessionId ?? null) === null) return undefined;
+    return (await isHeld(threadId)) ? undefined : "asleep";
   }
 
   /** Sets the model and thinking level the session does not have yet. */
@@ -450,13 +473,20 @@ export function createNodeSessions({
       return activity.ok && activity.value.kind === "idle";
     },
 
-    async isHeld(threadId) {
-      const thread = records.getThread(threadId);
-      const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
-      const sessionId = thread?.sessionId ?? null;
-      if (tree === undefined || sessionId === null) return false;
-      const harness = harnessOf(tree.harness);
-      return harness.ok && (await harness.value.isHeld({ sessionId }));
+    isHeld,
+
+    sleepState,
+
+    async whileWaking(threadId, work) {
+      if ((await sleepState(threadId)) !== "asleep") return work();
+      waking.add(threadId);
+      records.touch(threadId);
+      try {
+        return await work();
+      } finally {
+        waking.delete(threadId);
+        records.touch(threadId);
+      }
     },
 
     attached: () =>
@@ -474,7 +504,9 @@ export function createNodeSessions({
     async sleep(threadId) {
       const session = attachedSession(threadId);
       if (session === undefined) return true;
-      return (await session.harness.sleep({ sessionId: session.sessionId })).ok;
+      const slept = await session.harness.sleep({ sessionId: session.sessionId });
+      if (slept.ok) records.touch(threadId);
+      return slept.ok;
     },
 
     async applySettings(threadId) {

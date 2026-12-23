@@ -3,6 +3,7 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ScriptedStep } from "@/features/harness/port/contract-fixture";
 import { RequestIdSchema } from "@/features/harness/port/ids";
+import type { RecordChange } from "../../records/thread-records";
 import { SLEEP_AFTER_MS } from "../session-sleep";
 import { callTool, createNodeFixture, messagesTo, type NodeFixture } from "./node-testing";
 
@@ -121,4 +122,58 @@ it("a message sent while its session is put to sleep still arrives", async () =>
   await Promise.all([fx.nodes.sleep.sweep(), say("during")]);
   await quiet(fx.headId);
   expect(messagesTo(fx, fx.headId)).toEqual(["hello", "during"]);
+});
+
+it("shows a session as asleep, then as waking until it has the message", async () => {
+  const sleep = async () => (await fx.nodes.sessions.sleepState(fx.headId)) ?? "awake";
+  await say("hello");
+  await quiet(fx.headId);
+  expect(await sleep()).toBe("awake");
+  await after(0);
+  await after(SLEEP_AFTER_MS);
+  expect(await sleep()).toBe("asleep");
+
+  const shown: Array<Promise<string>> = [];
+  const stop = fx.records.onChange(({ id }) => {
+    if (id === fx.headId) shown.push(sleep());
+  });
+  await say("again");
+  stop();
+  const states = await Promise.all(shown);
+  expect(states[0]).toBe("waking");
+  expect(await sleep()).toBe("awake");
+});
+
+it("tells listeners when a session goes to sleep", async () => {
+  await say("hello");
+  await quiet(fx.headId);
+  await after(0);
+  const changed = vi.fn<(change: RecordChange) => void>();
+  const stop = fx.records.onChange(changed);
+  await after(SLEEP_AFTER_MS);
+  stop();
+  expect(changed).toHaveBeenCalledWith({ kind: "thread", id: fx.headId });
+});
+
+it("a wake that fails says why, the session sleeps on, and a retry arrives once", async () => {
+  await say("hello");
+  await quiet(fx.headId);
+  await after(0);
+  await after(SLEEP_AFTER_MS);
+  vi.spyOn(fx.fake, "deliver").mockRejectedValueOnce(new Error("pi stopped while it loaded todo"));
+  const again = () =>
+    fx.nodes.outbox.between(fx.headId, () =>
+      fx.nodes.outbox.deliver(fx.headId, {
+        requestId: RequestIdSchema.parse("again"),
+        parts: [{ type: "text", markdown: "again" }],
+        whenBusy: "steer",
+      }),
+    );
+  expect(await again()).toEqual({
+    ok: false,
+    error: { kind: "harness_unavailable", message: "pi stopped while it loaded todo" },
+  });
+  expect(await fx.nodes.sessions.sleepState(fx.headId)).toBe("asleep");
+  expect(await again()).toEqual({ ok: true, value: "delivered" });
+  expect(messagesTo(fx, fx.headId)).toEqual(["hello", "again"]);
 });
