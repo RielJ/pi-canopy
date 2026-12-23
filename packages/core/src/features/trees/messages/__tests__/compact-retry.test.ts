@@ -116,3 +116,15 @@ it("runs the turn of a done node again, and the node is active for it", async ()
     value: { kind: "running" },
   });
 });
+
+it("lists the slash commands of a started node, and none for a draft", async () => {
+  fx = await createRouteFixture();
+  fx.fake.store.commands.add("review");
+  fx.child("a");
+  const commands = async (id: string) => (await fx.call("GET", `/threads/${id}/commands`)).json;
+  expect(await commands(fx.headId)).toEqual({
+    commands: [{ name: "review", source: "extension" }],
+  });
+  expect(await commands("a")).toEqual({ commands: [] });
+  expect((await fx.call("GET", "/threads/nope/commands")).status).toBe(404);
+});

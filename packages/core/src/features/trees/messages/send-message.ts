@@ -11,6 +11,7 @@
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { SendMessageRequest } from "@pi-canopy/shared/threads/message-requests";
+import type { SessionCommand } from "@pi-canopy/shared/threads/session-commands";
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import { ApiRouteError, unsupported } from "@/app/errors";
 import type { CompactFailure, RetryFailure } from "@/features/harness/port/capabilities";
@@ -40,6 +41,8 @@ export interface NodeMessages {
     threadId: ThreadId,
     request: { readonly requestId: string; readonly instructions?: string | undefined },
   ): Promise<void>;
+  /** The slash commands of the node's session. A draft has none yet. */
+  commands(threadId: ThreadId): Promise<readonly SessionCommand[]>;
   /** Runs the node's last turn again. */
   retry(threadId: ThreadId, requestId: string): Promise<void>;
 }
@@ -222,6 +225,19 @@ export function createNodeMessages({
           ...(instructions === undefined ? {} : { instructions }),
         });
         if (!done.ok) throw turnError(done.error);
+      });
+    },
+
+    async commands(threadId) {
+      if (runnable(records, threadId).sessionId === null) return [];
+      // Cleanup waits, like for a summary: the session can need its folder.
+      return cleanup.whileIdle([threadId], async () => {
+        const session = await sessions.ensureSession(threadId);
+        if (!session.ok) throw sessionError(session.error);
+        const { sessionId, harness } = session.value;
+        const listed = await sessions.whileWaking(threadId, () => harness.commands({ sessionId }));
+        if (!listed.ok) throw turnError(listed.error);
+        return listed.value;
       });
     },
 

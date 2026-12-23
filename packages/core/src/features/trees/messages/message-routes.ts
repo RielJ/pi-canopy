@@ -1,4 +1,4 @@
-/** The routes that talk to a node: send, stop, start, compact, retry. */
+/** The routes that talk to a node: send, stop, start, compact, retry, commands. */
 import { contractRoutes } from "@pi-canopy/shared/routes";
 import type { Hono } from "hono";
 import type { ApiEnv } from "@/app/feature";
@@ -58,6 +58,11 @@ export function registerMessageRoutes({
         requestId,
         work: () => messages.compact(id, { requestId, instructions }),
       }),
+  );
+  registerRoute<typeof contractRoutes.threadCommands, ApiEnv>(
+    api,
+    contractRoutes.threadCommands,
+    async ({ params: { id } }) => ({ commands: [...(await messages.commands(id))] }),
   );
   registerRoute<typeof contractRoutes.retry, ApiEnv>(
     api,

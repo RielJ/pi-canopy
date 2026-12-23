@@ -1122,6 +1122,15 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         );
       });
 
+      it("a session that slept lists its commands; an unknown one is unknown", async () => {
+        const { harness, sessionId } = await open(make);
+        const awake = await harness.commands({ sessionId });
+        expect(awake.ok).toBe(true);
+        expect(await harness.sleep({ sessionId })).toEqual({ ok: true, value: undefined });
+        expect(await harness.commands({ sessionId })).toEqual(awake);
+        expect(await harness.commands({ sessionId: missing })).toEqual(unknownSession);
+      });
+
       it("an unknown session does not sleep", async () => {
         const { harness } = await make();
         expect(await harness.sleep({ sessionId: missing })).toEqual(unknownSession);

@@ -137,3 +137,13 @@ it("a command that asks over a server restart still ends its turn", async () => 
   expect(await log.waitFor("turnEnded")).toMatchObject({ turnId, outcome: { kind: "completed" } });
   expect(await harness.activity({ sessionId })).toEqual(IDLE);
 });
+
+it("lists the commands a message can run", async () => {
+  const { harness, sessionId } = await open();
+  const listed = await harness.commands({ sessionId });
+  expect(listed.ok && listed.value).toContainEqual({
+    name: COMMANDS.quiet,
+    description: "Notes its arguments.",
+    source: "extension",
+  });
+});

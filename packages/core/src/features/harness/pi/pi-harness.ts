@@ -39,6 +39,7 @@ import {
 import { JsonObjectSchema } from "@pi-canopy/shared/json";
 import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-settings";
 import type { DenyLists } from "@pi-canopy/shared/settings/pi-panel";
+import type { SessionCommand } from "@pi-canopy/shared/threads/session-commands";
 import {
   DEFAULT_SKILL_MODE,
   type SkillModes,
@@ -1372,6 +1373,16 @@ export class PiHarness implements Harness {
       if (!level.success) throw new Error(`pi has no thinking level "${args.level}"`);
       await connection.request("session.setThinking", { sessionKey, level: level.data });
       return ok(undefined);
+    });
+  }
+
+  commands(args: {
+    readonly sessionId: SessionId;
+  }): Promise<Result<readonly SessionCommand[], UnknownSession>> {
+    return this.whileOpen(args.sessionId, async (live, connection) => {
+      const sessionKey = live.ref.key;
+      const { commands } = await connection.request("session.commands", { sessionKey });
+      return ok(commands);
     });
   }
 

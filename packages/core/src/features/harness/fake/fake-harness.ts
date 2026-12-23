@@ -473,6 +473,11 @@ export class FakeHarness implements Harness {
     return ok([...record.entries]);
   }
 
+  async commands({ sessionId }: { readonly sessionId: SessionId }) {
+    if (!this.live.has(sessionId)) return err(UNKNOWN_SESSION);
+    return ok([...this.store.commands].map((name) => ({ name, source: "extension" as const })));
+  }
+
   async oneShot({ input, signal }: OneShotRequest): Promise<OneShotResult> {
     if (!this.smallModel) return err({ reason: "no_small_model" });
     await Promise.resolve();

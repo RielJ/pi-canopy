@@ -8,6 +8,7 @@ import {
 import { KeySchema } from "../keys";
 import { TranscriptRowSchema } from "../transcript/transcript-rows";
 import { ChatRowSchema } from "./chat-list";
+import { SessionCommandsResponseSchema } from "./session-commands";
 import { ThreadHeaderSchema } from "./thread-header";
 import {
   DeleteThreadRequestSchema,
@@ -57,6 +58,13 @@ export const threadRoutes = {
     path: "/threads/:id/header",
     params: ThreadParamsSchema,
     response: ThreadHeaderResponseSchema,
+  },
+  /** For `/` in the composer. Empty for a node that has not started. Wakes a sleeping session. */
+  threadCommands: {
+    method: "GET",
+    path: "/threads/:id/commands",
+    params: ThreadParamsSchema,
+    response: SessionCommandsResponseSchema,
   },
   /** Older transcript rows (Q11): the live view arrives on the thread topic. */
   listRows: {

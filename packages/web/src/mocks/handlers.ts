@@ -315,6 +315,8 @@ export interface MockApi {
       starts: { threadId: string; requestId: string }[];
       /** Every valid `POST /api/threads/:id/retry`, in order. */
       retries: { threadId: string; requestId: string }[];
+      /** Every `POST /api/threads/:id/compact`, by thread id, in order. */
+      compacts: string[];
       /** Every valid `POST /api/threads/:id/outside-reads`, in order. */
       outsideReads: OutsideReadCall[];
       /** Every valid `POST /api/threads/:id/approvals`, in order. */
@@ -407,6 +409,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     aborts: [],
     starts: [],
     retries: [],
+    compacts: [],
     outsideReads: [],
     approvalCalls: [],
     askCalls: [],
@@ -1044,6 +1047,20 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return { ok: true };
     }),
 
+    mockContractRoute("compact", async ({ params }) => {
+      await wait();
+      state.compacts.push(String(params.id));
+      return { ok: true };
+    }),
+    mockContractRoute("threadCommands", async () => {
+      await wait();
+      return {
+        commands: [
+          { source: "extension", name: "plan", description: "Plan with four models" },
+          { source: "skill", name: "skill:tdd", description: "Fix a bug test-first" },
+        ],
+      };
+    }),
     // Retry continues a failed turn: the thread is discussing again (§Error handling).
     mockContractRoute("retry", async ({ body, params }) => {
       await wait();

@@ -66,6 +66,8 @@ export function ModelPicker({
   disabled,
   pending = false,
   note,
+  open: openProp,
+  onOpenChange,
 }: {
   /** Whose models to list. Undefined: only the ones every project has. */
   projectId: string | undefined;
@@ -77,8 +79,13 @@ export function ModelPicker({
   pending?: boolean;
   /** The line under the menu, also the trigger's tooltip. */
   note: string;
+  /** Set with `onOpenChange` when something else opens the menu too. */
+  open?: boolean | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = onOpenChange ?? setOwnOpen;
   // Cached for minutes and shared with Run settings; names the default model when none is set.
   const models = useModels({ projectId, enabled: true });
   const listed: readonly ListedModel[] = models.data?.models ?? [];
@@ -220,6 +227,8 @@ export function ModelChip({
   thread,
   disabled,
   running,
+  open,
+  onOpenChange,
 }: {
   /** The project the thread belongs to, when the page knows it. */
   projectId?: string | undefined;
@@ -227,6 +236,9 @@ export function ModelChip({
   disabled?: boolean;
   /** A turn is running now. Pass the composer's live run state; default: from `thread.status`. */
   running?: boolean;
+  /** Set with `onOpenChange` when something else opens the menu too. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const patch = usePatchRunSettings(thread.id);
   const requestId = useRequestId();
@@ -256,6 +268,8 @@ export function ModelChip({
       disabled={disabled}
       pending={patch.isPending}
       note={busy ? RUNNING_NOTE : NEXT_MESSAGES_NOTE}
+      open={open}
+      onOpenChange={onOpenChange}
     />
   );
 }

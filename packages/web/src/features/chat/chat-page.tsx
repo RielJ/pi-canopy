@@ -43,6 +43,7 @@ import { useThreadFacts } from "./header/thread-facts";
 import { FeatureRootChatBar } from "@/features/feature-roots/feature-root-chat-bar";
 import { useThreadChatSource } from "./chat-source";
 import { ChatDropzone } from "./composer/composer";
+import { useSessionCommands } from "./composer/session-commands";
 import { ClosedTreeBanner } from "@/features/tree-close/closed-tree-banner";
 import { ArchivedTreeBanner } from "@/features/archive/archived-tree";
 import { useArchivedRootIds } from "@/features/archive/queries";
@@ -245,6 +246,8 @@ function ChatBody({
   const mode = path.at(-1)?.mode ?? thread?.mode ?? "discuss";
   const lineage = useLineagePanel();
   const runSettings = usePanelState();
+  const [modelOpen, setModelOpen] = useState(false);
+  const commands = useSessionCommands({ threadId, onModel: () => setModelOpen(true) });
   const renderGroup = (group: ForkGroupView) => (
     <ForkGroupCardWithActions group={group} rootId={rootId} />
   );
@@ -317,6 +320,8 @@ function ChatBody({
               source={source}
               store={sync.store}
               projectId={params.projectId}
+              // An agent shares its pi with others, so it lists the project's skills only.
+              commands={threadId === rootId ? commands : undefined}
               above={
                 <>
                   {decisions.hint}
@@ -362,7 +367,12 @@ function ChatBody({
                 leading: (
                   <>
                     {thread === undefined ? null : (
-                      <ModelChip projectId={params.projectId} thread={thread} />
+                      <ModelChip
+                        projectId={params.projectId}
+                        thread={thread}
+                        open={modelOpen}
+                        onOpenChange={setModelOpen}
+                      />
                     )}
                     <LineagePanel
                       panel={lineage}
