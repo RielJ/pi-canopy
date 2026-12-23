@@ -23,7 +23,7 @@ import { createGraft, type Graft } from "../graft/graft";
 import { createGraftRecords } from "../graft/graft-records";
 import type { ThreadRecords } from "../records/thread-records";
 import { createWorktreeCleanup, type WorktreeCleanup } from "../worktrees/cleanup";
-import { type Shelved, shelveWorktrees } from "../worktrees/shelve-worktrees";
+import { type FolderShells, type Shelved, shelveWorktrees } from "../worktrees/shelve-worktrees";
 import { createWorktreeRecords } from "../worktrees/worktree-records";
 import { createWorktrees, type Worktrees } from "../worktrees/worktrees";
 import { createTreeCloseRecords } from "./close-records";
@@ -52,6 +52,7 @@ export function createTreeLifecycle({
   registry,
   dataDir,
   worktreeSetupOf,
+  shells,
   log,
   now = Date.now,
   retryMs,
@@ -67,6 +68,7 @@ export function createTreeLifecycle({
   dataDir: string;
   /** How the project at `repoPath` gets a new worktree ready. */
   worktreeSetupOf?: ((repoPath: string) => WorktreeSetup | undefined) | undefined;
+  shells?: FolderShells | undefined;
   log: Logger;
   now?: () => number;
   /** How often a worktree waiting on a running node is checked again. */
@@ -85,6 +87,7 @@ export function createTreeLifecycle({
     records,
     worktrees: worktreeRecords,
     registry,
+    shells,
     log,
     now,
     ...(retryMs === undefined ? {} : { retryMs }),
@@ -94,6 +97,7 @@ export function createTreeLifecycle({
     worktrees: worktreeRecords,
     closes: createTreeCloseRecords({ store }),
     registry,
+    shells,
     log,
     now,
   });
@@ -122,13 +126,14 @@ export function createTreeLifecycle({
       registry,
       graft,
       cleanup,
+      shells,
       log,
       now,
     }),
     featureMerge: createReadFeatureMerge({ worktrees: worktreeRecords, grafts }),
     shelve: (threadIds) =>
       shelveWorktrees(
-        { records, worktrees: worktreeRecords, now },
+        { records, worktrees: worktreeRecords, shells, now },
         threadIds.flatMap((threadId) =>
           worktreeRecords
             .list({ threadId, all: true })

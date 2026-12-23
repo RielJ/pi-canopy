@@ -26,12 +26,15 @@ afterEach(async () => {
   await fx.close();
 });
 
+const openShells = new Set<string>();
+
 function makeCleanup(retryMs?: number): WorktreeCleanup {
   cleanup?.stop();
   cleanup = createWorktreeCleanup({
     records: fx.records,
     worktrees: fx.worktreeRecords,
     registry: createHarnessRegistry([{ harness: fake }]),
+    shells: { isOpenIn: (path) => openShells.has(path) },
     log: pino({ level: "silent" }),
     now: () => fx.clock.now,
     ...(retryMs === undefined ? {} : { retryMs }),
@@ -69,6 +72,24 @@ describe("CL-1: a Discuss node's scratch worktree", () => {
     expect(fx.records.getThread(fx.headId)?.worktreePath).toBeNull();
     // The folder is gone from git's list too.
     expect(fx.repo.git("worktree", "list", "--porcelain")).not.toContain(path);
+  });
+
+  it("waits while a shell is open in it, then goes (SH-9)", async () => {
+    const path = await folder("scratch");
+    openShells.add(path);
+    const cl = makeCleanup(20);
+    settle();
+    expect(await cl.settle(fx.headId)).toEqual([
+      {
+        threadId: fx.headId,
+        kind: "scratch",
+        outcome: "waiting",
+        reason: "a shell is open in it",
+      },
+    ]);
+    expect(existsSync(path)).toBe(true);
+    openShells.delete(path);
+    await vi.waitFor(() => expect(existsSync(path)).toBe(false));
   });
 
   it("is removed when the node is archived", async () => {

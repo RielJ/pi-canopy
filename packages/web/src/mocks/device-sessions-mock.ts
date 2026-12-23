@@ -25,6 +25,8 @@ export interface DeviceSessionsMockState {
   deviceSessionRevokes: { route: "revoke-session" | "revoke-other-sessions"; token?: string }[];
   /** What `GET /api/devices/current` answers. Default: the browser on canopy's own machine. */
   thisDevice: ThisDevice;
+  /** Open shells by session id. */
+  shellsByDevice: Record<string, number>;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -66,6 +68,7 @@ export function deviceSessionsMockState(sessions?: MockDeviceSession[]): DeviceS
     deviceSessions: structuredClone(sessions ?? defaultDeviceSessions()),
     deviceSessionRevokes: [],
     thisDevice: { local: true, shells: true },
+    shellsByDevice: {},
   };
 }
 
@@ -91,6 +94,7 @@ export function deviceSessionsHandlers({
       await wait();
       return state.thisDevice;
     }),
+    mockContractRoute("shellsByDevice", () => ({ counts: state.shellsByDevice })),
     mockContractRoute("setDeviceShells", async ({ params, body }) => {
       await wait();
       if (!state.thisDevice.local) {

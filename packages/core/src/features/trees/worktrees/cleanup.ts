@@ -8,6 +8,7 @@
  * - an `edit` folder stays until its edits landed or it holds nothing to land (CL-2);
  * - a folder whose node still has a turn running or background work waits, and is checked again
  *   later (CL-7);
+ * - so does a folder with a shell open in it: nobody is here to ask (sessions spec SH-9);
  * - a folder with a file changed after the node's last turn is a person's: it is kept, and the
  *   record says why (CL-4);
  * - older uncommitted files are the node's own: they are committed to its branch, as Close does,
@@ -35,6 +36,7 @@ import {
   uncommittedFiles,
   unsavedSecrets,
 } from "./worktree-git";
+import type { FolderShells } from "./shelve-worktrees";
 import type { WorktreeKind, WorktreeRecord, WorktreeRecords } from "./worktree-records";
 
 export type CleanupOutcome = {
@@ -90,6 +92,7 @@ export function createWorktreeCleanup({
   records,
   worktrees,
   registry,
+  shells,
   log,
   now = Date.now,
   retryMs = 15_000,
@@ -97,6 +100,7 @@ export function createWorktreeCleanup({
   records: ThreadRecords;
   worktrees: WorktreeRecords;
   registry: HarnessRegistry;
+  shells?: Pick<FolderShells, "isOpenIn"> | undefined;
   log: Logger;
   now?: () => number;
   /** How often a waiting worktree is checked again. */
@@ -145,6 +149,10 @@ export function createWorktreeCleanup({
     if (!(await folderExists(record.path))) {
       await removeWorktree({ repoPath: record.repoPath, path: record.path });
       return finish(record, thread);
+    }
+
+    if (shells?.isOpenIn(record.path) === true) {
+      return { threadId, kind, outcome: "waiting", reason: "a shell is open in it" };
     }
 
     const dirty = await uncommittedFiles(record.path);

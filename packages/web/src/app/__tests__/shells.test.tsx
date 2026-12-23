@@ -36,6 +36,7 @@ const SHELL: Shell = ShellSchema.parse({
   title: null,
   program: "zsh",
   folder: "/Users/you/pi-canopy",
+  endsWith: [],
   state: { kind: "running", command: "pnpm dev" },
   attachCommand: "tmux -L pi-canopy attach -t dev",
 });

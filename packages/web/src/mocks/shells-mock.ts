@@ -58,6 +58,7 @@ export function shellsHandlers({
         title: null,
         program: "zsh",
         folder: folderOf(body.threadId),
+        endsWith: body.threadId === undefined ? [] : [body.threadId],
         state: { kind: "not_started" },
         attachCommand: `tmux -L pi-canopy attach -t ${id}`,
       };

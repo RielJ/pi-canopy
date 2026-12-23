@@ -19,7 +19,7 @@ import type { WipCommit, WorktreeFailure } from "@pi-canopy/shared/tree/tree-req
 import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
-import { shelveWorktrees } from "../worktrees/shelve-worktrees";
+import { type FolderShells, shelveWorktrees } from "../worktrees/shelve-worktrees";
 import type { WorktreeRecords } from "../worktrees/worktree-records";
 import type { TreeCloseRecords } from "./close-records";
 import { liveThreads } from "./live-threads";
@@ -56,6 +56,7 @@ export function createTreeClose({
   worktrees,
   closes,
   registry,
+  shells,
   log,
   now = Date.now,
 }: {
@@ -63,6 +64,7 @@ export function createTreeClose({
   worktrees: WorktreeRecords;
   closes: TreeCloseRecords;
   registry: HarnessRegistry;
+  shells?: FolderShells | undefined;
   log: Logger;
   now?: () => number;
 }): TreeClose {
@@ -134,7 +136,7 @@ export function createTreeClose({
 
         await stopAll(before);
         const shelved = await shelveWorktrees(
-          { records, worktrees, now },
+          { records, worktrees, shells, now },
           worktrees.list({ treeId: tree.id }),
         );
         const known = new Set(prior.wipCommits.map((wip) => wip.sha));

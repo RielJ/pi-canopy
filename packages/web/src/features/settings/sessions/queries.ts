@@ -24,6 +24,15 @@ export function useThisDevice() {
   });
 }
 
+/** How many shells each device shows now, by session id. */
+export function useShellsByDevice() {
+  return useQuery({
+    queryKey: ["shells-by-device"] as const,
+    queryFn: async ({ signal }) => (await contractRequest("shellsByDevice", { signal })).counts,
+    refetchInterval: 5_000,
+  });
+}
+
 /** Allows or stops shells on one other device, then refetches the list. */
 export function useSetDeviceShells() {
   const queryClient = useQueryClient();

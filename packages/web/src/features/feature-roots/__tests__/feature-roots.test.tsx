@@ -8,6 +8,7 @@ import {
   seedFeatureRoots,
 } from "@/mocks/feature-roots-mock";
 import type { MockApiOptions } from "@/mocks/handlers";
+import { ShellSchema } from "@pi-canopy/shared/shells/shell";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, http } from "msw";
@@ -107,6 +108,31 @@ describe("feature root bar on the HEAD chat", () => {
     expect(
       within(bar.getByRole("list", { name: "Kept branches" })).getByRole("listitem"),
     ).toHaveTextContent("canopy/feat-dark-mode-spike");
+  });
+
+  it("asks before a cleanup that ends a shell, and names its command (SH-9)", async () => {
+    const root = MOCK_FEATURE_ROOT_IDS.merged;
+    const shell = ShellSchema.parse({
+      id: "dev",
+      projectId: "p-canopy",
+      threadId: root,
+      title: null,
+      program: "zsh",
+      folder: "/w",
+      endsWith: [root],
+      state: { kind: "running", command: "pnpm dev" },
+      attachCommand: "tmux",
+    });
+    const app = renderApp({ path: headPath(root), api: { ...featureApi(), shells: [shell] } });
+    server = app.server;
+    const bar = await strip();
+    await screen.findByRole("link", { name: /pnpm dev, shell/ });
+    await userEvent.click(await bar.findByRole("button", { name: "Clean up" }));
+    const question = await screen.findByRole("alertdialog", { name: "Clean up this feature?" });
+    expect(question).toHaveTextContent("1 open shell closes, which stops pnpm dev.");
+    expect(bar.queryByText(/and cleaned up/)).not.toBeInTheDocument();
+    await userEvent.click(within(question).getByRole("button", { name: "Clean up" }));
+    expect(await bar.findByText(/and cleaned up/)).toBeVisible();
   });
 
   it("keeps the worktrees and branches", async () => {

@@ -21,6 +21,7 @@ import { runGit } from "@/lib/git/run-git";
 import { liveThreads } from "../close/live-threads";
 import type { ThreadRecords } from "../records/thread-records";
 import type { WorktreeCleanup } from "../worktrees/cleanup";
+import type { FolderShells } from "../worktrees/shelve-worktrees";
 import { commitOf, registeredWorktrees, removeWorktree } from "../worktrees/worktree-git";
 import type { WorktreeRecord, WorktreeRecords } from "../worktrees/worktree-records";
 import { BRANCH_PREFIX } from "../worktrees/worktrees";
@@ -44,6 +45,7 @@ export function createFeatureCleanup({
   registry,
   graft,
   cleanup,
+  shells,
   log,
   now,
 }: {
@@ -53,6 +55,7 @@ export function createFeatureCleanup({
   registry: Pick<HarnessRegistry, "get">;
   graft: Pick<Graft, "between">;
   cleanup: Pick<WorktreeCleanup, "whileIdle">;
+  shells?: Pick<FolderShells, "closeFolder"> | undefined;
   log: Logger;
   now: () => number;
 }): FeatureCleanup {
@@ -64,6 +67,7 @@ export function createFeatureCleanup({
     if (listed.some((each) => each.path === path) && (await commitOf(path, "HEAD")) !== sha) {
       return false;
     }
+    await shells?.closeFolder(path);
     const removed = await removeWorktree({ repoPath, path, force: false });
     if (removed.kind === "failed") {
       log.info({ threadId, path, reason: removed.message }, "worktree kept after a merge");

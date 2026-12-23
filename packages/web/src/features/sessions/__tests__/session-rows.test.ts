@@ -55,6 +55,7 @@ const shell = (id: string, threadId: string | null): Shell =>
     program: "zsh",
     folder: "/repo",
     state: { kind: "idle" },
+    endsWith: [],
     attachCommand: "tmux",
   });
 

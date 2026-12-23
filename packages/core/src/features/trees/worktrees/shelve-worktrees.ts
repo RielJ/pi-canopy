@@ -8,6 +8,13 @@ import type { ThreadRecords } from "../records/thread-records";
 import { shelveWorktree } from "./worktree-git";
 import type { WorktreeRecord, WorktreeRecords } from "./worktree-records";
 
+/** The owner's shells in worktrees (sessions spec SH-9). */
+export type FolderShells = {
+  isOpenIn(path: string): boolean;
+  /** Ends them, so nothing they run writes to a folder while it is removed. */
+  closeFolder(path: string): Promise<void>;
+};
+
 export type Shelved = {
   readonly wipCommits: readonly WipCommit[];
   readonly worktreeFailures: readonly WorktreeFailure[];
@@ -17,10 +24,12 @@ export async function shelveWorktrees(
   {
     records,
     worktrees,
+    shells,
     now,
   }: {
     readonly records: Pick<ThreadRecords, "getThread" | "updateThread">;
     readonly worktrees: Pick<WorktreeRecords, "markRemoved">;
+    readonly shells?: Pick<FolderShells, "closeFolder"> | undefined;
     readonly now: () => number;
   },
   list: readonly WorktreeRecord[],
@@ -28,6 +37,7 @@ export async function shelveWorktrees(
   const wipCommits: WipCommit[] = [];
   const worktreeFailures: WorktreeFailure[] = [];
   for (const { threadId, kind, repoPath, path, branch } of list) {
+    await shells?.closeFolder(path);
     const shelved = await shelveWorktree({ repoPath, path, commitWip: branch !== null });
     if (shelved.kind === "failed") {
       worktreeFailures.push({ threadId, message: shelved.message });

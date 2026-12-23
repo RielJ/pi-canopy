@@ -115,6 +115,10 @@ export function composeFeatures({
     projectSetup: createProjectSetupReader({ settings: () => settings.settings() }),
     tasks: () => tasks.service(),
     releaseTab: createReleaseTab({ hosts: () => pi.hosts() }),
+    shells: {
+      isOpenIn: (path) => shells.isOpenIn(path),
+      closeFolder: (path) => shells.closeFolder(path),
+    },
     skillsAt: async (projectPath) =>
       enabledSkills(
         applySwitches(

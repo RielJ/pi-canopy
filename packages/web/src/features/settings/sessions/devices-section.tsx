@@ -28,6 +28,7 @@ import {
   useRevokeDeviceSession,
   useRevokeOtherDeviceSessions,
   useSetDeviceShells,
+  useShellsByDevice,
   useThisDevice,
 } from "./queries";
 
@@ -87,6 +88,7 @@ function DeviceList() {
   const revoke = useRevokeDeviceSession();
   const thisDevice = useThisDevice().data;
   const setShells = useSetDeviceShells();
+  const openShells = useShellsByDevice().data;
   if (sessions.data === undefined) {
     if (!sessions.isError) {
       return (
@@ -135,6 +137,7 @@ function DeviceList() {
               disabled={revoke.isPending}
               onRevoke={() => revoke.mutate(row.session.token)}
               runsCanopy={row.current && thisDevice?.local === true}
+              openShells={openShells?.[row.session.id] ?? 0}
               shells={
                 thisDevice === undefined
                   ? null
@@ -198,6 +201,7 @@ function DeviceItem({
   disabled,
   onRevoke,
   runsCanopy,
+  openShells,
   shells,
   onShellsChange,
 }: {
@@ -208,6 +212,8 @@ function DeviceItem({
   onRevoke: () => void;
   /** This row is the browser on the machine canopy runs on. */
   runsCanopy: boolean;
+  /** Shells it shows now. */
+  openShells: number;
   shells: ShellSwitch | null;
   onShellsChange: (allowed: boolean) => void;
 }) {
@@ -232,6 +238,14 @@ function DeviceItem({
           <span className="whitespace-nowrap">
             {lastActive === "just now" ? "Active just now" : `Active ${lastActive} ago`}
           </span>
+          {openShells === 0 ? null : (
+            <>
+              {" · "}
+              <span className="whitespace-nowrap">
+                {openShells === 1 ? "1 open shell" : `${openShells} open shells`}
+              </span>
+            </>
+          )}
         </p>
       </div>
       <div className="flex shrink-0 items-center justify-between gap-6">

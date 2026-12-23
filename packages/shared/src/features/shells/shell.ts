@@ -41,6 +41,11 @@ export const ShellSchema = z.object({
   program: z.string().min(1),
   /** The folder it starts in, absolute. */
   folder: z.string().min(1),
+  /**
+   * The node whose worktree {@link Shell.folder} is, and the nodes above it: removing one of them
+   * removes the folder and ends the shell (SH-9). Empty for the project folder.
+   */
+  endsWith: z.array(ThreadIdSchema),
   state: ShellStateSchema,
   /** Opens the same shell in a normal terminal on the machine canopy runs on (SH-4). */
   attachCommand: z.string().min(1),
@@ -50,6 +55,11 @@ export type Shell = z.infer<typeof ShellSchema>;
 export const ShellParamsSchema = z.object({ shellId: ShellIdSchema });
 
 export const ProjectShellsResponseSchema = z.object({ shells: z.array(ShellSchema) });
+
+/** How many shells each device shows now, by its session id. A device with none is left out. */
+export const ShellsByDeviceResponseSchema = z.object({
+  counts: z.record(z.string(), z.number().int().positive()),
+});
 
 export const CreateShellRequestSchema = z.object({
   requestId: RequestIdSchema,

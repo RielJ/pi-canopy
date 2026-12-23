@@ -51,6 +51,7 @@ import {
   registerLifecycleRoutes,
   type TreeLifecycle,
 } from "./close/lifecycle";
+import type { FolderShells } from "./worktrees/shelve-worktrees";
 import type { ReadModel } from "./read-model/read-model";
 import { createThreadRecords, type ThreadRecords } from "./records/thread-records";
 import { registerBackgroundRoutes } from "./sessions/background-routes";
@@ -106,6 +107,7 @@ export function createTreesFeature({
   tasks,
   releaseTab = async () => {},
   skillsAt,
+  shells,
 }: {
   registry: HarnessRegistry;
   /** The harness `POST /roots` starts a tree on. */
@@ -130,6 +132,8 @@ export function createTreesFeature({
   releaseTab?: (tabId: string) => Promise<void>;
   /** The skills an agent of a split can be given. */
   skillsAt?: SkillsAt;
+  /** Called only once every feature's routes run. */
+  shells?: FolderShells;
 }): TreesFeature {
   let wired: TreesParts | undefined;
   const closing = new AbortController();
@@ -157,6 +161,7 @@ export function createTreesFeature({
         registry,
         dataDir: paths.dataDir,
         worktreeSetupOf: (repoPath) => projectSetup?.(repoPath)?.worktree,
+        shells,
         log,
         now,
         ...(retryMs === undefined ? {} : { retryMs }),

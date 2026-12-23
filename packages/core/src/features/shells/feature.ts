@@ -21,6 +21,7 @@ import { isLocalCaller } from "@/features/auth/shell-access/local-caller";
 import { decideUpgrade, headersOf, pathOf, refuseUpgrade } from "@/features/sync/upgrade";
 import type { ThreadRecords } from "@/features/trees/records/thread-records";
 import { folderOwner } from "@/features/trees/sessions/node-folders";
+import { endsWith } from "./ends-with";
 import { foregroundCommand, type Process, readProcesses } from "./processes";
 import { connectShell } from "./shell-connection";
 import { createShellRecords, type ShellRecord, type ShellRecords } from "./shell-records";
@@ -38,6 +39,8 @@ const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
 type Client = {
   readonly ws: WebSocket;
   readonly shellId: ShellId;
+  /** The device: its session's id. */
+  readonly sessionId: string;
   readonly local: boolean;
   /** The upgrade request's headers, to check the session again. */
   readonly headers: Headers;
@@ -49,6 +52,10 @@ export type ShellsFeature = ServerFeature & {
   recheckAccess(): void;
   /** Ends every shell of a removed project. */
   closeProject(projectId: ProjectId): void;
+  /** Whether a shell is open in the folder, running or not. */
+  isOpenIn(folder: string): boolean;
+  /** Ends the shells of a folder that is about to be removed. */
+  closeFolder(folder: string): Promise<void>;
 };
 
 export function createShellsFeature({
@@ -104,6 +111,7 @@ export function createShellsFeature({
 
   const view = (shell: ShellRecord, running: Running): Shell => ({
     ...shell,
+    endsWith: endsWith({ shell, getThread: (id) => recordsOf().getThread(id) }),
     program: shellProgram(),
     state: stateOf(shell, running),
     attachCommand: tmux.attachCommand(shell.id),
@@ -136,6 +144,11 @@ export function createShellsFeature({
     forget(id);
   }
 
+  /** A failed kill leaves only a tmux session, which `tmux -L pi-canopy ls` shows. */
+  async function endAll(ended: readonly ShellRecord[]): Promise<void> {
+    await Promise.all(ended.map(({ id }) => end(id).catch(() => forget(id))));
+  }
+
   async function checkAccess({ client, auth }: { client: Client; auth: CanopyAuth }) {
     const session = await auth.api.getSession({
       headers: client.headers,
@@ -152,12 +165,11 @@ export function createShellsFeature({
 
     recheckAccess: () => recheck?.(),
 
-    closeProject(projectId) {
-      for (const { id } of opened().ofProject(projectId)) {
-        // A failed kill leaves only a tmux session, which `tmux -L pi-canopy ls` shows.
-        void end(id).catch(() => forget(id));
-      }
-    },
+    closeProject: (projectId) => void endAll(opened().ofProject(projectId)),
+
+    isOpenIn: (folder) => opened().inFolder(folder).length > 0,
+
+    closeFolder: (folder) => endAll(opened().inFolder(folder)),
 
     routes({ api, store, log }) {
       const records = createShellRecords({ store });
@@ -177,6 +189,18 @@ export function createShellsFeature({
           if (found.length === 0) return { shells: [] };
           const running = await readRunning(params.id);
           return { shells: found.map((shell) => view(shell, running)) };
+        },
+      );
+
+      registerRoute<typeof contractRoutes.shellsByDevice, ApiEnv>(
+        api,
+        contractRoutes.shellsByDevice,
+        () => {
+          const open = new Map<string, Set<ShellId>>();
+          for (const { sessionId, shellId } of clients) {
+            open.set(sessionId, (open.get(sessionId) ?? new Set()).add(shellId));
+          }
+          return { counts: Object.fromEntries([...open].map(([id, ids]) => [id, ids.size])) };
         },
       );
 
@@ -252,17 +276,18 @@ export function createShellsFeature({
           // A browser cannot read a refused upgrade, so these two are close codes instead.
           if (!isAllowed) return ws.close(SHELL_CLOSE.notAllowed, "shells are off on this device");
           if (shell === undefined) return ws.close(SHELL_CLOSE.ended, "no such shell");
-          accept({ ws, shell, local, headers });
+          accept({ ws, shell, sessionId: decision.session.session.id, local, headers });
         });
       }
 
       function accept({
         ws,
         shell,
+        sessionId,
         local,
         headers,
-      }: Pick<Client, "ws" | "local" | "headers"> & { shell: ShellRecord }): void {
-        const client: Client = { ws, shellId: shell.id, local, headers, alive: true };
+      }: Pick<Client, "ws" | "sessionId" | "local" | "headers"> & { shell: ShellRecord }): void {
+        const client: Client = { ws, shellId: shell.id, sessionId, local, headers, alive: true };
         clients.add(client);
         ws.on("pong", () => {
           client.alive = true;

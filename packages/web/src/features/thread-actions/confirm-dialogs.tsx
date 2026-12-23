@@ -16,6 +16,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import type { BranchRef } from "./actions-context";
 import { useCancelFork, useDropBranch } from "./queries";
+import { EndingShells } from "@/features/shells/ending-shells";
 import { useRequestId } from "@/lib/use-request-id";
 
 type DialogProps = { open: boolean; onOpenChange: (open: boolean) => void };
@@ -51,6 +52,7 @@ export function DropDialog({ branch, ...dialog }: DialogProps & { branch: Branch
           <AlertDialogDescription>
             A run in progress stops now. A build worktree is removed; its git branch is kept. The
             branch counts as settled in its fork.
+            <EndingShells threadIds={[branch.id]} />
           </AlertDialogDescription>
         </AlertDialogHeader>
         <Field>
@@ -102,6 +104,11 @@ export function CancelForkDialog({ group, ...dialog }: DialogProps & { group: Fo
             {open === 0
               ? "No branch is still open. The fork closes."
               : `${open === 1 ? "The 1 open branch is" : `The ${open} open branches are`} dropped and their runs stop. Done branches keep their summaries.`}
+            <EndingShells
+              threadIds={group.branches
+                .filter(({ status }) => status.kind !== "done" && status.kind !== "dropped")
+                .map(({ id }) => id)}
+            />
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

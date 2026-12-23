@@ -10,6 +10,7 @@ import { useThreads } from "@/features/chat-list/queries";
 import { useThreadPlans } from "@/features/sync/sync-provider";
 import { apiErrorFiles, errorMessage } from "@/lib/api/errors";
 import { ActionButton } from "./action-button";
+import { CleanupButton } from "./cleanup-button";
 import { GraftButton } from "./graft-button";
 import type { FeatureRootActions } from "./queries";
 
@@ -222,7 +223,7 @@ function MergeStateBody({
       );
     }
     case "merged":
-      return <MergedBody feature={feature} actions={actions} />;
+      return <MergedBody rootId={rootId} feature={feature} actions={actions} />;
     default: {
       const exhaustive: never = feature.mergeState;
       return exhaustive;
@@ -267,9 +268,11 @@ function HeadLedReady({ base, summary }: { base: string; summary: string | undef
 }
 
 function MergedBody({
+  rootId,
   feature,
   actions: { cleanup, pending },
 }: {
+  rootId: string;
   feature: FeatureView;
   actions: FeatureRootActions;
 }) {
@@ -306,11 +309,11 @@ function MergedBody({
             {merged}. Clean up removes the feature's worktrees and merged branches.
           </MergedLine>
           <Actions>
-            <ActionButton
-              label="Clean up"
+            <CleanupButton
+              rootId={rootId}
               busy={cleanup.isPending && cleanup.variables === false}
               disabled={pending}
-              onClick={() => cleanup.mutate(false)}
+              onCleanup={() => cleanup.mutate(false)}
             />
             <ActionButton
               label="Keep"

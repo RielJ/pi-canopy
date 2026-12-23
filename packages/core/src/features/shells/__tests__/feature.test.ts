@@ -8,6 +8,7 @@ import { ProjectIdSchema } from "@pi-canopy/shared/keys";
 import {
   ProjectShellsResponseSchema,
   type Shell,
+  ShellsByDeviceResponseSchema,
   ShellSchema,
 } from "@pi-canopy/shared/shells/shell";
 import {
@@ -22,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import type { ServerFeature } from "@/app/feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
-import { createShellsFeature } from "../feature";
+import { createShellsFeature, type ShellsFeature } from "../feature";
 import { createTmux, type Tmux } from "../tmux";
 
 const PROJECT = ProjectIdSchema.parse("p-shells");
@@ -56,25 +57,24 @@ describe.skipIf(Bun.which("tmux") === null)("shells", () => {
   let socket: string;
   let tmux: Tmux;
   let server: CanopyServer;
+  let shells: ShellsFeature;
   let port: number;
   let cookie: string;
   const sockets: WebSocket[] = [];
 
   async function boot(used: Tmux = tmux, sleepAfterMs?: number): Promise<void> {
+    shells = createShellsFeature({
+      projectPath: (id) => (id === PROJECT ? folder : undefined),
+      records: () => ({ getThread: () => undefined, getTree: () => undefined }),
+      tmux: used,
+      beatMs: 100,
+      ...(sleepAfterMs === undefined ? {} : { sleepAfterMs, sleepCheckMs: 200 }),
+    });
     server = await bootTestServer({
       dir,
       port: 0,
       trustedOrigins: [TEST_ORIGIN],
-      features: [
-        seedProject(folder),
-        createShellsFeature({
-          projectPath: (id) => (id === PROJECT ? folder : undefined),
-          records: () => ({ getThread: () => undefined, getTree: () => undefined }),
-          tmux: used,
-          beatMs: 100,
-          ...(sleepAfterMs === undefined ? {} : { sleepAfterMs, sleepCheckMs: 200 }),
-        }),
-      ],
+      features: [seedProject(folder), shells],
     });
     ({ port } = await server.listen());
     ({ cookie } = await pair(server));
@@ -207,6 +207,31 @@ describe.skipIf(Bun.which("tmux") === null)("shells", () => {
     expect(await other.closed).toBe(SHELL_CLOSE.ended);
     expect(await listShells()).toEqual([]);
     expect((await tmux.panes()).size).toBe(0);
+  });
+
+  it("ends the shells of a folder that is removed, and only those (SH-9)", async () => {
+    const shell = await createShell();
+    const client = await started(shell);
+    client.type("sleep 60\r");
+    await shells.closeFolder(`${folder}/other`);
+    expect(shells.isOpenIn(folder)).toBe(true);
+    await shells.closeFolder(folder);
+    expect(await client.closed).toBe(SHELL_CLOSE.ended);
+    expect(shells.isOpenIn(folder)).toBe(false);
+    expect(await tmux.has(shell.id)).toBe(false);
+  });
+
+  it("counts the shells a device shows, each once", async () => {
+    const counts = async () => {
+      const response = await api("/shells/by-device");
+      return Object.values(ShellsByDeviceResponseSchema.parse(await response.json()).counts);
+    };
+    const shell = await createShell();
+    expect(await counts()).toEqual([]);
+    const tabs = [await connect(shell), await connect(shell), await connect(await createShell())];
+    expect(await counts()).toEqual([2]);
+    for (const { ws } of tabs) ws.close();
+    await expect.poll(counts).toEqual([]);
   });
 
   it("refuses a device without shell access, and starts nothing for it (SH-7)", async () => {

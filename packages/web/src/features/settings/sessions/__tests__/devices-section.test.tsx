@@ -118,6 +118,16 @@ describe("DevicesSection", () => {
     expect(items[1]).toHaveTextContent(/Signed in \w+/);
   });
 
+  it("says how many shells a device shows now", async () => {
+    const { state } = renderSection(SESSIONS);
+    state.shellsByDevice = { "s-phone": 1, "s-android": 2 };
+    expect(await screen.findByText("1 open shell")).toBeVisible();
+    const items = await rows();
+    expect(items[0]).not.toHaveTextContent("open shell");
+    expect(items[1]).toHaveTextContent("1 open shell");
+    expect(items[2]).toHaveTextContent("2 open shells");
+  });
+
   it("leads with the Tailscale device name of a session from Tailscale sign-in", async () => {
     renderSection([
       session(MOCK_CURRENT_SESSION_ID, UA.mac),

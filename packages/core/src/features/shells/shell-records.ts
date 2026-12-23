@@ -38,6 +38,8 @@ export type ShellRecords = {
   get(id: string): ShellRecord | undefined;
   /** Oldest first. */
   ofProject(projectId: ProjectId): readonly ShellRecord[];
+  /** The shells that start in exactly this folder. */
+  inFolder(folder: string): readonly ShellRecord[];
   /** The same `requestId` again returns the shell the first call made. */
   create(input: {
     requestId: RequestId;
@@ -69,6 +71,11 @@ export function createShellRecords({ store }: { store: Store }): ShellRecords {
       db
         .prepare(`SELECT ${COLUMNS} FROM shells WHERE project_id = ? ORDER BY created_at, rowid`)
         .all(projectId)
+        .map((row) => RowSchema.parse(row)),
+    inFolder: (folder) =>
+      db
+        .prepare(`SELECT ${COLUMNS} FROM shells WHERE folder = ?`)
+        .all(folder)
         .map((row) => RowSchema.parse(row)),
     create({ requestId, projectId, threadId, folder }) {
       const row = db

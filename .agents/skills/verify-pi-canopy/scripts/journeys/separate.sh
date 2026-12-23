@@ -11,7 +11,7 @@ transcript_shown() {
 }
 
 journey_separate() {
-  local starter="" search="" export_url=""
+  local starter="" search="" export_url="" folder="" named=no
   ensure_paired
   ensure_project
   # An earlier journey can leave files here, and the card would ask about them.
@@ -78,11 +78,35 @@ journey_separate() {
   if need merged finished; then
     ab open "$ORIGIN$export_url" >/dev/null
     wait_jsf 'return flat().includes("Committed export.txt.");' 60 || true
+    # A shell in Export's worktree: Close says that it ends, and what it runs (SH-9).
+    click_el 'return document.querySelector("h1 button");' &&
+      wait_jsf 'return all("[role=menuitem]").some((e) => txt(e) === "New shell here");' 5 &&
+      ab find role menuitem click --name "New shell here" >/dev/null &&
+      wait_js "$SHELL_PANE?.dataset.shellStatus === 'not_started'" 15 || true
+    ab focus "[data-shell-status] textarea" >/dev/null || true
+    ab press Space >/dev/null
+    wait_js "$SHELL_PANE?.dataset.shellStatus === 'attached'" 15 || true
+    sleep 1
+    ab keyboard type "pwd > /tmp/canopy-shell-$$; sleep 6543" >/dev/null
+    ab press Enter >/dev/null
+    for _ in $(seq 1 20); do pgrep -f "sleep 6543" >/dev/null && break; sleep 0.5; done
+    folder="$(cat "/tmp/canopy-shell-$$" 2>/dev/null)"
+    rm -f "/tmp/canopy-shell-$$"
+    ab open "$ORIGIN$export_url" >/dev/null
+    transcript_shown
     menu_item "Close" || true
     wait_js '!!document.querySelector("[role=alertdialog] [role=radio]")' 10 || true
+    wait_jsf 'return txt(document.querySelector("[role=alertdialog]")).includes("which stops sleep 6543.");' 10 && named=yes
+    shot 07-names-shell
     click_el 'return document.querySelector("[role=alertdialog] [role=radio][value=abandoned]");' || true
     click_el 'return all("[role=alertdialog] button").find((b) => txt(b).startsWith("Close "));' || true
     wait_js '!document.querySelector("[role=alertdialog]")' 20 || true
+    if [[ "$named" == yes && -n "$folder" && "$folder" != "$SCRATCH_REPO" && ! -e "$folder" ]] &&
+      ! pgrep -f "sleep 6543" >/dev/null; then
+      record shell PASS "Close named the command, then ended it and removed ${folder##*/}"
+    else
+      record shell FAIL "named: $named, folder '$folder' $([[ -e "$folder" ]] && echo there || echo gone), command $(pgrep -f "sleep 6543" >/dev/null && echo runs || echo ended)"
+    fi
     ab open "$ORIGIN$starter" >/dev/null
     if wait_jsf 'return all("section h3").some((h) => txt(h) === "Everything is finished");' 45; then
       record finished PASS "$(jsf "return txt($STRIP).replace(/\\s+/g, ' ');")"
@@ -90,10 +114,10 @@ journey_separate() {
       record finished FAIL "starting session: $(jsf 'return flat().slice(-400);' 2>/dev/null)"
     fi
     transcript_shown
-    shot 07-finished
+    shot 08-finished
     ab set viewport 390 844 >/dev/null
     transcript_shown
-    shot 08-phone
+    shot 09-phone
     ab set viewport 1280 900 >/dev/null
   fi
 
@@ -113,6 +137,6 @@ journey_separate() {
       record closed FAIL "page: $(jsf 'return txt(document.querySelector("main")).replace(/\s+/g, " ").slice(0, 300);' 2>/dev/null)"
     fi
     transcript_shown
-    shot 09-closed
+    shot 10-closed
   fi
 }

@@ -20,6 +20,7 @@ import {
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { EndingShells } from "@/features/shells/ending-shells";
 import { errorMessage, treeBusyLiveThreads, type ApiLiveThreads } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
 import { MAX_CLOSE_REASON_LENGTH } from "@pi-canopy/shared/tree/tree-requests";
@@ -109,6 +110,7 @@ export function CloseTreeDialog({
             Its worktrees are removed: uncommitted work is saved as a WIP commit and every branch is
             kept. The {noun} leaves Chats, Next and the tracker, and nothing in it runs until you
             reopen it.
+            <EndingShells threadIds={[target.threadId]} />
           </AlertDialogDescription>
         </AlertDialogHeader>
         <FieldSet>

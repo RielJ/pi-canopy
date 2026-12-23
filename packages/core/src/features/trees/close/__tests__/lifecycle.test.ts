@@ -30,6 +30,8 @@ let fake: FakeHarness;
 let token: string;
 let records: ThreadRecords;
 let lifecycle: TreeLifecycle;
+/** `isThere`: the folder still existed when its shells ended. */
+let shellsClosedIn: { path: string; isThere: boolean }[];
 
 async function call(path: string, body: unknown) {
   const res = await server.app.request(`${TEST_ORIGIN}/api${path}`, {
@@ -52,7 +54,16 @@ beforeEach(async () => {
   fake = new FakeHarness();
   const registry = createHarnessRegistry([{ harness: fake }]);
   await registry.checkHealth("pi");
-  const trees = createTreesFeature({ registry, harness: "pi", retryMs: 20 });
+  shellsClosedIn = [];
+  const trees = createTreesFeature({
+    registry,
+    harness: "pi",
+    retryMs: 20,
+    shells: {
+      isOpenIn: () => false,
+      closeFolder: async (path) => void shellsClosedIn.push({ path, isThere: existsSync(path) }),
+    },
+  });
   server = await bootTestServer({
     dir,
     features: [trees],
@@ -117,6 +128,8 @@ describe("POST /threads/:id/close-tree", () => {
     expect(closed.wipCommits[0]).toMatchObject({ threadId: treeId, branch: worktree.branch });
 
     expect(existsSync(worktree.path)).toBe(false);
+    // SH-9: its shells end first, so nothing writes to the folder while it goes.
+    expect(shellsClosedIn).toEqual([{ path: worktree.path, isThere: true }]);
     expect(repo.git("show", `${worktree.branch}:notes.md`)).toBe("mine\n");
     expect(repo.git("rev-parse", worktree.branch).trim()).toBe(closed.wipCommits[0]?.sha);
     expect(records.getTree(treeId)?.closed).toMatchObject({ outcome: "done", reason: "shipped" });
