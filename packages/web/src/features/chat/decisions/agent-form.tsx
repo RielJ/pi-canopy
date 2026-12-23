@@ -105,6 +105,7 @@ export function AgentForm({
     );
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape in any field cancels.
     <form
       aria-label={`Edit ${agent.title}`}
       className="flex min-w-0 flex-col gap-3"
@@ -122,6 +123,7 @@ export function AgentForm({
         {(id) => (
           <Input
             id={id}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the user pressed Edit; the field is the target
             autoFocus
             maxLength={200}
             value={draft.title}

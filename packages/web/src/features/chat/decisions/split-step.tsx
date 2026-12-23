@@ -125,6 +125,7 @@ function RemoveQuestion({
           type="button"
           size="sm"
           variant="secondary"
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- it replaces the button just pressed; Keep is the safe answer.
           autoFocus
           className="pointer-coarse:h-11"
           onClick={() => onRemove("one")}

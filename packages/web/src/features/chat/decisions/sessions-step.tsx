@@ -32,6 +32,7 @@ function SessionForm({
   const isTaken = taken.includes(title.trim());
   const isComplete = title.trim() !== "" && brief.trim() !== "" && !isTaken;
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape in any field cancels.
     <form
       aria-label={`Edit ${session.title}`}
       className="flex min-w-0 flex-col gap-3"
@@ -47,6 +48,7 @@ function SessionForm({
         {(id) => (
           <Input
             id={id}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the user pressed Edit; the field is the target
             autoFocus
             maxLength={200}
             value={title}
