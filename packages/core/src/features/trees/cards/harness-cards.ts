@@ -19,7 +19,14 @@ export function promptOf({
   if (options.length === 0) return { kind: "input", title: clipCardText(question) };
   const fits =
     options.length <= CARD_MAX_OPTIONS && options.every((each) => each.length <= CARD_TEXT_MAX);
-  if (fits) return { kind: "select", title: clipCardText(question), options: [...options] };
+  if (fits) {
+    return {
+      kind: "select",
+      title: clipCardText(question),
+      options: options.map((label) => ({ label })),
+      multiSelect: false,
+    };
+  }
   const list = options.map((option) => `- ${option}`).join("\n");
   return { kind: "input", title: clipCardText(`${question}\n\n${list}`) };
 }

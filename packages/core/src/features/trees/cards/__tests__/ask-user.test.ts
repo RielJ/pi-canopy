@@ -83,18 +83,24 @@ describe("ask_user", () => {
         origin: "canopy",
         prompt: {
           kind: "select",
-          title: "Which colour?\n\n- **Red**: Loud.\n- **Blue**: Calm.",
-          options: ["Red", "Blue"],
+          title: "Which colour?",
+          options: COLOUR.options,
+          multiSelect: false,
         },
       },
       {
         origin: "canopy",
-        prompt: { kind: "select", title: "Which size?", options: ["S", "L"] },
+        prompt: {
+          kind: "select",
+          title: "Which size?",
+          options: [{ label: "S" }, { label: "L" }],
+          multiSelect: false,
+        },
       },
     ]);
     const [first, second] = [cardId(fx.headId, 0), cardId(fx.headId, 1)];
-    expect(await answer(first, { kind: "select", choice: "Red" })).toEqual({
-      answer: { kind: "select", choice: "Red" },
+    expect(await answer(first, { kind: "select", choices: ["Red"] })).toEqual({
+      answer: { kind: "select", choices: ["Red"] },
       delivery: "queued",
     });
     await pause();
@@ -106,6 +112,16 @@ describe("ask_user", () => {
       ]),
     );
     expect(fx.nodes.waits.isParked(fx.headId)).toBe(false);
+  });
+
+  it("takes several choices where the question allows them", async () => {
+    await call("ask_user", { questions: [{ ...COLOUR, multiSelect: true }] });
+    const id = cardId(fx.headId);
+    await expect(answer(id, { kind: "select", choices: ["Red", "Red"] })).rejects.toMatchObject({
+      status: 400,
+    });
+    await answer(id, { kind: "select", choices: ["Red", "Blue"] });
+    await eventually(() => expect(last(fx.headId)).toContain("**Which colour?**\nRed, Blue"));
   });
 
   it("asks a free-text question with an input card, and tells the node of a refusal", async () => {
@@ -132,7 +148,8 @@ describe("ask_user", () => {
     await call("ask_user", { questions: [COLOUR] });
     const id = cardId(fx.headId);
     for (const wrong of [
-      { kind: "select", choice: "Green" },
+      { kind: "select", choices: ["Green"] },
+      { kind: "select", choices: ["Red", "Blue"] },
       { kind: "confirm", value: true },
       { kind: "approval", approve: true },
       text("  "),

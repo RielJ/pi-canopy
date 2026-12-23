@@ -20,23 +20,14 @@ import type { CardStore } from "./card-store";
 export const END_YOUR_TURN =
   "End your turn now: the answer arrives as your next message. Do not guess it.";
 
-/** A select card has no place for option descriptions, so its title lists them. */
-function selectPrompt({ question, options, multiSelect }: AskUserQuestion): CardPrompt {
-  const details = options
-    .filter((option) => option.description !== "")
-    .map((option) => `- **${option.label}**: ${option.description}`);
-  const parts = [
-    question,
-    ...(details.length > 0 ? [details.join("\n")] : []),
-    ...(multiSelect ? ["To pick several, type them as your answer."] : []),
-  ];
-  const title = parts.join("\n\n");
-  return {
-    kind: "select",
-    title: title.length <= CARD_TEXT_MAX ? title : question,
-    options: options.map((option) => option.label),
-  };
-}
+const selectPrompt = ({ question, options, multiSelect }: AskUserQuestion): CardPrompt => ({
+  kind: "select",
+  title: question,
+  options: options.map(({ label, description }) =>
+    description === "" ? { label } : { label, description },
+  ),
+  multiSelect,
+});
 
 const promptsOf = (args: AskUserArgs): { question: string; prompt: CardPrompt }[] =>
   "question" in args

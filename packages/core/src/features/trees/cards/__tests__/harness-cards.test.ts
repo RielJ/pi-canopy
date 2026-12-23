@@ -71,11 +71,16 @@ describe("a harness's ask", () => {
       expect.objectContaining({
         kind: "prompt",
         origin: "harness",
-        prompt: { kind: "select", title: "Which port?", options: ["80", "8080"] },
+        prompt: {
+          kind: "select",
+          title: "Which port?",
+          options: [{ label: "80" }, { label: "8080" }],
+          multiSelect: false,
+        },
       }),
     ]);
     expect(await status()).toEqual({ kind: "needs_you", cause: "ask_user" });
-    const choice = { kind: "select", choice: "8080" } as const;
+    const choice: CardAnswer = { kind: "select", choices: ["8080"] };
     expect(await answer(id, choice)).toEqual({ answer: choice, delivery: "now" });
     await eventually(() => expect(toolCall()).toMatchObject({ result: { text: "8080" } }));
     expect(cards()).toEqual([]);

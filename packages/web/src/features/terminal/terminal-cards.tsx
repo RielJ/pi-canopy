@@ -21,6 +21,7 @@ import {
 import { PauseIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useAnswerCard } from "./queries";
+import { SelectOptions } from "./select-answer";
 
 /** The thread's cards the user answers through `answerCard` (prompts and approvals), in order. */
 export function answerableCards(cards: readonly DecisionCard[]): AnswerableCard[] {
@@ -204,20 +205,11 @@ function PromptBody({
       return (
         <>
           <Title>{prompt.title}</Title>
-          <div role="group" aria-label={prompt.title} className="flex flex-col gap-1.5">
-            {prompt.options.map((option) => (
-              <Button
-                key={option}
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => send({ kind: "select", choice: option })}
-                className="h-auto min-h-9 justify-start px-3 py-2 text-left font-normal whitespace-normal pointer-coarse:min-h-11"
-              >
-                {option}
-              </Button>
-            ))}
-          </div>
+          <SelectOptions
+            prompt={prompt}
+            busy={busy}
+            onSend={(choices) => send({ kind: "select", choices })}
+          />
           <Actions busy={busy}>{reject}</Actions>
         </>
       );

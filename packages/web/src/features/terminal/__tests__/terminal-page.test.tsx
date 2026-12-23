@@ -160,7 +160,12 @@ describe("Terminal page", () => {
                 key: "card:1",
                 id: "1",
                 origin: "harness",
-                prompt: { kind: "select", title: "Which plan?", options: ["Plan A", "Plan B"] },
+                prompt: {
+                  kind: "select",
+                  title: "Which plan?",
+                  options: [{ label: "Plan A" }, { label: "Plan B" }],
+                  multiSelect: false,
+                },
                 createdAt: 1,
               },
               {
@@ -196,7 +201,7 @@ describe("Terminal page", () => {
     await user.click(within(again).getByRole("button", { name: "Plan B" }));
     await waitFor(() =>
       expect(app.mock.state.cardAnswers).toEqual([
-        { cardId: "1", answer: { kind: "select", choice: "Plan B" } },
+        { cardId: "1", answer: { kind: "select", choices: ["Plan B"] } },
       ]),
     );
     // The answered card leaves; the next one is now the only one.

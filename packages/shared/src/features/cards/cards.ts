@@ -54,6 +54,13 @@ export const CARD_MAX_OPTIONS = 100;
 
 const CardText = z.string().max(CARD_TEXT_MAX);
 
+/** One option of a `select` prompt. Its label is what the answer carries. */
+export const CardOptionSchema = z.object({
+  label: CardText,
+  description: CardText.min(1).optional(),
+});
+export type CardOption = z.infer<typeof CardOptionSchema>;
+
 /**
  * What a prompt card asks. A harness's own dialogs and asks arrive in these shapes, so every
  * harness draws the same card (pi-kit NY-1a).
@@ -62,7 +69,9 @@ export const CardPromptSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("select"),
     title: CardText,
-    options: z.array(CardText).min(1).max(CARD_MAX_OPTIONS),
+    options: z.array(CardOptionSchema).min(1).max(CARD_MAX_OPTIONS),
+    /** The user may pick several options. */
+    multiSelect: z.boolean(),
   }),
   z.object({ kind: z.literal("confirm"), title: CardText, message: CardText }),
   z.object({ kind: z.literal("input"), title: CardText, placeholder: CardText.optional() }),
@@ -120,7 +129,11 @@ export function isAnswerableCard(card: DecisionCard): card is AnswerableCard {
  */
 export const CardAnswerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("reject") }),
-  z.object({ kind: z.literal("select"), choice: z.string() }),
+  /** The labels picked, in the card's order; several only on a `multiSelect` card. */
+  z.object({
+    kind: z.literal("select"),
+    choices: z.array(z.string()).min(1).max(CARD_MAX_OPTIONS),
+  }),
   z.object({ kind: z.literal("confirm"), value: z.boolean() }),
   /** For `input` and `editor`. */
   z.object({ kind: z.literal("text"), text: z.string() }),

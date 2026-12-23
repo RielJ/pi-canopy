@@ -5,7 +5,7 @@
  * A harness that still holds the call gets the answer at once (`now`). One that stopped waiting
  * gets it as a message, like the answer to canopy's own questions (`queued`).
  */
-import type { AnswerableCard, CardAnswer, CardId } from "@pi-canopy/shared/cards/cards";
+import type { AnswerableCard, CardAnswer, CardId, CardPrompt } from "@pi-canopy/shared/cards/cards";
 import type { AnswerCardResponse } from "@pi-canopy/shared/cards/project-cards";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { Logger } from "pino";
@@ -70,9 +70,7 @@ export function misfit(card: AnswerableCard, answer: CardAnswer): string | undef
       // The user can always type their own answer.
       if (answer.kind === "text") return emptyText(answer.text);
       if (answer.kind !== "select") return "A select card takes a choice or a text.";
-      return prompt.options.includes(answer.choice)
-        ? undefined
-        : `"${answer.choice}" is not one of the card's options.`;
+      return choicesMisfit(prompt, answer.choices);
     case "confirm":
       return answer.kind === "confirm" ? undefined : "A confirm card takes yes or no.";
     case "input":
@@ -85,6 +83,16 @@ export function misfit(card: AnswerableCard, answer: CardAnswer): string | undef
   }
 }
 
+function choicesMisfit(
+  { options, multiSelect }: Extract<CardPrompt, { kind: "select" }>,
+  choices: readonly string[],
+): string | undefined {
+  if (!multiSelect && choices.length > 1) return "This card takes one choice.";
+  if (new Set(choices).size < choices.length) return "A choice repeats.";
+  const unknown = choices.find((choice) => !options.some(({ label }) => label === choice));
+  return unknown === undefined ? undefined : `"${unknown}" is not one of the card's options.`;
+}
+
 const emptyText = (text: string): string | undefined =>
   text.trim() === "" ? "The answer is empty." : undefined;
 
@@ -94,7 +102,7 @@ export function answerText(card: AnswerableCard, answer: CardAnswer): string {
     case "reject":
       return card.kind === "approval" ? "Denied" : "Declined";
     case "select":
-      return answer.choice;
+      return answer.choices.join(", ");
     case "confirm":
       return answer.value ? "Yes" : "No";
     case "text":

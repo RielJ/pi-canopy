@@ -77,7 +77,15 @@ describe("markerParts", () => {
   it("names a prompt by its title and quotes an approval card's command", () => {
     const items = decisionItems({
       ask: undefined,
-      cards: [card("1", { kind: "select", title: "Which tree?", options: ["a"] }), approvalCard],
+      cards: [
+        card("1", {
+          kind: "select",
+          title: "Which tree?",
+          options: [{ label: "a" }],
+          multiSelect: false,
+        }),
+        approvalCard,
+      ],
     });
     expect(items.map(markerParts)).toEqual([
       { text: "Wants to run", quote: "pnpm build" },

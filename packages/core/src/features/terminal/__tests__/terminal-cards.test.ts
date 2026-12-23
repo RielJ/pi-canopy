@@ -1,5 +1,5 @@
 /** An extension's dialogs in a Terminal tab as the project's cards (F130). */
-import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
+import type { CardAnswer, DecisionCard } from "@pi-canopy/shared/cards/cards";
 import type { ServerMessage } from "@pi-canopy/shared/sync/sync";
 import { TerminalSendRequestSchema } from "@pi-canopy/shared/terminal/terminal-requests";
 import { afterAll, expect, it, vi } from "vitest";
@@ -61,16 +61,16 @@ it("lists a tab's dialogs oldest first, and each answer reaches its dialog", asy
   const [color, name, declined] = await t.tabs.cards(PROJECT);
   expect(color).toMatchObject({
     origin: "harness",
-    prompt: { kind: "select", options: ["red", "blue"] },
+    prompt: { kind: "select", options: [{ label: "red" }, { label: "blue" }] },
   });
-  const pick = { kind: "select", choice: "blue" } as const;
+  const pick: CardAnswer = { kind: "select", choices: ["blue"] };
   await expect(
     t.tabs.answerCard(color?.id ?? "", { kind: "confirm", value: true }),
   ).rejects.toMatchObject({ status: 400 });
   const taken = { answer: pick, delivery: "now" };
   expect(await t.tabs.answerCard(color?.id ?? "", pick)).toEqual(taken);
   // A second answer gets the first one back.
-  const second = await t.tabs.answerCard(color?.id ?? "", { kind: "select", choice: "red" });
+  const second = await t.tabs.answerCard(color?.id ?? "", { kind: "select", choices: ["red"] });
   expect(second).toEqual(taken);
   await t.tabs.answerCard(name?.id ?? "", { kind: "text", text: "main" });
   await t.tabs.answerCard(declined?.id ?? "", { kind: "reject" });
@@ -94,7 +94,7 @@ it("withdraws the card of a dialog that timed out", async () => {
   const id = await cardId(t, "Color");
   await until(() => expect(page.text()).toContain("went on"));
   expect(await titles(t)).toEqual([]);
-  await expect(t.tabs.answerCard(id, { kind: "select", choice: "red" })).rejects.toMatchObject({
+  await expect(t.tabs.answerCard(id, { kind: "select", choices: ["red"] })).rejects.toMatchObject({
     status: 409,
   });
   t.close();
