@@ -46,6 +46,18 @@ async function gitDirState(): Promise<Map<string, string>> {
 }
 
 describe("a snapshot", () => {
+  it("holds a file that changed again since the last one, and leaves the folder alone", async () => {
+    await repo.write("a.txt", "two\n");
+    await repo.write("new.txt", "new\n");
+    await take();
+    await repo.write("a.txt", "three\n");
+    await repo.write("new.txt", "newer\n");
+    const { tree } = await take();
+    expect(await inShadow("cat-file", "-p", `${tree}:a.txt`)).toBe("three\n");
+    expect(await inShadow("cat-file", "-p", `${tree}:new.txt`)).toBe("newer\n");
+    expect(await readFile(join(repo.path, "a.txt"), "utf8")).toBe("three\n");
+  });
+
   it("holds edits, new files and deletions, and leaves the project's .git as it was", async () => {
     await repo.write("a.txt", "two\n");
     await repo.write("dir/new file.txt", "new\n");

@@ -31,6 +31,8 @@ export type TreeSnapshot = {
 };
 
 export interface ShadowRepo {
+  /** The private repository of the project `folder` is in. It also reads the project's objects. */
+  gitDirOf(folder: string): Promise<string>;
   /** Records `folder`, a worktree's top folder, and keeps the tree under `ref`. */
   snapshot(args: { readonly folder: string; readonly ref: string }): Promise<TreeSnapshot>;
   /**
@@ -113,6 +115,7 @@ export function createShadowRepo({ dataDir }: { readonly dataDir: string }): Sha
   }
 
   return {
+    gitDirOf: async (folder) => (await shadowOf(folder)).gitDir,
     async snapshot({ folder, ref }) {
       const { gitDir, excludes } = await shadowOf(folder);
       const index = join(gitDir, `index-${hash(folder)}`);
@@ -121,8 +124,9 @@ export function createShadowRepo({ dataDir }: { readonly dataDir: string }): Sha
         git({ cwd: folder, args, env, ...(stdin === undefined ? {} : { stdin }) });
       return lock(index, async () => {
         const head = (await git({ cwd: folder, args: ["rev-parse", "HEAD"] })).trim();
-        // `-m` keeps what the index knows of unchanged files, so git does not read them again.
-        await inShadow(["read-tree", "-m", head]);
+        // Keeps what the index knows of unchanged files, so git does not read them again. `-m` would
+        // too, but it fails on a file that changed again since the last snapshot.
+        await inShadow(["read-tree", "--reset", head]);
         const list = ["ls-files", "-t", "--modified", "--others", "--exclude-standard"];
         const changes = changesIn(await inShadow([...list, ...excludes, "-z"]));
         const wanted = await Promise.all(
