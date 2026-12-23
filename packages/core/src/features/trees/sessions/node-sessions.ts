@@ -11,7 +11,12 @@ import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-r
 import type { Logger } from "pino";
 import type { ApprovalDecision, ForkFailure } from "@/features/harness/port/capabilities";
 import type { HarnessEventListener } from "@/features/harness/port/events";
-import type { CanopyTool, Harness, Unsubscribe } from "@/features/harness/port/harness";
+import type {
+  CanopyTool,
+  Harness,
+  SessionProcess,
+  Unsubscribe,
+} from "@/features/harness/port/harness";
 import type { AskId, EntryKey, SessionId } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
@@ -138,6 +143,11 @@ const sessionGone = (harness: HarnessId, sessionId: SessionId): SessionFailure =
   kind: "session_gone",
   message: `The ${harness} harness does not know session ${sessionId}.`,
 });
+
+/** A head runs the user's own extensions, so nothing they do can reach another session (SL-5). */
+function processOf({ isHead }: Pick<NodeIdentity, "isHead">): SessionProcess {
+  return isHead ? "own" : "shared";
+}
 
 /** `undefined`: not known, so never the same. */
 function isSameModel(known: ModelRef | null | undefined, wanted: ModelRef | null): boolean {
@@ -285,6 +295,7 @@ export function createNodeSessions({
       ].join("\n\n"),
       tools: toolsFor(who),
       guard: guardFor({ worktrees, ...who, folder: cwd, repo }),
+      process: processOf(who),
       ...(model === undefined ? {} : { model }),
     });
     if (!started.ok) {
@@ -333,6 +344,7 @@ export function createNodeSessions({
         sessionId,
         tools: toolsFor(who),
         guard: guardFor({ worktrees, ...who, folder: cwd.value, repo: tree.repo }),
+        process: processOf(who),
       });
       if (!attached.ok) {
         return err(sessionGone(tree.harness, sessionId));
@@ -404,6 +416,7 @@ export function createNodeSessions({
         ].join("\n\n"),
         tools: toolsFor(node),
         guard: guardFor({ worktrees, ...node, folder: cwd, repo: tree.repo }),
+        process: processOf(node),
         ...(at === undefined ? {} : { at }),
       });
       if (!forked.ok) return err(forkFailure(forked.error));

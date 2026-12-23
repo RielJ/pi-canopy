@@ -51,6 +51,7 @@ it("pi's event order and bash partial results", async () => {
     systemPrompt: "x",
     tools: [],
     guard: writesIn(fixture.cwd),
+    process: "shared",
   });
   if (!started.ok) throw new Error(started.error.reason);
   let ended: () => void = () => {};

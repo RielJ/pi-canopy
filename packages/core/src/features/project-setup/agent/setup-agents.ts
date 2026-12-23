@@ -225,7 +225,7 @@ export class SetupAgents {
     const harness = found.value;
     const { project } = await this.deps.facts(projectId);
     const { tools, guard } = this.sessionParts(harness, project);
-    const attached = await harness.attach({ sessionId, tools, guard });
+    const attached = await harness.attach({ sessionId, tools, guard, process: "shared" });
     if (!attached.ok) {
       this.forget(projectId);
       return undefined;
@@ -247,6 +247,7 @@ export class SetupAgents {
       ].join("\n\n"),
       tools,
       guard,
+      process: "shared",
       ...(model === undefined ? {} : { model }),
     });
     if (!started.ok) throw unavailable(`${started.error.reason} ${started.error.fixHint}`);

@@ -33,6 +33,7 @@ it("a fork runs in its folder with its prompt, and is known again after a restar
     systemPrompt: "PROMPT-SOURCE",
     tools: [],
     guard: writesIn(cwd),
+    process: "shared",
   });
   if (!started.ok) throw new Error(started.error.reason);
   const pwd = {
@@ -61,6 +62,7 @@ it("a fork runs in its folder with its prompt, and is known again after a restar
     cwd: other,
     systemPrompt: "PROMPT-FORK",
     guard: writesIn(other),
+    process: "shared",
   });
   if (!forked.ok) throw new Error(forked.error.kind);
   await say(harness, forked.value, "in the fork");
@@ -70,7 +72,12 @@ it("a fork runs in its folder with its prompt, and is known again after a restar
   const restarted = await fixture.restart();
   expect(await restarted.transcript({ sessionId: forked.value })).toEqual(before);
   expect(
-    await restarted.attach({ sessionId: forked.value, tools: [], guard: writesIn(other) }),
+    await restarted.attach({
+      sessionId: forked.value,
+      tools: [],
+      guard: writesIn(other),
+      process: "shared",
+    }),
   ).toEqual({
     ok: true,
     value: undefined,
@@ -93,7 +100,13 @@ it("a fork runs in its folder with its prompt, and is known again after a restar
 it("a fork the host cannot open is a failure to show, not a throw", async () => {
   const fixture = piContractFixture();
   const { harness, cwd, root } = fixture;
-  const started = await harness.start({ cwd, systemPrompt: "", tools: [], guard: writesIn(cwd) });
+  const started = await harness.start({
+    cwd,
+    systemPrompt: "",
+    tools: [],
+    guard: writesIn(cwd),
+    process: "shared",
+  });
   if (!started.ok) throw new Error(started.error.reason);
   await say(harness, started.value, "first");
   const { fork } = harness.capabilities;
@@ -101,10 +114,16 @@ it("a fork the host cannot open is a failure to show, not a throw", async () => 
   // The fork's own folder cannot be made here.
   const sessions = join(root, "data", "sessions");
   chmodSync(sessions, 0o500);
-  const forked = await fork.fork({ sessionId: started.value, guard: writesIn(cwd) });
+  const forked = await fork.fork({
+    sessionId: started.value,
+    guard: writesIn(cwd),
+    process: "shared",
+  });
   chmodSync(sessions, 0o700);
   expect(forked).toMatchObject({ ok: false, error: { kind: "unavailable" } });
-  expect((await fork.fork({ sessionId: started.value, guard: writesIn(cwd) })).ok).toBe(true);
+  expect(
+    (await fork.fork({ sessionId: started.value, guard: writesIn(cwd), process: "shared" })).ok,
+  ).toBe(true);
 });
 
 async function shellOutputs(harness: Harness, sessionId: SessionId): Promise<string[]> {

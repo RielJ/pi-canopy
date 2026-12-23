@@ -160,6 +160,7 @@ it(
         systemPrompt: "Be brief.",
         tools: [],
         guard: { folder: dir, writes: true },
+        process: "shared",
       });
       if (!started.ok) throw new Error(started.error.reason);
       return existsSync(marker);

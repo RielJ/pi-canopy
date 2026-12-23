@@ -9,7 +9,7 @@ import type { CapabilityGrants } from "./capabilities";
 import type { HarnessEventListener } from "./events";
 import type { BackgroundRunId, RequestId, SessionId, TurnId } from "./ids";
 import type { OneShotRequest, OneShotResult } from "./one-shot";
-import type { Result, UnknownSession } from "./result";
+import type { Result, SessionBusy, UnknownSession } from "./result";
 import type { TranscriptEntry } from "./transcript";
 
 /** Whether the harness can run at all. `fixHint` tells the user what to do (HP-2). */
@@ -53,6 +53,12 @@ export interface SessionGuard {
   readonly git?: { readonly branch: string; readonly baseBranch: string };
 }
 
+/**
+ * `own`: nothing else runs in the session's process. `shared`: it may run beside other sessions. A
+ * harness without a process per session ignores it.
+ */
+export type SessionProcess = "own" | "shared";
+
 export interface StartRequest {
   /** The node's working directory (its worktree). */
   readonly cwd: string;
@@ -60,6 +66,7 @@ export interface StartRequest {
   /** Canopy's tools for the node's role. */
   readonly tools: readonly CanopyTool[];
   readonly guard: SessionGuard;
+  readonly process: SessionProcess;
   /** Absent: the harness's default model. */
   readonly model?: ModelRef;
 }
@@ -83,6 +90,8 @@ export interface AttachRequest {
   readonly tools: readonly CanopyTool[];
   /** Replaces the one the session has. */
   readonly guard: SessionGuard;
+  /** Applies when the session next starts a process; one that runs stays where it is. */
+  readonly process: SessionProcess;
 }
 
 /**
@@ -161,6 +170,14 @@ export interface Harness {
    * canopy restart: a turn can still run in it, and `attach` starts nothing new.
    */
   isHeld(args: { readonly sessionId: SessionId }): Promise<boolean>;
+  /**
+   * Frees the process an idle session uses and keeps its history. The session stays attached:
+   * subscriptions last, reads work, and the next call that needs a process starts one. `busy` when
+   * anything runs in it, waits for the user or is being delivered. No-op on one that sleeps.
+   */
+  sleep(args: {
+    readonly sessionId: SessionId;
+  }): Promise<Result<void, UnknownSession | SessionBusy>>;
   /**
    * Ends a session and removes what the harness stored for it, its history too. Only for a session
    * no thread was ever saved for: nothing can bring it back. A running turn is stopped first.

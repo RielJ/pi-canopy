@@ -47,7 +47,15 @@ import {
   type TurnId,
 } from "../port/ids";
 import type { OneShotRequest, OneShotResult } from "../port/one-shot";
-import { err, ok, SESSION_BUSY, UNKNOWN_SESSION, type Result } from "../port/result";
+import {
+  err,
+  ok,
+  type Result,
+  SESSION_BUSY,
+  type SessionBusy,
+  UNKNOWN_SESSION,
+  type UnknownSession,
+} from "../port/result";
 import {
   createFakeStore,
   nextEntryKey,
@@ -124,6 +132,7 @@ interface Compaction {
 
 interface LiveSession {
   readonly record: FakeSessionRecord;
+  isAsleep: boolean;
   tools: readonly CanopyTool[];
   readonly listeners: Set<HarnessEventListener>;
   turn: RunningTurn | null;
@@ -330,6 +339,7 @@ export class FakeHarness implements Harness {
       cwd: request.cwd,
       systemPrompt: request.systemPrompt,
       guard: request.guard,
+      process: request.process,
       model: request.model ?? null,
       thinking: null,
       entries: [],
@@ -349,17 +359,32 @@ export class FakeHarness implements Harness {
     sessionId,
     tools,
     guard,
+    process,
   }: AttachRequest): Promise<Result<void, typeof UNKNOWN_SESSION>> {
     const live = this.live.get(sessionId);
     if (live) {
       live.tools = tools;
       live.record.guard = guard;
+      live.record.process = process;
       return ok(undefined);
     }
     const record = this.store.sessions.get(sessionId);
     if (!record) return err(UNKNOWN_SESSION);
     record.guard = guard;
+    record.process = process;
     this.attachRecord(record, tools);
+    return ok(undefined);
+  }
+
+  async sleep({
+    sessionId,
+  }: {
+    readonly sessionId: SessionId;
+  }): Promise<Result<void, UnknownSession | SessionBusy>> {
+    const live = this.live.get(sessionId);
+    if (!live) return err(UNKNOWN_SESSION);
+    if (live.turn || live.compaction || live.background.size > 0) return err(SESSION_BUSY);
+    live.isAsleep = true;
     return ok(undefined);
   }
 
@@ -383,6 +408,7 @@ export class FakeHarness implements Harness {
     const live = this.live.get(delivery.sessionId);
     if (!live) return err(UNKNOWN_SESSION);
     while (live.compaction && !live.turn) await live.compaction.done;
+    live.isAsleep = false;
     const { delivered } = live.record;
     if (delivered.has(delivery.requestId)) return ok({ kind: "duplicate" });
     const outcome = await this.apply(live, delivery);
@@ -403,7 +429,7 @@ export class FakeHarness implements Harness {
   }
 
   async isHeld({ sessionId }: { readonly sessionId: SessionId }): Promise<boolean> {
-    return this.live.has(sessionId);
+    return this.live.get(sessionId)?.isAsleep === false;
   }
 
   async activity({
@@ -470,6 +496,7 @@ export class FakeHarness implements Harness {
       systemPrompt: request.systemPrompt ?? live.record.systemPrompt,
       tools: request.tools ?? live.tools,
       guard: request.guard,
+      process: request.process,
     });
     if (!started.ok) return started;
     this.store.sessions.get(started.value)?.entries.push(...history);
@@ -489,6 +516,7 @@ export class FakeHarness implements Harness {
     if (!live) return err(UNKNOWN_SESSION);
     if (live.record.compacted.has(requestId)) return ok(undefined);
     if (live.turn || live.compaction) return err(SESSION_BUSY);
+    live.isAsleep = false;
     const { done } = this.beginCompaction(live);
     if (this.isNextCompactionHeld) this.isNextCompactionHeld = false;
     else this.endCompaction(live, "saved", instructions);
@@ -542,6 +570,7 @@ export class FakeHarness implements Harness {
     const prior = live.record.delivered.get(requestId);
     if (prior?.kind === "started") return ok({ turnId: prior.turnId });
     if (live.turn) return err(SESSION_BUSY);
+    live.isAsleep = false;
     const parts = live.record.lastUserParts;
     if (!parts) return err({ kind: "nothing_to_retry" } as const);
     const turnId = this.startTurn(live, { sessionId, requestId, parts, whenBusy: "followUp" });
@@ -561,6 +590,7 @@ export class FakeHarness implements Harness {
   private attachRecord(record: FakeSessionRecord, tools: readonly CanopyTool[]): void {
     this.live.set(record.id, {
       record,
+      isAsleep: false,
       tools,
       listeners: new Set(),
       turn: null,

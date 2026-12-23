@@ -75,7 +75,12 @@ it("removes the new head's session, worktree and branch, and answers with the ta
   const { cwd, sessionId, worktreesBefore, branchesBefore } = await loseTake();
 
   expect(
-    await app.fake.attach({ sessionId, tools: [], guard: { folder: cwd, writes: true } }),
+    await app.fake.attach({
+      sessionId,
+      tools: [],
+      guard: { folder: cwd, writes: true },
+      process: "shared",
+    }),
   ).toEqual({
     ok: false,
     error: { kind: "unknown_session" },

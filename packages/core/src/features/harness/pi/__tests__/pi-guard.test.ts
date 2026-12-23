@@ -26,6 +26,7 @@ async function open(guard?: (cwd: string) => SessionGuard) {
     systemPrompt: "",
     tools: [],
     guard: (guard ?? writesIn)(cwd),
+    process: "shared",
   });
   if (!started.ok) throw new Error(started.error.reason);
   const sessionId = started.value;
@@ -113,7 +114,7 @@ it("a call that waits over a server restart asks the new server, and runs once a
   await run(harness, [WRITE_OUTSIDE]);
   const before = await log.waitFor("approvalRequested");
   const after = await fixture.restart();
-  await after.attach({ sessionId, tools: [], guard: writesIn(cwd) });
+  await after.attach({ sessionId, tools: [], guard: writesIn(cwd), process: "shared" });
   const afterLog = new EventLog({ harness: after, sessionId });
   const again = await afterLog.waitFor("approvalRequested");
   expect(again).toMatchObject({ turnId: before.turnId, call: { id: before.call.id } });
@@ -192,14 +193,14 @@ it("refuses canopy's folders and pi's credentials without asking, but not the no
 it("a new guard applies to a live session, and to one taken back after a restart", async () => {
   const { fixture, harness, sessionId, cwd, log, run } = await open();
   const readOnly: SessionGuard = { folder: cwd, writes: false };
-  await harness.attach({ sessionId, tools: [], guard: readOnly });
+  await harness.attach({ sessionId, tools: [], guard: readOnly, process: "shared" });
   await run(harness, [["write", { path: "a.txt", content: "a" }]]);
   await log.waitFor("turnEnded");
   expect(log.ofType("approvalRequested")).toEqual([]);
   expect(existsSync(join(cwd, "a.txt"))).toBe(false);
 
   const after = await fixture.restart();
-  await after.attach({ sessionId, tools: [], guard: writesIn(cwd) });
+  await after.attach({ sessionId, tools: [], guard: writesIn(cwd), process: "shared" });
   const afterLog = new EventLog({ harness: after, sessionId });
   await run(after, [["write", { path: "a.txt", content: "a" }]]);
   await afterLog.waitFor("turnEnded");

@@ -18,6 +18,7 @@ it("a turn that runs over a restart keeps the turn id its sender got (F52)", asy
     systemPrompt: "Be brief.",
     tools: [],
     guard: writesIn(fixture.cwd),
+    process: "shared",
   });
   if (!started.ok) throw new Error(started.error.reason);
   const sessionId = started.value;
@@ -40,7 +41,9 @@ it("a turn that runs over a restart keeps the turn id its sender got (F52)", asy
   await firstLog.waitFor("textDelta");
 
   const after = await fixture.restart();
-  expect(await after.attach({ sessionId, tools: [], guard: writesIn(fixture.cwd) })).toMatchObject({
+  expect(
+    await after.attach({ sessionId, tools: [], guard: writesIn(fixture.cwd), process: "shared" }),
+  ).toMatchObject({
     ok: true,
   });
   expect(await after.activity({ sessionId })).toEqual({
@@ -73,6 +76,7 @@ it("a canopy tool called before the new server attached the session runs once it
     systemPrompt: "Be brief.",
     tools: [note],
     guard: writesIn(fixture.cwd),
+    process: "shared",
   });
   if (!started.ok) throw new Error(started.error.reason);
   const sessionId = started.value;
@@ -103,7 +107,12 @@ it("a canopy tool called before the new server attached the session runs once it
   await vi.waitFor(async () => expect(await transcript()).toContain('"name":"note"'), 20_000);
 
   expect(
-    await after.attach({ sessionId, tools: [note], guard: writesIn(fixture.cwd) }),
+    await after.attach({
+      sessionId,
+      tools: [note],
+      guard: writesIn(fixture.cwd),
+      process: "shared",
+    }),
   ).toMatchObject({ ok: true });
   await vi.waitFor(async () => expect(await transcript()).toContain("noted"), 20_000);
   expect(ran).toHaveLength(1);

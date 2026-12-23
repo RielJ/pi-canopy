@@ -7,7 +7,7 @@ import type { Capabilities, Capability, CapabilityState } from "@pi-canopy/share
 import type { SetupStep } from "@pi-canopy/shared/project-setup/project-setup";
 import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-settings";
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
-import type { CanopyTool, SessionGuard, StartFailure } from "./harness";
+import type { CanopyTool, SessionGuard, SessionProcess, StartFailure } from "./harness";
 import type { AskId, EntryKey, RequestId, SessionId, TurnId } from "./ids";
 import type { Result, SessionBusy, UnknownSession } from "./result";
 import type { TranscriptEntry } from "./transcript";
@@ -40,6 +40,7 @@ export interface ForkRequest {
   readonly at?: EntryKey;
   /** The copy's own: it can work in another folder than the source. */
   readonly guard: SessionGuard;
+  readonly process: SessionProcess;
   /** Where the copy works; absent: the source's folder. */
   readonly cwd?: string;
   /** Absent: the source's. */

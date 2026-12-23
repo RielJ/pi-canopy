@@ -16,6 +16,7 @@ export async function fakeSession(options?: FakeHarnessOptions) {
     systemPrompt: "You are a node.",
     tools: [],
     guard: { folder: "/repo", writes: true },
+    process: "shared",
   });
   if (!started.ok) throw new Error("start failed");
   const sessionId: SessionId = started.value;

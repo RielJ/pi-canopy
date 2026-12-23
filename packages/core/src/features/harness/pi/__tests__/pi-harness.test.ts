@@ -74,6 +74,7 @@ async function started(harness: PiHarness, cwd: string): Promise<SessionId> {
     systemPrompt: "Be brief.",
     tools: [],
     guard: writesIn(cwd),
+    process: "shared",
   });
   if (!result.ok) throw new Error(result.error.reason);
   return result.value;
@@ -175,7 +176,9 @@ describe("PiHarness on a scripted pi host", () => {
 
       const after = harness();
       expect(await activityOf(after, sessionId)).toBe("unknown_session");
-      expect(await after.attach({ sessionId, tools: [], guard: writesIn(cwd) })).toEqual({
+      expect(
+        await after.attach({ sessionId, tools: [], guard: writesIn(cwd), process: "shared" }),
+      ).toEqual({
         ok: true,
         value: undefined,
       });
@@ -218,7 +221,14 @@ describe("PiHarness on a scripted pi host", () => {
       ok: false,
       error: { kind: "unknown_session" },
     });
-    expect(await pi.attach({ sessionId: unknown, tools: [], guard: writesIn("/repo") })).toEqual({
+    expect(
+      await pi.attach({
+        sessionId: unknown,
+        tools: [],
+        guard: writesIn("/repo"),
+        process: "shared",
+      }),
+    ).toEqual({
       ok: false,
       error: { kind: "unknown_session" },
     });
@@ -265,7 +275,7 @@ describe("PiHarness reads", () => {
       before.detach();
       const after = harness();
       expect(await after.transcript({ sessionId })).toEqual(first);
-      await after.attach({ sessionId, tools: [], guard: writesIn(cwd) });
+      await after.attach({ sessionId, tools: [], guard: writesIn(cwd), process: "shared" });
       expect(await after.transcript({ sessionId })).toEqual(first);
     },
     HOST_TIMEOUT,

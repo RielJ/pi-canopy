@@ -108,6 +108,7 @@ it(
       tools: [],
       guard: writesIn(cwd),
       model: { provider: "scripted", id: "s1" },
+      process: "shared",
     });
     if (!session.ok) throw new Error(session.error.reason);
     const { setModel } = harness.capabilities;

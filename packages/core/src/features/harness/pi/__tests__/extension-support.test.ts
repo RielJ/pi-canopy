@@ -87,6 +87,7 @@ export default function (pi) {
     tools: [],
     guard: writesIn(cwd),
     model: { provider: "scripted", id: "s1" },
+    process: "shared",
   });
   if (!started.ok) throw new Error(started.error.reason);
   const loaded = readFileSync(loads, "utf8");

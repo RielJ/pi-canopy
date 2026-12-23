@@ -24,6 +24,7 @@ function setup() {
       systemPrompt: "Be brief.",
       tools: [],
       guard: writesIn(cwd),
+      process: "shared",
     });
     if (!started.ok) throw new Error(started.error.reason);
     const sessionId = started.value;
@@ -84,7 +85,9 @@ it("removes the files when the session's host is dead", async () => {
 
   expect(existsSync(ref.file)).toBe(false);
   expect(promptsOf(ref)).toEqual([]);
-  expect(await harness.attach({ sessionId, tools: [], guard: writesIn("/repo") })).toEqual({
+  expect(
+    await harness.attach({ sessionId, tools: [], guard: writesIn("/repo"), process: "shared" }),
+  ).toEqual({
     ok: false,
     error: { kind: "unknown_session" },
   });
@@ -98,6 +101,7 @@ it("removes a fork's file and leaves its source and the folders", async () => {
   const forked = await fork.fork({
     sessionId: source.sessionId,
     guard: writesIn("/repo"),
+    process: "shared",
   });
   if (!forked.ok) throw new Error(forked.error.kind);
   const file = decodeSessionId(forked.value)?.file ?? "";

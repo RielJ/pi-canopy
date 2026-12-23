@@ -15,6 +15,7 @@ async function started(options?: FakeHarnessOptions) {
     systemPrompt: "You are a node.",
     tools: [],
     guard: writesIn("/repo"),
+    process: "shared",
   });
   if (!result.ok) throw new Error("start failed");
   const sessionId: SessionId = result.value;
@@ -151,7 +152,9 @@ describe("FakeHarness", () => {
       ok: false,
       error: { kind: "unknown_session" },
     });
-    expect(await restarted.attach({ sessionId, tools: [], guard: writesIn("/repo") })).toEqual({
+    expect(
+      await restarted.attach({ sessionId, tools: [], guard: writesIn("/repo"), process: "shared" }),
+    ).toEqual({
       ok: true,
       value: undefined,
     });

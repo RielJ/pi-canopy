@@ -76,6 +76,7 @@ async function replayToolTurn() {
     systemPrompt: "Be brief.",
     tools: [],
     guard: writesIn(fixture.cwd),
+    process: "shared",
   });
   if (!started.ok) throw new Error(started.error.reason);
   const sessionId = started.value;

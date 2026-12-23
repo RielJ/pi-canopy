@@ -438,6 +438,7 @@ describe("CL-7: a running node", () => {
       systemPrompt: "",
       tools: [],
       guard: { folder: fx.repo.path, writes: true },
+      process: "shared",
     });
     if (!started.ok) throw new Error("no session");
     fx.records.updateThread({ id: threadId, patch: { sessionId: started.value } });

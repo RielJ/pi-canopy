@@ -17,7 +17,13 @@ afterAll(disposePiFixtures, 60_000);
 async function open() {
   const fixture = piContractFixture();
   const { harness, cwd } = fixture;
-  const started = await harness.start({ cwd, systemPrompt: "", tools: [], guard: writesIn(cwd) });
+  const started = await harness.start({
+    cwd,
+    systemPrompt: "",
+    tools: [],
+    guard: writesIn(cwd),
+    process: "shared",
+  });
   if (!started.ok) throw new Error(started.error.reason);
   const sessionId = started.value;
   const { compact } = harness.capabilities;
@@ -92,7 +98,9 @@ it("a message sent after a server restart waits for the compaction, and runs onc
 
   const harness = await fixture.restart();
   expect((await interrupted).ok).toBe(false);
-  expect(await harness.attach({ sessionId, tools: [], guard: writesIn("/repo") })).toEqual({
+  expect(
+    await harness.attach({ sessionId, tools: [], guard: writesIn("/repo"), process: "shared" }),
+  ).toEqual({
     ok: true,
     value: undefined,
   });

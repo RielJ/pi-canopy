@@ -91,6 +91,7 @@ async function startSession(): Promise<SessionId> {
     systemPrompt: "",
     tools: [],
     guard: { folder: dir, writes: true },
+    process: "shared",
   });
   if (!started.ok) throw new Error("fake start failed");
   return started.value;

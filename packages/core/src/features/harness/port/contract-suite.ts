@@ -47,6 +47,7 @@ async function open(make: () => Promise<ContractFixture>): Promise<Session> {
     systemPrompt: "You are a contract test.",
     tools: [],
     guard: writesIn(fixture.cwd),
+    process: "shared",
   });
   if (!started.ok) throw new Error(`start failed: ${started.error.reason}`);
   return {
@@ -148,6 +149,7 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
           sessionId: session.sessionId,
           at: at.key,
           guard: writesIn(session.fixture.cwd),
+          process: "shared",
         });
         if (!forked.ok) throw new Error(`fork failed: ${forked.error.kind}`);
         expect(forked.value).not.toBe(session.sessionId);
@@ -158,10 +160,15 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
           sessionId: session.sessionId,
           at: EntryKeySchema.parse("no-such-entry"),
           guard: writesIn(session.fixture.cwd),
+          process: "shared",
         });
         expect(unknown).toEqual({ ok: false, error: { kind: "unknown_entry" } });
         expect(
-          await fork.fork({ sessionId: missing, guard: writesIn(session.fixture.cwd) }),
+          await fork.fork({
+            sessionId: missing,
+            guard: writesIn(session.fixture.cwd),
+            process: "shared",
+          }),
         ).toEqual(unknownSession);
       });
 
@@ -171,6 +178,7 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         const empty = await fork({
           sessionId: session.sessionId,
           guard: writesIn(session.fixture.cwd),
+          process: "shared",
         });
         if (!empty.ok) throw new Error(`fork failed: ${empty.error.kind}`);
         expect(await transcriptOf(session.harness, empty.value)).toEqual([]);
@@ -181,12 +189,14 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         const first = await fork({
           sessionId: session.sessionId,
           guard: writesIn(session.fixture.cwd),
+          process: "shared",
         });
         if (!first.ok) throw new Error(`fork failed: ${first.error.kind}`);
         await runTurn(forkedSession(session, first.value), { requestId: "f1", text: "go on" });
         const second = await fork({
           sessionId: session.sessionId,
           guard: writesIn(session.fixture.cwd),
+          process: "shared",
         });
         if (!second.ok) throw new Error(`fork failed: ${second.error.kind}`);
 
@@ -226,6 +236,7 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
           systemPrompt: "You are a fork.",
           tools: [note],
           guard: writesIn(cwd),
+          process: "shared",
         });
         if (!forked.ok) throw new Error(`fork failed: ${forked.error.kind}`);
         const copy = forkedSession(session, forked.value);
@@ -271,7 +282,11 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         const { fork } = grant(session.harness, "fork");
         await holdTurn(session, "r1");
         expect(
-          await fork({ sessionId: session.sessionId, guard: writesIn(session.fixture.cwd) }),
+          await fork({
+            sessionId: session.sessionId,
+            guard: writesIn(session.fixture.cwd),
+            process: "shared",
+          }),
         ).toEqual({
           ok: false,
           error: { kind: "busy" },
@@ -500,6 +515,10 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
           expect(await session.harness.activity({ sessionId: session.sessionId })).toMatchObject({
             ok: true,
             value: { kind: "background", runs: [{ runId: busy.runId, kind: "subagent" }] },
+          });
+          expect(await session.harness.sleep({ sessionId: session.sessionId })).toEqual({
+            ok: false,
+            error: { kind: "busy" },
           });
           session.fixture.finishBackground({ sessionId: session.sessionId, runId: "bg-1" });
           await session.log.waitFor("backgroundIdle", (event) => event.runId === busy.runId);
@@ -992,6 +1011,7 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
             sessionId: missing,
             tools: [],
             guard: writesIn(session.fixture.cwd),
+            process: "shared",
           }),
         ).toEqual(unknownSession);
         expect(
@@ -999,6 +1019,7 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
             sessionId: session.sessionId,
             tools: [],
             guard: writesIn(session.fixture.cwd),
+            process: "shared",
           }),
         ).toEqual({
           ok: true,
@@ -1019,6 +1040,93 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
       });
     });
 
+    describe("required: sleep", () => {
+      it("a session that slept keeps its history and its listeners, and a message wakes it", async () => {
+        const session = await open(make);
+        const { harness, sessionId, fixture } = session;
+        fixture.script([textTurn("one")]);
+        await runTurn(session, { requestId: "r1", text: "first" });
+        const before = await transcriptOf(harness, sessionId);
+
+        expect(await harness.sleep({ sessionId })).toEqual({ ok: true, value: undefined });
+        expect(await harness.isHeld({ sessionId })).toBe(false);
+        expect(await harness.activity({ sessionId })).toEqual({
+          ok: true,
+          value: { kind: "idle" },
+        });
+        expect(await transcriptOf(harness, sessionId)).toEqual(before);
+        // None of these needs a process.
+        expect(await harness.sleep({ sessionId })).toEqual({ ok: true, value: undefined });
+        expect(await harness.abort({ sessionId })).toEqual({ ok: true, value: undefined });
+        expect(await harness.isHeld({ sessionId })).toBe(false);
+
+        fixture.script([textTurn("two")]);
+        const { ended } = await runTurn(session, { requestId: "r2", text: "second" });
+        expect(ended.outcome).toEqual({ kind: "completed" });
+        expect(await harness.isHeld({ sessionId })).toBe(true);
+        const after = await transcriptOf(harness, sessionId);
+        expect(after.slice(0, before.length)).toEqual(before);
+        expect(partsOf(after).slice(-2)).toEqual([say("second"), say("two")]);
+      });
+
+      it("a session that never ran a turn sleeps and wakes too", async () => {
+        const session = await open(make);
+        const { harness, sessionId, fixture } = session;
+        expect(await harness.sleep({ sessionId })).toEqual({ ok: true, value: undefined });
+        fixture.script([textTurn("one")]);
+        const { ended } = await runTurn(session, { requestId: "r1", text: "first" });
+        expect(ended.outcome).toEqual({ kind: "completed" });
+        expect(partsOf(await transcriptOf(harness, sessionId))).toEqual([say("first"), say("one")]);
+      });
+
+      it("a known message does not run again after a sleep", async () => {
+        const session = await open(make);
+        const { harness, sessionId, fixture } = session;
+        fixture.script([textTurn("one")]);
+        await runTurn(session, { requestId: "r1", text: "first" });
+        await harness.sleep({ sessionId });
+        expect(
+          await harness.deliver({
+            sessionId,
+            requestId: request("r1"),
+            parts: say("first"),
+            whenBusy: "followUp",
+          }),
+        ).toEqual({ ok: true, value: { kind: "duplicate" } });
+      });
+
+      it("refuses while a turn runs, and the turn goes on", async () => {
+        const session = await open(make);
+        const { harness, sessionId, fixture } = session;
+        const turnId = await holdTurn(session, "r1");
+        expect(await harness.sleep({ sessionId })).toEqual({ ok: false, error: { kind: "busy" } });
+        fixture.release({ sessionId });
+        const ended = await session.log.waitFor("turnEnded", (event) => event.turnId === turnId);
+        expect(ended.outcome).toEqual({ kind: "completed" });
+      });
+
+      it("a message that meets a sleep runs once, whichever comes first", async () => {
+        const session = await open(make);
+        const { harness, sessionId, fixture } = session;
+        const texts = ["a", "b", "c", "d", "e", "f"];
+        for (const [index, text] of texts.entries()) {
+          fixture.script([textTurn(`re: ${text}`)]);
+          const deliver = () => runTurn(session, { requestId: `r-${text}`, text });
+          const sleep = () => harness.sleep({ sessionId });
+          const [first, second] = index % 2 === 0 ? [sleep, deliver] : [deliver, sleep];
+          await Promise.all([first(), second()]);
+        }
+        expect(partsOf(await transcriptOf(harness, sessionId))).toEqual(
+          texts.flatMap((text) => [say(text), say(`re: ${text}`)]),
+        );
+      });
+
+      it("an unknown session does not sleep", async () => {
+        const { harness } = await make();
+        expect(await harness.sleep({ sessionId: missing })).toEqual(unknownSession);
+      });
+    });
+
     describe("required: discard", () => {
       it("a discarded session is unknown, also after a restart, and others still work", async () => {
         const session = await open(make);
@@ -1028,6 +1136,7 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
           systemPrompt: "Kept.",
           tools: [],
           guard: writesIn(fixture.cwd),
+          process: "shared",
         });
         if (!kept.ok) throw new Error(`start failed: ${kept.error.reason}`);
         const other = forkedSession(session, kept.value);
@@ -1039,7 +1148,12 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
           expect(await current.activity({ sessionId })).toEqual(unknownSession);
           expect(await current.transcript({ sessionId })).toEqual(unknownSession);
           expect(
-            await current.attach({ sessionId, tools: [], guard: writesIn(fixture.cwd) }),
+            await current.attach({
+              sessionId,
+              tools: [],
+              guard: writesIn(fixture.cwd),
+              process: "shared",
+            }),
           ).toEqual(unknownSession);
           expect(await current.discard({ sessionId })).toEqual(unknownSession);
         };
@@ -1055,6 +1169,7 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
             sessionId: kept.value,
             tools: [],
             guard: writesIn(fixture.cwd),
+            process: "shared",
           }),
         ).toEqual({
           ok: true,
@@ -1070,7 +1185,12 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         expect(session.log.ofType("turnEnded")).toHaveLength(1);
         expect(await harness.activity({ sessionId })).toEqual(unknownSession);
         expect(
-          await harness.attach({ sessionId, tools: [], guard: writesIn(fixture.cwd) }),
+          await harness.attach({
+            sessionId,
+            tools: [],
+            guard: writesIn(fixture.cwd),
+            process: "shared",
+          }),
         ).toEqual(unknownSession);
       });
 
@@ -1079,7 +1199,12 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         const restarted = await fixture.restart();
         expect(await restarted.discard({ sessionId })).toEqual({ ok: true, value: undefined });
         expect(
-          await restarted.attach({ sessionId, tools: [], guard: writesIn(fixture.cwd) }),
+          await restarted.attach({
+            sessionId,
+            tools: [],
+            guard: writesIn(fixture.cwd),
+            process: "shared",
+          }),
         ).toEqual(unknownSession);
       });
 

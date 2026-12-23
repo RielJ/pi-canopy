@@ -98,6 +98,7 @@ async function started(harness: PiHarness, cwd: string): Promise<SessionId> {
     systemPrompt: "Be brief.",
     tools: [],
     guard: writesIn(cwd),
+    process: "shared",
   });
   if (!result.ok) throw new Error(result.error.reason);
   return result.value;
@@ -148,13 +149,15 @@ it(
     expect(loaded()).toEqual([]);
     const fork = pi.capabilities.fork;
     if (!fork.on) throw new Error("pi forks");
-    expect((await fork.fork({ sessionId, guard: writesIn(cwd) })).ok).toBe(true);
+    expect((await fork.fork({ sessionId, guard: writesIn(cwd), process: "shared" })).ok).toBe(true);
     expect(loaded()).toEqual(["project guard"]);
 
     await pi.shutdown();
     extensions = { "project:guard": false };
     const after = harness(switches);
-    expect((await after.attach({ sessionId, tools: [], guard: writesIn(cwd) })).ok).toBe(true);
+    expect(
+      (await after.attach({ sessionId, tools: [], guard: writesIn(cwd), process: "shared" })).ok,
+    ).toBe(true);
     expect(loaded()).toEqual(["global guard"]);
 
     extensions = {};

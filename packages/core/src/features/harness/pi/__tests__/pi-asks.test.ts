@@ -18,7 +18,13 @@ const TAKEN = { ok: true, value: undefined };
 async function ask(dialogs: readonly AskDialog[]) {
   const fixture = piContractFixture();
   const { harness, cwd } = fixture;
-  const started = await harness.start({ cwd, systemPrompt: "", tools: [], guard: writesIn(cwd) });
+  const started = await harness.start({
+    cwd,
+    systemPrompt: "",
+    tools: [],
+    guard: writesIn(cwd),
+    process: "shared",
+  });
   if (!started.ok) throw new Error(started.error.reason);
   const sessionId = started.value;
   const log = new EventLog({ harness, sessionId });
@@ -111,7 +117,9 @@ it("a dialog open over a server restart keeps its id and takes the answer", asyn
   expect(await answer(first.askId, "Yes")).toEqual(TAKEN);
   expect(await answer(first.askId, "Yes")).toEqual(NOT_PENDING);
 
-  expect(await harness.attach({ sessionId, tools: [], guard: writesIn("/repo") })).toEqual(TAKEN);
+  expect(
+    await harness.attach({ sessionId, tools: [], guard: writesIn("/repo"), process: "shared" }),
+  ).toEqual(TAKEN);
   expect(await harness.activity({ sessionId })).toEqual({
     ok: true,
     value: { kind: "running", turnId: second.turnId },
