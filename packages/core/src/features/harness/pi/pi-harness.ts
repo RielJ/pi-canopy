@@ -39,7 +39,7 @@ import {
 import { JsonObjectSchema } from "@pi-canopy/shared/json";
 import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-settings";
 import type { DenyLists } from "@pi-canopy/shared/settings/pi-panel";
-import type { SessionCommand } from "@pi-canopy/shared/threads/session-commands";
+import type { SessionCommand } from "@pi-canopy/shared/threads/commands/session-commands";
 import {
   DEFAULT_SKILL_MODE,
   type SkillModes,

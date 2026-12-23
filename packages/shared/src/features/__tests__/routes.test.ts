@@ -170,6 +170,7 @@ const ROUTE_NAMES_BEFORE_SPLIT = [
   "stopPreview",
   "terminalCommands",
   "terminalHistory",
+  "threadCommands",
   "threadHeader",
   "threadPreviews",
   "treeMetrics",

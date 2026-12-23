@@ -2,7 +2,7 @@ import type { HarnessId } from "@pi-canopy/shared/harness";
 import type { BackgroundRunKind } from "@pi-canopy/shared/background-runs/background-runs";
 import type { JsonObject } from "@pi-canopy/shared/json";
 import type { WhenBusy } from "@pi-canopy/shared/transcript/composer";
-import type { SessionCommand } from "@pi-canopy/shared/threads/session-commands";
+import type { SessionCommand } from "@pi-canopy/shared/threads/commands/session-commands";
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import type { ModelOption } from "@pi-canopy/shared/settings/models";
 import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";

@@ -8,7 +8,7 @@ import {
 import { KeySchema } from "../keys";
 import { TranscriptRowSchema } from "../transcript/transcript-rows";
 import { ChatRowSchema } from "./chat-list";
-import { SessionCommandsResponseSchema } from "./session-commands";
+import { SessionCommandsResponseSchema } from "./commands/session-commands";
 import { ThreadHeaderSchema } from "./thread-header";
 import {
   DeleteThreadRequestSchema,

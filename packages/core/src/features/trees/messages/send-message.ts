@@ -11,7 +11,7 @@
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { SendMessageRequest } from "@pi-canopy/shared/threads/message-requests";
-import type { SessionCommand } from "@pi-canopy/shared/threads/session-commands";
+import type { SessionCommand } from "@pi-canopy/shared/threads/commands/session-commands";
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import { ApiRouteError, unsupported } from "@/app/errors";
 import type { CompactFailure, RetryFailure } from "@/features/harness/port/capabilities";
