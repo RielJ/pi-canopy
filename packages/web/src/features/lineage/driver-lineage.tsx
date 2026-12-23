@@ -23,7 +23,7 @@ export function DriverLineage({ driver }: { driver: DriverState }) {
                 params={{ rootId: tree.rootId }}
                 className={LINK}
               >
-                Open {tree.title} in Canopy
+                Open {tree.title} in Tree
               </Link>
             </li>
           ))}
@@ -35,7 +35,7 @@ export function DriverLineage({ driver }: { driver: DriverState }) {
           params={{ rootId: featureRootId }}
           className={LINK}
         >
-          Open the feature in Canopy
+          Open the feature in Tree
         </Link>
       )}
     </section>

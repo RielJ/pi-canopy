@@ -175,7 +175,7 @@ describe("lineage panel", () => {
       inProject(`/r/${ROOT}/t/docs`),
     );
 
-    expect(panel.getByRole("link", { name: "Open in Canopy" })).toHaveAttribute(
+    expect(panel.getByRole("link", { name: "Open in Tree" })).toHaveAttribute(
       "href",
       inProject(`/r/${ROOT}?focus=match`),
     );
@@ -245,17 +245,17 @@ describe("lineage panel", () => {
       removeEventListener: () => {},
     }));
     await open("match");
-    const graph = within(await screen.findByRole("navigation", { name: "Canopy" }));
+    const graph = within(await screen.findByRole("navigation", { name: "Tree" }));
     await userEvent.click(graph.getByRole("tab", { name: "Lineage" }));
     expect(
       within(graph.getByRole("region", { name: "Siblings 1/3 done" })).getAllByRole("link"),
     ).toHaveLength(3);
     expect(graph.getByRole("region", { name: "Ancestors" })).toBeInTheDocument();
     await userEvent.click(graph.getByRole("button", { name: "Hide graph" }));
-    expect(screen.queryByRole("navigation", { name: "Canopy" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Tree" })).toBeNull();
     const show = screen.getByRole("button", { name: "Show graph" });
     await userEvent.click(show);
-    expect(await screen.findByRole("navigation", { name: "Canopy" })).toBeInTheDocument();
+    expect(await screen.findByRole("navigation", { name: "Tree" })).toBeInTheDocument();
   });
 
   it("lists sub-branches under a child collapsed, and the chevron opens and closes them", async () => {
@@ -266,7 +266,7 @@ describe("lineage panel", () => {
       removeEventListener: () => {},
     }));
     await open(ROOT);
-    const graph = within(await screen.findByRole("navigation", { name: "Canopy" }));
+    const graph = within(await screen.findByRole("navigation", { name: "Tree" }));
     await userEvent.click(graph.getByRole("tab", { name: "Lineage" }));
     const children = within(graph.getByRole("region", { name: "Children 0/2 done" }));
     expect(children.getAllByRole("link").map((link) => link.textContent)).toEqual([
@@ -311,7 +311,7 @@ describe("lineage panel", () => {
       groups: [forkGroup({ id: "g1", anchorKey: "u1", branches: [forkBranch("match")] })],
     };
     act(() => app.mock.state.sockets.forEach((socket) => socket.send(message)));
-    const graph = await screen.findByRole("navigation", { name: "Canopy" });
+    const graph = await screen.findByRole("navigation", { name: "Tree" });
     expect(screen.queryByRole("button", { name: "1 open branch: show lineage" })).toBeNull();
     await userEvent.click(within(graph).getByRole("button", { name: "Hide graph" }));
     expect(

@@ -57,18 +57,18 @@ function openApp(path: string, { running = false }: { running?: boolean } = {}) 
   return app;
 }
 
-/** The nav's badge numbers, read from each link's spoken label (`Threads, 2 need you`). */
-async function badges(): Promise<{ next: number; chats: number; improve: number }> {
+/** The nav's badge numbers, read from each link's spoken label (`Your turn, 2 to do`). */
+async function badges(): Promise<{ next: number; improve: number }> {
   const nav = await screen.findByRole("navigation", { name: "Main" });
   const count = (label: string) => {
     const name = within(nav).getByRole("link", { name: new RegExp(`^${label}\\b`) }).textContent;
-    // The spoken badge, after the label: `Threads, 2 need you`.
+    // The spoken badge, after the label: `Your turn, 2 to do`.
     return Number(/, (\d+)/.exec(name)?.[1] ?? 0);
   };
-  return { next: count("Your turn"), chats: count("Threads"), improve: count("Grow") };
+  return { next: count("Your turn"), improve: count("Grow") };
 }
 
-async function expectBadges(expected: { next: number; chats: number; improve: number }) {
+async function expectBadges(expected: { next: number; improve: number }) {
   await waitFor(async () => expect(await badges()).toEqual(expected));
 }
 
@@ -76,15 +76,15 @@ type App = ReturnType<typeof openApp>;
 
 async function go(
   app: App,
-  to: "/p/$projectId/chats" | "/p/$projectId/next" | "/p/$projectId/improve",
+  to: "/p/$projectId/terminal/all" | "/p/$projectId/next" | "/p/$projectId/improve",
 ) {
   await app.router.navigate({ to, params: { projectId: PROJECT } });
 }
 
-/** The Chats rows that need you: the rows the Chats badge counts. */
+/** The rows of All sessions that need you, themselves or through an agent. */
 async function chatsNeedsYouRows(app: App): Promise<number> {
-  await go(app, "/p/$projectId/chats");
-  const list = await screen.findByRole("list", { name: "Threads" });
+  await go(app, "/p/$projectId/terminal/all");
+  const list = await screen.findByRole("list", { name: "All sessions" });
   return within(list).queryAllByRole("link", { name: /Your turn/ }).length;
 }
 
@@ -111,7 +111,7 @@ async function expectPagesMatch(
   app: App,
   expected: { next: number; chats: number; improve: number },
 ) {
-  await expectBadges(expected);
+  await expectBadges({ next: expected.next, improve: expected.improve });
   await waitFor(async () => expect(await chatsNeedsYouRows(app)).toBe(expected.chats));
   await waitFor(async () => expect(await nextRows(app)).toBe(expected.next));
   await waitFor(async () => expect(await improveActiveRows(app)).toBe(expected.improve));
@@ -159,7 +159,7 @@ describe("the ⋯ menu's Close and Reopen", () => {
     await closeFromDialog("Abandoned", "Not worth it");
 
     expect(await screen.findByText("Closed “Paste screenshots” as Abandoned")).toBeInTheDocument();
-    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/p/${PROJECT}/chats`));
+    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/p/${PROJECT}/terminal`));
     const head = app.mock.state.threads.find((t) => t.id === IDS.feature);
     expect(head?.closed).toEqual({
       rootId: IDS.feature,
@@ -198,7 +198,7 @@ describe("the ⋯ menu's Close and Reopen", () => {
     });
     await chooseThreadAction("Close feature…");
     await closeFromDialog("Done");
-    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/p/${PROJECT}/chats`));
+    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/p/${PROJECT}/terminal`));
     await app.router.navigate({
       to: "/p/$projectId/r/$rootId/t/$threadId",
       params: { projectId: PROJECT, rootId: IDS.feature, threadId: IDS.featureAsk },
@@ -222,7 +222,7 @@ describe("the ⋯ menu's Close and Reopen", () => {
     const app = openApp(`/p/${PROJECT}/r/${IDS.plain}/t/${IDS.plain}`);
     await chooseThreadAction("Close chat tree…");
     await closeFromDialog("Done");
-    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/p/${PROJECT}/chats`));
+    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/p/${PROJECT}/terminal`));
     await app.router.navigate({
       to: "/p/$projectId/r/$rootId/t/$threadId",
       params: { projectId: PROJECT, rootId: IDS.plain, threadId: IDS.plain },
@@ -236,21 +236,23 @@ describe("the ⋯ menu's Close and Reopen", () => {
   });
 });
 
-describe("Chats' Closed & archived", () => {
-  it("moves a closed tree out of Chats, Next and the tracker, into Closed & archived with its chip", async () => {
+describe("All sessions' Archived", () => {
+  it("moves a closed tree out of All sessions, Next and the tracker, into Archived with its chip", async () => {
     const app = openApp(`/p/${PROJECT}/r/${IDS.feature}/t/${IDS.feature}`);
     await chooseThreadAction("Close feature…");
     await closeFromDialog("Done");
+    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/p/${PROJECT}/terminal`));
 
-    const list = await screen.findByRole("list", { name: "Threads" });
+    await go(app, "/p/$projectId/terminal/all");
+    const list = await screen.findByRole("list", { name: "All sessions" });
     await waitFor(() =>
       expect(within(list).queryByRole("link", { name: /^Paste screenshots/ })).toBeNull(),
     );
-    expect(within(list).queryByRole("link", { name: /^Paste handler/ })).toBeNull();
-    expect(within(list).getByRole("link", { name: /^Plain question/ })).toBeInTheDocument();
+    // An agent has no row of its own: its session's row counts it.
+    expect(within(list).getByRole("link", { name: /^Plain chat, 1 agent/ })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Closed & archived" }));
-    const closedList = await screen.findByRole("list", { name: "Threads" });
+    await userEvent.click(screen.getByRole("button", { name: "Archived" }));
+    const closedList = await screen.findByRole("list", { name: "Archived sessions" });
     expect(
       await within(closedList).findByRole("link", { name: /^Paste screenshots, Closed: Done/ }),
     ).toBeInTheDocument();
@@ -273,9 +275,9 @@ describe("Chats' Closed & archived", () => {
     await userEvent.click(within(status).getByRole("radio", { name: /Closed\s*1/ }));
     expect(await screen.findByRole("button", { name: /^Paste screenshots,/ })).toBeInTheDocument();
 
-    // Reopen from the Closed & archived row puts it all back.
+    // Reopen from the Archived row puts it all back.
     await app.router.navigate({
-      to: "/p/$projectId/chats",
+      to: "/p/$projectId/terminal/all",
       params: { projectId: PROJECT },
       search: { archived: true },
     });
@@ -283,10 +285,10 @@ describe("Chats' Closed & archived", () => {
     await waitFor(() =>
       expect(app.mock.state.threads.find((t) => t.id === IDS.feature)?.closed).toBeUndefined(),
     );
-    await go(app, "/p/$projectId/chats");
-    const reopened = await screen.findByRole("list", { name: "Threads" });
+    await go(app, "/p/$projectId/terminal/all");
+    const reopened = await screen.findByRole("list", { name: "All sessions" });
     expect(
-      await within(reopened).findByRole("link", { name: /^Paste handler/ }),
+      await within(reopened).findByRole("link", { name: /^Paste screenshots, \d+ agents?/ }),
     ).toBeInTheDocument();
     expect(app.mock.state.tasks.find((task) => task.id === IDS.task)?.closed).toBeNull();
   });
@@ -300,7 +302,7 @@ describe("the nav badges over a closed or archived tree", () => {
   const CLOSED = { next: 2, chats: 1, improve: 1 };
 
   it("counts the tree, drops it after Close, and counts it again after Reopen; each badge equals its page", async () => {
-    const app = openApp(`/p/${PROJECT}/chats`);
+    const app = openApp(`/p/${PROJECT}/terminal/all`);
     await expectPagesMatch(app, OPEN);
 
     await app.router.navigate({
@@ -309,11 +311,11 @@ describe("the nav badges over a closed or archived tree", () => {
     });
     await chooseThreadAction("Close feature…");
     await closeFromDialog("Done");
-    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/p/${PROJECT}/chats`));
+    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/p/${PROJECT}/terminal`));
     await expectPagesMatch(app, CLOSED);
 
     await app.router.navigate({
-      to: "/p/$projectId/chats",
+      to: "/p/$projectId/terminal/all",
       params: { projectId: PROJECT },
       search: { archived: true },
     });
@@ -322,12 +324,12 @@ describe("the nav badges over a closed or archived tree", () => {
   });
 
   it("drops a busy tree's threads after its ancestors are archived", async () => {
-    const app = openApp(`/p/${PROJECT}/chats`, { running: true });
+    const app = openApp(`/p/${PROJECT}/terminal/all`, { running: true });
     // The driver's discussing child counts on Improve; the feature's building node needs no one.
     await expectPagesMatch(app, { ...OPEN, improve: 3 });
 
     // Archive the feature root from Chats and the driver from its ⋯ menu.
-    await go(app, "/p/$projectId/chats");
+    await go(app, "/p/$projectId/terminal/all");
     fireEvent.click(await screen.findByRole("button", { name: "Archive Paste screenshots" }));
     await waitFor(() =>
       expect(app.mock.state.threads.find((t) => t.id === IDS.feature)?.archived).toBe(true),

@@ -92,7 +92,7 @@ export function CloseTreeDialog({
           toast.success(`Closed “${target.title}” as ${OUTCOME_LABEL[outcome]}`, {
             description: closeTreeSummary(result),
           });
-          void navigate({ from: "/p/$projectId", to: "/p/$projectId/chats" });
+          void navigate({ from: "/p/$projectId", to: "/p/$projectId/terminal" });
         },
       },
     );

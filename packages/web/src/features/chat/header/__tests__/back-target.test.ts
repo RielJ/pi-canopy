@@ -1,6 +1,6 @@
 import { graphNode } from "@/mocks/graph-mock";
 import { describe, expect, it } from "vitest";
-import { backTarget, CHATS_BACK } from "../back-target";
+import { backTarget, SESSIONS_BACK } from "../back-target";
 
 const root = graphNode("root", { rootId: "root", title: "HTML as typed Std data" });
 const mid = graphNode("mid", { rootId: "root", parentId: "root", title: "Elements" });
@@ -17,8 +17,8 @@ describe("backTarget", () => {
   });
 
   it("goes to Chats from a root chat", () => {
-    expect(backTarget([root], undefined)).toEqual({ kind: "list", ...CHATS_BACK });
-    expect(backTarget([], undefined)).toEqual({ kind: "list", ...CHATS_BACK });
+    expect(backTarget([root], undefined)).toEqual({ kind: "list", ...SESSIONS_BACK });
+    expect(backTarget([], undefined)).toEqual({ kind: "list", ...SESSIONS_BACK });
   });
 
   it("goes to the list the chat was opened from when it has no parent", () => {

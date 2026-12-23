@@ -44,6 +44,14 @@ function toneOf(thread: ChatRow): StatusTone {
   return thread.sleep === "waking" ? "running" : statusTone(thread.status);
 }
 
+/** The thread whose state a row stands for while its agents are out of sight; `own` wins a tie. */
+export function mostUrgent(own: ChatRow, below: readonly ChatRow[]): ChatRow {
+  return below.reduce(
+    (most, next) => (URGENCY[toneOf(next)] > URGENCY[toneOf(most)] ? next : most),
+    own,
+  );
+}
+
 /** Only what the status mark does not say by its shape: never "Working", "Done" or "Idle". */
 function statusNote(thread: ChatRow): SessionRow["note"] {
   const tone = toneOf(thread);
@@ -58,6 +66,16 @@ function statusNote(thread: ChatRow): SessionRow["note"] {
 
 const isDone = (thread: ChatRow) =>
   thread.lifecycle === "completed" || thread.lifecycle === "dropped";
+
+/** Whether `thread` is in an open session: not put away, and not a chat of the Improve root. */
+export function isInOpenSession(
+  thread: Pick<ChatRow, "rootId" | "archived" | "archivedAncestor">,
+  hiddenRootId: string | null | undefined,
+): boolean {
+  return (
+    thread.rootId !== hiddenRootId && !thread.archived && thread.archivedAncestor === undefined
+  );
+}
 
 /**
  * The open sessions of a project with their agents nested below them (SE-3). `threads` are the
@@ -78,10 +96,7 @@ export function sessionGroups(
     hiddenRootId: string | null | undefined;
   },
 ): SessionGroup[] {
-  const open = threads.filter(
-    (thread) =>
-      thread.rootId !== hiddenRootId && !thread.archived && thread.archivedAncestor === undefined,
-  );
+  const open = threads.filter((thread) => isInOpenSession(thread, hiddenRootId));
   const ids = new Set(open.map((thread) => thread.id));
   const below = new Map<string, ChatRow[]>();
   for (const thread of open) {
@@ -115,13 +130,7 @@ export function sessionGroups(
     const holdsCurrent = thread.id === currentId || agents.some((agent) => agent.id === currentId);
     const isOpen =
       children.length === 0 ? undefined : (folds.get(thread.id) ?? (!isSession || holdsCurrent));
-    const own = toneOf(thread);
-    const tone =
-      isOpen === false
-        ? agents
-            .map(toneOf)
-            .reduce((most, next) => (URGENCY[next] > URGENCY[most] ? next : most), own)
-        : own;
+    const tone = toneOf(isOpen === false ? mostUrgent(thread, agents) : thread);
     const note =
       isSession && agents.length > 0
         ? { text: `${agents.filter(isDone).length}/${agents.length} done`, isUrgent: false }

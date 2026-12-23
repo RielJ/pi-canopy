@@ -248,7 +248,7 @@ export function ForkGroupCard({
         >
           <Link from="/p/$projectId" to="/p/$projectId/r/$rootId" params={{ rootId }}>
             <CanopyIcon data-icon="inline-start" />
-            Canopy
+            Tree
           </Link>
         </Button>
       </header>

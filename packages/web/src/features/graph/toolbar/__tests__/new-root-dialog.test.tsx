@@ -85,9 +85,9 @@ describe("New root dialog (FR-G1)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("From Seeds lists only Ready and Waiting tasks, searches, and sends from:existing", async () => {
+  it("From Tasks lists only Ready and Waiting tasks, searches, and sends from:existing", async () => {
     const { dialog, mock } = await openDialog();
-    await userEvent.click(within(dialog).getByRole("tab", { name: "From Seeds" }));
+    await userEvent.click(within(dialog).getByRole("tab", { name: "From Tasks" }));
     const list = await within(dialog).findByRole("list", { name: "Ready and Waiting tasks" });
     // task-1 is Ready, task-2 and task-3 wait; task-4 is taken, task-5 and task-6 are closed.
     expect(
@@ -118,7 +118,7 @@ describe("New root dialog (FR-G1)", () => {
 
   it("shows a task_taken refusal inline and keeps the dialog open", async () => {
     const { dialog, mock } = await openDialog();
-    await userEvent.click(within(dialog).getByRole("tab", { name: "From Seeds" }));
+    await userEvent.click(within(dialog).getByRole("tab", { name: "From Tasks" }));
     await userEvent.click(
       await within(dialog).findByRole("button", { name: /^Sync socket drops/ }),
     );

@@ -251,11 +251,11 @@ describe("thread header", () => {
   });
 
   // `back` and `titleNote` are opt-in (the Improve chat passes them; improve-route.test.tsx).
-  it("goes back to Chats from a root chat", async () => {
+  it("goes back to Terminals from a root chat", async () => {
     open(ROOT);
-    expect(await screen.findByRole("link", { name: "Back to Chats" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Back to Terminals" })).toHaveAttribute(
       "href",
-      expect.stringMatching(/\/chats$/),
+      expect.stringMatching(/\/terminal$/),
     );
   });
 

@@ -9,7 +9,6 @@ import { createAppQueryClient } from "./query-client";
 import { createAppRouter } from "./router";
 // The router lazy-loads these. Importing them here transforms them when the harness loads, so a
 // test's first visit to a route does not spend its `findBy` timeout on a cold transform.
-import "./chats-route";
 import "./graph-route";
 import "./sessions-route";
 import "./thread-route";

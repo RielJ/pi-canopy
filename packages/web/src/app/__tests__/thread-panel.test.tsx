@@ -144,7 +144,7 @@ async function openHead(
     ...extra,
   );
   await screen.findByRole("form", { name: "Message" });
-  return within(await screen.findByRole("navigation", { name: "Canopy" }));
+  return within(await screen.findByRole("navigation", { name: "Tree" }));
 }
 
 /** The Collapsible root around a checklist's toggle. */
@@ -188,7 +188,7 @@ async function openDiscussHead() {
     mockContractRoute("diff", ({ params }) => ({ patch: patches[String(params.id)] ?? "" })),
   );
   await screen.findByRole("form", { name: "Message" });
-  return within(await screen.findByRole("navigation", { name: "Canopy" }));
+  return within(await screen.findByRole("navigation", { name: "Tree" }));
 }
 
 describe("a session's outline", () => {
@@ -463,8 +463,8 @@ describe("thread side panel", () => {
       seed({ id: "t-1", title: "Side panel stats", takenBy: HEAD.id, threads: [HEAD.id] }),
       seed({ id: "t-2", title: "Somebody else's seed", takenBy: "other", threads: ["other"] }),
     ]);
-    await userEvent.click(await panel.findByRole("button", { name: /Seeds\s*1 linked/ }));
-    const seeds = within(panel.getByRole("region", { name: "Seeds" }));
+    await userEvent.click(await panel.findByRole("button", { name: /Tasks\s*1 linked/ }));
+    const seeds = within(panel.getByRole("region", { name: "Tasks" }));
     const link = seeds.getByRole("link", { name: /Side panel stats/ });
     expect(link).toHaveAttribute("href", expect.stringContaining("/tracker?task=t-1"));
     expect(link).toHaveTextContent("Working on");

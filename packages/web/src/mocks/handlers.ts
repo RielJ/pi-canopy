@@ -72,6 +72,12 @@ import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } fr
 import { mockGraphPatch } from "./graph-mock";
 import { isArchivedInTree, withArchivedAncestor } from "./archive-tree";
 import { mockChatRows, mockNextRowsMessage } from "./tracker-mock";
+import {
+  savedSessionsHandlers,
+  savedSessionsMockState,
+  type SavedSessionsMockOptions,
+  type SavedSessionsMockState,
+} from "./saved-sessions-mock";
 import { treeSummaryOf } from "./tree-summary";
 import { improveHandlers, type ImproveMockOptions } from "./improve-mock";
 import { featureRootsHandlers } from "./feature-roots-mock";
@@ -143,6 +149,7 @@ export interface MockApiOptions
     ImproveMockOptions,
     ProjectsMockOptions,
     TerminalMockOptions,
+    SavedSessionsMockOptions,
     ArchiveMockOptions,
     BackgroundRunsMockOptions {
   /** The owner's sessions for `GET /api/auth/list-sessions`. Default: this Mac and an iPhone. */
@@ -288,6 +295,7 @@ export interface MockApi {
     LineageMockState &
     TasksMockState &
     TerminalMockState &
+    SavedSessionsMockState &
     ArchiveMockState &
     BackgroundRunsMockState &
     DeviceSessionsMockState & {
@@ -435,6 +443,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...deviceSessionsMockState(options.deviceSessions),
     ...tasksMockState(options),
     ...terminalMockState(options),
+    ...savedSessionsMockState(options),
     ...archiveMockState(options),
     ...backgroundRunsMockState(options),
   };
@@ -1249,6 +1258,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...pairLinkHandlers({ state: state.pairLink, wait }),
     ...archiveHandlers({ state, wait }),
     ...backgroundRunsHandlers({ state, wait }),
+    ...savedSessionsHandlers({ state, wait }),
     ...terminalHandlers({
       models: () => state.models.models,
       state,

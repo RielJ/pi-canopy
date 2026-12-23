@@ -5,39 +5,30 @@ import { useThreads } from "@/features/chat-list/queries";
 import { PAGE_FRAME } from "@/features/chat/page-frame";
 import { useActiveProjectId } from "@/features/projects/active-project";
 import { useImproveBadgeCount, useImproveRoot } from "@/features/improve/queries";
-import { chatsNeedsYouCount, isChatsRow } from "@/features/chat-list/chat-rows";
+import { isInOpenSession } from "@/features/sessions/session-rows";
 import { useNextRows } from "@/features/sync/sync-provider";
 import { useTrackerBadgeCount } from "@/features/tracker/tracker-badge";
 import { HeaderSlotProvider, HeaderSlotTarget } from "@/lib/header-slot";
-import {
-  CanopyIcon,
-  CanopyMark,
-  GrowIcon,
-  SeedIcon,
-  ThreadsIcon,
-  YourTurnIcon,
-} from "@/lib/icons/canopy-icons";
+import { CanopyIcon, CanopyMark, GrowIcon, SeedIcon, YourTurnIcon } from "@/lib/icons/canopy-icons";
 import { cn } from "@/lib/utils";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { SquareTerminalIcon } from "lucide-react";
 import { useId, type ComponentType, type ReactNode } from "react";
 
-type Section =
-  "next" | "graph" | "tracker" | "improve" | "chats" | "terminal" | "settings" | "setup";
+type Section = "next" | "graph" | "tracker" | "improve" | "terminal" | "settings" | "setup";
 
 const SECTION_TITLE = {
   next: "Your turn",
-  graph: "Canopy",
-  tracker: "Seeds",
+  graph: "Tree",
+  tracker: "Tasks",
   improve: "Grow",
-  chats: "Threads",
-  terminal: "Terminal",
+  terminal: "Terminals",
   settings: "Settings",
   setup: "Set up",
 } as const satisfies Record<Section, string>;
 
 /**
- * `/next`, `/tracker` and `/improve` (with its chats) are their own sections; the chat list and every thread belong to Chats;
+ * `/next`, `/tracker` and `/improve` (with its chats) are their own sections; every session and agent belongs to Terminals;
  * the graph routes (`/`, `/r/$rootId`) to Graph. `/settings` and `/setup` have no nav tab (FR-U2). Paths are read
  * without their `/p/$projectId` prefix.
  */
@@ -48,31 +39,20 @@ export function sectionOf(fullPath: string): Section {
   if (pathname.startsWith("/next")) return "next";
   if (pathname.startsWith("/tracker")) return "tracker";
   if (pathname.startsWith("/improve")) return "improve";
-  if (pathname.startsWith("/terminal")) return "terminal";
-  return pathname.startsWith("/chats") || /^\/r\/[^/]+\/t\//.test(pathname) ? "chats" : "graph";
+  return pathname.startsWith("/terminal") || /^\/r\/[^/]+\/t\//.test(pathname)
+    ? "terminal"
+    : "graph";
 }
 
 /**
- * Threads that wait on the user (FR-12 `needs_you`), from the chat list the app already loads,
- * counted over the rows Chats shows (`chatsNeedsYouCount`): never the Improve root's threads, nor
- * an archived or closed tree's.
- */
-function useNeedsYouCount(): number {
-  const { data: threads } = useThreads(false);
-  const improveRootId = useImproveRoot().data;
-  return threads === undefined ? 0 : chatsNeedsYouCount(threads, improveRootId);
-}
-
-/**
- * Graph threads with a Build run going (`building`), over the rows Chats shows: never the Improve
- * root's threads, nor an archived or closed tree's. The Canopy tab pulses while this is above 0.
+ * Graph threads with a Build run going (`building`), in the open sessions. The Tree tab pulses while this is above 0.
  */
 function useBuildingCount(): number {
   const { data: threads } = useThreads(false);
   const improveRootId = useImproveRoot().data;
   if (threads === undefined) return 0;
   return threads.filter(
-    (row) => row.status.kind === "building" && isChatsRow(row, { archived: false, improveRootId }),
+    (row) => row.status.kind === "building" && isInOpenSession(row, improveRootId),
   ).length;
 }
 
@@ -88,7 +68,6 @@ function NavItem({
 }: {
   to:
     | "/p/$projectId"
-    | "/p/$projectId/chats"
     | "/p/$projectId/next"
     | "/p/$projectId/tracker"
     | "/p/$projectId/improve"
@@ -150,7 +129,7 @@ function TrackerNavItem({ projectId, active }: { projectId: string; active: bool
     <NavItem
       projectId={projectId}
       to="/p/$projectId/tracker"
-      label="Seeds"
+      label="Tasks"
       icon={SeedIcon}
       active={active}
       badge={ready}
@@ -169,7 +148,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const section = sectionOf(pathname);
   const projectId = useActiveProjectId();
-  const needsYou = useNeedsYouCount();
   // W11.3: the Next badge counts its rows (`next.rows` on the all-roots graph topic).
   const nextCount = useNextRows().length;
   const improveCount = useImproveBadgeCount();
@@ -216,17 +194,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                 />
                 <NavItem
                   projectId={projectId}
-                  to="/p/$projectId/chats"
-                  label="Threads"
-                  icon={ThreadsIcon}
-                  active={section === "chats"}
-                  badge={needsYou}
-                  badgeLabel={`${needsYou} need${needsYou === 1 ? "s" : ""} you`}
+                  to="/p/$projectId/terminal"
+                  label="Terminals"
+                  icon={SquareTerminalIcon}
+                  active={section === "terminal"}
                 />
                 <NavItem
                   projectId={projectId}
                   to="/p/$projectId"
-                  label="Canopy"
+                  label="Tree"
                   icon={CanopyIcon}
                   active={section === "graph"}
                   activity={building > 0 ? `${building} building` : undefined}
@@ -240,13 +216,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                   active={section === "improve"}
                   badge={improveCount}
                   badgeLabel={`${improveCount} active`}
-                />
-                <NavItem
-                  projectId={projectId}
-                  to="/p/$projectId/terminal"
-                  label="Terminal"
-                  icon={SquareTerminalIcon}
-                  active={section === "terminal"}
                 />
               </nav>
             )}

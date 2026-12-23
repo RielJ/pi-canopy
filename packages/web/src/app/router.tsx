@@ -2,7 +2,7 @@ import { AuthGate } from "@/features/auth/auth-gate";
 import { PairPage } from "@/features/auth/pair-page";
 import type { StatusGroup } from "@/features/graph/filter/filter";
 import type { GraphSearch } from "@/features/graph/search";
-import { validateChatsSearch } from "@/features/chat-list/chat-rows";
+import { validateAllSessionsSearch } from "@/features/sessions/all/all-rows";
 import { SyncProvider } from "@/features/sync/sync-provider";
 import { validateTrackerSearch } from "@/features/tracker/tracker-list";
 import type { QueryClient } from "@tanstack/react-query";
@@ -12,6 +12,7 @@ import {
   createRouter,
   lazyRouteComponent,
   Outlet,
+  redirect,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { AppShell } from "./app-shell";
@@ -174,12 +175,14 @@ const graphRoute = createRoute({
   component: lazyRouteComponent(() => import("./graph-route"), "GraphRoute"),
 });
 
-/** The project's graph threads as one list (tracker spec FR-C1–C4): search and Archived in the URL. */
+/** The Threads tab's old address. */
 const chatsRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "/chats",
-  validateSearch: validateChatsSearch,
-  component: lazyRouteComponent(() => import("./chats-route"), "ChatsRoute"),
+  validateSearch: validateAllSessionsSearch,
+  beforeLoad: ({ params, search }) => {
+    throw redirect({ to: "/p/$projectId/terminal/all", params, search, replace: true });
+  },
 });
 
 /** The project's task list (tracker spec FR-R1–R12): search, chips, tags and the open sheet. */
@@ -243,6 +246,13 @@ const newSessionRoute = createRoute({
   component: lazyRouteComponent(() => import("./sessions-route"), "NewSessionRoute"),
 });
 
+const allSessionsRoute = createRoute({
+  getParentRoute: () => sessionsRoute,
+  path: "/terminal/all",
+  validateSearch: validateAllSessionsSearch,
+  component: lazyRouteComponent(() => import("./sessions-route"), "AllSessionsRoute"),
+});
+
 /** A Terminal tab from before sessions were one kind. */
 const terminalTabRoute = createRoute({
   getParentRoute: () => projectRoute,
@@ -290,7 +300,7 @@ const routeTree = rootRoute.addChildren([
       nextRoute,
       improveRoute,
       improveChatRoute,
-      sessionsRoute.addChildren([threadRoute, terminalRoute, newSessionRoute]),
+      sessionsRoute.addChildren([threadRoute, terminalRoute, allSessionsRoute, newSessionRoute]),
       terminalTabRoute,
       settingsRoute,
       setupRoute,

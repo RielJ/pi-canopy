@@ -126,11 +126,11 @@ describe("Next (W11.2)", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: /Failed/ })).toBeNull());
   });
 
-  it("says nothing needs you, with a link to Chats", async () => {
+  it("says nothing needs you, with a link to Terminals", async () => {
     openNext({ threads: [threads[0]!], nextPlanRows: [] });
     expect(await screen.findByText("Nothing needs you.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open Chats" }).getAttribute("href")).toBe(
-      inProject("/chats"),
+    expect(screen.getByRole("link", { name: "Open Terminals" }).getAttribute("href")).toBe(
+      inProject("/terminal"),
     );
   });
 });

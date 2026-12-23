@@ -1,7 +1,7 @@
 import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import type { LinkProps } from "@tanstack/react-router";
 
-/** A list the chat was opened from (Chats, or Improve for an Improve chat). */
+/** A list the chat was opened from (Terminals, or Improve for an Improve chat). */
 export interface ChatBack {
   to: LinkProps["to"];
   label: string;
@@ -12,11 +12,14 @@ export type BackTarget =
   | { kind: "thread"; rootId: string; threadId: string; label: string }
   | { kind: "list"; to: LinkProps["to"]; label: string };
 
-export const CHATS_BACK: ChatBack = { to: "/p/$projectId/chats", label: "Back to Chats" };
+export const SESSIONS_BACK: ChatBack = {
+  to: "/p/$projectId/terminal",
+  label: "Back to Terminals",
+};
 
 /**
  * The parent thread when the path (root to this thread) has one, else the list the chat lives
- * in: `back` (Improve passes its own), or Chats. A list passed as `back` stands for its root: the
+ * in: `back` (Improve passes its own), or Terminals. A list passed as `back` stands for its root: the
  * Improve root is a hidden container, so its direct children go back to Improve, not to it.
  */
 export function backTarget(path: readonly TreeNode[], back: ChatBack | undefined): BackTarget {
@@ -30,6 +33,6 @@ export function backTarget(path: readonly TreeNode[], back: ChatBack | undefined
       label: `Back to ${parent.title}`,
     };
   }
-  const list = back ?? CHATS_BACK;
+  const list = back ?? SESSIONS_BACK;
   return { kind: "list", to: list.to, label: list.label };
 }

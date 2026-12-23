@@ -54,8 +54,8 @@ function openApp(path: string) {
 
 describe("an archived Durable tree", () => {
   it("marks only the archived root in the list", async () => {
-    openApp(`/p/${PROJECT}/chats`);
-    const list = await screen.findByRole("list", { name: "Threads" });
+    openApp(`/p/${PROJECT}/terminal/all`);
+    const list = await screen.findByRole("list", { name: "All sessions" });
     const archived = await within(list).findAllByRole("link", { name: /Archived, read-only/ });
     expect(archived).toHaveLength(1);
     expect(within(list).getAllByText("Archived")).toHaveLength(1);

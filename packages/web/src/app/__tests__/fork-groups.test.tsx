@@ -74,7 +74,7 @@ describe("fork groups in the parent chat", () => {
     const card = await screen.findByRole("region", { name: "Fork · 0/2 settled" });
     // An open group takes Complete, Drop and Add branch: it draws under the latest output.
     expect(card.closest("[data-row-key]")).toBeNull();
-    expect(within(card).getByRole("link", { name: "Canopy" })).toHaveAttribute(
+    expect(within(card).getByRole("link", { name: "Tree" })).toHaveAttribute(
       "href",
       inProject("/r/root-1"),
     );

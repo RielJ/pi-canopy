@@ -24,7 +24,7 @@ function storedValues(): string[] {
 }
 
 describe("pair flow", () => {
-  it("strips the fragment, verifies the token once, and opens the project's chats", async () => {
+  it("strips the fragment, verifies the token once, and opens the project's sessions", async () => {
     const app = renderApp({
       path: "/pair#ott=secret-ott-123",
       api: { oneTimeTokens: ["secret-ott-123"], ...sampleData(Date.now()) },
@@ -39,10 +39,10 @@ describe("pair flow", () => {
       }),
     );
 
-    expect(await screen.findByRole("heading", { name: "Threads" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "All sessions" })).toBeInTheDocument();
     expect(hashAtVerify).toEqual([""]);
     expect(window.location.href).not.toContain("secret-ott-123");
-    expect(app.router.state.location.pathname).toBe(inProject("/chats"));
+    expect(app.router.state.location.pathname).toBe(inProject("/terminal/all"));
     expect(app.mock.state.verifyCalls).toEqual(["secret-ott-123"]);
     expect(storedValues().join("|")).not.toContain("secret-ott-123");
     // The only thing kept on the device is the last opened project (FR-P4).
@@ -68,28 +68,28 @@ describe("pair flow", () => {
   });
 
   it("shows the pair screen when the device has no session", async () => {
-    const app = renderApp({ path: "/chats", api: { signedIn: false } });
+    const app = renderApp({ path: "/terminal/all", api: { signedIn: false } });
     server = app.server;
 
     expect(await screen.findByText("Pair this device")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Threads" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "All sessions" })).not.toBeInTheDocument();
   });
 
   it("signs in through Tailscale without the pair screen", async () => {
     const app = renderApp({
-      path: "/chats",
+      path: "/terminal/all",
       api: { signedIn: false, tailscaleSignIn: "signs-in", ...sampleData(Date.now()) },
     });
     server = app.server;
 
-    expect(await screen.findByRole("heading", { name: "Threads" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "All sessions" })).toBeInTheDocument();
     expect(screen.queryByText("Pair this device")).not.toBeInTheDocument();
     expect(app.mock.state.tailscaleSignInCalls).toBe(1);
   });
 
   it("tells a signed-out Tailscale device to pair again", async () => {
     const app = renderApp({
-      path: "/chats",
+      path: "/terminal/all",
       api: { signedIn: false, tailscaleSignIn: "device-signed-out" },
     });
     server = app.server;
@@ -100,17 +100,17 @@ describe("pair flow", () => {
 
   it("does not try Tailscale when the device already has a session", async () => {
     const app = renderApp({
-      path: "/chats",
+      path: "/terminal/all",
       api: { signedIn: true, tailscaleSignIn: "signs-in", ...sampleData(Date.now()) },
     });
     server = app.server;
 
-    expect(await screen.findByRole("heading", { name: "Threads" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "All sessions" })).toBeInTheDocument();
     expect(app.mock.state.tailscaleSignInCalls).toBe(0);
   });
 
   it("shows the pair screen after a 401 from the API", async () => {
-    const app = renderApp({ path: "/chats", api: { signedIn: true } });
+    const app = renderApp({ path: "/terminal/all", api: { signedIn: true } });
     server = app.server;
     // The session cookie expired on the server after get-session answered.
     app.server.use(

@@ -56,7 +56,7 @@ describe("ForkGroupCard", () => {
       "href",
       testThreadHref("root-1", "b1"),
     );
-    expect(within(region).getByRole("link", { name: "Canopy" })).toHaveAttribute(
+    expect(within(region).getByRole("link", { name: "Tree" })).toHaveAttribute(
       "href",
       `/p/${TEST_PROJECT_ID}/r/root-1`,
     );
@@ -421,7 +421,7 @@ describe("ForkGroupCard", () => {
       expect(screen.getByText(state === "settled" ? "Settled" : "Cancelled")).toBeVisible();
       expect(screen.queryByRole("button", { name: "Add branch" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Cancel fork" })).toBeNull();
-      expect(screen.getByRole("link", { name: "Canopy" })).toBeVisible();
+      expect(screen.getByRole("link", { name: "Tree" })).toBeVisible();
     },
   );
 

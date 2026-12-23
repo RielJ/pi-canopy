@@ -137,7 +137,7 @@ function SeedsSection({ projectId, threadId }: { projectId: string; threadId: st
       fold="seeds"
       threadId={threadId}
       icon={SproutIcon}
-      title="Seeds"
+      title="Tasks"
       summary={`${seeds.length} linked`}
     >
       <ul className="flex flex-col">

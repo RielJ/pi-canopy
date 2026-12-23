@@ -169,7 +169,7 @@ export function AppMenu({
               </MenuRow>
               {inProject ? (
                 <Link
-                  to="/p/$projectId/chats"
+                  to="/p/$projectId/terminal/all"
                   params={{ projectId }}
                   search={{ archived: true }}
                   className={menuRowClassName}
@@ -177,8 +177,8 @@ export function AppMenu({
                 >
                   <ArchiveIcon aria-hidden />
                   <MenuRowText
-                    title="Closed & archived"
-                    subtitle="Closed trees and chats you put away"
+                    title="Archived sessions"
+                    subtitle="Sessions you closed or put away"
                   />
                 </Link>
               ) : null}

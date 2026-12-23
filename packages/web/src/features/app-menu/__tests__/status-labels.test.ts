@@ -31,8 +31,8 @@ describe("switchTarget", () => {
   it.each([
     ["/p/a", "/p/$projectId"],
     ["/p/a/r/root-1", "/p/$projectId"],
-    ["/p/a/r/root-1/t/t-1", "/p/$projectId/chats"],
-    ["/p/a/chats", "/p/$projectId/chats"],
+    ["/p/a/r/root-1/t/t-1", "/p/$projectId/terminal"],
+    ["/p/a/terminal/all", "/p/$projectId/terminal"],
     ["/p/a/next", "/p/$projectId/next"],
     ["/p/a/tracker", "/p/$projectId"],
     ["/p/a/improve/t/t-1", "/p/$projectId/improve"],

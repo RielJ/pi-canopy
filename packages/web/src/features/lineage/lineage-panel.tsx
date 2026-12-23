@@ -180,7 +180,7 @@ function LineageBody({
             search={{ focus: threadId }}
           >
             <CanopyIcon data-icon="inline-start" />
-            Open in Canopy
+            Open in Tree
           </Link>
         </Button>
       </div>

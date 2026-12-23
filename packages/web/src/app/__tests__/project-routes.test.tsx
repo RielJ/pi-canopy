@@ -40,7 +40,9 @@ describe("project routes (FR-P4)", () => {
 
   it("moves a pre-LF path under the start project, keeping its search", async () => {
     const { router } = open("/chats?archived=true");
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${MOCK_PROJECT_ID}/chats`));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/p/${MOCK_PROJECT_ID}/terminal/all`),
+    );
     expect(router.state.location.search).toEqual({ archived: true });
   });
 

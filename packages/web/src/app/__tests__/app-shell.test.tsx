@@ -38,7 +38,7 @@ afterEach(() => {
 
 /**
  * The page the header marks as current, by `aria-current="page"`: each link's label without its
- * badge (the needs-you count can load before or after the nav renders).
+ * badge (a count can load before or after the nav renders).
  */
 async function currentNavLinks(path: string): Promise<string[]> {
   const data = sampleData(Date.now());
@@ -56,16 +56,16 @@ async function currentNavLinks(path: string): Promise<string[]> {
 
 describe("the header nav", () => {
   it.each([
-    ["/", "Canopy"],
-    ["/p/p-canopy", "Canopy"],
-    ["/p/p-canopy/chats", "Threads"],
-    ["/?view=list", "Canopy"],
-    ["/r/root-canopy?view=graph&focus=t-msw", "Canopy"],
-    ["/r/root-canopy", "Canopy"],
+    ["/", "Tree"],
+    ["/p/p-canopy", "Tree"],
+    ["/p/p-canopy/chats", "Terminals"],
+    ["/?view=list", "Tree"],
+    ["/r/root-canopy?view=graph&focus=t-msw", "Tree"],
+    ["/r/root-canopy", "Tree"],
     ["/next", "Your turn"],
-    ["/chats", "Threads"],
-    ["/chats?archived=true", "Threads"],
-    ["/r/root-canopy/t/t-router", "Threads"],
+    ["/chats", "Terminals"],
+    ["/chats?archived=true", "Terminals"],
+    ["/r/root-canopy/t/t-router", "Terminals"],
   ])("marks only the current section's link on %s", async (path, label) => {
     expect(await currentNavLinks(path)).toEqual([label]);
   });
@@ -73,23 +73,23 @@ describe("the header nav", () => {
   it("badges Tracker with the Ready count, live, and hides it at 0", async () => {
     const data = sampleData(Date.now());
     const app = renderApp({
-      path: "/p/p-canopy/chats",
+      path: "/p/p-canopy/terminal/all",
       api: { signedIn: true, roots: data.roots, threads: data.threads, tasks: data.tasks },
     });
     server = app.server;
     const nav = await screen.findByRole("navigation", { name: "Main" });
     // task-1 is the one Ready fixture task.
-    const tracker = await within(nav).findByRole("link", { name: "Seeds, 1 ready" });
+    const tracker = await within(nav).findByRole("link", { name: "Tasks, 1 ready" });
     expect(tracker).toHaveTextContent("1");
     // A thread takes it: no Ready tasks left, so no badge.
     app.mock.takeTask("task-1", "t-router");
-    expect(await within(nav).findByRole("link", { name: "Seeds" })).not.toHaveTextContent(/\d/);
+    expect(await within(nav).findByRole("link", { name: "Tasks" })).not.toHaveTextContent(/\d/);
   });
 
   it.each([
-    { building: true, label: /^Canopy, \d+ building$/ },
-    { building: false, label: /^Canopy$/ },
-  ])("pulses the Canopy tab only while a node builds ($building)", async ({ building, label }) => {
+    { building: true, label: /^Tree, \d+ building$/ },
+    { building: false, label: /^Tree$/ },
+  ])("pulses the Tree tab only while a node builds ($building)", async ({ building, label }) => {
     const data = sampleData(Date.now());
     const threads = building
       ? data.threads
@@ -99,12 +99,13 @@ describe("the header nav", () => {
             : thread,
         );
     server = renderApp({
-      path: "/p/p-canopy/chats",
+      path: "/p/p-canopy/terminal/all",
       api: { signedIn: true, roots: data.roots, threads },
     }).server;
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    // Wait for the list to load: Threads gets its needs-you badge from the same query.
-    await within(nav).findByRole("link", { name: /^Threads, / });
+    // The list has loaded once a session shows in it.
+    const sessions = await screen.findByRole("list", { name: "All sessions" });
+    await within(sessions).findAllByRole("link");
     const canopy = within(nav).getByRole("link", { name: label });
     // The dot pulses, and holds still under reduced motion.
     const dot = within(canopy).queryByTestId("nav-activity-dot");
@@ -153,7 +154,7 @@ describe("the ⋯ menu (FR-U1)", () => {
       [...actions.querySelectorAll("a, button")].map(
         (row) => row.querySelector(".font-medium")?.textContent,
       ),
-    ).toEqual(["Switch project", "Project settings", "Pair a device", "Closed & archived"]);
+    ).toEqual(["Switch project", "Project settings", "Pair a device", "Archived sessions"]);
     expect(within(actions).queryByText("Project config")).toBeNull();
   });
 

@@ -55,11 +55,8 @@ describe("the mock's handler list", () => {
     // listProjectCards: the project cards are not on a page yet.
     // treeMetrics: no page shows a tree's metrics yet.
     // needsYou: the dock gets its view over sync.
-    // listSavedSessions, resumeSession: All sessions is not a page yet.
     // Add the handler with the page that first calls the route, and drop its name here.
     expect(missing).toEqual([
-      "listSavedSessions",
-      "resumeSession",
       "threadHeader",
       "listRows",
       "deleteThread",

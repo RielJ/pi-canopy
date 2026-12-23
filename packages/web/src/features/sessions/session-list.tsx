@@ -50,7 +50,7 @@ export function SessionList({
       <div className="flex h-14 shrink-0 items-center gap-1 border-b pr-3 pl-4.5 max-lg:h-12 max-lg:pr-2">
         <h2 className="flex-1 text-sm text-muted-foreground">Sessions</h2>
         <Button asChild variant="ghost" size="icon" className={HEADER_BUTTON}>
-          <Link to="/p/$projectId/chats" params={{ projectId }} aria-label="All sessions">
+          <Link to="/p/$projectId/terminal/all" params={{ projectId }} aria-label="All sessions">
             <HistoryIcon aria-hidden />
           </Link>
         </Button>

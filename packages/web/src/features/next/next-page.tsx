@@ -166,8 +166,8 @@ function NothingNeedsYou() {
       </EmptyHeader>
       <EmptyContent>
         <Button asChild variant="outline">
-          <Link from="/p/$projectId" to="/p/$projectId/chats">
-            Open Chats
+          <Link from="/p/$projectId" to="/p/$projectId/terminal">
+            Open Terminals
           </Link>
         </Button>
       </EmptyContent>

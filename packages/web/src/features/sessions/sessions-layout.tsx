@@ -16,7 +16,7 @@ export function SessionsLayout({
   projectId: string;
   /** The thread on screen, if the page is one. */
   threadId: string | undefined;
-  page: "home" | "new" | "thread";
+  page: "home" | "all" | "new" | "thread";
   children: ReactNode;
 }) {
   const isHome = page === "home";
