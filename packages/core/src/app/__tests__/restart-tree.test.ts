@@ -46,6 +46,7 @@ async function boot(harness: Harness): Promise<void> {
     records: fx.records,
     registry,
     worktrees: fx.worktrees,
+    dataDir: fx.dataDir,
     log: pino({ level: "silent" }),
   });
   nodes.start();

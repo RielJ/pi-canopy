@@ -32,6 +32,7 @@ import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
 import { createSentMessages, type SentMessages } from "../messages/sent-messages";
 import { createOwnsCheck, type OwnsCheck } from "../owns/owns-check";
 import { createReadFiles, type ReadFiles } from "../reads/read-files";
+import { createSnapshots, type Snapshots } from "../snapshots/turn-snapshots";
 import { lastTurnAfter } from "../records/last-turn";
 import type { ThreadRecords } from "../records/thread-records";
 import { createSuggestTagsTool } from "../tags/suggest-tags";
@@ -57,6 +58,8 @@ export interface NodeRuntime {
   readonly owns: OwnsCheck;
   /** The files each node read, and which changed since. */
   readonly reads: ReadFiles;
+  /** Each editing node's folder before and after its turns. */
+  readonly snapshots: Snapshots;
   /** The user's answers to what nodes wait on. */
   readonly answers: CardAnswers;
   readonly asks: Asks;
@@ -74,6 +77,7 @@ export function createNodeRuntime({
   records,
   registry,
   worktrees,
+  dataDir,
   log,
   now = Date.now,
   tasks,
@@ -83,6 +87,8 @@ export function createNodeRuntime({
   records: ThreadRecords;
   registry: HarnessRegistry;
   worktrees: Worktrees;
+  /** Snapshots go under `<dataDir>/snapshots`. */
+  dataDir: string;
   log: Logger;
   now?: () => number;
   /** Called only when a task tool runs. Absent: the tools answer with an error. */
@@ -117,6 +123,8 @@ export function createNodeRuntime({
       }
       // Before the rest: a card its harness stopped waiting for must not keep the node parked below.
       harnessCards.onEvent(threadId, event);
+      // Before `wentQuiet` below, which can land the node's work.
+      snapshots.onEvent(threadId, event);
       if (event.type === "toolCallEnded") reads.called(threadId, event.call);
       const lastTurn = lastTurnAfter(thread.lastTurn, event, { isFromUser, now });
       // Not for an archived node: Your turn does not show it, and a record change makes the cleanup
@@ -141,6 +149,7 @@ export function createNodeRuntime({
     },
   });
   const reads = createReadFiles({ store, records, worktrees, log });
+  const snapshots = createSnapshots({ store, records, dataDir, log, now });
   const owns = createOwnsCheck({ store, records, worktrees, sessions, log, now });
   const outbox = createNodeOutbox({
     store,
@@ -149,6 +158,7 @@ export function createNodeRuntime({
     sent,
     riderFor: (threadId) => owns.riderFor(threadId),
     readsRiderFor: (threadId) => reads.riderFor(threadId),
+    beforeDelivery: (threadId, requestId) => snapshots.hold(threadId, requestId),
     log,
     now,
   });
@@ -174,7 +184,7 @@ export function createNodeRuntime({
     notes,
     advance,
   });
-  const landing = createChildLanding({ records, worktrees, folders, reads });
+  const landing = createChildLanding({ records, worktrees, folders, reads, snapshots });
   const scheduler = createChildScheduler({
     editing,
     owns,
@@ -246,15 +256,20 @@ export function createNodeRuntime({
     landing,
     owns,
     reads,
+    snapshots,
     answers,
     asks,
     waits,
     endWaits,
     needsYou: createNeedsYou({ records, cards, asks: askStore }),
-    start: () => scheduler.start(),
+    start() {
+      scheduler.start();
+      snapshots.start();
+    },
     async stop() {
       await Promise.all([scheduler.stop(), outbox.stop()]);
       sessions.stop();
+      await snapshots.stop();
     },
   };
 }

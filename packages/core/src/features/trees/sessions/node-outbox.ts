@@ -17,6 +17,7 @@ import { RequestIdSchema } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { Store } from "@/features/store/store";
 import { canopyNote } from "../messages/node-texts";
+import type { Snapshots } from "../snapshots/turn-snapshots";
 import type { SentMessages } from "../messages/sent-messages";
 import type { ThreadRecords } from "../records/thread-records";
 import type { OwnsCheck, Rider } from "../owns/owns-check";
@@ -90,6 +91,7 @@ export function createNodeOutbox({
   sent,
   riderFor = () => undefined,
   readsRiderFor = async () => undefined,
+  beforeDelivery = async () => {},
   log,
   now = Date.now,
 }: {
@@ -101,6 +103,8 @@ export function createNodeOutbox({
   riderFor?: OwnsCheck["riderFor"];
   /** The same for the files that changed since the node read them. */
   readsRiderFor?: ReadFiles["riderFor"];
+  /** Runs last before a message goes out, once the node's folder exists. */
+  beforeDelivery?: Snapshots["hold"];
   log: Logger;
   now?: () => number;
 }): NodeOutbox {
@@ -182,6 +186,7 @@ export function createNodeOutbox({
     const session = await sessions.sessionForTurn(threadId);
     if (!session.ok) return session;
     const changed = await readsRiderFor(threadId);
+    await beforeDelivery(threadId, message.requestId);
     // `remove_node` can run while the session starts.
     if (isDropped(threadId)) {
       settled();

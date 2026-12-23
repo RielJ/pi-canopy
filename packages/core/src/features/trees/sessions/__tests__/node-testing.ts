@@ -35,6 +35,7 @@ export async function createNodeFixture(harness = new FakeHarness()): Promise<No
       records: fx.records,
       registry,
       worktrees: fx.worktrees,
+      dataDir: fx.dataDir,
       log,
       now: () => fx.clock.now,
     });

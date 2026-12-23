@@ -35,6 +35,7 @@ async function handler(headMode: "discuss" | "build") {
         records: fx.records,
         registry,
         worktrees: fx.worktrees,
+        dataDir: fx.dataDir,
         log: pino({ level: "silent" }),
       }).sessions,
       headMode,

@@ -10,12 +10,14 @@
  * committed stays in the tree as committed.
  */
 import { createHash } from "node:crypto";
-import { access, lstat, mkdir, realpath, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isSecretPath } from "@/features/files/secret-files";
 import { describeFailure, runGit } from "@/lib/git/run-git";
 import { createKeyedLock } from "@/lib/keyed-lock";
 
+/** The index of a worktree nobody recorded for this long is deleted; the next snapshot remakes it. */
+const INDEX_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_UNTRACKED_BYTES = 5 * 1024 * 1024;
 /** Skipped when nothing ignores them. `dist` or `build` can be source, so `.gitignore` decides. */
 const DEPENDENCY_FOLDERS: ReadonlySet<string> = new Set(["node_modules", ".venv", "__pycache__"]);
@@ -31,6 +33,11 @@ export type TreeSnapshot = {
 export interface ShadowRepo {
   /** Records `folder`, a worktree's top folder, and keeps the tree under `ref`. */
   snapshot(args: { readonly folder: string; readonly ref: string }): Promise<TreeSnapshot>;
+  /**
+   * Deletes the refs `isExpired` names in every project's repository, then what only they kept.
+   * Returns how many.
+   */
+  deleteRefs(isExpired: (ref: string) => boolean): Promise<number>;
 }
 
 type Shadow = { readonly gitDir: string; readonly excludes: readonly string[] };
@@ -49,7 +56,11 @@ async function git(call: Parameters<typeof runGit>[0]): Promise<string> {
   return result.stdout;
 }
 
-const pathsIn = (output: string): string[] => output.split("\0").filter((path) => path !== "");
+/** The changed paths `ls-files -t -z` lists, each after a tag: `?` is untracked. */
+function changesIn(output: string): { readonly path: string; readonly isUntracked: boolean }[] {
+  const entries = output.split("\0").filter((entry) => entry !== "");
+  return entries.map((entry) => ({ path: entry.slice(2), isUntracked: entry.startsWith("?") }));
+}
 
 /** Whether an untracked path belongs in a snapshot. */
 async function isWanted(folder: string, path: string): Promise<boolean> {
@@ -62,8 +73,19 @@ async function isWanted(folder: string, path: string): Promise<boolean> {
 
 export function createShadowRepo({ dataDir }: { readonly dataDir: string }): ShadowRepo {
   const lock = createKeyedLock();
+  /** By folder. */
+  const shadows = new Map<string, Promise<Shadow>>();
 
-  async function shadowOf(folder: string): Promise<Shadow> {
+  function shadowOf(folder: string): Promise<Shadow> {
+    const known = shadows.get(folder);
+    if (known !== undefined) return known;
+    const opened = openShadow(folder);
+    shadows.set(folder, opened);
+    opened.catch(() => shadows.delete(folder));
+    return opened;
+  }
+
+  async function openShadow(folder: string): Promise<Shadow> {
     const common = await git({
       cwd: folder,
       args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -101,14 +123,15 @@ export function createShadowRepo({ dataDir }: { readonly dataDir: string }): Sha
         const head = (await git({ cwd: folder, args: ["rev-parse", "HEAD"] })).trim();
         // `-m` keeps what the index knows of unchanged files, so git does not read them again.
         await inShadow(["read-tree", "-m", head]);
-        const changed = pathsIn(await inShadow(["ls-files", "--modified", "-z"])).filter(
-          (path) => !isSecretPath(path),
+        const list = ["ls-files", "-t", "--modified", "--others", "--exclude-standard"];
+        const changes = changesIn(await inShadow([...list, ...excludes, "-z"]));
+        const wanted = await Promise.all(
+          changes.map(({ path, isUntracked }) =>
+            isUntracked ? isWanted(folder, path) : !isSecretPath(path),
+          ),
         );
-        const untracked = pathsIn(
-          await inShadow(["ls-files", "--others", "--exclude-standard", ...excludes, "-z"]),
-        );
-        const wanted = await Promise.all(untracked.map((path) => isWanted(folder, path)));
-        const paths = [...changed, ...untracked.filter((_, at) => wanted[at])];
+        // A deleted file is listed twice.
+        const paths = [...new Set(changes.filter((_, at) => wanted[at]).map(({ path }) => path))];
         if (paths.length > 0) {
           const update = ["update-index", "--add", "--remove", "--replace", "-z", "--stdin"];
           await inShadow(update, paths.map((path) => `${path}\0`).join(""));
@@ -117,6 +140,31 @@ export function createShadowRepo({ dataDir }: { readonly dataDir: string }): Sha
         await inShadow(["update-ref", ref, tree]);
         return { tree, head };
       });
+    },
+    async deleteRefs(isExpired) {
+      const root = join(dataDir, "snapshots");
+      const repos = await readdir(root).catch(() => []);
+      let deleted = 0;
+      for (const cwd of repos.map((name) => join(root, name))) {
+        const list = ["for-each-ref", "--format=%(refname)", "refs/canopy/"];
+        const refs = (await git({ cwd, args: list })).split("\n").filter((ref) => ref !== "");
+        const expired = refs.filter(isExpired);
+        if (expired.length > 0) {
+          const stdin = expired.map((ref) => `delete ${ref}\n`).join("");
+          await git({ cwd, args: ["update-ref", "--stdin"], stdin });
+          deleted += expired.length;
+        }
+        // A day: a snapshot being taken has objects no ref holds yet.
+        const gc = ["gc", "--quiet", "--prune=1.day.ago"];
+        const isAuto = expired.length === 0 ? ["--auto", "--no-detach"] : [];
+        await git({ cwd, args: [...gc, ...isAuto] });
+        for (const name of await readdir(cwd)) {
+          if (!name.startsWith("index-") || name.endsWith(".lock")) continue;
+          const { mtimeMs } = await stat(join(cwd, name));
+          if (Date.now() - mtimeMs > INDEX_IDLE_MS) await rm(join(cwd, name), { force: true });
+        }
+      }
+      return deleted;
     },
   };
 }

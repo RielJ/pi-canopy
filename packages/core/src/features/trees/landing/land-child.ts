@@ -7,6 +7,7 @@ import { createKeyedLock } from "@/lib/keyed-lock";
 import type { ReadFiles } from "../reads/read-files";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { type NodeFolders, ownWorktree } from "../sessions/node-folders";
+import type { Snapshots } from "../snapshots/turn-snapshots";
 import { commitsSince } from "../worktrees/worktree-git";
 import type { Worktrees } from "../worktrees/worktrees";
 import { commitWork, landBranch } from "./landing-git";
@@ -30,11 +31,13 @@ export function createChildLanding({
   worktrees,
   folders,
   reads,
+  snapshots,
 }: {
   records: Pick<ThreadRecords, "getTree">;
   worktrees: Pick<Worktrees, "ensure" | "touch">;
   folders: Pick<NodeFolders, "above">;
   reads: Pick<ReadFiles, "moved">;
+  snapshots: Pick<Snapshots, "settled">;
 }): ChildLanding {
   const lock = createKeyedLock();
   return {
@@ -42,6 +45,8 @@ export function createChildLanding({
       if (ownWorktree(child) !== "edit") return { kind: "nothing" };
       const tree = records.getTree(child.treeId);
       if (tree === undefined) return { kind: "failed", message: `No tree ${child.treeId}.` };
+      // Landing commits and merges in the child's folder: the end of its last turn comes first.
+      await snapshots.settled(child.id);
       const above = await folders.above(child);
       if (!above.ok) return { kind: "failed", message: above.error };
       const target = above.value;

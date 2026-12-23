@@ -571,6 +571,36 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // What each turn of an editing node changed (`features/trees/snapshots/turn-snapshots.ts`). The
+    // trees are in the shadow repository under `<dataDir>/snapshots`, kept by the refs.
+    // `snapshot_settled`: when the sweep first saw the tree archived, closed or merged.
+    id: 29,
+    name: "turn_snapshots",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE turn_snapshots (
+          thread_id TEXT NOT NULL REFERENCES threads (id) ON DELETE CASCADE,
+          turn INTEGER NOT NULL,
+          turn_id TEXT NOT NULL,
+          before_ref TEXT NOT NULL UNIQUE,
+          before_tree TEXT NOT NULL,
+          before_head TEXT NOT NULL,
+          is_partial INTEGER NOT NULL,
+          started_at INTEGER NOT NULL,
+          after_ref TEXT UNIQUE,
+          after_tree TEXT,
+          after_head TEXT,
+          ended_at INTEGER,
+          PRIMARY KEY (thread_id, turn)
+        ) STRICT;
+        CREATE TABLE snapshot_settled (
+          tree_id TEXT PRIMARY KEY REFERENCES trees (id) ON DELETE CASCADE,
+          settled_at INTEGER NOT NULL
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

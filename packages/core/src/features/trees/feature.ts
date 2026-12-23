@@ -145,6 +145,7 @@ export function createTreesFeature({
         records,
         registry,
         worktrees: lifecycle.worktrees,
+        dataDir: paths.dataDir,
         log,
         now,
         tasks,

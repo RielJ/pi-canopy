@@ -30,6 +30,7 @@ beforeEach(async () => {
     records: fx.records,
     registry: createHarnessRegistry([{ harness: pi.harness }]),
     worktrees: fx.worktrees,
+    dataDir: fx.dataDir,
     log: pino({ level: "silent" }),
   });
 });
