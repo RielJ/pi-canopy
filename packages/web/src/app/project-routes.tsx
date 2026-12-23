@@ -7,7 +7,7 @@ import {
 } from "@/features/projects/active-project";
 import { useProjects, useTouchProject } from "@/features/projects/queries";
 import { Button } from "@/components/ui/button";
-import { getRouteApi, Link, Outlet, useLocation, useRouter } from "@tanstack/react-router";
+import { getRouteApi, Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { RoutePending } from "./route-pending";
 
@@ -26,7 +26,7 @@ export function projectHref(projectId: string, pathname: string, searchStr: stri
 export function ProjectRedirect() {
   const projects = useProjects();
   const { pathname, searchStr } = useLocation();
-  const { history } = useRouter();
+  const navigate = useNavigate();
   const [addOpen, setAddOpen] = useState(true);
   // Set once the list loads empty. Add project then lists the new project before its setup step,
   // so the redirect waits for the dialog to close (F29).
@@ -44,9 +44,10 @@ export function ProjectRedirect() {
     startId === undefined || !legacy ? undefined : projectHref(startId, pathname, searchStr);
 
   useEffect(() => {
-    // `navigate({ to })` needs a typed route; the legacy path is only known as text.
-    if (target !== undefined) history.replace(target);
-  }, [history, target]);
+    // `navigate({ to })` needs a typed route; the legacy path is only known as text. `href` also
+    // keeps the base path (`/demo/`), which `history.replace` would drop.
+    if (target !== undefined) void navigate({ href: target, replace: true });
+  }, [navigate, target]);
 
   if (!legacy) return <NotFound title="Page not found" />;
   if (projects.isPending || target !== undefined) return <RoutePending />;

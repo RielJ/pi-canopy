@@ -1,14 +1,16 @@
 import { LAST_PROJECT_KEY } from "@/features/projects/active-project";
+import { sampleData } from "@/mocks/fixtures";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "../render-app";
 
 let stop: (() => void) | undefined;
 afterEach(() => {
   cleanup();
   stop?.();
+  vi.unstubAllEnvs();
   localStorage.clear();
 });
 
@@ -41,6 +43,19 @@ describe("project routes (FR-P4)", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${MOCK_PROJECT_ID}/chats`));
     expect(router.state.location.search).toEqual({ archived: true });
   });
+
+  it.each(["/demo/chats", "/demo/p/p-ship/r/root-canopy"])(
+    "keeps the demo build's base path when it redirects %s",
+    async (path) => {
+      vi.stubEnv("BASE_URL", "/demo/");
+      const { router } = open(path, sampleData(Date.now()));
+      await waitFor(() =>
+        expect(router.history.location.pathname).toMatch(
+          new RegExp(`^/demo/p/${MOCK_PROJECT_ID}/(chats|r/root-canopy)`),
+        ),
+      );
+    },
+  );
 
   it("remembers the opened project and bumps its last use", async () => {
     const { mock } = open("/p/p-ship/chats");

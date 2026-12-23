@@ -1,4 +1,4 @@
-import { useLocation, useParams, useRouter } from "@tanstack/react-router";
+import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useAllRoots } from "./queries";
 
@@ -22,16 +22,17 @@ export function underProject(
 export function useWrongProjectRedirect(projectId: string): boolean {
   const { rootId } = useParams({ strict: false });
   const location = useLocation();
-  const { history } = useRouter();
+  const navigate = useNavigate();
   const roots = useAllRoots({ enabled: rootId !== undefined });
   const owner = roots.data?.find((root) => root.id === rootId)?.projectId;
   const target =
     owner === undefined || owner === projectId ? undefined : underProject(owner, location);
 
   useEffect(() => {
-    // `navigate({ to })` needs a typed route; the target is only known as text.
-    if (target !== undefined) history.replace(target);
-  }, [history, target]);
+    // `navigate({ to })` needs a typed route; the target is only known as text. `href` also keeps
+    // the base path (`/demo/`), which `history.replace` would drop.
+    if (target !== undefined) void navigate({ href: target, replace: true });
+  }, [navigate, target]);
 
   if (rootId === undefined || roots.isError) return true;
   return roots.data !== undefined && target === undefined;
