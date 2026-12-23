@@ -62,13 +62,33 @@ journey_pi_tree() {
     shot 03-approval
   fi
 
-  # 3. Approve: the child resumes, reports, and its row says so.
-  if need approval approve; then
-    click_el 'return all("button", document.querySelector("[data-role=card-stepper]")).find((b) => txt(b) === "Approve");' || true
-    if wait_jsf 'return !document.querySelector("[data-role=card-stepper]") && flat().includes("Wrote a.txt");' 30; then
-      record approve PASS "Write a reported after the approval"
+  # 3. The HEAD's dock holds the same ask. Approve it there: the dock drops the ask, the HEAD's
+  # transcript keeps it as an answered row, and the child resumes and reports (NY-1, NY-2, NY-4).
+  if need approval head-dock; then
+    ab open "$ORIGIN/p/$PROJECT_ID/r/$root/t/$root" >/dev/null
+    local dock='document.querySelector("[data-role=needs-you-dock]")'
+    if wait_jsf "const d = $dock; return !!d && txt(d).includes('Write a') && txt(d).includes('acceptance-outside.txt');" 20; then
+      shot 04-head-dock
+      click_el "return all('button', $dock).find((b) => txt(b) === 'Approve');" || true
+      wait_jsf "return all('button', $dock).some((b) => /^Send/.test(txt(b)) && !b.disabled);" 5 || true
+      click_el "return all('button', $dock).find((b) => /^Send/.test(txt(b)));" || true
+      if wait_jsf "return !(txt($dock ?? document.createElement('i')).includes('acceptance-outside.txt')) && all('[data-role=needs-you-answered]').some((r) => txt(r).includes('Approved'));" 20; then
+        record head-dock PASS "answered from the HEAD: $(jsf 'return txt(document.querySelector("[data-role=needs-you-answered]")).replace(/\s+/g, " ").slice(0, 160);')"
+      else
+        record head-dock FAIL "after Send: dock $(jsf "return txt($dock ?? document.createElement('i')).replace(/\\s+/g, ' ').slice(0, 200);" 2>/dev/null); answered rows $(js 'document.querySelectorAll("[data-role=needs-you-answered]").length' 2>/dev/null)"
+      fi
     else
-      record approve FAIL "after Approve: stepper $(js '!!document.querySelector("[data-role=card-stepper]")' 2>/dev/null); $(jsf 'return flat().slice(-300);' 2>/dev/null)"
+      record head-dock FAIL "no dock on the HEAD's chat: $(jsf 'return txt(document.querySelector("main")).replace(/\s+/g, " ").slice(-300);' 2>/dev/null)"
+    fi
+    shot 04-head-answered
+  fi
+
+  if need head-dock approve; then
+    ab open "$ORIGIN/p/$PROJECT_ID/r/$root/t/$write_a" >/dev/null
+    if wait_jsf 'return !document.querySelector("[data-role=card-stepper]") && flat().includes("Wrote a.txt");' 30; then
+      record approve PASS "Write a reported after the HEAD's approval"
+    else
+      record approve FAIL "after the HEAD's approval: stepper $(js '!!document.querySelector("[data-role=card-stepper]")' 2>/dev/null); $(jsf 'return flat().slice(-300);' 2>/dev/null)"
     fi
     shot 04-approved
   fi

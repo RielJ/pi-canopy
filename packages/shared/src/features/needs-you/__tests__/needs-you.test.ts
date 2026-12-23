@@ -12,7 +12,8 @@ const prompt = {
   prompt: {
     kind: "select",
     title: "When only one member is still running, should peek keep the member tabs?",
-    options: ["Keep the tabs", "Drop the tabs"],
+    options: [{ label: "Keep the tabs" }, { label: "Drop the tabs" }],
+    multiSelect: false,
   },
   createdAt: 1,
 };
