@@ -36,11 +36,20 @@ export interface FakeStore {
   readonly script: ScriptedTurn[];
   /** Slash commands, without the slash, that a message runs with no turn. */
   readonly commands: Set<string>;
+  /** Sessions saved without canopy, by `savedId`. */
+  readonly saved: Map<string, FakeSavedSession>;
   nextSession: number;
 }
 
+export interface FakeSavedSession {
+  readonly sessionId: SessionId;
+  readonly cwd: string;
+  readonly firstMessage: string;
+  readonly entries: readonly TranscriptEntry[];
+}
+
 export function createFakeStore(): FakeStore {
-  return { sessions: new Map(), script: [], commands: new Set(), nextSession: 1 };
+  return { sessions: new Map(), script: [], commands: new Set(), saved: new Map(), nextSession: 1 };
 }
 
 export function nextEntryKey(record: FakeSessionRecord): EntryKey {

@@ -4,10 +4,10 @@
  * its `before_agent_start` hook. Hosts outlive the server: after a restart `attach` takes back a
  * session a host still holds, else resumes its file on a new host.
  */
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { isLostConnection, ProtocolError } from "@pi-canopy/host/protocol/connection";
 import {
@@ -24,6 +24,7 @@ import {
   type ParamsOut,
   type ResultIn,
   type ServerToHost,
+  SessionHolder,
   type SessionStatus,
   ThinkingLevel as PiThinkingLevel,
   type ToolDescriptor,
@@ -64,6 +65,9 @@ import type {
   Harness,
   HarnessModels,
   HealthReport,
+  ResumeFailure,
+  ResumeRequest,
+  SavedSession,
   SessionActivity,
   SessionGuard,
   SessionProcess,
@@ -208,10 +212,35 @@ type HostRequest<M extends keyof typeof ServerToHost> = ParamsIn<typeof ServerTo
 /** Where a session's history comes from: a new file, its own file, or another session's. */
 type OpenSource = Pick<
   HostRequest<"session.open">,
-  "cwd" | "file" | "sessionDir" | "model" | "forkFrom" | "forkLeaf" | "reuseSessionId"
+  | "cwd"
+  | "file"
+  | "checkTerminalPi"
+  | "sessionDir"
+  | "model"
+  | "forkFrom"
+  | "forkLeaf"
+  | "reuseSessionId"
 >;
 
-/** The keys `start` and `fork` make. A decoded id can hold any text, and `discard` deletes by key. */
+/** The host refused the file because another process writes it. */
+function heldElsewhere(error: unknown): Error | undefined {
+  if (!(error instanceof ProtocolError) || error.code !== HOST_ERROR.locked) return undefined;
+  const holder = z.object({ holder: SessionHolder }).safeParse(error.data).data?.holder;
+  const who =
+    holder?.by === "pi"
+      ? `A pi in a terminal (process ${holder.pid}) has this session open.`
+      : "Another pi-canopy has this session open.";
+  return new Error(`${who} Close it there, then send the message again.`, { cause: error });
+}
+
+/** The same file always gets the same key, so two sessions never write one file. */
+function keyOfSaved(file: string): string {
+  const hash = createHash("sha256").update(file).digest("hex");
+  const parts = [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20)];
+  return `pi-${[...parts, hash.slice(20, 32)].join("-")}`;
+}
+
+/** The keys `start`, `fork` and `resume` make. A decoded id can hold any text, and `discard` deletes by key. */
 const NEW_KEY = /^pi-[0-9a-f-]{36}$/;
 
 /** The session key `health` reserves a host slot under while it checks a host starts. */
@@ -251,7 +280,11 @@ export class PiHarness implements Harness {
       },
     },
     usage: { on: true },
-    terminal: { on: true },
+    terminal: {
+      on: true,
+      savedSessions: (args) => this.savedSessions(args),
+      resume: (request) => this.resume(request),
+    },
     // The web saves both to the project's settings (`web/src/features/harness/pi/`).
     setupSteps: {
       on: true,
@@ -450,6 +483,63 @@ export class PiHarness implements Harness {
     });
   }
 
+  /** What pi saved for `cwd` in its own folder, where `pi` in a terminal saves too. */
+  private async listSaved(cwd: string) {
+    const hosts = await this.hosts();
+    // Any host can list. The key only reserves it for the call.
+    const key = `pi-saved:${randomUUID()}`;
+    const host = await hosts.acquire("shared", key);
+    try {
+      return (await host.connection.request("sessions.list", { cwd })).sessions;
+    } finally {
+      hosts.releaseSession(key);
+    }
+  }
+
+  private async savedSessions({ cwd }: { readonly cwd: string }): Promise<SavedSession[]> {
+    return (await this.listSaved(cwd)).map((saved) => {
+      const key = keyOfSaved(saved.file);
+      const isOurs = this.sessions.get(key)?.open !== undefined;
+      return {
+        savedId: basename(saved.file),
+        sessionId: encodeSessionId({ key, file: saved.file, cwd }),
+        ...(saved.name === undefined ? {} : { name: saved.name }),
+        firstMessage: saved.firstMessage,
+        messageCount: saved.messageCount,
+        modifiedAt: Date.parse(saved.modifiedAt),
+        isBusy: saved.busy !== undefined && !isOurs,
+      };
+    });
+  }
+
+  private async resume(request: ResumeRequest): Promise<Result<SessionId, ResumeFailure>> {
+    const { cwd, systemPrompt, tools, guard, process: placement, savedId } = request;
+    // Only a file pi lists counts, so no path in an id reaches the disk. Nor does a link out of
+    // the folder.
+    const file = (await this.listSaved(cwd)).find((each) => basename(each.file) === savedId)?.file;
+    if (file === undefined) return err({ kind: "unknown_saved" });
+    const [real, folder] = await Promise.all([realpath(file), realpath(dirname(file))]);
+    if (real !== join(folder, savedId)) return err({ kind: "unknown_saved" });
+    const ref = { key: keyOfSaved(file), file, cwd };
+    return this.sessionLock(ref.key, async () => {
+      if (!this.sessions.has(ref.key)) {
+        await this.savePrompt(ref.key, systemPrompt);
+        const live = newLive({ ref, systemPrompt, tools, guard, process: placement });
+        this.sessions.set(ref.key, live);
+      }
+      return ok(encodeSessionId(ref));
+    });
+  }
+
+  /**
+   * Canopy made the file (`start` in the shared folder, `fork` in one named after the key), so no `pi` in a
+   * terminal has it open.
+   */
+  private isOwnFile({ key, file }: PiSessionRef): boolean {
+    const sessionsDir = join(this.options.dataDir, "sessions");
+    return [sessionsDir, join(sessionsDir, key)].includes(dirname(file));
+  }
+
   /** Only reads the source's file, so the source needs no host. */
   private async fork(request: ForkRequest): Promise<Result<SessionId, ForkFailure>> {
     const source = this.known(request.sessionId);
@@ -556,11 +646,7 @@ export class PiHarness implements Harness {
       if (live !== undefined) this.forget(live);
       await this.turnWrites.get(key);
       this.turnWrites.delete(key);
-      const sessionsDir = join(this.options.dataDir, "sessions");
-      // `start` uses the shared folder, `fork` one named after the key.
-      if ([sessionsDir, join(sessionsDir, key)].includes(dirname(file))) {
-        await rm(file, { force: true });
-      }
+      if (this.isOwnFile(ref)) await rm(file, { force: true });
       const promptsDir = join(this.options.dataDir, "prompts");
       await rm(join(promptsDir, `${key}.turn.json`), { force: true });
       // Last: the prompt makes the session known, so a discard that failed can run again.
@@ -850,7 +936,9 @@ export class PiHarness implements Harness {
       const holder = hosts.hostFor(live.ref.key);
       if (holder === undefined) {
         const { entries } = await readSessionFile(live.ref.file);
-        await this.open(live, { cwd: live.ref.cwd, file: live.ref.file }, entries);
+        const { cwd, file } = live.ref;
+        const checkTerminalPi = !this.isOwnFile(live.ref);
+        await this.open(live, { cwd, file, checkTerminalPi }, entries);
         return;
       }
       const saved = await readSessionFile(live.ref.file);
@@ -1015,7 +1103,7 @@ export class PiHarness implements Harness {
         }),
       ).catch((error: unknown) => {
         hosts.releaseSession(live.ref.key);
-        throw error;
+        throw heldElsewhere(error) ?? error;
       });
       for (const warning of opened.warnings) {
         this.options.log.warn({ key: live.ref.key, warning }, "pi session warning");

@@ -7,7 +7,15 @@ import type { Capabilities, Capability, CapabilityState } from "@pi-canopy/share
 import type { SetupStep } from "@pi-canopy/shared/project-setup/project-setup";
 import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-settings";
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
-import type { CanopyTool, SessionGuard, SessionProcess, StartFailure } from "./harness";
+import type {
+  CanopyTool,
+  ResumeFailure,
+  ResumeRequest,
+  SavedSession,
+  SessionGuard,
+  SessionProcess,
+  StartFailure,
+} from "./harness";
 import type { AskId, EntryKey, RequestId, SessionId, TurnId } from "./ids";
 import type { Result, SessionBusy, UnknownSession } from "./result";
 import type { TranscriptEntry } from "./transcript";
@@ -28,11 +36,15 @@ export type RequiredCapability = (typeof REQUIRED_CAPABILITIES)[number];
 export type OptionalCapability = Exclude<Capability, RequiredCapability>;
 
 export type ApprovalDecision =
-  { readonly kind: "approve" } | { readonly kind: "deny"; readonly reason: string };
+  | { readonly kind: "approve" }
+  | { readonly kind: "deny"; readonly reason: string };
 
 /** `unavailable`: the copy could not be opened, with a reason and a hint to show. */
 export type ForkFailure =
-  UnknownSession | SessionBusy | { readonly kind: "unknown_entry" } | StartFailure;
+  | UnknownSession
+  | SessionBusy
+  | { readonly kind: "unknown_entry" }
+  | StartFailure;
 
 export interface ForkRequest {
   readonly sessionId: SessionId;
@@ -50,7 +62,9 @@ export interface ForkRequest {
 }
 /** `compact_failed`: nothing to compact yet, or the summary failed; `reason` is for the user. */
 export type CompactFailure =
-  UnknownSession | SessionBusy | { readonly kind: "compact_failed"; readonly reason: string };
+  | UnknownSession
+  | SessionBusy
+  | { readonly kind: "compact_failed"; readonly reason: string };
 export type RetryFailure = UnknownSession | SessionBusy | { readonly kind: "nothing_to_retry" };
 export type PendingFailure = UnknownSession | { readonly kind: "not_pending" };
 
@@ -79,8 +93,7 @@ type SignalOnly = Readonly<Record<never, never>>;
 
 /**
  * What each optional capability lets core call. Signal-only capabilities have no
- * method: with `usage` on the adapter emits its events, with it off it never does; `terminal` tells
- * the web to show the Terminal page.
+ * method: with `usage` on the adapter emits its events, with it off it never does.
  */
 export interface OptionalMethods {
   /**
@@ -127,8 +140,17 @@ export interface OptionalMethods {
       readonly requestId: RequestId;
     }): Promise<Result<{ readonly turnId: TurnId }, RetryFailure>>;
   };
-  /** `features/terminal` can open plain sessions of this harness, outside any tree. */
-  terminal: SignalOnly;
+  /** Sessions the harness saved without canopy can be listed and taken over (SE-8). */
+  terminal: {
+    /** Newest first. */
+    savedSessions(args: { readonly cwd: string }): Promise<readonly SavedSession[]>;
+    /**
+     * Makes a saved session one of canopy's, asleep: it starts no process. It writes on in its own
+     * file, which `discard` leaves alone. The same saved session always gives the same id, so it
+     * never gets a second writer.
+     */
+    resume(args: ResumeRequest): Promise<Result<SessionId, ResumeFailure>>;
+  };
   /**
    * On: the adapter also emits `backgroundBusy`, `backgroundProgress` and `backgroundIdle`; off:
    * never. The methods work on a session that is not attached.
@@ -195,7 +217,8 @@ export interface CapabilityOff {
  * and there is no `harness.id` check to write.
  */
 export type Grant<C extends OptionalCapability> =
-  ({ readonly on: true } & OptionalMethods[C]) | CapabilityOff;
+  | ({ readonly on: true } & OptionalMethods[C])
+  | CapabilityOff;
 
 /** Every capability's grant. Assignable to the shared `Capabilities` flags as is. */
 export type CapabilityGrants = { readonly [C in RequiredCapability]: { readonly on: true } } & {

@@ -64,6 +64,8 @@ export interface ContractFixture {
    * controls above then act on the new harness.
    */
   restart(): Promise<Harness>;
+  /** With `terminal`: a session the harness saves in `cwd` without canopy. Returns its `savedId`. */
+  saveOutside(message: string): string;
   /** A fresh directory to start sessions in. */
   readonly cwd: string;
   /** A model `setModel` accepts, and a thinking level `setThinking` accepts. */

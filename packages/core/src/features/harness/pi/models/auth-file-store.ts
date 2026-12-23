@@ -19,7 +19,11 @@ import { z } from "zod";
 export const AUTH_LOCK_STALE_MS = 30_000;
 
 export type AuthFileErrorKind =
-  "unreadable" | "invalid_json" | "not_an_object" | "invalid_entry" | "lock_compromised";
+  | "unreadable"
+  | "invalid_json"
+  | "not_an_object"
+  | "invalid_entry"
+  | "lock_compromised";
 
 /** Storage failure of the auth file. Messages name the path and provider, never a secret value. */
 export class AuthFileError extends Error {

@@ -109,13 +109,16 @@ export function repliesOf(turn: ScriptedTurn): ScriptedReply[] {
 export function piContractFixture(options?: {
   /** pi's own `read`, `edit`, `grep` and `bash` run instead of the scripted ones. */
   readonly realTools?: boolean;
+  /** A second canopy on the same pi agent dir, script and `cwd`, with a data folder of its own. */
+  readonly sharing?: { readonly root: string };
 }): ContractFixture & { readonly root: string } {
-  const root = mkdtempSync(join(tmpdir(), "pc-"));
+  const root = options?.sharing?.root ?? mkdtempSync(join(tmpdir(), "pc-"));
+  const dataDir = join(root, options?.sharing === undefined ? "data" : "data2");
   roots.push(root);
   const agentDir = join(root, "agent");
   const scriptDir = join(root, "script");
   mkdirSync(join(agentDir, "extensions"), { recursive: true });
-  mkdirSync(scriptDir);
+  mkdirSync(scriptDir, { recursive: true });
   writeFileSync(
     join(agentDir, "extensions", "contract.ts"),
     `export { default } from ${JSON.stringify(EXTENSION)};\n`,
@@ -130,12 +133,12 @@ export function piContractFixture(options?: {
     }),
   );
   const cwd = join(root, "repo");
-  mkdirSync(cwd);
+  mkdirSync(cwd, { recursive: true });
   const create = () => {
     const harness = new PiHarness({
-      dataDir: join(root, "data"),
+      dataDir,
       logsDir: join(root, "logs"),
-      protectedPaths: [join(root, "config"), join(root, "data")],
+      protectedPaths: [join(root, "config"), dataDir],
       log: silent,
       agentDir,
       env: {
@@ -181,6 +184,42 @@ export function piContractFixture(options?: {
       current.detach();
       current = create();
       return current;
+    },
+    saveOutside(message) {
+      const id = randomUUID();
+      // pi's own folder for `cwd`, where `pi` in a terminal saves.
+      const folder = `--${cwd.replace(/^\//, "").replaceAll("/", "-")}--`;
+      const dir = join(agentDir, "sessions", folder);
+      mkdirSync(dir, { recursive: true });
+      const at = Date.now();
+      const timestamp = new Date(at).toISOString();
+      const text = (value: string) => [{ type: "text", text: value }];
+      const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+      const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost };
+      const reply = {
+        role: "assistant",
+        content: text("saved reply"),
+        api: "openai-completions",
+        provider: CONTRACT_PROVIDER,
+        model: CONTRACT_MODEL,
+        usage,
+        stopReason: "stop",
+        timestamp: at,
+      };
+      const lines = [
+        { type: "session", version: 3, id, timestamp, cwd },
+        {
+          type: "message",
+          id: "00000001",
+          parentId: null,
+          timestamp,
+          message: { role: "user", content: text(message), timestamp: at },
+        },
+        { type: "message", id: "00000002", parentId: "00000001", timestamp, message: reply },
+      ];
+      const name = `${timestamp.replaceAll(/[:.]/g, "-")}_${id}.jsonl`;
+      writeFileSync(join(dir, name), lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+      return name;
     },
     cwd,
     model: { provider: CONTRACT_PROVIDER, id: CONTRACT_MODEL },

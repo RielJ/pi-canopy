@@ -1,5 +1,6 @@
 import type { HarnessSettingsView } from "@pi-canopy/shared/settings/harness-settings";
 import type { ModelOption } from "@pi-canopy/shared/settings/models";
+import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import type {
   AssistantPart,
   ToolCallView,
@@ -28,6 +29,9 @@ import type {
   Harness,
   HarnessModels,
   HealthReport,
+  ResumeFailure,
+  ResumeRequest,
+  SavedSession,
   SessionActivity,
   StartFailure,
   StartRequest,
@@ -35,6 +39,7 @@ import type {
 import {
   AskIdSchema,
   BackgroundRunIdSchema,
+  EntryKeySchema,
   ReplyIdSchema,
   SessionIdSchema,
   TurnIdSchema,
@@ -56,6 +61,7 @@ import {
   UNKNOWN_SESSION,
   type UnknownSession,
 } from "../port/result";
+import type { TranscriptEntry } from "../port/transcript";
 import {
   createFakeStore,
   nextEntryKey,
@@ -199,7 +205,10 @@ export class FakeHarness implements Harness {
       }),
       compact: grant("compact", { compact: (args) => this.compact(args) }),
       retry: grant("retry", { retry: (args) => this.retry(args) }),
-      terminal: grant("terminal", {}),
+      terminal: grant("terminal", {
+        savedSessions: (args) => this.savedSessions(args),
+        resume: (args) => this.resume(args),
+      }),
       backgroundWork: grant("backgroundWork", {
         backgroundRuns: async ({ sessionId }) => {
           const record = this.store.sessions.get(sessionId);
@@ -286,6 +295,22 @@ export class FakeHarness implements Harness {
     else if (live) this.endCompaction(live, "saved");
   }
 
+  /** A session saved without canopy; returns its `savedId`. */
+  saveOutside({ cwd, message }: { readonly cwd: string; readonly message: string }): string {
+    const savedId = `saved-${this.store.saved.size + 1}`;
+    const key = (n: number) => EntryKeySchema.parse(`${savedId}/s${n}`);
+    this.store.saved.set(savedId, {
+      sessionId: SessionIdSchema.parse(`fake-${savedId}`),
+      cwd,
+      firstMessage: message,
+      entries: [
+        { kind: "user", key: key(1), parts: [{ type: "text", markdown: message }] },
+        { kind: "assistant", key: key(2), parts: [{ type: "text", markdown: "saved reply" }] },
+      ],
+    });
+    return savedId;
+  }
+
   /** The next `compact` lasts until `release` or an abort. */
   holdCompaction(): void {
     this.isNextCompactionHeld = true;
@@ -334,15 +359,30 @@ export class FakeHarness implements Harness {
   async start(request: StartRequest): Promise<Result<SessionId, never>> {
     const id = SessionIdSchema.parse(`fake-${this.store.nextSession}`);
     this.store.nextSession += 1;
+    this.create({ id, request, model: request.model ?? null, entries: [] });
+    return ok(id);
+  }
+
+  private create({
+    id,
+    request,
+    model,
+    entries,
+  }: {
+    readonly id: SessionId;
+    readonly request: Omit<StartRequest, "model">;
+    readonly model: ModelRef | null;
+    readonly entries: readonly TranscriptEntry[];
+  }): void {
     const record: FakeSessionRecord = {
       id,
       cwd: request.cwd,
       systemPrompt: request.systemPrompt,
       guard: request.guard,
       process: request.process,
-      model: request.model ?? null,
+      model,
       thinking: null,
-      entries: [],
+      entries: [...entries],
       delivered: new Map(),
       compacted: new Set(),
       backgroundRuns: [],
@@ -352,6 +392,34 @@ export class FakeHarness implements Harness {
     };
     this.store.sessions.set(id, record);
     this.attachRecord(record, request.tools);
+  }
+
+  private async savedSessions({ cwd }: { readonly cwd: string }): Promise<SavedSession[]> {
+    return [...this.store.saved]
+      .filter(([, saved]) => saved.cwd === cwd)
+      .map(([savedId, { sessionId, firstMessage, entries }]) => ({
+        savedId,
+        sessionId,
+        firstMessage,
+        messageCount: entries.length,
+        modifiedAt: 1_700_000_000_000,
+        isBusy: false,
+      }))
+      .toReversed();
+  }
+
+  private async resume({
+    savedId,
+    ...request
+  }: ResumeRequest): Promise<Result<SessionId, ResumeFailure>> {
+    const saved = this.store.saved.get(savedId);
+    if (saved === undefined || saved.cwd !== request.cwd) return err({ kind: "unknown_saved" });
+    const { sessionId: id, entries } = saved;
+    if (!this.live.has(id)) {
+      this.create({ id, request, model: null, entries });
+      const live = this.live.get(id);
+      if (live) live.isAsleep = true;
+    }
     return ok(id);
   }
 

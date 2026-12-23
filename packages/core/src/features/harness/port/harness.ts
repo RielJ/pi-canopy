@@ -72,6 +72,27 @@ export interface StartRequest {
   readonly model?: ModelRef;
 }
 
+/** A session the harness saved itself, outside canopy too: `pi` in a terminal. */
+export interface SavedSession {
+  /** Names it in {@link ResumeRequest}. Not a path. */
+  readonly savedId: string;
+  /** The session `resume` makes of it, whether or not it ran yet. */
+  readonly sessionId: SessionId;
+  readonly name?: string;
+  readonly firstMessage: string;
+  readonly messageCount: number;
+  readonly modifiedAt: number;
+  /** Another process writes it now, so a message to it fails until that one ends. */
+  readonly isBusy: boolean;
+}
+
+/** `cwd` is the folder the saved session is listed under. It keeps its own model. */
+export interface ResumeRequest extends Omit<StartRequest, "model"> {
+  readonly savedId: string;
+}
+
+export type ResumeFailure = { readonly kind: "unknown_saved" };
+
 export type StartFailure = {
   readonly kind: "unavailable";
   readonly reason: string;

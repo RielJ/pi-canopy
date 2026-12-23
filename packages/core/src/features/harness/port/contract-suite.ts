@@ -439,8 +439,66 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         expect(session.log.ofType("turnStarted")).toHaveLength(2);
       });
     },
-    /** Only a flag: the Terminal has its own tests. */
-    terminal: () => {},
+    terminal: (when) => {
+      const resumeIn = (fixture: ContractFixture, savedId: string) => {
+        const grant = fixture.harness.capabilities.terminal;
+        if (!isOn(grant)) throw new Error("terminal is off");
+        return grant.resume({
+          savedId,
+          cwd: fixture.cwd,
+          systemPrompt: "You are a contract test.",
+          tools: [],
+          guard: writesIn(fixture.cwd),
+          process: "own",
+        });
+      };
+      when("terminal lists a session saved outside canopy and goes on with it", async (make) => {
+        const fixture = await make();
+        const grant = fixture.harness.capabilities.terminal;
+        if (!isOn(grant)) throw new Error("terminal is off");
+        expect(await grant.savedSessions({ cwd: fixture.cwd })).toEqual([]);
+        const savedId = fixture.saveOutside("from a terminal");
+        const [saved] = await grant.savedSessions({ cwd: fixture.cwd });
+        expect(saved).toMatchObject({ savedId, firstMessage: "from a terminal", isBusy: false });
+
+        const resumed = await resumeIn(fixture, savedId);
+        if (!resumed.ok) throw new Error(`resume failed: ${resumed.error.kind}`);
+        const sessionId = resumed.value;
+        expect(sessionId).toBe(saved?.sessionId);
+        const { harness } = fixture;
+        expect(await harness.isHeld({ sessionId })).toBe(false);
+        const before = await transcriptOf(harness, sessionId);
+        expect(before.slice(0, 2).map((entry) => entry.kind)).toEqual(["user", "assistant"]);
+
+        fixture.script([textTurn("going on")]);
+        const log = new EventLog({ harness, sessionId });
+        await runTurn({ fixture, harness, sessionId, log }, { requestId: "r1", text: "more" });
+        const after = await transcriptOf(harness, sessionId);
+        expect(after.slice(0, before.length)).toEqual(before);
+        expect(after.filter((entry) => entry.kind === "user")).toHaveLength(2);
+      });
+      when("terminal gives the same session for the same saved one", async (make) => {
+        const fixture = await make();
+        const savedId = fixture.saveOutside("from a terminal");
+        const first = await resumeIn(fixture, savedId);
+        expect(first.ok).toBe(true);
+        expect(await resumeIn(fixture, savedId)).toEqual(first);
+        expect(await resumeIn(fixture, "../../etc/passwd")).toEqual({
+          ok: false,
+          error: { kind: "unknown_saved" },
+        });
+      });
+      when("terminal keeps a resumed session's own file when canopy discards it", async (make) => {
+        const fixture = await make();
+        const savedId = fixture.saveOutside("from a terminal");
+        const first = await resumeIn(fixture, savedId);
+        if (!first.ok) throw new Error(`resume failed: ${first.error.kind}`);
+        const before = await transcriptOf(fixture.harness, first.value);
+        await fixture.harness.discard({ sessionId: first.value });
+        expect(await resumeIn(fixture, savedId)).toEqual(first);
+        expect(await transcriptOf(fixture.harness, first.value)).toEqual(before);
+      });
+    },
     backgroundWork: (when) => {
       when("backgroundWork lists a session's runs, also after a restart", async (make) => {
         const session = await open(make);

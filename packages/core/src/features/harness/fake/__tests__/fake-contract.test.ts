@@ -18,6 +18,7 @@ function fakeFixture(off: FakeOff = {}): () => Promise<ContractFixture> {
         harness = new FakeHarness({ store: harness.store, off });
         return harness;
       },
+      saveOutside: (message) => harness.saveOutside({ cwd: "/repo", message }),
       cwd: "/repo",
       model: { provider: "fake", id: "fake-large" },
       thinkingLevel: "high",
