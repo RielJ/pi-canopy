@@ -38,6 +38,17 @@ describe("send a message", () => {
     expect(fx.thread(fx.headId).messageCount).toBe(1);
   });
 
+  it("leaves a done node done when the message was a slash command", async () => {
+    fx = await createRouteFixture();
+    fx.fake.store.commands.add("plan-stop");
+    await send(fx.headId, { text: "one" });
+    await eventually(async () => expect(await activity(fx.headId)).toBe("idle"));
+    fx.records.updateThread({ id: fx.headId, patch: { lifecycle: "completed" } });
+    expect((await send(fx.headId, { text: "/plan-stop all" })).status).toBe(200);
+    expect(fx.thread(fx.headId)).toMatchObject({ lifecycle: "completed", messageCount: 1 });
+    expect(fx.messages(fx.headId)).toEqual(["one"]);
+  });
+
   it("joins a running turn by default, and interrupts it when asked", async () => {
     fx = await createRouteFixture();
     const deliver = vi.spyOn(fx.fake, "deliver");

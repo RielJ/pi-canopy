@@ -112,6 +112,19 @@ it("shows a note that went before the user's message apart from it", async () =>
   ]);
 });
 
+it("keeps a note back from a slash command, which it would turn into plain text", async () => {
+  fx.fake.store.commands.add("plan-stop");
+  fx.nodes.outbox.postRider({ key: "r", threadId: fx.headId, text: canopyNote("You moved.") });
+  await type("/plan-stop all");
+  await type("/skill:tdd fix it");
+  await type("Go on");
+  expect(await shown(3)).toMatchObject([
+    { kind: "user", parts: [{ type: "text", markdown: "/skill:tdd fix it" }] },
+    { kind: "notice", text: "Canopy told this node: You moved." },
+    { kind: "user", parts: [{ type: "text", markdown: "Go on" }] },
+  ]);
+});
+
 it("shows the files that changed as a row of their own, once, before the message", async () => {
   const { nodes, headId } = fx;
   const call = { kind: "read" as const, status: "done" as const, paths: ["README.md"] };

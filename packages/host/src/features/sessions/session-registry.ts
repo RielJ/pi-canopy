@@ -379,6 +379,7 @@ export class SessionRegistry {
 
   private async promptIn(params: OnceParams<"session.prompt">): Promise<Result<"session.prompt">> {
     const live = this.require(params.sessionKey);
+    let isHandled = false;
     await this.once(live, params.requestId, async () => {
       await new Promise<void>((resolve, reject) => {
         let accepted = false;
@@ -387,8 +388,9 @@ export class SessionRegistry {
             images: toImages(params.images),
             source: "rpc",
             ...(params.whenBusy === undefined ? {} : { streamingBehavior: params.whenBusy }),
-            preflightResult: () => {
+            preflightResult: (disposition) => {
               accepted = true;
+              isHandled = disposition === "handled";
               resolve();
             },
           })
@@ -398,7 +400,7 @@ export class SessionRegistry {
           });
       });
     });
-    return { ok: true };
+    return isHandled ? { ok: true, handled: true } : { ok: true };
   }
 
   async steer(params: OnceParams<"session.steer">): Promise<Result<"session.steer">> {

@@ -602,6 +602,9 @@ export class FakeHarness implements Harness {
   }
 
   private async apply(live: LiveSession, delivery: Delivery): Promise<DeliveryOutcome> {
+    const [first] = delivery.parts;
+    const name = first?.type === "text" ? /^\/(\S+)/.exec(first.markdown)?.[1] : undefined;
+    if (name !== undefined && this.store.commands.has(name)) return { kind: "handled" };
     const turn = live.turn;
     if (!turn) return { kind: "started", turnId: this.startTurn(live, delivery) };
     switch (delivery.whenBusy) {

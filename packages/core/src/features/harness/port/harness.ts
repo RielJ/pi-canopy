@@ -114,6 +114,8 @@ export type DeliveryOutcome =
   | { readonly kind: "started"; readonly turnId: TurnId }
   | { readonly kind: "steered"; readonly turnId: TurnId }
   | { readonly kind: "queued" }
+  /** The harness ran it itself, as a slash command: no turn, and no user message in the transcript. */
+  | { readonly kind: "handled" }
   /** The `requestId` was delivered before; nothing changed. */
   | { readonly kind: "duplicate" };
 

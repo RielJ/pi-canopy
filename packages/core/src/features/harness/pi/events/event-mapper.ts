@@ -24,6 +24,7 @@ import {
   ReplyIdSchema,
   type ReplyId,
   type RequestId,
+  RequestIdSchema,
   type SessionId,
   type TurnId,
   TurnIdSchema,
@@ -108,6 +109,7 @@ const PiSessionEvent = z.discriminatedUnion("type", [
     attempt: z.number().int().positive(),
     errorMessage: z.string(),
   }),
+  z.looseObject({ type: z.literal("agent_start") }),
   z.looseObject({ type: z.literal("agent_settled"), aborted: z.boolean().optional() }),
   z.looseObject({ type: z.literal("compaction_start") }),
   z.looseObject({ type: z.literal("compaction_end") }),
@@ -117,6 +119,10 @@ type PiSessionEvent = z.infer<typeof PiSessionEvent>;
 interface Turn {
   readonly turnId: TurnId;
   readonly requestId: RequestId;
+}
+
+interface StartingTurn extends Turn {
+  readonly text: string;
 }
 
 interface Reply {
@@ -135,6 +141,12 @@ interface LiveCall {
 export class PiEventMapper {
   private readonly entries: OrdinalEntry[];
   private turn: Turn | undefined;
+  /** pi started a run in the turn. A slash command's turn can end without one. */
+  private hasRun = false;
+  /** The turn was running when this server started. */
+  private isAdopted = false;
+  /** A slash command pi has, which has no turn yet. */
+  private command: StartingTurn | undefined;
   private reply: Reply | undefined;
   /** The reply whose saved entry has not arrived; events after it wait in `queue`. */
   private unsaved: ReplyId | undefined;
@@ -154,9 +166,48 @@ export class PiEventMapper {
   }
 
   /** A delivery that starts a turn: `turnStarted` goes out now, before any of its events. */
-  begin(args: { readonly turnId: TurnId; readonly requestId: RequestId; readonly text: string }) {
+  begin(args: StartingTurn): void {
     this.pending.push({ requestId: args.requestId, text: args.text, whenBusy: "start" });
     this.open({ turnId: args.turnId, requestId: args.requestId });
+  }
+
+  /**
+   * A delivery that may be a slash command. Many start no run, so its turn opens only when pi starts
+   * one or at `openCommand`.
+   */
+  beginCommand(command: StartingTurn): void {
+    this.command = command;
+  }
+
+  /** Opens the waiting command's turn: it asks something, takes long, or was a plain message. */
+  openCommand(): void {
+    const { command } = this;
+    this.command = undefined;
+    if (command !== undefined && this.turn === undefined) this.begin(command);
+  }
+
+  /** An extension took the delivery: no user entry comes, and its turn ends unless a run goes on. */
+  handled(args: { readonly requestId: RequestId; readonly isStopped: boolean }): void {
+    const { requestId } = args;
+    this.forget(requestId);
+    if (this.turn?.requestId !== requestId || this.hasRun) return;
+    this.close(args.isStopped ? { kind: "aborted" } : { kind: "completed" });
+  }
+
+  /** The delivery is over without a user entry. */
+  forget(requestId: RequestId): void {
+    if (this.command?.requestId === requestId) this.command = undefined;
+    const at = this.pending.findIndex((delivery) => delivery.requestId === requestId);
+    if (at !== -1) this.pending.splice(at, 1);
+  }
+
+  /**
+   * The host says nothing runs. Only a turn from before this server can still be open then: the
+   * answer that ends a slash command's turn went to the server that sent it.
+   */
+  hostIdle(args: { readonly isStopped: boolean }): void {
+    if (!this.isAdopted) return;
+    this.close(args.isStopped ? { kind: "aborted" } : { kind: "completed" });
   }
 
   /** A steer or follow-up pi accepted; its user entry comes later. */
@@ -171,6 +222,7 @@ export class PiEventMapper {
    */
   adopt(turn: Turn): void {
     this.turn = turn;
+    this.isAdopted = true;
     const last = this.transcript().findLast((entry) => entry.kind !== "usage");
     if (last?.kind !== "assistant") return;
     for (const part of last.parts) {
@@ -266,6 +318,9 @@ export class PiEventMapper {
         });
         return;
       }
+      case "agent_start":
+        this.startRun();
+        return;
       case "agent_settled":
         this.settled(event.aborted === true);
         return;
@@ -531,8 +586,22 @@ export class PiEventMapper {
 
   // ---- turns ----
 
+  /** pi starts a run, whoever asked for it: a delivery, a slash command or an extension. */
+  private startRun(): void {
+    this.openCommand();
+    if (this.turn === undefined) {
+      this.open({
+        turnId: TurnIdSchema.parse(`turn-${randomUUID()}`),
+        requestId: RequestIdSchema.parse(`run-${randomUUID()}`),
+      });
+    }
+    this.hasRun = true;
+  }
+
   private open(turn: Turn): void {
     this.turn = turn;
+    this.hasRun = false;
+    this.isAdopted = false;
     this.lastFailure = undefined;
     this.options.onTurn(turn);
     this.options.emit({
@@ -560,6 +629,7 @@ export class PiEventMapper {
     const { turn } = this;
     if (turn === undefined) return;
     this.turn = undefined;
+    this.isAdopted = false;
     this.reply = undefined;
     this.calls.clear();
     this.options.onTurn(undefined);

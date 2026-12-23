@@ -12,6 +12,7 @@ import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import type { Logger } from "pino";
 import { z } from "zod";
+import { isCommandText } from "@/features/harness/port/command-text";
 import type { Delivery } from "@/features/harness/port/harness";
 import { RequestIdSchema } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
@@ -51,8 +52,11 @@ export const outboxKeyOf = (requestId: string): string | undefined =>
 
 export type NodeMessage = Pick<Delivery, "requestId" | "parts" | "whenBusy">;
 
-/** `dropped`: the node was removed meanwhile, so the message was not sent. */
-export type Delivered = "delivered" | "duplicate" | "dropped";
+/**
+ * `dropped`: the node was removed meanwhile, so the message was not sent. `handled`: the harness ran
+ * it as a slash command, so the node got no work.
+ */
+export type Delivered = "delivered" | "handled" | "duplicate" | "dropped";
 
 export interface NodeOutbox {
   /** Adds a message. A key that is already waiting is left as it is. */
@@ -199,7 +203,10 @@ export function createNodeOutbox({
       return ok("dropped");
     }
     const { sessionId, harness } = session.value;
-    const rider = ridersFor(threadId, changed);
+    const [first] = message.parts;
+    // Anything before a slash command would make it plain text, so the notes wait for the next one.
+    const isCommand = first?.type === "text" && isCommandText(first.markdown);
+    const rider = isCommand ? undefined : ridersFor(threadId, changed);
     const parts = withRider(rider?.text, message.parts);
     const { requestId } = message;
     sent.record({
@@ -227,10 +234,15 @@ export function createNodeOutbox({
         message: `The harness does not know session ${sessionId}.`,
       });
     }
+    const { kind } = delivered.value;
     records.batch(() => {
       settled();
       const thread = records.getThread(threadId);
-      if (thread === undefined || delivered.value.kind === "duplicate") return;
+      if (thread === undefined || kind === "duplicate") return;
+      if (kind === "handled") {
+        records.updateThread({ id: threadId, patch: { lastActivityAt: now() } });
+        return;
+      }
       rider?.delivered();
       records.updateThread({
         id: threadId,
@@ -239,7 +251,7 @@ export function createNodeOutbox({
     });
     // Removed while the message was on its way: that stop came too early to reach this turn.
     if (isDropped(threadId)) await harness.abort({ sessionId });
-    return ok(delivered.value.kind === "duplicate" ? "duplicate" : "delivered");
+    return ok(kind === "duplicate" || kind === "handled" ? kind : "delivered");
   }
 
   const send = (row: OutboxRow): Promise<Result<Delivered, SessionFailure>> =>

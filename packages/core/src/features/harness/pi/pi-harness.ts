@@ -65,6 +65,7 @@ import type {
   StartRequest,
   Unsubscribe,
 } from "../port/harness";
+import { isCommandText } from "../port/command-text";
 import type { HarnessEvent, HarnessEventListener } from "../port/events";
 import type { DetectedExtension } from "../port/extensions";
 import {
@@ -585,20 +586,41 @@ export class PiHarness implements Harness {
         text: message.text,
         whenBusy: delivery.whenBusy,
       });
-      await this.prompt(live, { ...message, whenBusy: delivery.whenBusy });
+      const sent = await this.promptOrCommand({
+        live,
+        mapper,
+        message: { ...message, whenBusy: delivery.whenBusy },
+        requestId: delivery.requestId,
+        onLateFailure: () => mapper.forget(delivery.requestId),
+      });
+      if (sent === "handled") return ok({ kind: "handled" });
       return ok(
         delivery.whenBusy === "steer" ? { kind: "steered", turnId: running } : { kind: "queued" },
       );
     }
     if (running !== undefined) await this.stopRun(live, connection);
     const turnId = TurnIdSchema.parse(`turn-${randomUUID()}`);
-    mapper.begin({ turnId, requestId: delivery.requestId, text: message.text });
-    try {
-      await this.prompt(live, message);
-    } catch (error) {
+    const starting = { turnId, requestId: delivery.requestId, text: message.text };
+    if (isCommandText(message.text)) mapper.beginCommand(starting);
+    else mapper.begin(starting);
+    const failed = (error: unknown): void => {
+      mapper.forget(delivery.requestId);
       mapper.failStart(messageOf(error));
+    };
+    try {
+      const sent = await this.promptOrCommand({
+        live,
+        mapper,
+        message,
+        requestId: delivery.requestId,
+        onLateFailure: failed,
+      });
+      if (sent === "handled") return ok({ kind: "handled" });
+    } catch (error) {
+      failed(error);
       throw error;
     }
+    mapper.openCommand();
     return ok({ kind: "started", turnId });
 
     function toMessage(d: Delivery): HostRequest<"session.prompt"> {
@@ -620,6 +642,7 @@ export class PiHarness implements Harness {
     // Asleep: nothing runs, and stopping nothing must not start a host.
     if (known !== undefined && (await this.isAsleep(known))) return ok(undefined);
     return this.whileOpen(args.sessionId, async (live, connection) => {
+      live.mapper?.openCommand();
       if (live.mapper?.turnId !== undefined) await this.stopRun(live, connection);
       const { compaction } = live;
       if (compaction === undefined) return ok(undefined);
@@ -1039,6 +1062,7 @@ export class PiHarness implements Harness {
 
   private setStatus(live: LiveSession, status: SessionStatus): void {
     live.status = status;
+    if (status === "idle") live.mapper?.hostIdle({ isStopped: live.isStopping });
     for (const wake of live.statusWaiters) wake();
   }
 
@@ -1122,6 +1146,7 @@ export class PiHarness implements Harness {
   /** Announces the dialog once. False when it cannot be an ask: an ask belongs to a turn. */
   private raiseAsk(live: LiveSession, dialog: DialogRequest): boolean {
     if (live.asks.has(dialog.dialogId)) return true;
+    live.mapper?.openCommand();
     const turnId = live.mapper?.turnId;
     if (turnId === undefined || dialog.kind === "custom") {
       this.options.log.warn(
@@ -1204,16 +1229,60 @@ export class PiHarness implements Harness {
     compaction.ended.resolve();
   }
 
-  /** Sends the prompt; one pi refuses because a compaction just began is sent again after it. */
-  private async prompt(live: LiveSession, message: HostRequest<"session.prompt">): Promise<void> {
+  /**
+   * Sends the prompt; one pi refuses because a compaction just began is sent again after it.
+   * `handled`: an extension took it.
+   */
+  private async prompt(
+    live: LiveSession,
+    message: HostRequest<"session.prompt">,
+  ): Promise<"handled" | "accepted"> {
     if (live.open === undefined) throw new Error("The pi host went away.");
     try {
-      await live.open.host.connection.request("session.prompt", message);
+      const answer = await live.open.host.connection.request("session.prompt", message);
+      return answer.handled === true ? "handled" : "accepted";
     } catch (error) {
       if (live.compaction === undefined) throw error;
       await live.compaction.ended.promise;
-      await this.prompt(live, message);
+      return this.prompt(live, message);
     }
+  }
+
+  /**
+   * Like `prompt`, but a slash command is waited for only so long: pi answers when the command is
+   * done, and it can wait for the user. One still busy counts as accepted.
+   */
+  private async promptOrCommand(args: {
+    readonly live: LiveSession;
+    readonly mapper: PiEventMapper;
+    readonly message: HostRequest<"session.prompt">;
+    readonly requestId: RequestId;
+    /** The command failed after this answered. */
+    readonly onLateFailure: (error: unknown) => void;
+  }): Promise<"handled" | "accepted"> {
+    const { live, mapper, message, requestId } = args;
+    const sending = this.prompt(live, message).then((sent) => {
+      if (sent === "handled") mapper.handled({ requestId, isStopped: live.isStopping });
+      return sent;
+    });
+    if (!isCommandText(message.text)) return sending;
+    let timer: NodeJS.Timeout | undefined;
+    const slow = new Promise<"slow">((resolve) => {
+      timer = setTimeout(() => resolve("slow"), SLOW_COMMAND_MS);
+    });
+    try {
+      const first = await Promise.race([sending, slow]);
+      if (first !== "slow") return first;
+    } finally {
+      clearTimeout(timer);
+    }
+    sending.catch((error: unknown) => {
+      // `onLost` ends the turn of a host that went away. When this server stops, the turn goes on.
+      if (isLostConnection(error)) return;
+      this.options.log.warn({ key: live.ref.key, err: error }, "pi command failed");
+      args.onLateFailure(error);
+    });
+    return "accepted";
   }
 
   /** Aborts the running pi run and waits until its turn ended. */
@@ -1443,6 +1512,9 @@ function newLive(
     open: undefined,
   };
 }
+
+/** How long a delivery waits for a slash command before it counts as running. */
+const SLOW_COMMAND_MS = 1_000;
 
 /** The dialog as the host has it now; undefined when it no longer waits. */
 async function openDialog(

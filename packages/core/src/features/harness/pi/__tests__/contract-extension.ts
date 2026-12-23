@@ -34,6 +34,13 @@ export const BACKGROUND_TOOL = "contract_background";
 /** Opens its dialogs all at once and answers with a JSON list of what they resolved with. */
 export const ASK_TOOL = "contract_ask";
 
+/** Slash commands: one that only notes it ran, one that starts a run, one that asks first. */
+export const COMMANDS = {
+  quiet: "contract-quiet",
+  run: "contract-run",
+  ask: "contract-ask-command",
+} as const;
+
 export const AskDialog = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("select"),
@@ -320,6 +327,21 @@ const extension: ExtensionFactory = (pi) => {
       },
     });
   }
+  pi.registerCommand(COMMANDS.quiet, {
+    description: "Notes its arguments.",
+    handler: async (args) => appendFileSync(join(dir(), "commands"), `${args}\n`),
+  });
+  pi.registerCommand(COMMANDS.run, {
+    description: "Sends its arguments to the model.",
+    handler: async (args) => pi.sendUserMessage(args),
+  });
+  pi.registerCommand(COMMANDS.ask, {
+    description: "Asks, then notes the answer.",
+    handler: async (_args, ctx) => {
+      const answer = await ctx.ui.select("Which?", ["one", "two"]);
+      appendFileSync(join(dir(), "commands"), `${answer ?? "none"}\n`);
+    },
+  });
   pi.registerTool({
     name: BACKGROUND_TOOL,
     label: "Background (contract)",

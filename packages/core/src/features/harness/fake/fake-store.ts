@@ -34,11 +34,13 @@ export interface FakeSessionRecord {
 export interface FakeStore {
   readonly sessions: Map<SessionId, FakeSessionRecord>;
   readonly script: ScriptedTurn[];
+  /** Slash commands, without the slash, that a message runs with no turn. */
+  readonly commands: Set<string>;
   nextSession: number;
 }
 
 export function createFakeStore(): FakeStore {
-  return { sessions: new Map(), script: [], nextSession: 1 };
+  return { sessions: new Map(), script: [], commands: new Set(), nextSession: 1 };
 }
 
 export function nextEntryKey(record: FakeSessionRecord): EntryKey {

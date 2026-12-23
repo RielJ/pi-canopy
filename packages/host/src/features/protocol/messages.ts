@@ -329,7 +329,11 @@ export const ServerToHost = {
   ),
   /** For Settings: the host's resident memory. */
   "host.stats": request(z.object({}), z.object({ rssBytes: z.int().nonnegative() })),
-  "session.prompt": request(PromptRequest, Ok),
+  /**
+   * `handled`: an extension took the message (a slash command, an input hook) and pi sent nothing to
+   * the model for it. A run the extension starts itself streams like any other.
+   */
+  "session.prompt": request(PromptRequest, Ok.extend({ handled: z.boolean().optional() })),
   "session.steer": request(MessageRequest, Ok),
   "session.followUp": request(MessageRequest, Ok),
   "session.hasRequest": request(SessionRequest, z.object({ found: z.boolean() })),
