@@ -2,7 +2,10 @@
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ChangesResponseSchema, TreeChangesResponseSchema } from "@pi-canopy/shared/changes/changes";
+import {
+  ChangesResponseSchema,
+  TreeChangesResponseSchema,
+} from "@pi-canopy/shared/changes/changes";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import {
   createRouteFixture,
@@ -73,13 +76,13 @@ it("groups a head's changes by node, in tree order", async () => {
 
   const { nodes, review } = await tree(fx.headId);
   expect(review).toBeNull();
-  expect(nodes.map((node) => [node.threadId, node.subHeadId, node.files.map((f) => f.path)])).toEqual(
-    [
-      ["a", null, ["a.txt"]],
-      ["lead", null, []],
-      ["below", "lead", ["below.txt"]],
-    ],
-  );
+  expect(
+    nodes.map((node) => [node.threadId, node.subHeadId, node.files.map((f) => f.path)]),
+  ).toEqual([
+    ["a", null, ["a.txt"]],
+    ["lead", null, []],
+    ["below", "lead", ["below.txt"]],
+  ]);
   expect((await tree("lead")).nodes.map((node) => [node.threadId, node.subHeadId])).toEqual([
     ["below", null],
   ]);
