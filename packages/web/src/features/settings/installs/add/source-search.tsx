@@ -166,7 +166,7 @@ function HitButton({ onPick, children }: { onPick: () => void; children: React.R
   );
 }
 
-function SkillHit({ hit, onPick }: { hit: SkillSearchResult; onPick: () => void }) {
+export function SkillHit({ hit, onPick }: { hit: SkillSearchResult; onPick: () => void }) {
   return (
     <HitButton onPick={onPick}>
       <span className="flex min-w-0 flex-1 flex-col">

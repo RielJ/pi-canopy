@@ -36,12 +36,18 @@ export function renameProblem(item: SkillPreviewItem, rename: string): string | 
 export function SkillPreviewStep({
   preview,
   initial,
+  labels,
+  busy = false,
   onBack,
   onInstall,
 }: {
   preview: SkillPreview;
   /** Picks to restore when the user steps back from the global confirmation. */
   initial?: InstallChoices;
+  /** Button names where "Back" and "Install" do not fit. */
+  labels?: { readonly install: string; readonly back: string };
+  /** The install is running. */
+  busy?: boolean;
   onBack: () => void;
   onInstall: (choices: InstallChoices) => void;
 }) {
@@ -126,10 +132,10 @@ export function SkillPreviewStep({
       ) : null}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button type="button" variant="outline" onClick={onBack}>
-          Back
+          {labels?.back ?? "Back"}
         </Button>
-        <Button type="button" onClick={install}>
-          {chosen.length > 1 ? `Install ${chosen.length} skills` : "Install"}
+        <Button type="button" disabled={busy} onClick={install}>
+          {labels?.install ?? (chosen.length > 1 ? `Install ${chosen.length} skills` : "Install")}
         </Button>
       </div>
     </div>

@@ -9,6 +9,7 @@ import type {
   SkillPreviewItem,
   SkillSearchResult,
 } from "@pi-canopy/shared/installs/install";
+import type { SkillView } from "@pi-canopy/shared/installs/skills-extensions";
 import { delay, HttpResponse, type AnyHandler } from "msw";
 import { mockContractRoute, mockError, type MockErrorResponse } from "./mock-route";
 
@@ -27,16 +28,19 @@ export interface InstallsAddMockState {
   latencyMs: number;
   /** Epoch ms used for `expiresAt`. */
   now: number;
+  /** After a skill install, so the app mock's skill list gets it as the server's would. */
+  onSkill?: (skill: Omit<SkillView, "mode">) => void;
 }
 
 export function createInstallsAddMockState(
-  options: { latencyMs?: number; now?: number } = {},
+  options: Partial<Pick<InstallsAddMockState, "latencyMs" | "now" | "onSkill">> = {},
 ): InstallsAddMockState {
   return {
     previews: new Map(),
     installs: [],
     latencyMs: options.latencyMs ?? 0,
     now: options.now ?? Date.now(),
+    ...(options.onSkill === undefined ? {} : { onSkill: options.onSkill }),
   };
 }
 
@@ -375,8 +379,22 @@ export function installsAddHandlers(state: InstallsAddMockState): AnyHandler[] {
           outputTail: BROKEN_OUTPUT_TAIL,
         });
       }
+      const installed = installedItems(preview, body);
+      if (preview.kind === "skill") {
+        for (const [index, { name, scope, path }] of installed.entries()) {
+          const picked = preview.items.find((item) => item.name === body.picks?.[index]?.name);
+          state.onSkill?.({
+            name,
+            description: picked?.description ?? "",
+            path: `${path}/SKILL.md`,
+            scope,
+            missing: false,
+            installedBy: "canopy",
+          });
+        }
+      }
       return {
-        installed: installedItems(preview, body),
+        installed,
         toolsNeedRestart: preview.kind === "package" && preview.provides.extensions > 0,
       };
     }),

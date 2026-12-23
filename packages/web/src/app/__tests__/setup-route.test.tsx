@@ -113,6 +113,42 @@ describe("project setup", () => {
     expect(await screen.findByRole("heading", { name: "Checks" })).toBeInTheDocument();
   });
 
+  it("finds, previews and adds a skill from one field, and Skip keeps it (PS-2a)", async () => {
+    const { settings } = openSetup({ steps: { harness: "done" } });
+    const field = await screen.findByRole("searchbox");
+    const skills = await screen.findByRole("list", { name: "Skills" });
+    const before = within(skills).getAllByRole("listitem").length;
+    await userEvent.type(field, "react-best");
+    const hit = await screen.findByRole("button", { name: /^react-best-practices/ });
+    expect(screen.getByText("No skill you have matches “react-best”.")).toBeInTheDocument();
+    await userEvent.click(hit);
+    await press("Add to this project");
+    expect(await screen.findByText(/^Added react-best-practices/)).toBeInTheDocument();
+    expect(field).toHaveValue("");
+    const list = await screen.findByRole("list", { name: "Skills" });
+    expect(
+      await within(list).findByRole("button", { name: /^Uninstall .*react-best-practices/ }),
+    ).toBeInTheDocument();
+    expect(within(list).getAllByRole("listitem").length).toBeGreaterThanOrEqual(before);
+    await press("Skip · keeps 1 added skill");
+    expect(await screen.findByRole("heading", { name: "Extensions" })).toBeInTheDocument();
+    expect(settings.projectSetups.get(ID)?.steps).toMatchObject({ "pi:skills": "skipped" });
+  });
+
+  it("takes a pasted source without searching, and says so when the catalog is down", async () => {
+    openSetup({ steps: { harness: "done" } });
+    const field = await screen.findByRole("searchbox");
+    await userEvent.type(field, "down");
+    expect(await screen.findByText(/^The catalog didn’t answer. Paste a source/)).toBeVisible();
+    await userEvent.clear(field);
+    await userEvent.type(field, "acme/agent-skills{Enter}");
+    expect(screen.queryByRole("region", { name: "From the catalog" })).toBeNull();
+    const preview = await screen.findByRole("region", { name: "Preview of acme/agent-skills" });
+    expect(await within(preview).findAllByRole("checkbox")).toHaveLength(3);
+    await userEvent.click(within(preview).getByRole("button", { name: "Close" }));
+    expect(preview).not.toBeInTheDocument();
+  });
+
   it("keeps the saved checks when a skill mode changes after them", async () => {
     const { saved } = openSetup({ steps: { ...PI_DONE, "pi:skills": "todo" } });
     expect(await screen.findByRole("list", { name: "Skills" })).toBeInTheDocument();

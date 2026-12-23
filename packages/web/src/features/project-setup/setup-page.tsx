@@ -15,9 +15,13 @@ import { SetupRail } from "./setup-rail";
 import { SetupSummary } from "./setup-summary";
 
 /** The web side of the steps harness adapters add, by step id. Each saves its own changes. */
-export type HarnessSetupSteps = Readonly<
-  Record<string, ComponentType<{ projectId: string }> | undefined>
->;
+export type HarnessSetupSteps = Readonly<Record<string, HarnessSetupStep | undefined>>;
+
+type HarnessSetupStep = {
+  readonly Body: ComponentType<{ projectId: string }>;
+  /** Follows "Skip" on the button: what skipping keeps. */
+  readonly SkipNote?: ComponentType<{ projectId: string }>;
+};
 
 /**
  * First-time project setup (PS-1): one step at a time, each with Skip but the first, and Finish
@@ -133,6 +137,7 @@ function SetupSteps({
     return <SetupSummary name={name} view={view} onEdit={pick} actions={summaryActions} />;
   }
   const last = open.every((one) => one.step === step.step);
+  const SkipNote = step.owner === "harness" ? harnessSteps[step.step]?.SkipNote : undefined;
   return (
     <>
       <SetupRail steps={steps} current={step.step} onPick={pick} />
@@ -152,7 +157,7 @@ function SetupSteps({
             {errorMessage(put.error)}
           </p>
         ) : null}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {open.length === 0 ? (
             <Button
               type="button"
@@ -174,21 +179,24 @@ function SetupSteps({
               Finish later
             </Button>
           )}
-          {step.owner === "core" && step.step === "harness" ? null : (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 md:h-9"
-              disabled={put.isPending}
-              onClick={() => answer({ step, status: "skipped" })}
-            >
-              Skip
+          <div className="flex items-center gap-2">
+            {step.owner === "core" && step.step === "harness" ? null : (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 md:h-9"
+                disabled={put.isPending}
+                onClick={() => answer({ step, status: "skipped" })}
+              >
+                Skip
+                {SkipNote === undefined ? null : <SkipNote projectId={projectId} />}
+              </Button>
+            )}
+            <Button type="submit" form={formId} className="h-11 md:h-9" disabled={put.isPending}>
+              {put.isPending ? <Spinner /> : null}
+              {last ? "Save and finish" : "Save and continue"}
             </Button>
-          )}
-          <Button type="submit" form={formId} className="h-11 md:h-9" disabled={put.isPending}>
-            {put.isPending ? <Spinner /> : null}
-            {last ? "Save and finish" : "Save and continue"}
-          </Button>
+          </div>
         </div>
       </footer>
     </>
@@ -224,7 +232,7 @@ function StepBody({
       }
     }
   }
-  const Body = harnessSteps[step.step];
+  const Body = harnessSteps[step.step]?.Body;
   return (
     <>
       {/* Beside the step, not around it: the step's own dialogs hold forms. */}

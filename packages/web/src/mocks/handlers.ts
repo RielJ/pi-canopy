@@ -1232,7 +1232,9 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     }),
     ...improveHandlers({ improve: options.improve, state, wait, tasks, pushThread }),
     ...featureRootsHandlers({ state, wait, onChanged: pushRootGraph }),
-    ...installsAddHandlers(createInstallsAddMockState()),
+    ...installsAddHandlers(
+      createInstallsAddMockState({ onSkill: (skill) => state.settings.skills.push(skill) }),
+    ),
     ...installsManageHandlers(createInstallsManageMockState(state.settings)),
     // Tracker tasks (tracker spec FR-T*, FR-A5, FR-R10).
     ...tasks.handlers,

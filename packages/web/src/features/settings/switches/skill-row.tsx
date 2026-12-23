@@ -48,7 +48,7 @@ export function SkillRow({
   const nameId = useId();
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="flex min-w-0 flex-1 basis-full items-center gap-2 md:basis-0">
         <span id={nameId} data-row-name className="min-w-0 font-mono text-sm break-all">
           {skill.name}
         </span>
