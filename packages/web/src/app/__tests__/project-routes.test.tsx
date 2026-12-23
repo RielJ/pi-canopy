@@ -67,7 +67,7 @@ describe("project routes (FR-P4)", () => {
   it("shows the setup step for the first project, then redirects (F29)", async () => {
     const { router, mock } = open("/chats", { projects: [] });
     const dialog = await screen.findByRole("dialog", { name: "Add project" });
-    const input = within(dialog).getByLabelText("Folder path");
+    const input = within(dialog).getByRole("combobox", { name: "Folder path" });
     await userEvent.clear(input);
     await userEvent.type(input, "/Users/dev/code/blog");
     await within(dialog).findByText("Git repository.");

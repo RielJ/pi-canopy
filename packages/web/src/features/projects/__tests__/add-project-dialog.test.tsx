@@ -40,7 +40,7 @@ function renderDialog() {
 
 async function typePath(text: string) {
   const dialog = await screen.findByRole("dialog", { name: "Add project" });
-  const input = within(dialog).getByLabelText("Folder path");
+  const input = within(dialog).getByRole("combobox", { name: "Folder path" });
   await userEvent.clear(input);
   await userEvent.type(input, text);
   return dialog;
@@ -61,7 +61,7 @@ describe("AddProjectDialog", () => {
     const notes = within(dialog).getByRole("option", { name: "notes" });
     expect(within(notes).queryByText("git")).toBeNull();
 
-    await userEvent.type(within(dialog).getByLabelText("Folder path"), "bl");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: "Folder path" }), "bl");
     await waitFor(() => expect(within(dialog).queryByRole("option", { name: "notes" })).toBeNull());
     expect(within(dialog).getByRole("option", { name: /blog/ })).toBeInTheDocument();
   });
@@ -70,7 +70,9 @@ describe("AddProjectDialog", () => {
     renderDialog();
     const dialog = await typePath("/Users/dev/code/");
     await userEvent.click(await within(dialog).findByRole("option", { name: "clients" }));
-    expect(within(dialog).getByLabelText("Folder path")).toHaveValue("/Users/dev/code/clients/");
+    expect(within(dialog).getByRole("combobox", { name: "Folder path" })).toHaveValue(
+      "/Users/dev/code/clients/",
+    );
     expect(
       await within(dialog).findByRole("option", { name: /acme-dashboard/ }),
     ).toBeInTheDocument();

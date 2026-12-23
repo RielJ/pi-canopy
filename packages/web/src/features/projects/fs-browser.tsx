@@ -98,9 +98,13 @@ export function FsBrowser({
   const hint = STATUS_HINT[selection.status];
   return (
     <div className="flex flex-col gap-2">
-      <Command shouldFilter={false} className="rounded-lg border bg-transparent p-0" loop>
+      <Command
+        label="Folder path"
+        shouldFilter={false}
+        className="rounded-lg border bg-transparent p-0"
+        loop
+      >
         <CommandInput
-          aria-label="Folder path"
           placeholder="/Users/you/code/project"
           value={query}
           onValueChange={onQueryChange}
