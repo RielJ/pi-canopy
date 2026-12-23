@@ -15,6 +15,7 @@ import type { ReviewState } from "@pi-canopy/shared/review/review";
 import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tree";
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
+import type { StartedSessions } from "@pi-canopy/shared/threads/started-sessions";
 import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
 import type {
   ClosedTreeView,
@@ -173,8 +174,10 @@ export function threadHeader(args: {
   readonly pulledFrom: readonly ThreadRecord["id"][];
   /** On a driver only. */
   readonly grow?: GrowView | undefined;
+  /** On a head that started other sessions. */
+  readonly started?: StartedSessions | undefined;
 }): ThreadHeader {
-  const { summary, thread, tree, harness, pulledFrom, grow } = args;
+  const { summary, thread, tree, harness, pulledFrom, grow, started } = args;
   const driverRootId = grow?.driver.featureRootId;
   return {
     ...summary,
@@ -186,6 +189,7 @@ export function threadHeader(args: {
     dependsOn: [...thread.dependsOn],
     ...(driverRootId === undefined ? {} : { driverRootId }),
     ...(grow === undefined ? {} : { grow }),
+    ...(started === undefined ? {} : { started }),
     ...withClosed(tree),
   };
 }

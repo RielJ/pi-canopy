@@ -59,6 +59,8 @@ import { JumpBar, Outline, OutlineSheet, useHasOutline } from "./transcript/outl
 import { useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
 import { useDecisionStepper } from "./decisions/decision-stepper";
+import { AllFinishedCard } from "@/features/started-sessions/all-finished-card";
+import { StartedStrip } from "@/features/started-sessions/started-strip";
 import { StatusLine } from "./decisions/status-line";
 import { NeedsYouDock } from "./needs-you/needs-you-dock";
 import { usePeekRoute } from "@/features/background-runs/peek-route";
@@ -462,6 +464,9 @@ function ChatBody({
                   </>
                 }
               />
+              {thread?.started === undefined || params.projectId === undefined ? null : (
+                <StartedStrip sessions={thread.started.sessions} projectId={params.projectId} />
+              )}
               {strip === undefined || strip === null ? null : (
                 <div className="mx-auto w-full max-w-3xl px-4">
                   {/* The rule spans the content edges, like the header's. */}
@@ -483,6 +488,12 @@ function ChatBody({
                   <>
                     <FeatureRootChatBar threadId={threadId} rootId={rootId} />
                     {decisions.markers}
+                    {thread?.started?.completeSummary === undefined ? null : (
+                      <AllFinishedCard
+                        threadId={threadId}
+                        summary={thread.started.completeSummary}
+                      />
+                    )}
                   </>
                 }
                 queued={

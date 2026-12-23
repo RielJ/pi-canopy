@@ -9,12 +9,14 @@
  *   approved ones are written with the answer. When one builds and the head has no worktree, the
  *   head moves first and they start after it (`children/start-ready.ts`), because their work lands
  *   on its branch.
+ * - Separate sessions: a head's `start_sessions` opens the card with the features to review. The
+ *   approved ones start as sessions of their own (`start-sessions.ts`); this one builds nothing.
  * - Not now: nothing changes, and the head can propose again later.
  */
 import type { AnswerableCard, BuildOption, CardAnswer } from "@pi-canopy/shared/cards/cards";
 import type { CheckoutView } from "@pi-canopy/shared/cards/project-cards";
 import { type SplitAgent, splitBuilds } from "@pi-canopy/shared/cards/split";
-import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
 import { ApiRouteError } from "@/app/errors";
@@ -30,6 +32,7 @@ import type { RunSettings } from "../records/run-settings";
 import type { ThreadRecords, TreeRecord } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import {
+  defineLoadingTool,
   defineNodeTool,
   type NodeTool,
   type ToolOutcome,
@@ -37,9 +40,12 @@ import {
   toolText,
 } from "../tools/define-tool";
 import { commitCheckout, readCheckout, startRepo } from "./checkout";
+import { startSessions, StartSessionsArgsSchema } from "./start-sessions";
 
 export interface BuildChoices {
   readonly tool: NodeTool;
+  /** `start_sessions` */
+  readonly sessionsTool: NodeTool;
   /**
    * Opens the card for a split the head proposed. Undefined when nobody has to be asked: the node
    * is no head, or the user said not to ask again and the head needs no worktree first.
@@ -67,7 +73,7 @@ export interface BuildChoices {
   }): Promise<PreparedBuild>;
   /**
    * Saves the choice and tells the head. Use inside a batch: it throws when the agents no longer
-   * fit the tree.
+   * fit the tree. Run what it returns once the batch committed.
    */
   answered(args: {
     readonly threadId: ThreadId;
@@ -75,11 +81,11 @@ export interface BuildChoices {
     readonly answer: CardAnswer;
     readonly prepared: PreparedBuild;
     readonly key: string;
-  }): void;
+  }): (() => Promise<void>) | undefined;
 }
 
 export type PreparedBuild = {
-  /** Where the head's worktree starts; absent when the answer cuts none. */
+  /** Where the worktree of the head, or of each new session, starts; absent when none is cut. */
   readonly start?: Repo;
   /** What each agent of a split runs with, in order. */
   readonly runSettings?: readonly RunSettings[];
@@ -109,13 +115,15 @@ export function createBuildChoices({
   editing,
   scheduler,
   settings,
+  now,
 }: {
   records: ThreadRecords;
   cards: Pick<CardStore, "open" | "list">;
   outbox: Pick<NodeOutbox, "post">;
   editing: Pick<Editing, "isPending" | "refusal" | "request">;
   scheduler: Pick<ChildScheduler, "kick" | "startReady">;
-  settings: Pick<ChildSettings, "load">;
+  settings: Pick<ChildSettings, "load" | "profileNames">;
+  now: () => number;
 }): BuildChoices {
   const kick = scheduler.kick;
   const canMove = (threadId: ThreadId): boolean => editing.refusal(threadId) === undefined;
@@ -143,6 +151,12 @@ export function createBuildChoices({
       afterCommit: async () => kick(args.tree.id),
     };
   }
+
+  /** The places the head can still build alone in: none once the user chose one. */
+  const aloneOptions = (tree: TreeRecord): BuildOption[] =>
+    tree.buildChoice === null
+      ? ALONE.filter((option) => option !== "own_worktree" || canMove(tree.id))
+      : [];
 
   /** The title of another open session that changes files in the same folder. */
   function folderUsedBy(tree: TreeRecord): string | null {
@@ -191,6 +205,7 @@ export function createBuildChoices({
       const found = runSettings === undefined ? {} : { runSettings };
       const needsWorktree =
         answer.choice === "own_worktree" ||
+        answer.choice === "separate" ||
         (agents !== undefined && splitBuilds(agents) && canMove(threadId));
       if (!needsWorktree) return found;
       const repo = repoOf(threadId);
@@ -223,16 +238,12 @@ export function createBuildChoices({
       if (isAsked(threadId) || editing.isPending(threadId)) {
         return toolError(`The user's last build choice is not done yet. ${END_YOUR_TURN}`);
       }
-      const alone =
-        tree.buildChoice === null
-          ? ALONE.filter((option) => option !== "own_worktree" || movesSession)
-          : [];
       return ask({
         tree,
         key,
         content: {
           reason: reason ?? "",
-          options: ["split", ...alone],
+          options: ["split", ...aloneOptions(tree)],
           recommended: "split",
           folderUsedBy: folderUsedBy(tree),
           split: {
@@ -297,23 +308,90 @@ export function createBuildChoices({
       },
     }),
 
+    sessionsTool: defineLoadingTool({
+      name: "start_sessions",
+      description:
+        "Start separate sessions for features that share no work, so each can be reviewed and " +
+        "merged on its own. Each session gets your brief and builds on its own branch. The user " +
+        "reviews them first. For the parts of one feature, call `propose_children` instead. End " +
+        "your turn after this call.",
+      args: StartSessionsArgsSchema,
+      async load({ sessions }, threadId) {
+        // The user can also have them built as the agents of one split.
+        const agents = sessions.map((session) => ({ ...session, mode: "build" as const }));
+        const loaded = await settings.load(agents, threadId);
+        if (!loaded.ok) return loaded;
+        const profiles = await settings.profileNames(threadId);
+        return {
+          ok: true,
+          value: {
+            agents: agents.map((agent, index) => agentOf(agent, loaded.value[index] ?? {})),
+            profiles,
+          },
+        };
+      },
+      execute({ sessions, reason }, { threadId, key }, { agents, profiles }) {
+        const thread = records.getThread(threadId);
+        const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
+        if (thread?.parentId !== null || tree === undefined || tree.closed !== null) {
+          return toolError("Only the HEAD of an open tree starts sessions.");
+        }
+        if (isAsked(threadId) || editing.isPending(threadId)) {
+          return toolError(`The user's last build choice is not done yet. ${END_YOUR_TURN}`);
+        }
+        const canSplit =
+          agents.length > 1 && checkChildren({ records, editorId: threadId, children: agents }).ok;
+        return ask({
+          tree,
+          key,
+          content: {
+            reason,
+            options: ["separate", ...(canSplit ? (["split"] as const) : []), ...aloneOptions(tree)],
+            recommended: "separate",
+            folderUsedBy: folderUsedBy(tree),
+            sessions,
+            ...(canSplit ? { split: { agents, profiles, movesSession: canMove(threadId) } } : {}),
+          },
+          told: "Nothing started yet: the user reviews the sessions, and can change them.",
+        });
+      },
+    }),
+
     answered({ threadId, card, answer, prepared, key }) {
       const tree = records.getTree(records.getThread(threadId)?.treeId ?? threadId);
-      if (tree === undefined) return;
+      if (tree === undefined) return undefined;
       const tell = (text: string) => outbox.post({ key, threadId, text: canopyNote(text) });
       const choice = answer.kind === "build" ? answer.choice : null;
       if (answer.kind !== "build" || choice === null) {
-        const isSplit = card.kind === "build" && card.split !== undefined;
+        const hasPlan =
+          card.kind === "build" && (card.split !== undefined || card.sessions !== undefined);
         tell(
-          isSplit && tree.buildChoice !== null
-            ? "The user does not want this split. No agent started. Ask them how to go on, or do " +
-                "the work yourself."
+          hasPlan && tree.buildChoice !== null
+            ? "The user does not want this. Nothing started. Ask them how to go on, or do the " +
+                "work yourself."
             : "The user does not want to build now. Change no files. Go on with the conversation, " +
                 "and propose it again when they ask for the change.",
         );
-        return;
+        return undefined;
       }
       const { start, runSettings = [] } = prepared;
+      if (choice === "separate") {
+        if (start === undefined) throw conflict("Canopy did not read where the sessions start.");
+        const started: TreeId[] = startSessions({
+          records,
+          outbox,
+          starterId: threadId,
+          sessions: answer.sessions ?? [],
+          start,
+          key,
+          now,
+        });
+        // A session that already builds somewhere keeps doing so.
+        if (tree.buildChoice === null) {
+          records.updateTree({ id: tree.id, patch: { buildChoice: "separate" } });
+        }
+        return async () => started.forEach(kick);
+      }
       if (start !== undefined) {
         records.updateTree({ id: tree.id, patch: { buildChoice: "own_worktree", base: start } });
         // Before the agents are written: they start once it is done.
@@ -321,14 +399,14 @@ export function createBuildChoices({
       }
       switch (choice) {
         case "own_worktree":
-          return;
+          return undefined;
         case "project_folder":
           records.updateTree({ id: tree.id, patch: { buildChoice: choice } });
           tell(
             "The user chose the project folder: you can change files here now. It is their own " +
               "checkout, so leave their uncommitted changes alone. Go on with the change.",
           );
-          return;
+          return undefined;
         case "split": {
           if (answer.dontAskAgain === true) {
             records.updateTree({ id: tree.id, patch: { splitsUnasked: true } });
@@ -344,7 +422,7 @@ export function createBuildChoices({
           if (!added.ok) throw conflict(added.error);
           // The move tells the head about them (`editing/start-editing.ts`).
           if (start === undefined) tell(`The user approved the split. ${added.value}`);
-          return;
+          return undefined;
         }
         default: {
           const _exhaustive: never = choice;

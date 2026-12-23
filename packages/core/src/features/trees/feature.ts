@@ -26,6 +26,7 @@ import { type ResolveRepo, resolveRepo as gitResolveRepo } from "./create/resolv
 import { createCompleteNode } from "./finish/complete-node";
 import { createDropNode, createDropNodes } from "./finish/drop-nodes";
 import { registerFinishRoutes } from "./finish/finish-routes";
+import { createSessionFinished, tellStarters } from "./build-choice/session-finished";
 import { createSummaryOf } from "./finish/node-summary";
 import { createReopenNode } from "./finish/reopen-node";
 import { createAddBranch } from "./forks/add-branch";
@@ -259,7 +260,19 @@ export function createTreesFeature({
         ...(resolveProject === undefined ? {} : { resolveProject }),
         tasks,
       });
-      registerLifecycleRoutes({ api, lifecycle });
+      const summaryOf = createSummaryOf({ records, sessions: nodes.sessions });
+      const telling = tellStarters(
+        lifecycle,
+        createSessionFinished({
+          records,
+          outbox: nodes.outbox,
+          summaryOf,
+          featureMerge: lifecycle.featureMerge,
+          kick: (treeId) => void nodes.scheduler.kick(treeId),
+          log,
+        }),
+      );
+      registerLifecycleRoutes({ api, lifecycle: { ...lifecycle, ...telling } });
       registerCardRoutes({
         api,
         answers: nodes.answers,
@@ -332,7 +345,6 @@ export function createTreesFeature({
       );
       const dropNodes = createDropNodes({ records, nodes, lifecycle, log });
       const deleteThread = createDeleteThread({ records, nodes, dropNodes, log });
-      const summaryOf = createSummaryOf({ records, sessions: nodes.sessions });
       const { worktrees } = lifecycle;
       const dropNode = createDropNode({ records, nodes, dropNodes, log });
       const completeNode = createCompleteNode({
@@ -343,7 +355,11 @@ export function createTreesFeature({
         log,
         now,
       });
-      const confirmComplete = createConfirmFeatureComplete({ records, completeNode });
+      const confirmComplete = createConfirmFeatureComplete({
+        records,
+        completeNode,
+        close: telling.close,
+      });
       registerRoute<typeof contractRoutes.confirmFeatureComplete, ApiEnv>(
         api,
         contractRoutes.confirmFeatureComplete,

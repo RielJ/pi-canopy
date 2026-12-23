@@ -56,6 +56,45 @@ const SPLIT: SplitProposal = {
   movesSession: true,
 };
 
+describe("separate sessions on the card", () => {
+  it("starts the ones the user kept, as they changed them", async () => {
+    const app = openWith({
+      options: ["separate", "own_worktree", "project_folder"],
+      recommended: "separate",
+      sessions: [
+        { title: "Search", brief: "Build search." },
+        { title: "Export", brief: "Build export." },
+        { title: "Import", brief: "Build import." },
+      ],
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Review 3 sessions" }));
+    const step = await screen.findByRole("region", { name: "Start 3 sessions" });
+    await user.click(within(step).getByRole("button", { name: "Remove Import" }));
+
+    await user.click(within(step).getByRole("button", { name: "Edit Search" }));
+    const title = within(step).getByRole("textbox", { name: "Title" });
+    await user.clear(title);
+    await user.type(title, "Export");
+    expect(within(step).getByRole("alert")).toHaveTextContent("Another session has this title");
+    expect(within(step).getByRole("button", { name: "Done" })).toBeDisabled();
+    await user.type(title, " preview");
+    await user.click(within(step).getByRole("button", { name: "Done" }));
+
+    await user.click(within(step).getByRole("button", { name: "Start 2 sessions" }));
+    await waitFor(() =>
+      expect(app.mock.state.cardAnswers[0]?.answer).toEqual({
+        kind: "build",
+        choice: "separate",
+        sessions: [
+          { title: "Export preview", brief: "Build search." },
+          { title: "Export", brief: "Build export." },
+        ],
+      }),
+    );
+  });
+});
+
 describe("the split on the card", () => {
   const offered = {
     options: ["split", "own_worktree", "project_folder"],

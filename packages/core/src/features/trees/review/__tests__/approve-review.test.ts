@@ -42,7 +42,6 @@ const say = (id: string) => () =>
   fx.write("POST", `/threads/${id}/messages`, { text: "One more thing" });
 
 it("opens for approval once every node is done, and the next turn takes the approval back", async () => {
-  expect([await feature(), await review()]).toEqual([undefined, null]);
   fx.child("a");
   fx.child("b", { dependsOn: ["a"] });
   await work("a", "a.txt", start("a"));
@@ -68,6 +67,15 @@ it("opens for approval once every node is done, and the next turn takes the appr
 
   await work("a", "more.txt", say("a"));
   expect(await review()).toEqual({ state: "ready_for_review" });
+});
+
+it("takes a head that builds alone as the feature, ready once its turn ends", async () => {
+  expect(await feature()).toMatchObject({ progress: { done: 0, total: 1 } });
+  expect(await review()).toEqual({ state: "not_ready", nodesDone: 0, nodesTotal: 1 });
+
+  await say(fx.headId)();
+  await eventually(async () => expect(await review()).toEqual({ state: "ready_for_review" }));
+  expect(await feature()).toMatchObject({ mergeState: "none", progress: { done: 1, total: 1 } });
 });
 
 it("offers Clean up after a graft, and Graft again after later work", async () => {

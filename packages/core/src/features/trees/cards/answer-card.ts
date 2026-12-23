@@ -81,10 +81,16 @@ export function misfit(card: AnswerableCard, answer: CardAnswer): string | undef
     if (answer.uncommitted !== undefined && answer.choice === "project_folder") {
       return "The project folder keeps its uncommitted files.";
     }
-    if (answer.choice === "split") {
-      return answer.agents === undefined ? "A split needs its agents." : undefined;
+    const { choice, agents, dontAskAgain, sessions } = answer;
+    if ((choice === "separate") !== (sessions !== undefined)) {
+      return choice === "separate"
+        ? "Separate sessions need their titles and briefs."
+        : "Only separate sessions have sessions.";
     }
-    return answer.agents !== undefined || answer.dontAskAgain !== undefined
+    if (choice === "split") {
+      return agents === undefined ? "A split needs its agents." : undefined;
+    }
+    return agents !== undefined || dontAskAgain !== undefined
       ? "Only a split has agents."
       : undefined;
   }
@@ -121,6 +127,7 @@ const emptyText = (text: string): string | undefined =>
   text.trim() === "" ? "The answer is empty." : undefined;
 
 const BUILD_LABEL: Record<BuildOption, string> = {
+  separate: "Separate sessions",
   split: "Split into agents",
   own_worktree: "Own worktree",
   project_folder: "Project folder",
@@ -246,14 +253,13 @@ export function createCardAnswers({
         });
         return undefined;
       case "buildChoice":
-        buildChoices.answered({
+        return buildChoices.answered({
           threadId,
           card,
           answer,
           prepared: build,
           key: `card-answer:${card.id}`,
         });
-        return undefined;
       case "harnessAsk":
         outbox.post({
           key: `card-answer:${card.id}`,

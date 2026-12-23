@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { KeySchema, TsSchema } from "../keys";
+import { NewSessionPlansSchema } from "./separate";
 import { SplitAgentsSchema, SplitProposalSchema } from "./split";
 
 /** Who an ask is about, set by the asker. `product`, `secret` and `permission` go to the user. */
@@ -95,7 +96,7 @@ export const PromptCardSchema = z.object({
 export type PromptCard = z.infer<typeof PromptCardSchema>;
 
 /** How a session builds, as the Ready to build card offers it. */
-export const BUILD_OPTIONS = ["split", "own_worktree", "project_folder"] as const;
+export const BUILD_OPTIONS = ["separate", "split", "own_worktree", "project_folder"] as const;
 export const BuildOptionSchema = z.enum(BUILD_OPTIONS);
 export type BuildOption = z.infer<typeof BuildOptionSchema>;
 
@@ -128,6 +129,8 @@ export const BuildCardSchema = z.object({
   folderUsedBy: z.string().nullable(),
   /** The agents to review; there exactly when `options` has `split`. */
   split: SplitProposalSchema.optional(),
+  /** The sessions to review; there exactly when `options` has `separate`. */
+  sessions: NewSessionPlansSchema.optional(),
   createdAt: TsSchema,
 });
 export type BuildCard = z.infer<typeof BuildCardSchema>;
@@ -186,6 +189,8 @@ export const CardAnswerSchema = z.discriminatedUnion("kind", [
     agents: SplitAgentsSchema.optional(),
     /** Only with `split`: later splits of this session start without a card. */
     dontAskAgain: z.boolean().optional(),
+    /** Only with `separate`, which needs them: the sessions as the user left them. */
+    sessions: NewSessionPlansSchema.optional(),
   }),
   /** For `input` and `editor`. */
   z.object({ kind: z.literal("text"), text: z.string() }),

@@ -12,6 +12,15 @@ import type { ReactNode } from "react";
  */
 export type StatusTone = "running" | "attention" | "done" | "failed" | "neutral";
 
+/** The glyph's colour where it stands without its chip. */
+export const TONE_TEXT: Record<StatusTone, string> = {
+  running: "text-status-running",
+  attention: "text-status-attention",
+  done: "text-status-done",
+  failed: "text-status-failed",
+  neutral: "text-status-neutral",
+};
+
 export function statusTone(status: ThreadStatus): StatusTone {
   switch (status.kind) {
     case "building":

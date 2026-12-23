@@ -15,6 +15,9 @@
  *
  * `lineage`: the HEAD proposes three children, two of which stay drafts while they wait.
  *
+ * `separate`: the HEAD proposes two sessions. Each commits its file. The HEAD hears that the first
+ * was merged, then that the second was closed, and proposes that everything is finished.
+ *
  * `improve`: a Grow driver asks to launch a tree. Once the user agreed it proposes its feature as
  * complete.
  */
@@ -25,6 +28,8 @@ import type { ScriptStep } from "./scripted-provider";
 
 const BUILD_BRIEF = "scripted: write a";
 const DISCUSS_BRIEF = "scripted: look and edit";
+const SEARCH_BRIEF = "scripted: build search";
+const EXPORT_BRIEF = "scripted: build export";
 
 /** Outside canopy's data folder too: the guard refuses a write there, and asks about this one. */
 const OUTSIDE_FILE = join(tmpdir(), "acceptance-outside.txt");
@@ -34,6 +39,15 @@ const tools = (id: string, name: string, args: JsonObject): ScriptStep => ({
   calls: [{ name, arguments: args, id }],
 });
 const say = (text: string): ScriptStep => ({ kind: "text", text });
+
+/** Its own branch holds the file once it is done. */
+const buildsFile = (name: string): readonly ScriptStep[] => [
+  tools(`call_write_${name}`, "write", { path: `${name}.txt`, content: `${name}\n` }),
+  tools(`call_commit_${name}`, "bash", {
+    command: `git add ${name}.txt && git -c user.name=verify -c user.email=verify@example.com commit -qm "Add ${name}"`,
+  }),
+  say(`Committed ${name}.txt.`),
+];
 
 const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
   "core: grow a tree": [
@@ -57,6 +71,18 @@ const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
     }),
     say("Three children proposed."),
   ],
+  "core: build two features": [
+    tools("call_sessions", "start_sessions", {
+      sessions: [
+        { title: "Search", brief: SEARCH_BRIEF },
+        { title: "Export", brief: EXPORT_BRIEF },
+      ],
+      reason: "Search and export share no files.",
+    }),
+    say("Two sessions proposed."),
+  ],
+  [SEARCH_BRIEF]: buildsFile("search"),
+  [EXPORT_BRIEF]: buildsFile("export"),
   "core: plan a dark mode": [
     tools("call_launch", "launch_tree", { title: "Dark mode", brief: "scripted: dark mode" }),
     say("The plan waits for your yes."),
@@ -84,6 +110,14 @@ const BY_PREFIX: readonly (readonly [string, readonly ScriptStep[]])[] = [
       say("Confirm it when you are happy."),
     ],
   ],
+  ['[canopy] The session "Search" you started was merged', [say("Search is merged.")]],
+  [
+    '[canopy] The session "Export" you started was closed',
+    [
+      tools("call_complete", "propose_complete", { summary: "Search and export are **done**." }),
+      say("Confirm it when you are happy."),
+    ],
+  ],
   // The discuss child moved into its worktree.
   [
     "[canopy] You are now in your own worktree",
@@ -105,6 +139,10 @@ export function treeScenario(text: string): readonly ScriptStep[] | undefined {
   const [brief = text] = text.split(REPORTS_BELOW_BRIEF, 1);
   // Canopy's notes sit above what the user wrote, such as the one to a chat that moved to Build.
   const belowNotes = brief.split("\n\n").at(-1) ?? brief;
+  // A HEAD that moved for its split only waits; the same move tells a discuss child to edit.
+  if (text.startsWith("[canopy] ") && text.includes("The user approved the split")) {
+    return [say("The agents started.")];
+  }
   return (
     BY_BRIEF[brief] ??
     BY_BRIEF[belowNotes] ??

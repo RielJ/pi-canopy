@@ -127,6 +127,7 @@ export function threadHeader(id: string, item?: ChatListItem): ThreadHeader {
     ...(item?.archivedAncestor === undefined ? {} : { archivedAncestor: item.archivedAncestor }),
     ...(item?.closed === undefined ? {} : { closed: item.closed }),
     ...(item?.taskId === undefined ? {} : { taskId: item.taskId }),
+    ...(item?.started === undefined ? {} : { started: item.started }),
     ...(item?.driver === undefined
       ? {}
       : {

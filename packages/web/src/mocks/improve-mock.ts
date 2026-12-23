@@ -244,6 +244,11 @@ export function improveHandlers({
       if (thread === undefined) {
         return mockError({ status: 404, code: "not_found", message: "No such thread." });
       }
+      if (thread.started?.completeSummary !== undefined) {
+        state.threads[index] = { ...thread, started: { sessions: thread.started.sessions } };
+        pushThread?.(thread.id);
+        return { ok: true };
+      }
       if (thread.pendingCompletion === undefined) {
         return mockError({
           status: 409,

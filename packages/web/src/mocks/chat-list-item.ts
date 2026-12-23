@@ -3,6 +3,7 @@ import type { DriverState, PendingCompletionView } from "@pi-canopy/shared/grow/
 import type { Tag } from "@pi-canopy/shared/keys";
 import type { RunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
+import type { StartedSessions } from "@pi-canopy/shared/threads/started-sessions";
 
 /**
  * A mock thread: the fixtures' one row, from which the mock server projects the contract's
@@ -30,5 +31,7 @@ export type ChatListItem = Omit<ChatRow, "harness" | "shortId" | "tags"> & {
   /** Present only on a driver. */
   driver?: DriverState & { waves?: number };
   pendingCompletion?: PendingCompletionView;
+  /** Present only on a head that started other sessions. */
+  started?: StartedSessions;
   taskId?: string;
 };

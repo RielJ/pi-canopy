@@ -1,21 +1,13 @@
 import { Button } from "@/components/ui/button";
 import { useChatRows } from "@/features/chat-list/queries";
 import { useImproveRoot } from "@/features/improve/queries";
-import { SleepGlyph, StatusGlyph, type StatusTone } from "@/features/threads/status-chip";
+import { SleepGlyph, StatusGlyph, TONE_TEXT } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, HistoryIcon, PlusIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { sessionGroups, type FoldChoices, type Guide, type SessionRow } from "./session-rows";
-
-const TONE_TEXT: Record<StatusTone, string> = {
-  running: "text-status-running",
-  attention: "text-status-attention",
-  done: "text-status-done",
-  failed: "text-status-failed",
-  neutral: "text-status-neutral",
-};
 
 const ROW = "relative flex h-8 items-center rounded-md pr-2.5 pl-2 max-lg:h-12 max-lg:pr-3";
 const CURRENT_ROW =

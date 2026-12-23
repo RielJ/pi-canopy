@@ -243,6 +243,7 @@ export function createNodeRuntime({
     editing,
     scheduler,
     settings: childSettings,
+    now,
   });
   const answers = createCardAnswers({
     records,
@@ -272,6 +273,7 @@ export function createNodeRuntime({
     ...createEditTools({ records, outbox, scheduler, notes }),
     start_editing: editing.tool,
     propose_build: buildChoices.tool,
+    start_sessions: buildChoices.sessionsTool,
     launch_tree: launch.tool,
     propose_complete: createProposeCompleteTool({ records }),
     report: createReportTool({ records, outbox, scheduler, now }),

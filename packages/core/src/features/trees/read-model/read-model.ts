@@ -14,6 +14,7 @@ import type { TreeEdge, TreeNode, TreeSummary } from "@pi-canopy/shared/tree/tre
 import type { NextRow } from "@pi-canopy/shared/sync/next-rows";
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import type { ThreadHeader } from "@pi-canopy/shared/threads/thread-header";
+import type { StartedSessions } from "@pi-canopy/shared/threads/started-sessions";
 import type { ThreadSummary } from "@pi-canopy/shared/threads/thread-summary";
 import { shortIds } from "@pi-canopy/shared/threads/short-id";
 import type { Logger } from "pino";
@@ -29,6 +30,7 @@ import type { NeedsYou } from "../needs-you/needs-you";
 import { firstLine, nextRows } from "../next/next-rows";
 import type { PullRecords } from "../pulls/pull-records";
 import type { NodeSessions } from "../sessions/node-sessions";
+import { startedSessions } from "../build-choice/started-sessions";
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
 import type { ReviewApprovals } from "../review/review-approvals";
 import { reviewView } from "../review/review-view";
@@ -185,13 +187,20 @@ export function createReadModel({
     });
 
   /**
-   * The tree's feature, once nodes report to its HEAD. Side quests and the user's forks are not
-   * part of it: they never report, so a graft would wait for them forever.
+   * The tree's feature, once its HEAD has a branch of its own. Side quests and the user's forks are
+   * not part of it: they never report, so a graft would wait for them forever. A HEAD that builds
+   * alone counts as the one node, done while it does not work.
    */
   const featureOf = async (tree: TreeRecord): Promise<FeatureView | undefined> => {
     const nodes = records.listThreads({ treeId: tree.id }).filter(isAwaited);
-    const merge = nodes.length === 0 ? undefined : await featureMerge?.(tree);
+    const merge = await featureMerge?.(tree);
     if (merge === undefined) return undefined;
+    const of = tree.driverId === null ? {} : { of: tree.driverId };
+    const head = records.getThread(tree.id);
+    if (nodes.length === 0 && head !== undefined) {
+      const isQuiet = (await activityOf(head, tree)).kind === "idle" && head.lastTurn !== null;
+      return { ...merge, ...of, progress: { done: isQuiet ? 1 : 0, total: 1, needsYou: 0 } };
+    }
     const statuses = await Promise.all(
       nodes.map(async (node) => ({
         kind: node.kind,
@@ -200,7 +209,7 @@ export function createReadModel({
     );
     return {
       ...merge,
-      ...(tree.driverId === null ? {} : { of: tree.driverId }),
+      ...of,
       progress: progressOf(statuses),
     };
   };
@@ -249,6 +258,28 @@ export function createReadModel({
       threads: records.listThreads({ treeId: tree.id, archived: true }),
       feature: await featureOf(tree),
     });
+
+  /** Undefined for a session that started none. */
+  const startedOf = async (head: ThreadRecord): Promise<StartedSessions | undefined> => {
+    const trees = head.parentId === null ? records.listTrees({ driverId: head.id }) : [];
+    if (trees.length === 0) return undefined;
+    const started = await Promise.all(
+      trees.map(async (tree) => ({
+        tree,
+        nodes: (await summaries(records.listThreads({ treeId: tree.id }))).map(
+          ({ summary }) => summary,
+        ),
+        isMerged: (await featureMerge?.(tree))?.mergeState === "merged",
+      })),
+    );
+    const isOpen = records.getTree(head.treeId)?.closed === null;
+    return {
+      sessions: startedSessions(started),
+      ...(head.pendingCompletion === null || !isOpen
+        ? {}
+        : { completeSummary: head.pendingCompletion }),
+    };
+  };
 
   const launchedTrees = (driverId: ThreadId): Promise<LaunchedTree[]> =>
     Promise.all(
@@ -299,6 +330,7 @@ export function createReadModel({
         ...built,
         harness: treeHarness(built.tree),
         pulledFrom: pulls?.pulledFrom(id) ?? [],
+        started: await startedOf(thread),
         ...(thread.role === "driver"
           ? {
               grow: {

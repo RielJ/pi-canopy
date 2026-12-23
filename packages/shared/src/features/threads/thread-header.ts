@@ -3,6 +3,7 @@ import { TreeHarnessSchema } from "../harness";
 import { TagSchema, ThreadIdSchema, TreeIdSchema } from "../keys";
 import { GateViewSchema } from "./gate";
 import { GrowViewSchema } from "../grow/grow";
+import { StartedSessionsSchema } from "./started-sessions";
 import {
   ArchivedAncestorSchema,
   ChainViewSchema,
@@ -29,5 +30,7 @@ export const ThreadHeaderSchema = ThreadSummarySchema.extend({
   taskId: z.string().min(1).optional(),
   /** On the improve HEAD (P1, deferred). */
   grow: GrowViewSchema.optional(),
+  /** On a head that started other sessions. */
+  started: StartedSessionsSchema.optional(),
 });
 export type ThreadHeader = z.infer<typeof ThreadHeaderSchema>;

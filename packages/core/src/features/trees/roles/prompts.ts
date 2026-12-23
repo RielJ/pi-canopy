@@ -42,7 +42,9 @@ const HEAD_PLACE =
   "You are the tree's HEAD: you talk to the user and own the tree's result. You cannot change files " +
   "until the user chose where: read and plan first, and call `propose_build` when you are ready to " +
   "make the first change yourself. It is asked once. When parts of the work can run independently, " +
-  "call `propose_children` instead: the user reviews the split before anything starts.";
+  "call `propose_children` instead: the user reviews the split before anything starts. When the " +
+  "user wants several features that can each be merged on their own, call `start_sessions`: each " +
+  "gets a session of its own, and you hear when one is finished.";
 const DRIVER_PLACE = "You have no parent to report to: you answer to the user.";
 
 export function systemPromptFor({

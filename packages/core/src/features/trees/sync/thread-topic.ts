@@ -153,14 +153,15 @@ async function subscribeThread(args: {
     send({ type: "thread.forks", id, groups });
   });
 
-  /** A driver's header counts the nodes of the trees it launched. */
+  /** The header of a driver or a head shows how the trees it started are doing. */
+  const canStart = first.role === "driver" || first.parentId === null;
   const driverActivity = createActivityWatch({
     records,
     registry,
     onActivity: () => refreshDriver(),
   });
   const watchLaunched = (): void => {
-    if (first.role !== "driver") return;
+    if (!canStart) return;
     for (const tree of records.listTrees({ driverId: id })) driverActivity.watchTree(tree.id);
   };
   const refreshDriver = coalesced(serial, async () => {
@@ -169,7 +170,7 @@ async function subscribeThread(args: {
   });
   /** Also for a tree or thread that is gone: it can have been in a launched tree. */
   const isLaunched = (change: RecordChange): boolean => {
-    if (first.role !== "driver") return false;
+    if (!canStart) return false;
     const treeId = change.kind === "tree" ? change.id : records.getThread(change.id)?.treeId;
     const tree = treeId === undefined ? undefined : records.getTree(treeId);
     return tree === undefined || tree.driverId === id;
