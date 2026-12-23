@@ -1,5 +1,6 @@
 import type {
   ExtensionView,
+  ProjectFit,
   DuplicateSkill,
   SkillView,
 } from "@pi-canopy/shared/installs/skills-extensions";
@@ -52,6 +53,8 @@ export interface SettingsMockState {
   duplicates: DuplicateSkill[];
   /** Detected extensions (FR-E1). `enabled` is worked out per project from the settings. */
   extensions: Omit<ExtensionView, "enabled">[];
+  /** What does not clearly fit canopy (EX-3). */
+  fit: ProjectFit;
 }
 
 const HOME = "/Users/dev";
@@ -150,7 +153,7 @@ const REPO = `${HOME}/code/pi-canopy`;
 /** Three global skills, a project one, a missing one and a duplicate; four extensions, one per level. */
 function createSkillsAndExtensions(): Pick<
   SettingsMockState,
-  "skills" | "duplicates" | "extensions"
+  "skills" | "duplicates" | "extensions" | "fit"
 > {
   return {
     skills: [
@@ -241,6 +244,17 @@ function createSkillsAndExtensions(): Pick<
         skipped: [],
       },
     ],
+    fit: {
+      extensions: {
+        "status-line": {
+          verdict: "off",
+          reason: "Only changes pi's terminal screen, which canopy does not show",
+        },
+        todo: { verdict: "off", reason: "Adds a tool named todo, which canopy already has" },
+        "condensed-milk": { verdict: "unsure", reason: "It names its tools while it runs" },
+      },
+      skills: {},
+    },
   };
 }
 
@@ -481,6 +495,10 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       }
       return { text: mockSkillMd(skill) };
     }),
+
+    mockContractRoute("getProjectFit", ({ params }) =>
+      findProject(state, params.id) === undefined ? noSuchProject() : state.fit,
+    ),
 
     mockContractRoute("listExtensions", ({ params }) => {
       const project = findProject(state, params.id);

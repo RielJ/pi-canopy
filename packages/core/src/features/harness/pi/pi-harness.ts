@@ -455,6 +455,11 @@ export class PiHarness implements Harness {
    * its own can load what breaks when sessions share a process.
    */
   private denyWith(process: SessionProcess, extensions: Switches = {}): DenyEntry[] {
+    return [...this.denyList(process), ...switchedOff(extensions)];
+  }
+
+  /** The deny list a session starts from, before the user's switches. */
+  denyList(process: SessionProcess): DenyEntry[] {
     const saved = this.options.denyLists?.() ?? {};
     const own = process === "own";
     const list = (own ? saved.interactive : saved.tree)?.map(({ extension, reason }) => ({
@@ -464,7 +469,6 @@ export class PiHarness implements Harness {
     return [
       ...(list ?? (own ? TERMINAL_DENY_LIST : NODE_DENY_LIST)),
       ...(own ? REPLACED_DENY_LIST : []),
-      ...switchedOff(extensions),
     ];
   }
 

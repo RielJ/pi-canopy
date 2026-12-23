@@ -107,7 +107,7 @@ export function SkillRow({
           ))}
         </ToggleGroup>
       </div>
-      {note ? <div className="basis-full">{note}</div> : null}
+      {note ? <div className="basis-full empty:hidden">{note}</div> : null}
     </li>
   );
 }

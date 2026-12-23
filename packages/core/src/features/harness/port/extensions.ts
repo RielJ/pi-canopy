@@ -27,6 +27,8 @@ export type DetectedExtension = {
   readonly denied?: string;
   /** What pi-canopy runs in the place of a denied extension. Absent when nothing does. */
   readonly builtIn?: string;
+  /** Why agents run without it although a session of its own process loads it. */
+  readonly agentsWithout?: string;
   /** How much of it works, from a session that loaded it. Absent: none has, so it is unknown. */
   readonly support?: {
     readonly level: Exclude<ExtensionLevel, "unknown">;

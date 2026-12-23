@@ -8,7 +8,8 @@ import { ExtensionsSection } from "@/features/settings/switches/extensions-secti
 
 /**
  * pi's Extensions step (PS-3, PS-3a): the project's switches and installs, saved as they change.
- * One switched off is denied for this project's new sessions.
+ * One switched off is denied for this project's new sessions. Those that do not fit canopy are
+ * offered to be switched off together (EX-3).
  */
 export function PiExtensionsStep({ projectId }: { projectId: string }) {
   const settings = useProjectSettings(projectId);
@@ -24,6 +25,7 @@ export function PiExtensionsStep({ projectId }: { projectId: string }) {
   }
   return (
     <ExtensionsSection
+      propose
       projectId={projectId}
       onSet={setSwitch.set}
       error={setSwitch.error}

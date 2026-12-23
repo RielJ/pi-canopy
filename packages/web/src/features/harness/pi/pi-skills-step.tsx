@@ -27,11 +27,13 @@ import { RowActions } from "@/features/settings/installs/manage/row-actions";
 import { UninstallButton } from "@/features/settings/installs/manage/uninstall-dialog";
 import {
   useGlobalSettings,
+  useProjectFit,
   useProjectSettings,
   useSetProjectSwitch,
 } from "@/features/settings/queries";
 import { TabStatus } from "@/features/settings/settings-form-status";
 import { SettingsSection } from "@/features/settings/settings-section";
+import { FitNote, FitProposals } from "@/features/settings/switches/fit";
 import { ListPager, PAGE_SIZE } from "@/features/settings/switches/list-pager";
 import { pageOf } from "@/features/settings/switches/paging";
 import { SkillRow } from "@/features/settings/switches/skill-row";
@@ -417,6 +419,7 @@ function SkillList({
   unlisted: readonly SetupProposal[];
 }) {
   const setSwitch = useSetProjectSwitch(projectId);
+  const fits = useProjectFit(projectId).data?.skills;
   const setMode = (name: string, to: string) => {
     const mode = SkillModeSchema.safeParse(to);
     if (mode.success) setSwitch.set({ kind: "skills", name, value: mode.data });
@@ -427,8 +430,24 @@ function SkillList({
   const page = pageOf({ items: skills, page: pageIndex, size: PAGE_SIZE });
   const stateOf = (skill: SkillView) => skillState({ name: skill.name, global, project });
   const open = skills.find((skill) => rowKey(skill) === openKey);
+  const isOn = (skill: SkillView) => stateOf(skill).mode !== "off";
+  const unfit = skills.flatMap((skill) => {
+    const fit = fits?.[skill.path];
+    return fit?.verdict === "off" && isOn(skill)
+      ? [{ key: skill.path, name: skill.name, reason: fit.reason }]
+      : [];
+  });
   return (
     <>
+      <FitProposals
+        kind="skill"
+        proposals={unfit}
+        onAccept={() =>
+          setSwitch.set(
+            ...unfit.map(({ name }) => ({ kind: "skills" as const, name, value: "off" as const })),
+          )
+        }
+      />
       {unlisted.map((one) => (
         <ProposalCard
           key={one.id}
@@ -453,7 +472,9 @@ function SkillList({
                 )
               }
               note={
-                proposal === undefined ? undefined : (
+                proposal === undefined ? (
+                  <FitNote fit={fits?.[skill.path]} on={isOn(skill)} />
+                ) : (
                   <ProposalCard
                     key={proposal.id}
                     projectId={projectId}

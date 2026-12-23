@@ -11,6 +11,7 @@ import { writePairQr } from "@/features/auth/pair-link/pair-link";
 import { createCatalogsFeature } from "@/features/harness/pi/installs/catalogs/feature";
 import { detectExtensions } from "@/features/harness/pi/installs/detect/detect-extensions";
 import { detectProjectSkills } from "@/features/harness/pi/installs/detect/detect-skills";
+import { checkFit, fitView } from "@/features/harness/pi/installs/fit/check-fit";
 import { createInstallsFeature } from "@/features/harness/pi/installs/feature";
 import { createPackageInstaller } from "@/features/harness/pi/installs/packages/package-installer";
 import { settingsSwitches } from "@/features/harness/pi/installs/switches/settings-switches";
@@ -42,6 +43,7 @@ import { createTasksFeature, type TasksFeature } from "@/features/tasks/feature"
 import { createTopicRegistry } from "@/features/sync/topics";
 import { createReleaseTab } from "@/features/harness/pi/hosts/release-tab";
 import { createTreesFeature } from "@/features/trees/feature";
+import { CANOPY_TOOL_NAMES } from "@/features/trees/tools/tool-list";
 import { createUpdateFeature } from "@/features/update/feature";
 import { updateAvailability } from "@/features/update/update-service";
 import {
@@ -124,21 +126,30 @@ export function composeFeatures({
     harness: "pi",
     topics,
   });
+  const denyLists = () => ({ session: pi.denyList("own"), agents: pi.denyList("shared") });
   const skills = createSkillsFeature({
     settings,
     // The adapter is imported here only: features get detection injected.
     detection: {
       skills: ({ homeDir, projectPath }) => detectProjectSkills({ homeDir, projectPath }),
       extensions: async (input) =>
-        pi.withExtensionSupport(
-          await detectExtensions({
+        pi.withExtensionSupport(await detectExtensions({ ...input, deny: denyLists() })),
+      fit: async (input) => {
+        const deny = denyLists();
+        const [extensions, { skills: found }] = await Promise.all([
+          detectExtensions({ ...input, deny }),
+          detectProjectSkills(input),
+        ]);
+        return fitView(
+          await checkFit({
             ...input,
-            deny: settings
-              .settings()
-              .harnessSettings("pi")
-              .denyLists.tree?.map(({ extension, reason }) => ({ name: extension, reason })),
+            extensions,
+            skills: found,
+            canopyTools: CANOPY_TOOL_NAMES,
+            deny: deny.session,
           }),
-        ),
+        );
+      },
     },
   });
   return [

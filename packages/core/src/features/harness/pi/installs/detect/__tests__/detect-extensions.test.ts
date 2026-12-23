@@ -2,7 +2,17 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import {
+  NODE_DENY_LIST,
+  REPLACED_DENY_LIST,
+  TERMINAL_DENY_LIST,
+} from "@pi-canopy/host/protocol/deny-defaults";
 import { detectExtensions } from "../detect-extensions";
+
+const DEFAULTS = {
+  session: [...TERMINAL_DENY_LIST, ...REPLACED_DENY_LIST],
+  agents: NODE_DENY_LIST,
+};
 
 const tmp = await mkdtemp(join(tmpdir(), "canopy-detect-"));
 afterAll(() => rm(tmp, { recursive: true, force: true }));
@@ -36,7 +46,7 @@ describe("detectExtensions", () => {
       JSON.stringify({ packages: ["npm:fixture-pkg", { source: "npm:not-installed" }] }),
     );
 
-    const found = await detectExtensions({ homeDir: home, projectPath: project });
+    const found = await detectExtensions({ homeDir: home, projectPath: project, deny: DEFAULTS });
 
     expect(found).toEqual([
       {
@@ -99,7 +109,7 @@ describe("detectExtensions", () => {
       }),
     );
 
-    const found = await detectExtensions({ homeDir: home, projectPath: project });
+    const found = await detectExtensions({ homeDir: home, projectPath: project, deny: DEFAULTS });
 
     expect(found).toEqual([
       {
@@ -151,7 +161,7 @@ describe("detectExtensions", () => {
     await writeFile(join(dir, "bare.js"), "export default () => {};\n");
     await writeFile(join(dir, "long.js"), `// ${"x".repeat(300)}\n`);
 
-    const found = await detectExtensions({ homeDir: home, projectPath: project });
+    const found = await detectExtensions({ homeDir: home, projectPath: project, deny: DEFAULTS });
     const byId = Object.fromEntries(found.map((e) => [e.id, e.description]));
 
     expect(byId).toEqual({
@@ -172,35 +182,47 @@ describe("detectExtensions", () => {
     await writePackage(join(modules, ask));
     await writePackage(join(modules, "pi-vim"));
     await writePackage(join(modules, "@sting8k", "pi-vcc"));
+    await mkdir(join(agentDir, "extensions"), { recursive: true });
+    await writeFile(join(agentDir, "extensions", "pi-notify.ts"), "export default () => {};\n");
     const packages = [`npm:${ask}`, "npm:pi-vim", "npm:@sting8k/pi-vcc"];
     await writeFile(join(agentDir, "settings.json"), JSON.stringify({ packages }));
-    const detect = async (deny?: { name: string; reason: string }[]) =>
+    const detect = async (deny: Parameters<typeof detectExtensions>[0]["deny"]) =>
       (await detectExtensions({ homeDir: home, projectPath: join(tmp, "nope"), deny })).map((e) => [
         e.id,
         e.denied,
         e.builtIn,
+        e.agentsWithout,
       ]);
 
-    expect(await detect()).toEqual([
+    expect(await detect(DEFAULTS)).toEqual([
+      // The session has a process of its own, so only its agents go without.
+      ["global:pi-notify", undefined, undefined, expect.stringMatching(/terminal/)],
       [
         `package:user:npm:${ask}`,
         expect.stringMatching(/ask card/),
         expect.stringMatching(/ask_user/),
+        undefined,
       ],
-      ["package:user:npm:pi-vim", expect.stringMatching(/terminal/), undefined],
-      ["package:user:npm:@sting8k/pi-vcc", undefined, undefined],
+      ["package:user:npm:pi-vim", expect.stringMatching(/terminal/), undefined, undefined],
+      ["package:user:npm:@sting8k/pi-vcc", undefined, undefined, undefined],
     ]);
     // The user's own list replaces canopy's.
-    expect(await detect([{ name: "@sting8k/pi-vcc", reason: "mine" }])).toEqual([
-      [`package:user:npm:${ask}`, undefined, undefined],
-      ["package:user:npm:pi-vim", undefined, undefined],
-      ["package:user:npm:@sting8k/pi-vcc", "mine", undefined],
+    const mine = [{ name: "@sting8k/pi-vcc", reason: "mine" }];
+    expect(await detect({ session: mine, agents: mine })).toEqual([
+      ["global:pi-notify", undefined, undefined, undefined],
+      [`package:user:npm:${ask}`, undefined, undefined, undefined],
+      ["package:user:npm:pi-vim", undefined, undefined, undefined],
+      ["package:user:npm:@sting8k/pi-vcc", "mine", undefined, undefined],
     ]);
   });
 
   it("returns nothing when no folders or settings exist", async () => {
     expect(
-      await detectExtensions({ homeDir: join(tmp, "nohome"), projectPath: join(tmp, "nope") }),
+      await detectExtensions({
+        homeDir: join(tmp, "nohome"),
+        projectPath: join(tmp, "nope"),
+        deny: DEFAULTS,
+      }),
     ).toEqual([]);
   });
 });

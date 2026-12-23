@@ -22,7 +22,7 @@ export function invalidateInstalledLists(queryClient: QueryClient) {
     queryClient.invalidateQueries({
       predicate: ({ queryKey }) =>
         (queryKey[0] === "projects" &&
-          (queryKey[2] === "extensions" || queryKey[2] === "settings")) ||
+          (queryKey[2] === "extensions" || queryKey[2] === "fit" || queryKey[2] === "settings")) ||
         (queryKey[0] === "settings" && queryKey[1] === "global"),
     }),
   ]);

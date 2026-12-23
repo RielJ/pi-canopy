@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { detectExtensions } from "../../detect/detect-extensions";
 import { detectProjectSkills } from "../../detect/detect-skills";
-import { checkFit, type FitReport } from "../check-fit";
+import { checkFit, type FitReport, fitView } from "../check-fit";
 
 const tmp = await mkdtemp(join(tmpdir(), "canopy-fit-"));
 afterAll(() => rm(tmp, { recursive: true, force: true }));
@@ -70,7 +70,11 @@ beforeAll(async () => {
   report = await checkFit({
     homeDir,
     projectPath,
-    extensions: await detectExtensions({ homeDir, projectPath }),
+    extensions: await detectExtensions({
+      homeDir,
+      projectPath,
+      deny: { session: [], agents: [] },
+    }),
     skills: (await detectProjectSkills({ homeDir, projectPath })).skills,
     canopyTools: new Set(["canopy_tool"]),
     deny: [{ name: "denied", reason: "Canopy has its own" }],
@@ -106,7 +110,7 @@ describe("checkFit", () => {
     const off = {
       verdict: "off",
       check: "missing-tool",
-      reason: "Uses denied_tool from denied, which is off",
+      reason: "Uses denied_tool from denied, which does not fit canopy",
     };
     expect(skill("calls")).toEqual(off);
     expect(skill("allowed")).toEqual(off);
@@ -118,10 +122,16 @@ describe("checkFit", () => {
   });
 
   it("is not sure, instead of proposing off, when the source does not settle it", () => {
-    for (const name of ["dynamic", "broken", "mixed", "wrapped", "outside", "any-event"]) {
-      expect(extension(name), name).toMatchObject({ verdict: "unsure" });
-    }
+    const names = ["dynamic", "broken", "mixed", "wrapped", "outside", "any-event"];
+    expect(names.filter((name) => extension(name)?.verdict !== "unsure")).toEqual([]);
     expect(skill("mentions")).toMatchObject({ verdict: "unsure" });
+  });
+
+  it("tells the user only about what does not clearly fit", () => {
+    const { extensions } = fitView(report);
+    expect(extensions).not.toHaveProperty(["global:helper"]);
+    expect(extensions["global:denied"]).toEqual({ verdict: "off", reason: "Canopy has its own" });
+    expect(extensions["global:dynamic"]).toMatchObject({ verdict: "unsure" });
   });
 
   it("never runs an extension", () => {

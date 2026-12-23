@@ -104,6 +104,7 @@ const ROUTE_NAMES_BEFORE_SPLIT = [
   "gateLog",
   "getGlobalSettings",
   "getProjectChecks",
+  "getProjectFit",
   "getProjectSettings",
   "getStatus",
   "getTask",

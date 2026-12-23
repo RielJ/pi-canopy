@@ -19,6 +19,7 @@ import {
 import {
   ListExtensionsResponseSchema,
   ListSkillsResponseSchema,
+  ProjectFitSchema,
   SkillFileParamsSchema,
   SkillFileResponseSchema,
 } from "./skills-extensions";
@@ -42,6 +43,12 @@ export const installRoutes = {
     path: "/projects/:id/extensions",
     params: ProjectParamsSchema,
     response: ListExtensionsResponseSchema,
+  },
+  getProjectFit: {
+    method: "GET",
+    path: "/projects/:id/fit",
+    params: ProjectParamsSchema,
+    response: ProjectFitSchema,
   },
   searchSkillCatalog: {
     method: "GET",

@@ -9,6 +9,7 @@ import { ApiErrorSchema } from "@pi-canopy/shared/errors";
 import {
   ListExtensionsResponseSchema,
   ListSkillsResponseSchema,
+  ProjectFitSchema,
   SkillFileResponseSchema,
 } from "@pi-canopy/shared/installs/skills-extensions";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -89,6 +90,10 @@ beforeEach(async () => {
         duplicates: [],
       }),
       extensions: ({ homeDir }) => fakeExtensions(homeDir),
+      fit: async ({ projectPath: path }) => ({
+        extensions: { "global:off": { verdict: "off", reason: `checked ${path}` } },
+        skills: {},
+      }),
     },
   });
   server = await bootTestServer({ dir, features: [settings, skills] });
@@ -222,6 +227,16 @@ describe("listExtensions", () => {
       ["global:off", false, undefined, "unknown", []],
       ["global:pi-notify", true, expect.stringMatching(/without a terminal/), "unknown", []],
     ]);
+  });
+});
+
+describe("getProjectFit", () => {
+  it("answers what the harness's checks found for the project's folder", async () => {
+    const res = await get(`/projects/${addProject()}/fit`);
+    expect(ProjectFitSchema.parse(res.json).extensions).toEqual({
+      "global:off": { verdict: "off", reason: `checked ${projectPath}` },
+    });
+    expect((await get("/projects/nope/fit")).status).toBe(404);
   });
 });
 

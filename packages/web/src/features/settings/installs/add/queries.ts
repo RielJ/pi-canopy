@@ -1,4 +1,4 @@
-import { projectExtensionsKey, projectsKey } from "@/features/settings/queries";
+import { projectExtensionsKey, projectFitKey, projectsKey } from "@/features/settings/queries";
 import { projectSkillsQueryKey } from "@/features/skills/queries";
 import { contractRequest } from "@/lib/api/client";
 import type {
@@ -64,6 +64,7 @@ export function useInstall(target: InstallTarget) {
         return Promise.all([
           queryClient.invalidateQueries({ queryKey: projectSkillsQueryKey(target.projectId) }),
           queryClient.invalidateQueries({ queryKey: projectExtensionsKey(target.projectId) }),
+          queryClient.invalidateQueries({ queryKey: projectFitKey(target.projectId) }),
         ]);
       }
       // A global install shows up in every project's lists.
@@ -71,7 +72,8 @@ export function useInstall(target: InstallTarget) {
         queryClient.invalidateQueries({ queryKey: ["projectSkills"] }),
         queryClient.invalidateQueries({
           predicate: ({ queryKey }) =>
-            queryKey[0] === projectsKey[0] && queryKey[2] === "extensions",
+            queryKey[0] === projectsKey[0] &&
+            (queryKey[2] === "extensions" || queryKey[2] === "fit"),
         }),
       ]);
     },

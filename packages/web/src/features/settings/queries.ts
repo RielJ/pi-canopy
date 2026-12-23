@@ -34,6 +34,18 @@ export function useProjectExtensions(projectId: string) {
   });
 }
 
+export const projectFitKey = (projectId: string) => [...projectsKey, projectId, "fit"] as const;
+
+/** EX-3: which extensions and skills do not clearly fit canopy. The lists show without it. */
+export function useProjectFit(projectId: string, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: projectFitKey(projectId),
+    queryFn: ({ signal }) =>
+      contractRequest("getProjectFit", { params: { id: projectId }, signal }),
+    enabled,
+  });
+}
+
 export type { SwitchChange } from "./switches/switches";
 
 /** Refetches the lists whose `enabled` field the switches decide, for one project or all. */
@@ -72,10 +84,10 @@ export function useSetProjectSwitch(projectId: string) {
       ]);
     },
   });
-  const set = (change: SwitchChange) => {
+  const set = (...changes: readonly SwitchChange[]) => {
     const current = queryClient.getQueryData<ProjectSettingsResponse>(key);
     if (current === undefined) return;
-    const settings = withChange(current.settings, change);
+    const settings = changes.reduce(withChange, current.settings);
     queryClient.setQueryData<ProjectSettingsResponse>(key, { settings });
     mutation.mutate(settings);
   };

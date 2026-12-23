@@ -252,6 +252,25 @@ describe("Extensions section", () => {
     ).toBeInTheDocument();
   });
 
+  it("suggests on a project what to switch off, and changes nothing by itself", async () => {
+    const { state } = renderPage("project", (mock) => {
+      mock.extensions = mock.extensions.map((extension) =>
+        extension.id === "guard" ? { ...extension, agentsWithout: "it stops the host" } : extension,
+      );
+    });
+    await screen.findAllByText("Suggested: off");
+    expect(row("Extensions", "todo").getByText(/^Adds a tool named todo/)).toBeInTheDocument();
+    expect(row("Extensions", "condensed-milk").getByText("Not sure")).toBeInTheDocument();
+    expect(
+      row("Extensions", "guard").getByText(/^Only your session loads it, not its agents/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /fit canopy/ })).toBeNull();
+    expect(state.projectSettings.get("p-ship")?.extensions).toEqual({});
+
+    await userEvent.click(screen.getByRole("switch", { name: "todo" }));
+    await waitFor(() => expect(row("Extensions", "todo").queryByText("Suggested: off")).toBeNull());
+  });
+
   it("tells the user to restart when an enabled extension's tools are not loaded (F19)", async () => {
     renderPage("project", (state) => {
       state.extensions = state.extensions.map((extension) =>

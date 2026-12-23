@@ -31,13 +31,13 @@ export function skillFit({
       return {
         verdict: "off",
         check: "missing-tool",
-        reason: `Uses ${tool} from ${extension}, which is off`,
+        reason: `Uses ${tool} from ${extension}, which does not fit canopy`,
       };
     }
     if (text.includes(`\`${tool}\``)) {
       mentioned ??= {
         verdict: "unsure",
-        reason: `Mentions ${tool} from ${extension}, which is off`,
+        reason: `Mentions ${tool} from ${extension}, which does not fit canopy`,
       };
     }
   }

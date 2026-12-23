@@ -8,8 +8,8 @@ import {
   type DenyEntry,
   packageName,
   REPLACED_DENY_LIST,
-  TERMINAL_DENY_LIST,
 } from "@pi-canopy/host/protocol/deny-defaults";
+import type { ProjectFit } from "@pi-canopy/shared/installs/skills-extensions";
 import type { DetectedExtension } from "@/features/harness/port/extensions";
 import type { DetectedSkill } from "@/features/harness/port/skills";
 import { readPiPackages } from "../packages/packages";
@@ -26,6 +26,17 @@ export type FitReport = {
   readonly skills: ReadonlyMap<string, Fit>;
 };
 
+/** What the user is told: everything that does not clearly fit. */
+export function fitView({ extensions, skills }: FitReport): ProjectFit {
+  const view = (fits: ReadonlyMap<string, Fit>) =>
+    Object.fromEntries(
+      [...fits].flatMap(([key, fit]) =>
+        fit.verdict === "fits" ? [] : [[key, { verdict: fit.verdict, reason: fit.reason }]],
+      ),
+    );
+  return { extensions: view(extensions), skills: view(skills) };
+}
+
 /** `package:user:npm:pi-vim@1.0.0` → `pi-vim`, `global:peers` → `peers`. */
 function displayName({ id, path }: DetectedExtension): string {
   const source = /^package:(?:user|project):(.+)$/s.exec(id)?.[1];
@@ -38,7 +49,7 @@ export async function checkFit({
   extensions,
   skills,
   canopyTools,
-  deny = [...REPLACED_DENY_LIST, ...TERMINAL_DENY_LIST],
+  deny,
 }: {
   homeDir: string;
   projectPath: string;
@@ -46,8 +57,8 @@ export async function checkFit({
   skills: readonly DetectedSkill[];
   /** Every tool canopy gives a session of any role. */
   canopyTools: ReadonlySet<string>;
-  /** Default: what a session leaves out before the user changes anything (EX-1). */
-  deny?: readonly Pick<DenyEntry, "name" | "reason">[];
+  /** What the user's own session leaves out before any switch (EX-1). */
+  deny: readonly Pick<DenyEntry, "name" | "reason">[];
 }): Promise<FitReport> {
   // pi's own resolver says which files it would load; `skip` keeps it from installing anything.
   const { manager } = await readPiPackages({ homeDir, projectPath });

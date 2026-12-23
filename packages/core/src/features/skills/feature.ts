@@ -1,6 +1,6 @@
 /**
- * The skill and extension routes of a project's Settings: `listSkills`, `readSkillFile` and
- * `listExtensions`. List it after the settings feature.
+ * The skill and extension routes of a project's Settings: `listSkills`, `readSkillFile`,
+ * `listExtensions` and `getProjectFit`. List it after the settings feature.
  *
  * Detection is injected: only `app/` may import a harness adapter, so `run-server.ts` passes the
  * pi adapter's. An extension's `level` is `unknown` until a session has loaded it: how much of it
@@ -13,7 +13,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, relative } from "node:path";
-import type { ExtensionView } from "@pi-canopy/shared/installs/skills-extensions";
+import type { ExtensionView, ProjectFit } from "@pi-canopy/shared/installs/skills-extensions";
 import type { ProjectId } from "@pi-canopy/shared/keys";
 import type { Project } from "@pi-canopy/shared/projects/project";
 import { contractRoutes } from "@pi-canopy/shared/routes";
@@ -34,6 +34,8 @@ export type SkillDetection = {
     homeDir: string;
     projectPath: string;
   }): Promise<readonly DetectedExtension[]>;
+  /** Which of them do not clearly fit canopy. Slower than the lists: it reads every source. */
+  fit(input: { homeDir: string; projectPath: string }): Promise<ProjectFit>;
 };
 
 export type SkillsFeature = ServerFeature & {
@@ -152,9 +154,16 @@ export function createSkillsFeature({
             skipped: [...(found.support?.skipped ?? [])],
             ...(found.denied === undefined ? {} : { denied: found.denied }),
             ...(found.builtIn === undefined ? {} : { builtIn: found.builtIn }),
+            ...(found.agentsWithout === undefined ? {} : { agentsWithout: found.agentsWithout }),
           }));
           return { extensions };
         },
+      );
+
+      registerRoute<typeof contractRoutes.getProjectFit, ApiEnv>(
+        api,
+        contractRoutes.getProjectFit,
+        async ({ params }) => detection.fit({ homeDir, projectPath: liveProject(params.id).path }),
       );
     },
   };

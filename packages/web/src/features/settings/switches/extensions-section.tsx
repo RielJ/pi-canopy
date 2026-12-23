@@ -5,8 +5,9 @@ import { InstalledByBadge, RowActions } from "@/features/settings/installs/manag
 import type { ExtensionLevel, ExtensionView } from "@pi-canopy/shared/installs/skills-extensions";
 import type { Switches } from "@pi-canopy/shared/settings/project-settings";
 import { useState, type ComponentProps } from "react";
-import { useProjectExtensions, type SwitchChange } from "../queries";
+import { useProjectExtensions, useProjectFit, type SwitchChange } from "../queries";
 import { SettingsSection } from "../settings-section";
+import { FitNote, FitProposals } from "./fit";
 import { SectionToolbar, tabTarget } from "./section-toolbar";
 import { ListPager, PAGE_SIZE } from "./list-pager";
 import { pageOf } from "./paging";
@@ -27,8 +28,9 @@ const LEVELS = {
 /**
  * Extensions (FR-E1–E3, FR-E8): each detected extension with its switch (on by default), its
  * support level and the calls the recorder skipped. One on the deny list says why it never loads
- * instead. An enabled extension whose tools the server did not load at start says a restart loads
- * them (F19).
+ * instead. On a project, one that may not fit canopy says so (EX-6); with `propose`, a card on top
+ * offers to switch those off together (EX-3). An enabled extension whose tools the server did
+ * not load at start says a restart loads them (F19).
  */
 export function ExtensionsSection({
   projectId,
@@ -36,14 +38,30 @@ export function ExtensionsSection({
   project,
   onSet,
   error,
+  propose = false,
 }: {
   projectId: string;
   global: Switches;
   project?: Switches;
-  onSet: (change: SwitchChange) => void;
+  onSet: (...changes: readonly SwitchChange[]) => void;
   error: unknown;
+  /** Project setup: offer to switch off what does not fit. */
+  propose?: boolean;
 }) {
   const extensions = useProjectExtensions(projectId);
+  const fits = useProjectFit(projectId, { enabled: project !== undefined }).data?.extensions;
+  const stateOf = (extension: ExtensionView) =>
+    switchState({ name: extension.id, global, project });
+  const proposals = !propose
+    ? []
+    : (extensions.data?.extensions ?? []).flatMap((extension) => {
+        const fit = fits?.[extension.id];
+        return fit?.verdict === "off" &&
+          extension.denied === undefined &&
+          stateOf(extension).enabled
+          ? [{ key: extension.id, name: extension.id, reason: fit.reason }]
+          : [];
+      });
   const rows = (extensions.data?.extensions ?? []).map((extension) => ({
     extension,
     managed: { item: extensionRef(extension), target: rowTarget(extension.scope, projectId) },
@@ -82,6 +100,19 @@ export function ExtensionsSection({
         />
       ) : (
         <>
+          <FitProposals
+            kind="extension"
+            proposals={proposals}
+            onAccept={() =>
+              onSet(
+                ...proposals.map(({ key }) => ({
+                  kind: "extensions" as const,
+                  name: key,
+                  value: false,
+                })),
+              )
+            }
+          />
           <SwitchList label="Extensions">
             {page.items.map(({ extension, managed }) => (
               <SwitchRow
@@ -103,6 +134,14 @@ export function ExtensionsSection({
                 details={
                   <>
                     <Skipped extension={extension} />
+                    {extension.denied === undefined ? (
+                      <FitNote fit={fits?.[extension.id]} on={stateOf(extension).enabled} />
+                    ) : null}
+                    {extension.agentsWithout === undefined ? null : (
+                      <p className="text-xs text-muted-foreground">
+                        Only your session loads it, not its agents: {extension.agentsWithout}.
+                      </p>
+                    )}
                     {extension.toolsNeedRestart ? (
                       <p className="text-xs text-foreground">
                         Restart the server to load its tools.
@@ -112,7 +151,7 @@ export function ExtensionsSection({
                 }
                 actions={<RowActions {...managed} update={updates.updateFor(managed)} />}
                 blocked={blockedLabel(extension)}
-                state={switchState({ name: extension.id, global, project })}
+                state={stateOf(extension)}
                 onChange={(value) => onSet({ kind: "extensions", name: extension.id, value })}
                 onReset={
                   project === undefined

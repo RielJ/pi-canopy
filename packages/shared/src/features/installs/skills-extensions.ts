@@ -88,6 +88,8 @@ export type ExtensionLevel = z.infer<typeof ExtensionLevelSchema>;
  * - `denied`: why it never loads in a thread, whatever its switch says: it is on the deny list.
  *   Absent for every other extension.
  * - `builtIn`: what pi-canopy runs in the place of a denied extension. Absent when nothing does.
+ * - `agentsWithout`: why agents run without it although the session itself can load it: agents share
+ *   a process. Absent when they get it too, and for a denied extension.
  */
 export const ExtensionViewSchema = z.object({
   id: ExtensionIdSchema,
@@ -101,9 +103,34 @@ export const ExtensionViewSchema = z.object({
   toolsNeedRestart: z.literal(true).optional(),
   denied: z.string().min(1).optional(),
   builtIn: z.string().optional(),
+  agentsWithout: z.string().min(1).optional(),
 });
 export type ExtensionView = z.infer<typeof ExtensionViewSchema>;
 
 /** `GET /projects/:id/extensions`: every detected extension, by id. Detection runs no code. */
 export const ListExtensionsResponseSchema = z.object({ extensions: z.array(ExtensionViewSchema) });
 export type ListExtensionsResponse = z.infer<typeof ListExtensionsResponseSchema>;
+
+/**
+ * What the checks found about one extension or skill (sessions spec EX-3, EX-4).
+ * - `off`: not useful in canopy, so canopy suggests switching it off.
+ * - `unsure`: the checks could not decide, so it stays on.
+ */
+export const FitSchema = z.object({
+  verdict: z.enum(["off", "unsure"]),
+  /** One line for the user. */
+  reason: z.string().min(1),
+});
+export type Fit = z.infer<typeof FitSchema>;
+
+/**
+ * `GET /projects/:id/fit`: what does not clearly fit canopy; everything else is left out. The checks
+ * read files only and change no switch.
+ */
+export const ProjectFitSchema = z.object({
+  /** By extension id. */
+  extensions: z.record(ExtensionIdSchema, FitSchema),
+  /** By the path of the `SKILL.md`. */
+  skills: z.record(AbsolutePathSchema, FitSchema),
+});
+export type ProjectFit = z.infer<typeof ProjectFitSchema>;

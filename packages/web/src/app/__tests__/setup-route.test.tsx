@@ -71,6 +71,35 @@ describe("project setup", () => {
     });
   });
 
+  it("offers to switch off the extensions that do not fit, for this project only", async () => {
+    const { settings, saved } = openSetup({ steps: { harness: "done", "pi:skills": "done" } });
+    const card = await screen.findByRole("region", { name: "2 extensions don’t fit canopy" });
+    expect(within(card).getByText(/^Adds a tool named todo/)).toBeInTheDocument();
+    expect(saved()?.extensions).toEqual({});
+
+    await userEvent.click(within(card).getByRole("button", { name: "Switch off all 2" }));
+    await waitFor(() => expect(saved()?.extensions).toEqual({ "status-line": false, todo: false }));
+    expect(screen.queryByRole("region", { name: /fit canopy/ })).toBeNull();
+    expect(settings.global.extensions).toEqual({});
+    // What the checks could not decide stays on.
+    expect(screen.getByRole("switch", { name: "condensed-milk" })).toBeChecked();
+    expect(screen.getByText("Not sure")).toBeInTheDocument();
+  });
+
+  it("offers to switch off the skills that do not fit", async () => {
+    const settings = createSettingsMockState();
+    const [skill] = settings.skills;
+    if (skill === undefined) throw new Error("the mock has no skills");
+    settings.fit = {
+      extensions: {},
+      skills: { [skill.path]: { verdict: "off", reason: "Uses a tool that is not there" } },
+    };
+    const { saved } = openSetup({ steps: { harness: "done" }, settings });
+    const card = await screen.findByRole("region", { name: "1 skill doesn’t fit canopy" });
+    await userEvent.click(within(card).getByRole("button", { name: "Switch it off" }));
+    await waitFor(() => expect(saved()?.skills).toEqual({ [skill.name]: "off" }));
+  });
+
   it("asks for the harness when one is broken, and says how to fix it", async () => {
     const settings = createSettingsMockState();
     const ready = settings.harnesses;

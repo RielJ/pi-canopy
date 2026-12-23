@@ -1,5 +1,9 @@
 # shellcheck shell=bash
-# setup: first-time project setup (pi-kit PS-1, PS-1a, PS-2, PS-4 to PS-6). Sourced by journey.sh.
+# setup: first-time project setup (pi-kit PS-1, PS-1a, PS-2, PS-4 to PS-6; sessions spec EX-3).
+# Sourced by journey.sh.
+#
+# Two extensions each make a folder in `~/loaded` when pi loads them: `footer` only sets pi's footer,
+# so setup offers to switch it off, and `greeter` adds a tool. A new session then loads only one.
 #
 # `ensure_project` left the setup page with Finish later, so this journey opens it where it stopped.
 # The scratch repo gets a test script and a `.env` git ignores: one to detect, one to copy. The
@@ -13,6 +17,18 @@ setup_step() {
 setup_press() { click_el "return all('footer button').find((b) => txt(b).startsWith($(json "$1")) && !b.disabled);"; }
 setup_seen() { jsf 'return txt(document.querySelector("main")).replace(/\s+/g, " ").slice(0, 400);'; }
 
+# setup_extension NAME CODE: a global extension that leaves `~/loaded/NAME` behind once pi loads it.
+setup_extension() {
+  mkdir -p "$SCRATCH_HOME/.pi/agent/extensions"
+  cat >"$SCRATCH_HOME/.pi/agent/extensions/$1.ts" <<EOF
+import { mkdirSync } from "node:fs";
+export default (pi) => {
+  mkdirSync($(json "$SCRATCH_HOME/loaded/$1"), { recursive: true });
+  $2
+};
+EOF
+}
+
 journey_setup() {
   ensure_paired
   ensure_project
@@ -24,10 +40,17 @@ journey_setup() {
         echo '.env*' >.gitignore && echo 'KEY=verify' >.env && git add package.json .gitignore &&
         git -c user.name=verify -c user.email=verify@example.com commit -qm "a project to set up"
     ) || true
+    setup_extension footer 'pi.on("session_start", (_event, ctx) => ctx.ui.setFooter(undefined));'
+    setup_extension greeter 'pi.registerTool({ name: "greet", label: "Greet", description: "Says hello.", parameters: { type: "object", properties: {} }, execute: async () => ({ content: [{ type: "text", text: "hello" }], details: {} }) });'
     ab open "$ORIGIN/p/$PROJECT_ID/setup" >/dev/null
     if setup_step "Skills" && shot 03-skills && setup_press "Skip" &&
-      setup_step "Extensions" && shot 04-extensions && setup_press "Save and continue" && setup_step "Checks"; then
-      record steps PASS "Harness skipped itself; Skills and Extensions answered; on Checks"
+      setup_step "Extensions" &&
+      wait_jsf 'const card = document.querySelector("section[aria-label=\"1 extension doesn’t fit canopy\"]"); return !!card && txt(card).includes("global:footer") && txt(card).includes("Only changes pi");' 15 &&
+      shot 04-extensions &&
+      click_el 'return all("button").find((b) => txt(b) === "Switch it off");' &&
+      wait_jsf 'const on = (name) => [...document.querySelectorAll("label")].find((l) => txt(l) === name)?.control?.getAttribute("aria-checked"); return on("global:footer") === "false" && on("global:greeter") === "true" && !document.querySelector("section[aria-label*=\"fit canopy\"]");' 10 &&
+      shot 04-extensions-accepted && setup_press "Save and continue" && setup_step "Checks"; then
+      record steps PASS "Harness skipped itself; footer proposed off and accepted; on Checks"
     else
       record steps FAIL "at $(js 'location.pathname' 2>/dev/null): $(setup_seen 2>/dev/null)"
     fi
@@ -85,6 +108,7 @@ return v("Install command") === "cp .env .env.installed" && v("Test").includes("
   # 5. A chat moved to Build gets a worktree with `.env` copied and the install command run.
   if need detected worktree; then
     local path="" deadline
+    rm -rf "$SCRATCH_HOME/loaded"
     if new_chat "Plan the setup tree"; then
       ab find label "Message text" fill "Build the setup tree" >/dev/null || true
       ab find role button click --name "Build" --exact >/dev/null || true
@@ -96,6 +120,15 @@ return v("Install command") === "cp .env .env.installed" && v("Test").includes("
         sleep 0.5
       done
     fi
+    local loaded
+    loaded="$(ls "$SCRATCH_HOME/loaded" 2>/dev/null | tr '\n' ' ')"
+    if [[ "$loaded" == "greeter " ]]; then
+      record not-loaded PASS "the new session loaded greeter and not footer, which setup switched off"
+    else
+      record not-loaded FAIL "loaded: '$loaded'"
+    fi
+    # Other journeys on this instance start without them.
+    rm -f "$SCRATCH_HOME/.pi/agent/extensions/"{footer,greeter}.ts
     if [[ -n "$path" ]]; then
       record worktree PASS "$path has .env and .env.installed"
     else

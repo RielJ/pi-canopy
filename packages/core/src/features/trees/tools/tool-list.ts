@@ -52,6 +52,13 @@ const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {
   discuss: ["list_nodes", "start_editing", "report"],
 };
 
+/** Every tool canopy gives some session. */
+export const CANOPY_TOOL_NAMES: ReadonlySet<NodeToolName> = new Set([
+  ...HEAD_ONLY,
+  ...SHARED,
+  ...Object.values(TOOLS_BY_ROLE).flat(),
+]);
+
 /** The tree's head has no parent, so it gets no `report`. */
 export function toolNamesFor({
   role,

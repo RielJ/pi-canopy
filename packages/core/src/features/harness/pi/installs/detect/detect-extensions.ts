@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
-import { type DenyEntry, NODE_DENY_LIST } from "@pi-canopy/host/protocol/deny-defaults";
+import type { DenyEntry } from "@pi-canopy/host/protocol/deny-defaults";
 import { z } from "zod";
 import type { DetectedExtension } from "@/features/harness/port/extensions";
 import { builtInReplacement } from "./built-in";
@@ -151,16 +151,22 @@ async function listPackages(homeDir: string, projectPath: string): Promise<Detec
 /**
  * Lists the extensions in `~/.pi/agent/extensions`, `<project>/.pi/extensions`, and the pi
  * packages named in `~/.pi/agent/settings.json` and `<project>/.pi/settings.json` (FR-E1, install
- * FR-32). Reads directories and settings only. One on `deny`, the node deny list, says why.
+ * FR-32). Reads directories and settings only. One on both deny lists never loads and says why; one
+ * on the agents' list only says that agents run without it.
  */
 export async function detectExtensions({
   homeDir,
   projectPath,
-  deny = NODE_DENY_LIST,
+  deny,
 }: {
   homeDir: string;
   projectPath: string;
-  deny?: readonly Pick<DenyEntry, "name" | "reason">[] | undefined;
+  deny: {
+    /** What the user's own session leaves out. */
+    readonly session: readonly Pick<DenyEntry, "name" | "reason">[];
+    /** What agents leave out. */
+    readonly agents: readonly Pick<DenyEntry, "name" | "reason">[];
+  };
 }): Promise<DetectedExtension[]> {
   const agentDir = join(homeDir, ".pi", "agent");
   const [global, project, packages] = await Promise.all([
@@ -169,8 +175,10 @@ export async function detectExtensions({
     listPackages(homeDir, projectPath),
   ]);
   return [...global, ...project, ...packages].map((found) => {
-    const denied = denyReason({ extension: found, deny });
-    if (denied === undefined) return found;
+    const agentsWithout = denyReason({ extension: found, deny: deny.agents });
+    if (agentsWithout === undefined) return found;
+    const denied = denyReason({ extension: found, deny: deny.session });
+    if (denied === undefined) return { ...found, agentsWithout };
     const builtIn = builtInReplacement(found.id);
     return { ...found, denied, ...(builtIn === undefined ? {} : { builtIn }) };
   });

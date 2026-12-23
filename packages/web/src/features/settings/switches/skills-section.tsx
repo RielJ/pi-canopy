@@ -16,6 +16,8 @@ import {
 import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/installs/skills-extensions";
 import { useState } from "react";
 import { SettingsSection } from "../settings-section";
+import { useProjectFit } from "../queries";
+import { FitNote } from "./fit";
 import { SectionToolbar, tabTarget } from "./section-toolbar";
 import { ListPager, PAGE_SIZE } from "./list-pager";
 import { pageOf } from "./paging";
@@ -62,6 +64,7 @@ export function SkillsSection({
   error: unknown;
 }) {
   const skills = useProjectSkills(projectId);
+  const fits = useProjectFit(projectId, { enabled: project !== undefined }).data?.skills;
   const [filter, setFilter] = useState<ScopeFilter>("all");
   const [modeFilter, setModeFilter] = useState<SkillMode | undefined>(undefined);
   const [openKey, setOpenKey] = useState<string | undefined>(undefined);
@@ -177,6 +180,7 @@ export function SkillsSection({
                     skill={skill}
                     state={stateOf(skill)}
                     update={updates.updateFor(managed)}
+                    note={<FitNote fit={fits?.[skill.path]} on={stateOf(skill).mode !== "off"} />}
                     onPreview={(opener) => {
                       setOpenKey(rowKey(skill));
                       panel.openFrom(opener);
