@@ -25,7 +25,8 @@
 #   bg-run       a background run on a pi chat: the run card and status line, the graph badge,
 #                the peek (transcript, prompt), Compare, the settled card, phone (journeys/bg-run.sh)
 #   pi-tree      a whole pi tree: children on the graph, a guard approval on a child, a Discuss
-#                child moving into its worktree, the HEAD's report, a fork (journeys/pi-tree.sh)
+#                child moving into its worktree, the HEAD's report, its Changes by node, a fork
+#                (journeys/pi-tree.sh)
 #   restart      the server restarts and crashes: a running turn goes on in the open page, and an
 #                approval still waits (journeys/restart.sh)
 #   improve      Grow: Start a driver, its launch card, the launched tree, the Feature complete
@@ -279,7 +280,8 @@ session_paired() { [[ "$(js 'fetch("/api/chats").then(r => r.status)' 2>/dev/nul
 
 # After pairing, the legacy /chats opens the project's Chats page, or Add project when the
 # instance has no project yet (FR-P4).
-LANDED='location.pathname.endsWith("/chats") || !!document.querySelector("input[aria-label=\"Folder path\"]")'
+FOLDER_FIELD='!!document.querySelector("[role=dialog] input[role=combobox]")'
+LANDED="location.pathname.endsWith('/chats') || $FOLDER_FIELD"
 
 # ensure_paired: records `pair`. Reuses the session's cookie when an earlier journey paired it.
 ensure_paired() {
@@ -328,7 +330,8 @@ ensure_project() {
     record add-project PASS "project $PROJECT_ID already holds $SCRATCH_REPO"
     return
   fi
-  if [[ "$(js '!!document.querySelector("input[aria-label=\"Folder path\"]")')" != true ]]; then
+  # /chats counts as landed before the dialog has rendered over it.
+  if ! wait_js "$FOLDER_FIELD" 10; then
     record add-project FAIL "no Add project dialog and no project at $SCRATCH_REPO (use a fresh instance); at $(js 'location.href' 2>/dev/null)"
     return
   fi
@@ -468,7 +471,7 @@ journey_core() {
   # 1b. Add project refuses a plain folder: the path of a chat now comes from its project, so this
   # is where a non-repo path can still be typed. Then the scratch repo becomes the project.
   ensure_scratch_repo
-  if [[ "$(js '!!document.querySelector("input[aria-label=\"Folder path\"]")' 2>/dev/null)" == true ]]; then
+  if wait_js "$FOLDER_FIELD" 10; then
     local plain="$SCRATCH_HOME/verify-not-a-repo"
     # A subfolder: the browser lists folders only, and a folder without one reads as "Empty folder"
     # (offered git init), not as a plain folder.

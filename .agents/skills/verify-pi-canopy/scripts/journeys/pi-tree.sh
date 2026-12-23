@@ -115,7 +115,21 @@ journey_pi_tree() {
     shot 06-head-report
   fi
 
-  # 6. Fork the HEAD from Thread actions: a new node below it, with the HEAD's conversation.
+  # 6. Both nodes have landed: the HEAD's Changes still groups their files by node (RV-1 to RV-3).
+  if need head-report changes; then
+    click_el 'return all("button").find((b) => txt(b) === "Changes");' || true
+    local files='document.querySelector("[role=dialog] nav[aria-label=\"Changed files\"]")'
+    if wait_jsf "const n = $files; return !!n && ['Write a', 'a.txt', 'Look', 'b.txt'].every((t) => txt(n).includes(t));" 20; then
+      record changes PASS "after landing: $(jsf "return txt($files).replace(/\\s+/g, ' ').slice(0, 200);")"
+    else
+      record changes FAIL "HEAD's Changes: $(jsf 'return txt(document.querySelector("[role=dialog]") ?? document.querySelector("main")).replace(/\s+/g, " ").slice(0, 300);' 2>/dev/null)"
+    fi
+    shot 07-changes
+    ab open "$ORIGIN/p/$PROJECT_ID/r/$root/t/$root" >/dev/null
+    wait_jsf 'return flat().includes("Tree done: a.txt and b.txt landed.");' 20 || true
+  fi
+
+  # 7. Fork the HEAD from Thread actions: a new node below it, with the HEAD's conversation.
   if need head-report fork; then
     menu_item "Fork conversation"
     if wait_jsf 'return all("button", dialog("Fork conversation")).some((b) => txt(b) === "Manual draft");' 5 &&
@@ -139,6 +153,6 @@ journey_pi_tree() {
       record fork FAIL "no Forked “Pi fork” toast: $(jsf 'return txt(document.querySelector("[role=dialog]") ?? document.body).replace(/\s+/g, " ").slice(-200);' 2>/dev/null)"
       close_dialogs
     fi
-    shot 07-fork
+    shot 08-fork
   fi
 }
