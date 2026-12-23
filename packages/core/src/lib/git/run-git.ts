@@ -11,7 +11,26 @@
 import { execFile } from "node:child_process";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 
-const GIT_TIMEOUT_MS = 120_000;
+const READ_TIMEOUT_MS = 120_000;
+/**
+ * The commands that only read, whatever their arguments. Any other can hold a lock, and killing it
+ * leaves an `index.lock` or a half-made worktree behind, so it runs until it ends.
+ */
+const READ_ONLY: ReadonlySet<string> = new Set([
+  "cat-file",
+  "check-ref-format",
+  "diff",
+  "diff-tree",
+  "for-each-ref",
+  "log",
+  "ls-files",
+  "ls-tree",
+  "merge-base",
+  "rev-list",
+  "rev-parse",
+  "show",
+  "status",
+]);
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 
 const SAFE_FLAGS: readonly string[] = [
@@ -38,12 +57,14 @@ export function runGit(input: {
   readonly cwd: string;
   readonly args: readonly string[];
   readonly env?: Readonly<Record<string, string>>;
-  /** Kills the git process when aborted. */
+  /** Kills the git process when aborted. Only for commands that read. */
   readonly signal?: AbortSignal | undefined;
+  /** Written to the command's standard input. */
+  readonly stdin?: string;
 }): Promise<GitResult> {
   const { signal } = input;
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       "git",
       [...SAFE_FLAGS, ...input.args],
       {
@@ -51,7 +72,7 @@ export function runGit(input: {
         env: { ...scrubbedEnv(), ...input.env },
         encoding: "utf8",
         maxBuffer: MAX_OUTPUT_BYTES,
-        timeout: GIT_TIMEOUT_MS,
+        timeout: READ_ONLY.has(input.args[0] ?? "") ? READ_TIMEOUT_MS : 0,
         killSignal: "SIGKILL",
         windowsHide: true,
         ...(signal === undefined ? {} : { signal }),
@@ -63,6 +84,11 @@ export function runGit(input: {
         else resolve({ kind: "failed", message: error.message });
       },
     );
+    if (input.stdin !== undefined) {
+      // Git can exit before it read everything; its exit code tells what went wrong.
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(input.stdin);
+    }
   });
 }
 
