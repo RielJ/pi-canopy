@@ -28,6 +28,7 @@ async function boot(harness?: FakeHarness): Promise<void> {
   forkThread = createForkThread({
     records: fx.records,
     sent: fx.nodes.sent,
+    reads: fx.nodes.reads,
     replays: createRequestReplays({ store: fx.store }),
     sessions: fx.nodes.sessions,
     registry: fx.registry,

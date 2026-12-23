@@ -5,6 +5,7 @@
 import type { Capabilities } from "@pi-canopy/shared/harness";
 import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import type {
+  ChangedFilesRow,
   NoticeRow,
   PulledRow,
   TranscriptRow,
@@ -21,8 +22,15 @@ export type UserBody =
   | ({ readonly kind: "notice" } & Pick<NoticeRow, "notice" | "text" | "files">);
 
 export type UserEntryView = {
-  /** A note core put before the message: `sent` as it is in the entry, `shown` for the user. */
-  readonly lead?: { readonly sent: string; readonly shown: string };
+  /**
+   * What core put before the message: `sent` as it is in the entry, `shown` its notes for the user,
+   * `changedFiles` the files it says changed since the node read them.
+   */
+  readonly lead?: {
+    readonly sent: string;
+    readonly shown?: string;
+    readonly changedFiles?: ChangedFilesRow["files"];
+  };
   readonly body: UserBody;
 };
 
@@ -52,14 +60,23 @@ export function userRowsFrom(args: {
   const { key } = entry;
   const body: UserBody = view?.body ?? { kind: "user" };
   const rows: TranscriptRow[] = [];
-  if (view?.lead !== undefined) {
-    // Entry seqs are whole numbers and an `earlier` row sits half a step below one.
+  // Entry seqs are whole numbers and an `earlier` row sits half a step below one.
+  if (view?.lead?.shown !== undefined) {
     rows.push({
       kind: "notice",
       key: `${key}:lead`,
       seq: seq - 0.25,
       notice: "custom",
       text: view.lead.shown,
+    });
+  }
+  if (view?.lead?.changedFiles !== undefined) {
+    rows.push({
+      kind: "changedFiles",
+      key: `${key}:changed`,
+      seq: seq - 0.2,
+      at: entry.at ?? UNKNOWN_AT,
+      files: view.lead.changedFiles,
     });
   }
   switch (body.kind) {

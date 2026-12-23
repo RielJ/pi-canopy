@@ -162,6 +162,7 @@ export const ChangedFilesRowSchema = RowBase.extend({
         landedBy: z
           .object({
             threadId: ThreadIdSchema,
+            title: z.string().min(1).optional(),
             /** The node's number in its tree, for `#4`. Absent: the row shows no number. */
             number: z.number().int().positive().optional(),
           })

@@ -184,6 +184,7 @@ export function createTreesFeature({
       const forkThread = createForkThread({
         records,
         sent: nodes.sent,
+        reads: nodes.reads,
         replays,
         sessions: nodes.sessions,
         registry,

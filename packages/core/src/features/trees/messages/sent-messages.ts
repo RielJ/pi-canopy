@@ -12,6 +12,7 @@ import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
 import { z } from "zod";
 import type { Store } from "@/features/store/store";
 import type { UserEntry, UserEntryView } from "@/features/transcript/user-rows";
+import { readChangedFiles } from "./changed-files-text";
 import { noteForUser, readNodeText } from "./node-texts";
 
 const SentRowSchema = z.object({
@@ -54,6 +55,15 @@ const textOf = (parts: readonly UserPart[]): string =>
     .join("\n\n")
     .trim();
 
+function leadOf(lead: string): UserEntryView["lead"] {
+  const { files, rest } = readChangedFiles(lead);
+  return {
+    sent: lead,
+    ...(rest === "" ? {} : { shown: noteForUser(rest) }),
+    ...(files.length === 0 ? {} : { changedFiles: files }),
+  };
+}
+
 export function createSentMessages({ store }: { store: Store }): SentMessages {
   const { db } = store;
   return {
@@ -87,7 +97,7 @@ export function createSentMessages({ store }: { store: Store }): SentMessages {
       const { text, lead, is_canopy: isCanopy } = SentRowSchema.parse(found);
       const body = lead === null ? text : text.slice(lead.length).trimStart();
       return {
-        ...(lead === null ? {} : { lead: { sent: lead, shown: noteForUser(lead) } }),
+        ...(lead === null ? {} : { lead: leadOf(lead) }),
         body: isCanopy ? readNodeText(body) : { kind: "user" },
       };
     },

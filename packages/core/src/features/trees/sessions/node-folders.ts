@@ -38,6 +38,18 @@ export function ownWorktree(
   return thread.role === "build" ? "edit" : null;
 }
 
+/** The node whose worktree the node works in: itself or an ancestor. Undefined: the repo path. */
+export function folderOwner(
+  thread: ThreadRecord,
+  records: Pick<ThreadRecords, "getThread">,
+): ThreadRecord | undefined {
+  let at: ThreadRecord | undefined = thread;
+  while (at !== undefined && ownWorktree(at) === null) {
+    at = at.parentId === null ? undefined : records.getThread(at.parentId);
+  }
+  return at;
+}
+
 export function createNodeFolders({
   records,
   worktrees,

@@ -4,6 +4,7 @@
  * keeps its work on its own.
  */
 import { createKeyedLock } from "@/lib/keyed-lock";
+import type { ReadFiles } from "../reads/read-files";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { type NodeFolders, ownWorktree } from "../sessions/node-folders";
 import { commitsSince } from "../worktrees/worktree-git";
@@ -28,10 +29,12 @@ export function createChildLanding({
   records,
   worktrees,
   folders,
+  reads,
 }: {
   records: Pick<ThreadRecords, "getTree">;
   worktrees: Pick<Worktrees, "ensure" | "touch">;
   folders: Pick<NodeFolders, "above">;
+  reads: Pick<ReadFiles, "moved">;
 }): ChildLanding {
   const lock = createKeyedLock();
   return {
@@ -69,6 +72,12 @@ export function createChildLanding({
         target: { repoPath: tree.repo.path, branch: target.branch, ownerPath: target.path },
         message,
         lock,
+        onMove: ({ branch, files }) =>
+          reads.moved(
+            branch === "child"
+              ? { ownerId: child.id, files }
+              : { ownerId: target.threadId, files, landedBy: child.id },
+          ),
       });
       switch (landed.kind) {
         case "landed":

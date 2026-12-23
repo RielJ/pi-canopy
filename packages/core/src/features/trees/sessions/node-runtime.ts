@@ -31,6 +31,7 @@ import { type ChildLanding, createChildLanding } from "../landing/land-child";
 import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
 import { createSentMessages, type SentMessages } from "../messages/sent-messages";
 import { createOwnsCheck, type OwnsCheck } from "../owns/owns-check";
+import { createReadFiles, type ReadFiles } from "../reads/read-files";
 import { lastTurnAfter } from "../records/last-turn";
 import type { ThreadRecords } from "../records/thread-records";
 import { createSuggestTagsTool } from "../tags/suggest-tags";
@@ -54,6 +55,8 @@ export interface NodeRuntime {
   readonly editing: Editing;
   readonly landing: ChildLanding;
   readonly owns: OwnsCheck;
+  /** The files each node read, and which changed since. */
+  readonly reads: ReadFiles;
   /** The user's answers to what nodes wait on. */
   readonly answers: CardAnswers;
   readonly asks: Asks;
@@ -114,6 +117,7 @@ export function createNodeRuntime({
       }
       // Before the rest: a card its harness stopped waiting for must not keep the node parked below.
       harnessCards.onEvent(threadId, event);
+      if (event.type === "toolCallEnded") reads.called(threadId, event.call);
       const lastTurn = lastTurnAfter(thread.lastTurn, event, { isFromUser, now });
       // Not for an archived node: Your turn does not show it, and a record change makes the cleanup
       // remove its folder right when archiving stops its turn, before the user can unarchive it.
@@ -136,6 +140,7 @@ export function createNodeRuntime({
       if (event.type === "compactionEnded") scheduler.wentQuiet(threadId);
     },
   });
+  const reads = createReadFiles({ store, records, worktrees, log });
   const owns = createOwnsCheck({ store, records, worktrees, sessions, log, now });
   const outbox = createNodeOutbox({
     store,
@@ -143,6 +148,7 @@ export function createNodeRuntime({
     sessions,
     sent,
     riderFor: (threadId) => owns.riderFor(threadId),
+    readsRiderFor: (threadId) => reads.riderFor(threadId),
     log,
     now,
   });
@@ -168,7 +174,7 @@ export function createNodeRuntime({
     notes,
     advance,
   });
-  const landing = createChildLanding({ records, worktrees, folders });
+  const landing = createChildLanding({ records, worktrees, folders, reads });
   const scheduler = createChildScheduler({
     editing,
     owns,
@@ -239,6 +245,7 @@ export function createNodeRuntime({
     editing,
     landing,
     owns,
+    reads,
     answers,
     asks,
     waits,

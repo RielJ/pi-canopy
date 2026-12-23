@@ -20,6 +20,7 @@ import { canopyNote } from "../messages/node-texts";
 import type { SentMessages } from "../messages/sent-messages";
 import type { ThreadRecords } from "../records/thread-records";
 import type { OwnsCheck, Rider } from "../owns/owns-check";
+import type { ReadFiles } from "../reads/read-files";
 import type { NodeSessions, SessionFailure } from "./node-sessions";
 
 const OutboxRowSchema = z.object({
@@ -88,6 +89,7 @@ export function createNodeOutbox({
   sessions,
   sent,
   riderFor = () => undefined,
+  readsRiderFor = async () => undefined,
   log,
   now = Date.now,
 }: {
@@ -97,6 +99,8 @@ export function createNodeOutbox({
   sent: Pick<SentMessages, "record" | "forget">;
   /** What goes before the node's next message without a message of its own. */
   riderFor?: OwnsCheck["riderFor"];
+  /** The same for the files that changed since the node read them. */
+  readsRiderFor?: ReadFiles["riderFor"];
   log: Logger;
   now?: () => number;
 }): NodeOutbox {
@@ -134,7 +138,7 @@ export function createNodeOutbox({
       .map((row) => OutboxRowSchema.parse(row));
 
   /** What was posted to go with the node's next message, and what others put before it. */
-  function ridersFor(threadId: ThreadId): Rider | undefined {
+  function ridersFor(threadId: ThreadId, changed: Rider | undefined): Rider | undefined {
     const rows = db
       .prepare(
         `SELECT key, thread_id, text FROM node_outbox
@@ -142,15 +146,13 @@ export function createNodeOutbox({
       )
       .all(threadId)
       .map((row) => OutboxRowSchema.parse(row));
-    const other = riderFor(threadId);
-    if (rows.length === 0) return other;
+    const others = [riderFor(threadId), changed].filter((rider) => rider !== undefined);
+    if (rows.length + others.length === 0) return undefined;
     return {
-      text: [...rows.map(({ text }) => text), ...(other === undefined ? [] : [other.text])].join(
-        "\n\n",
-      ),
+      text: [...rows, ...others].map(({ text }) => text).join("\n\n"),
       delivered() {
         rows.forEach(discard);
-        other?.delivered();
+        for (const rider of others) rider.delivered();
       },
     };
   }
@@ -179,13 +181,14 @@ export function createNodeOutbox({
     }
     const session = await sessions.sessionForTurn(threadId);
     if (!session.ok) return session;
+    const changed = await readsRiderFor(threadId);
     // `remove_node` can run while the session starts.
     if (isDropped(threadId)) {
       settled();
       return ok("dropped");
     }
     const { sessionId, harness } = session.value;
-    const rider = ridersFor(threadId);
+    const rider = ridersFor(threadId, changed);
     const parts = withRider(rider?.text, message.parts);
     const { requestId } = message;
     sent.record({

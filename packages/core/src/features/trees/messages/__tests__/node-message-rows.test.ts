@@ -53,7 +53,7 @@ afterEach(async () => {
 });
 
 const isInput = (row: TranscriptRow): boolean =>
-  row.kind === "user" || row.kind === "pulled" || row.kind === "notice";
+  ["user", "pulled", "notice", "changedFiles"].includes(row.kind);
 
 async function saved(threadId = fx.headId): Promise<TranscriptRow[]> {
   const { records, registry, nodes } = fx;
@@ -108,6 +108,23 @@ it("shows a note that went before the user's message apart from it", async () =>
   expect(await shown(2)).toMatchObject([
     { kind: "notice", notice: "custom", text: "Canopy told this node: You moved." },
     { kind: "user", parts: [{ type: "text", markdown: "Go on" }] },
+  ]);
+});
+
+it("shows the files that changed as a row of their own, once, before the message", async () => {
+  const { nodes, headId } = fx;
+  const call = { kind: "read" as const, status: "done" as const, paths: ["README.md"] };
+  nodes.reads.called(headId, call);
+  await nodes.reads.riderFor(headId);
+  nodes.reads.moved({ ownerId: headId, files: ["README.md", "other.ts"] });
+  nodes.outbox.postRider({ key: "r", threadId: headId, text: canopyNote("You moved.") });
+  await type("Go on");
+  await type("And on");
+  expect(await shown(4)).toMatchObject([
+    { kind: "notice", text: "Canopy told this node: You moved." },
+    { kind: "changedFiles", files: [{ path: "README.md" }] },
+    { kind: "user", parts: [{ type: "text", markdown: "Go on" }] },
+    { kind: "user", parts: [{ type: "text", markdown: "And on" }] },
   ]);
 });
 

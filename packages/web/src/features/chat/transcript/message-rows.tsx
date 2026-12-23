@@ -50,6 +50,7 @@ import { modelFailureText } from "./model-failure";
 import type { TurnWork } from "./turn-work";
 import { WorkedDivider } from "./worked-divider";
 import { TreeMilestoneRow } from "./tree-milestone-row";
+import { ChangedFilesRow } from "./changed-files-row";
 import { NoticeLine } from "./notice-line";
 import {
   formatCount,
@@ -722,8 +723,9 @@ function StaticRowBody({
           answer={row.answer}
         />
       );
-    // pi-kit rows: the contract has them; the views come after the switch (CP3b-K0).
     case "changedFiles":
+      return <ChangedFilesRow files={row.files} />;
+    // A pi-kit row: the contract has it; the view comes with the review card (K6).
     case "reviewBatch":
       return null;
     default: {

@@ -552,6 +552,25 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("ALTER TABLE threads ADD COLUMN report TEXT");
     },
   },
+  {
+    // The files a node read or edited (`features/trees/reads/read-files.ts`). `commit_sha` is where
+    // its folder was then; `is_changed` is 1 when a landing changed the file and the node was not
+    // told yet, `landed_by` the node that landed it. A path in no commit stays harmless.
+    id: 28,
+    name: "read_files",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE read_files (
+          thread_id TEXT NOT NULL REFERENCES threads (id) ON DELETE CASCADE,
+          path TEXT NOT NULL,
+          commit_sha TEXT NOT NULL,
+          is_changed INTEGER NOT NULL DEFAULT 0,
+          landed_by TEXT,
+          PRIMARY KEY (thread_id, path)
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

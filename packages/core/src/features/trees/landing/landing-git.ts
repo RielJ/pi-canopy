@@ -153,6 +153,17 @@ async function mergeInto(
   return { kind: "conflict", files };
 }
 
+/** A branch canopy just moved, or is merging into, and the files that brings to it. */
+export type BranchMove = {
+  readonly branch: "child" | "target";
+  readonly files: readonly string[];
+};
+
+async function filesIn(cwd: string, range: string): Promise<string[]> {
+  const out = await must(cwd, ["diff", "--name-only", "--no-renames", "-z", range, "--"]);
+  return out.split("\0").filter((file) => file !== "");
+}
+
 /** Lands the child's worktree on the target. Safe to run again after any result. */
 export function landBranch(input: {
   readonly worktree: string;
@@ -161,14 +172,18 @@ export function landBranch(input: {
   readonly message: string;
   /** Shared by every landing of the server. */
   readonly lock: KeyedLock;
+  readonly onMove?: (move: BranchMove) => void;
 }): Promise<LandResult> {
-  const { worktree, target } = input;
+  const { worktree, target, onMove } = input;
   const { repoPath, branch, ownerPath } = target;
   const ref = `refs/heads/${branch}`;
 
   const attempt = async (): Promise<LandResult> => {
     const tip = await mustCommitOf(repoPath, ref);
+    // Read before each move: a landing that happened must not fail on this.
+    const brought = await filesIn(worktree, `HEAD...${tip}`);
     const conflict = await mergeInto(worktree, tip, branch);
+    onMove?.({ branch: "child", files: brought });
     if (conflict !== undefined) return conflict;
     const sha = await mustCommitOf(worktree, "HEAD");
     // The child changed nothing, or an earlier landing got this far.
@@ -179,14 +194,17 @@ export function landBranch(input: {
     const holders = listed.filter((each) => each.branchRef === ref).map((each) => each.path);
     const elsewhere = holders.find((path) => path !== ownerPath);
     if (elsewhere !== undefined) return { kind: "checked_out", path: elsewhere, dirty: false };
+    const landing = await filesIn(worktree, `${tip}..${sha}`);
     if (holders.length === 0) {
       await must(repoPath, ["update-ref", "-m", `canopy: land ${sha}`, ref, sha, tip]);
+      onMove?.({ branch: "target", files: landing });
       return { kind: "landed", sha };
     }
     if ((await isDirty(ownerPath)) || (await isMerging(ownerPath))) {
       return { kind: "checked_out", path: ownerPath, dirty: true };
     }
     await must(ownerPath, ["merge", "--ff-only", "--quiet", sha]);
+    onMove?.({ branch: "target", files: landing });
     return { kind: "landed", sha };
   };
 
