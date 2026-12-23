@@ -99,6 +99,14 @@ export const BrowseFsResponseSchema = z.object({
 });
 export type BrowseFsResponse = z.infer<typeof BrowseFsResponseSchema>;
 
+/** `GET /fs/search?text=`: folders under the browse roots by a fuzzy match on name or path. */
+export const SearchFsQuerySchema = z.object({ text: z.string().trim().min(1).max(200) });
+export type SearchFsQuery = z.infer<typeof SearchFsQuerySchema>;
+
+/** Best match first. */
+export const SearchFsResponseSchema = z.object({ entries: z.array(FsEntrySchema) });
+export type SearchFsResponse = z.infer<typeof SearchFsResponseSchema>;
+
 /** `POST /fs/git-init`: `git init` a folder under the browse roots, creating it if missing. */
 export const GitInitRequestSchema = z.object({
   requestId: RequestIdSchema,

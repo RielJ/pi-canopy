@@ -9,6 +9,7 @@ import {
   BrowseFsResponseSchema,
   GitInitResponseSchema,
   ListBranchesResponseSchema,
+  SearchFsResponseSchema,
   ListProjectsResponseSchema,
   ProjectResponseSchema,
   StopAllProjectResponseSchema,
@@ -324,6 +325,15 @@ describe("branches, folders and archives", () => {
         { name: "plain", path: join(work, "plain"), isGit: false },
       ],
     });
+  });
+
+  it("searches the browse roots by name, and refuses an empty search", async () => {
+    await boot();
+    const res = await app.call("GET", "/fs/search?text=ap");
+    expect(SearchFsResponseSchema.parse(res.json).entries).toEqual([
+      { name: "app", path: repo.path, isGit: true },
+    ]);
+    expect((await app.call("GET", "/fs/search?text=")).status).toBe(400);
   });
 
   it("does not follow a symlink out of the browse roots", async () => {

@@ -9,6 +9,8 @@ import {
   ArchivedRootsResponseSchema,
   BrowseFsQuerySchema,
   BrowseFsResponseSchema,
+  SearchFsQuerySchema,
+  SearchFsResponseSchema,
   GitInitRequestSchema,
   GitInitResponseSchema,
   ListBranchesResponseSchema,
@@ -65,6 +67,12 @@ export const projectRoutes = {
     path: "/fs/browse",
     query: BrowseFsQuerySchema,
     response: BrowseFsResponseSchema,
+  },
+  searchFs: {
+    method: "GET",
+    path: "/fs/search",
+    query: SearchFsQuerySchema,
+    response: SearchFsResponseSchema,
   },
   gitInit: {
     method: "POST",

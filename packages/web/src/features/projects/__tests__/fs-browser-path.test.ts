@@ -1,6 +1,12 @@
 import type { FsEntry } from "@pi-canopy/shared/projects/project";
 import { describe, expect, it } from "vitest";
-import { filterEntries, pathStatus, suggestionSource, trimSlash } from "../fs-browser-path";
+import {
+  filterEntries,
+  folderAbove,
+  pathStatus,
+  suggestionSource,
+  trimSlash,
+} from "../fs-browser-path";
 
 const ROOTS = ["/Users/dev"];
 const entry = (path: string, isGit = false): FsEntry => ({
@@ -10,16 +16,18 @@ const entry = (path: string, isGit = false): FsEntry => ({
 });
 
 describe("suggestionSource", () => {
-  it("lists the roots before anything absolute is typed", () => {
+  it("lists the roots before anything is typed, and searches for a name", () => {
     expect(suggestionSource("", ROOTS)).toEqual({ kind: "roots", filter: "" });
-    expect(suggestionSource("~/code", ROOTS)).toEqual({ kind: "roots", filter: "~/code" });
+    expect(suggestionSource("~/", ROOTS)).toEqual({ kind: "roots", filter: "" });
+    expect(suggestionSource("ca", ROOTS)).toEqual({ kind: "search", text: "ca" });
+    expect(suggestionSource("~/code", ROOTS)).toEqual({ kind: "search", text: "code" });
   });
 
   it("lists the typed folder when the path ends in a slash", () => {
     expect(suggestionSource("/Users/dev/code/", ROOTS)).toEqual({
       kind: "dir",
       dir: "/Users/dev/code",
-      prefix: "",
+      name: "",
     });
   });
 
@@ -27,7 +35,7 @@ describe("suggestionSource", () => {
     expect(suggestionSource("/Users/dev/code/bl", ROOTS)).toEqual({
       kind: "dir",
       dir: "/Users/dev/code",
-      prefix: "bl",
+      name: "bl",
     });
   });
 
@@ -42,11 +50,20 @@ describe("suggestionSource", () => {
 
 describe("filterEntries", () => {
   const entries = [entry("/a/Blog", true), entry("/a/notes")];
-  it("matches names by prefix, ignoring case", () => {
-    expect(filterEntries(entries, { kind: "dir", dir: "/a", prefix: "bl" })).toEqual([entries[0]]);
+  it("matches names fuzzily, ignoring case", () => {
+    for (const name of ["bl", "log", "bg"]) {
+      expect(filterEntries(entries, { kind: "dir", dir: "/a", name })).toEqual([entries[0]]);
+    }
   });
   it("matches roots by path prefix", () => {
     expect(filterEntries(entries, { kind: "roots", filter: "/a/n" })).toEqual([entries[1]]);
+  });
+});
+
+describe("folderAbove", () => {
+  it("names the folders between the root and the match", () => {
+    expect(folderAbove("/Users/dev/code/clients/acme", ROOTS)).toBe("code/clients");
+    expect(folderAbove("/Users/dev/code", ROOTS)).toBe("");
   });
 });
 

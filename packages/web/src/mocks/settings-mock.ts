@@ -4,6 +4,7 @@ import type {
   DuplicateSkill,
   SkillView,
 } from "@pi-canopy/shared/installs/skills-extensions";
+import fuzzysort from "fuzzysort";
 import type { HarnessEntry } from "@pi-canopy/shared/settings/harness-settings";
 import {
   GlobalSettingsViewSchema,
@@ -544,6 +545,13 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
         entries: childEntries(state, path),
       };
     }),
+
+    mockContractRoute("searchFs", ({ query }) => ({
+      entries: fuzzysort
+        .go(query.text, [...state.folders.keys()], { threshold: 0.2 })
+        .filter((match) => underRoots(state, match.target))
+        .map((match) => entry(state, match.target)),
+    })),
 
     mockContractRoute("gitInit", ({ body }) => {
       const path = trimSlash(body.path);

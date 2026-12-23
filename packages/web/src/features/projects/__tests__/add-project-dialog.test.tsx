@@ -66,6 +66,18 @@ describe("AddProjectDialog", () => {
     expect(within(dialog).getByRole("option", { name: /blog/ })).toBeInTheDocument();
   });
 
+  it("finds a repo in any folder by a few letters of its name", async () => {
+    renderDialog();
+    const dialog = await typePath("acdash");
+    const found = await within(dialog).findByRole("option", { name: /acme-dashboard/ });
+    expect(found).toHaveTextContent("code/clients");
+    await userEvent.click(found);
+    expect(within(dialog).getByRole("combobox", { name: "Folder path" })).toHaveValue(
+      "/Users/dev/code/clients/acme-dashboard/",
+    );
+    expect(await within(dialog).findByText("Git repository.")).toBeInTheDocument();
+  });
+
   it("opens a folder when it is picked", async () => {
     renderDialog();
     const dialog = await typePath("/Users/dev/code/");

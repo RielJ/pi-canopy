@@ -73,7 +73,10 @@ const SHELL_ROUTE_NAMES = [
   "createShell",
   "projectShells",
   "renameShell",
+  "shellsByDevice",
 ] as const satisfies readonly ContractRouteName[];
+
+const FOLDER_SEARCH_ROUTE_NAMES = ["searchFs"] as const satisfies readonly ContractRouteName[];
 
 /** The route names before the table was split by feature, sorted. */
 const ROUTE_NAMES_BEFORE_SPLIT = [
@@ -213,7 +216,12 @@ describe("contractRoutes", () => {
 
   it("keeps the route names it had before the split", () => {
     expect(Object.keys(contractRoutes).sort()).toEqual(
-      [...ROUTE_NAMES_BEFORE_SPLIT, ...PI_KIT_ROUTE_NAMES, ...SHELL_ROUTE_NAMES].sort(),
+      [
+        ...ROUTE_NAMES_BEFORE_SPLIT,
+        ...PI_KIT_ROUTE_NAMES,
+        ...SHELL_ROUTE_NAMES,
+        ...FOLDER_SEARCH_ROUTE_NAMES,
+      ].sort(),
     );
   });
 

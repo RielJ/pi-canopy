@@ -17,6 +17,18 @@ export function useBrowseFs(path: string | null, { enabled = true }: { enabled?:
   });
 }
 
+/** Folders under the browse roots that match `text`, best first; `null` asks nothing. */
+export function useSearchFs(text: string | null) {
+  return useQuery({
+    queryKey: ["fs", "search", text],
+    queryFn: ({ signal }) => contractRequest("searchFs", { query: { text: text ?? "" }, signal }),
+    enabled: text !== null,
+    placeholderData: keepPreviousData,
+    retry: false,
+    staleTime: 10_000,
+  });
+}
+
 /** `git init -b main` in an empty or missing folder (F1 step 2). */
 export function useGitInit() {
   const queryClient = useQueryClient();

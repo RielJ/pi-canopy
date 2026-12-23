@@ -39,7 +39,7 @@ async function entryFor(path: string, name = basename(path) || path): Promise<Fs
 }
 
 /** The browse roots that exist, resolved. */
-async function resolvedRoots(roots: readonly string[]): Promise<string[]> {
+export async function resolvedRoots(roots: readonly string[]): Promise<string[]> {
   const real = await Promise.all(roots.map((root) => realOrUndefined(resolve(root))));
   return [...new Set(real.filter((root) => root !== undefined))];
 }

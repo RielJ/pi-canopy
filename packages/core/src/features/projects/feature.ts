@@ -17,6 +17,7 @@ import { createRequestReplays } from "@/features/trees/create/request-replays";
 import type { TreesFeature } from "@/features/trees/feature";
 import { addProject, repoInvalid } from "./add-project";
 import { browseFs, type FsResult, gitInit } from "./fs-browse";
+import { searchFs } from "./fs-search";
 import { liveThreads } from "./live-work";
 import { needsYouCounts, registerProjectsTopic } from "./needs-you-topic";
 import { listBranches, readRepoState, resolveBaseBranch } from "./project-repo";
@@ -179,6 +180,11 @@ export function createProjectsFeature({
         contractRoutes.browseFs,
         async ({ query }) =>
           folderResult(await browseFs({ roots: browseRoots(), path: query.path })),
+      );
+      registerRoute<typeof contractRoutes.searchFs, ApiEnv>(
+        api,
+        contractRoutes.searchFs,
+        ({ query }) => searchFs({ roots: browseRoots(), text: query.text }),
       );
       registerRoute<typeof contractRoutes.gitInit, ApiEnv>(
         api,

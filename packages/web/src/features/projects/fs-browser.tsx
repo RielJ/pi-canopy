@@ -10,9 +10,10 @@ import {
 import { errorMessage } from "@/lib/api/errors";
 import type { FsEntry } from "@pi-canopy/shared/projects/project";
 import { CornerLeftUpIcon, FolderGit2Icon, FolderIcon } from "lucide-react";
-import { useBrowseFs } from "./fs-browser-queries";
+import { useBrowseFs, useSearchFs } from "./fs-browser-queries";
 import {
   filterEntries,
+  folderAbove,
   isUnder,
   parentOf,
   pathStatus,
@@ -25,7 +26,8 @@ export interface FsSelection {
   /** The typed path without its trailing slash; null until it is absolute. */
   path: string | null;
   status: PathStatus;
-  suggestions: readonly FsEntry[];
+  /** `above` is where a search found the folder; empty when the list is one folder's children. */
+  suggestions: readonly (FsEntry & { above: string })[];
   /** The folder above the listed one, when it is still under a browse root. */
   up: string | null;
   loading: boolean;
@@ -34,7 +36,7 @@ export interface FsSelection {
 }
 
 /**
- * Everything the path field shows for `query`: suggestions from `browseFs`, and whether the named
+ * Everything the path field shows for `query`: suggestions from `browseFs` or `searchFs`, and whether the named
  * folder is a repo, a plain folder, empty or missing (F1 steps 1–2, FR-P10).
  */
 export function useFsSelection(query: string): FsSelection {
@@ -42,7 +44,8 @@ export function useFsSelection(query: string): FsSelection {
   const roots = (rootsQuery.data?.entries ?? []).map((entry) => entry.path);
   const source = suggestionSource(query, roots);
   const listing = useBrowseFs(source.kind === "dir" ? source.dir : null);
-  const listed = source.kind === "dir" ? listing : rootsQuery;
+  const search = useSearchFs(source.kind === "search" ? source.text : null);
+  const listed = { dir: listing, search, roots: rootsQuery }[source.kind];
 
   const path = query.startsWith("/") ? trimSlash(query) : null;
   const isRoot = path !== null && roots.includes(path);
@@ -65,7 +68,10 @@ export function useFsSelection(query: string): FsSelection {
   return {
     path,
     status,
-    suggestions: filterEntries(listed.data?.entries ?? [], source),
+    suggestions: filterEntries(listed.data?.entries ?? [], source).map((entry) => ({
+      ...entry,
+      above: source.kind === "search" ? folderAbove(entry.path, roots) : "",
+    })),
     up: source.kind === "dir" ? (listing.data?.parent ?? null) : null,
     loading: listed.isFetching,
     error: failure === null ? null : errorMessage(failure),
@@ -73,7 +79,7 @@ export function useFsSelection(query: string): FsSelection {
 }
 
 const STATUS_HINT: Record<PathStatus, string | null> = {
-  none: "Type a path or pick a folder.",
+  none: "Type a folder name or a path.",
   loading: null,
   git: "Git repository.",
   folder: "Not a git repository. Pick a repository inside it.",
@@ -84,7 +90,8 @@ const STATUS_HINT: Record<PathStatus, string | null> = {
 
 /**
  * The path field with autocomplete and the folder list under it. Picking a folder opens it;
- * git repositories carry a badge. Typing filters the open folder by name.
+ * git repositories carry a badge. A name searches every folder under the browse roots; a path filters
+ * the folder it names.
  */
 export function FsBrowser({
   query,
@@ -105,7 +112,7 @@ export function FsBrowser({
         loop
       >
         <CommandInput
-          placeholder="/Users/you/code/project"
+          placeholder="Folder name or /path"
           value={query}
           onValueChange={onQueryChange}
           autoCapitalize="off"
@@ -143,7 +150,12 @@ export function FsBrowser({
                   <FolderIcon aria-hidden className="text-muted-foreground" />
                 )}
                 {/* flex-1: cmdk's hidden check icon also takes `ml-auto`, which split the row. */}
-                <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  {entry.name}
+                  {entry.above === "" ? null : (
+                    <span className="ml-2 text-xs text-muted-foreground">{entry.above}</span>
+                  )}
+                </span>
                 {entry.isGit ? <Badge variant="secondary">git</Badge> : null}
               </CommandItem>
             ))}

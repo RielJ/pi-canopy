@@ -1,4 +1,5 @@
 import type { FsEntry } from "@pi-canopy/shared/projects/project";
+import fuzzysort from "fuzzysort";
 
 /** `path` without a trailing slash; `/` stays `/`. */
 export function trimSlash(path: string): string {
@@ -16,25 +17,34 @@ export function isUnder(path: string, root: string): boolean {
 
 /** Where the typed path's suggestions come from. */
 export type SuggestionSource =
+  /** A name, not a path: search every folder under the roots. */
+  | { kind: "search"; text: string }
   /** Nothing typed, or a path above the browse roots: offer the roots that match. */
   | { kind: "roots"; filter: string }
-  /** A path inside a root: list `dir` and keep the children whose name starts with `prefix`. */
-  | { kind: "dir"; dir: string; prefix: string };
+  /** A path inside a root: list `dir` and keep the children whose name matches `name`. */
+  | { kind: "dir"; dir: string; name: string };
 
 /**
  * Split the path field into the folder to list and the name typed so far. `/a/b/` lists `/a/b`;
- * `/a/b` lists `/a` filtered by `b`. A folder outside every root is never requested.
+ * `/a/b` lists `/a` filtered by `b`. A folder outside every root is never requested. Anything that
+ * is not an absolute path is searched for; a leading `~/` is dropped.
  */
 export function suggestionSource(query: string, roots: readonly string[]): SuggestionSource {
-  if (!query.startsWith("/")) return { kind: "roots", filter: query };
+  if (!query.startsWith("/")) {
+    const text = query.trim().replace(/^~\/?/, "");
+    return text === "" ? { kind: "roots", filter: "" } : { kind: "search", text };
+  }
   const typedDir = query.endsWith("/");
   const dir = typedDir ? trimSlash(query) : parentOf(query);
-  const prefix = typedDir ? "" : query.slice(query.lastIndexOf("/") + 1);
-  if (roots.some((root) => isUnder(dir, root))) return { kind: "dir", dir, prefix };
+  const name = typedDir ? "" : query.slice(query.lastIndexOf("/") + 1);
+  if (roots.some((root) => isUnder(dir, root))) return { kind: "dir", dir, name };
   return { kind: "roots", filter: query };
 }
 
-/** The entries whose name starts with `prefix`, ignoring case; roots match on the whole path. */
+/**
+ * The entries to show for `source`. In a folder, names match fuzzily, best first. Roots match on the
+ * start of their path. The server already ranked search results.
+ */
 export function filterEntries(
   entries: readonly FsEntry[],
   source: SuggestionSource,
@@ -43,9 +53,18 @@ export function filterEntries(
     const filter = source.filter.toLowerCase();
     return entries.filter((entry) => entry.path.toLowerCase().startsWith(filter));
   }
-  const prefix = source.prefix.toLowerCase();
-  if (prefix === "") return entries;
-  return entries.filter((entry) => entry.name.toLowerCase().startsWith(prefix));
+  if (source.kind === "search" || source.name === "") return entries;
+  return fuzzysort
+    .go(source.name, entries, { key: "name", limit: 0, threshold: 0.2 })
+    .map((match) => match.obj);
+}
+
+/** The folder above `path` from its browse root down, to tell same-named search results apart. */
+export function folderAbove(path: string, roots: readonly string[]): string {
+  const parent = parentOf(path);
+  const root = roots.find((candidate) => isUnder(parent, candidate));
+  if (root === undefined || root === "/") return parent;
+  return parent === root ? "" : parent.slice(root.length + 1);
 }
 
 /** What the typed path names, which decides the dialog's action (F1 step 2). */
