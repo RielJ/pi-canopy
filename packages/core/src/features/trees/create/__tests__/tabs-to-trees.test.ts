@@ -13,7 +13,10 @@ beforeEach(async () => {
 });
 afterEach(() => fx.close());
 
-const run = (from: Pick<NodeFixture, "nodes" | "registry"> = fx) =>
+const run = (
+  from: Pick<NodeFixture, "nodes" | "registry"> = fx,
+  releaseTab: (tabId: string) => Promise<void> = async () => {},
+) =>
   createTabsToTrees({
     store: fx.store,
     records: fx.records,
@@ -21,6 +24,7 @@ const run = (from: Pick<NodeFixture, "nodes" | "registry"> = fx) =>
     harness: "pi",
     sessions: from.nodes.sessions,
     resolveRepo,
+    releaseTab,
     log: fx.log,
   })();
 
@@ -109,6 +113,21 @@ describe("moving Terminal tabs into trees", () => {
     expect(await run()).toEqual({ moved: 1, joined: 0, left: 2 });
     expect(migrated().map((tree) => tree.id)).toEqual(["good"]);
     expect(rows().get("lost")).toBeDefined();
+  });
+
+  it("frees a tab's session before it moves the tab, and leaves one that is not freed", async () => {
+    addTab("a", save("one"));
+    addTab("held", save("two"));
+    const treesAtRelease: string[][] = [];
+    const release = async (tabId: string) => {
+      treesAtRelease.push(migrated().map((tree) => tree.id));
+      if (tabId === "held") throw new Error("the host does not answer");
+    };
+    expect(await run(fx, release)).toEqual({ moved: 1, joined: 0, left: 1 });
+    expect(treesAtRelease).toHaveLength(2);
+    expect(treesAtRelease[0]).toEqual([]);
+    expect(migrated().map((tree) => tree.id)).toEqual(["a"]);
+    expect(await run()).toEqual({ moved: 1, joined: 0, left: 0 });
   });
 
   it("drops the dialogs of a tab it moved", async () => {

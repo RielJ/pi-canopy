@@ -127,14 +127,6 @@ export class TerminalTabs {
     return this.deps.rows.listOpen(projectId).map((row) => this.toTab(row));
   }
 
-  /**
-   * Takes back every open tab whose host outlived a server restart. Until then nobody owns the
-   * tab's session, and its new dialogs are refused.
-   */
-  takeBackAll(): Promise<void> {
-    return this.takeBack(this.deps.rows.listAllOpen());
-  }
-
   /** A tab whose host is gone stays closed until its first use. */
   private async takeBack(rows: readonly TabRow[]): Promise<void> {
     if (rows.every((row) => this.sessions.has(row.id))) return;

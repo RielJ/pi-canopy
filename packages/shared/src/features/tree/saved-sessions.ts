@@ -27,6 +27,13 @@ export const ResumeSessionRequestSchema = z.object({
 });
 export type ResumeSessionRequest = z.infer<typeof ResumeSessionRequestSchema>;
 
+/** The session an old Terminal tab became; its tree shows it at `/r/:treeId/t/:threadId`. */
+export const SessionOfTabResponseSchema = z.object({
+  treeId: ThreadIdSchema,
+  threadId: ThreadIdSchema,
+});
+export type SessionOfTabResponse = z.infer<typeof SessionOfTabResponseSchema>;
+
 /** Sessions the harness saved itself (needs the `terminal` capability). */
 export const savedSessionRoutes = {
   /** Newest first. */
@@ -35,6 +42,13 @@ export const savedSessionRoutes = {
     path: "/projects/:id/saved-sessions",
     params: ProjectParamsSchema,
     response: SavedSessionsResponseSchema,
+  },
+  /** For a link to a Terminal tab from before tabs became sessions. */
+  sessionOfTab: {
+    method: "GET",
+    path: "/terminal/:tabId/session",
+    params: z.object({ tabId: z.string().min(1) }),
+    response: SessionOfTabResponseSchema,
   },
   /** One saved session makes one tree: resuming it again answers with that tree, unarchived. */
   resumeSession: {

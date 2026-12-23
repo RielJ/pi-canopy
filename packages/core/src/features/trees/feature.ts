@@ -19,6 +19,8 @@ import { createAckOnce } from "./create/ack-once";
 import { createTreeHandler, type ResolveTreeProject } from "./create/create-tree";
 import { createRequestReplays } from "./create/request-replays";
 import { createSavedSessions } from "./create/saved-sessions";
+import { sessionOfTab } from "./create/session-of-tab";
+import { createTabsToTrees } from "./create/tabs-to-trees";
 import { type ResolveRepo, resolveRepo as gitResolveRepo } from "./create/resolve-repo";
 import { createCompleteNode } from "./finish/complete-node";
 import { createDropNode, createDropNodes } from "./finish/drop-nodes";
@@ -103,6 +105,7 @@ export function createTreesFeature({
   tasks,
   answerOtherCard,
   otherBackgroundRuns,
+  releaseTab = async () => {},
 }: {
   registry: HarnessRegistry;
   /** The harness `POST /roots` starts a tree on. */
@@ -127,6 +130,8 @@ export function createTreesFeature({
   answerOtherCard?: AnswerOtherCard;
   /** The background runs of threads that are no node, on the routes this feature owns. */
   otherBackgroundRuns?: OtherBackgroundRuns;
+  /** Frees the session file of an old Terminal tab before it becomes a tree. */
+  releaseTab?: (tabId: string) => Promise<void>;
 }): TreesFeature {
   let wired: TreesParts | undefined;
   const closing = new AbortController();
@@ -315,6 +320,18 @@ export function createTreesFeature({
         contractRoutes.resumeSession,
         ({ params, body }) => savedSessions.resume({ projectId: params.id, body }),
       );
+      let tabsMoved: Promise<unknown> = Promise.resolve();
+      registerRoute<typeof contractRoutes.sessionOfTab, ApiEnv>(
+        api,
+        contractRoutes.sessionOfTab,
+        async ({ params: { tabId } }) => {
+          await tabsMoved;
+          const session = sessionOfTab({ store, records, tabId });
+          if (session !== undefined) return session;
+          const message = `No session for Terminal tab ${tabId}`;
+          throw new ApiRouteError({ status: 404, code: "not_found", message });
+        },
+      );
       const dropNodes = createDropNodes({ records, nodes, lifecycle, log });
       const deleteThread = createDeleteThread({ records, nodes, dropNodes, log });
       const summaryOf = createSummaryOf({ records, sessions: nodes.sessions });
@@ -461,6 +478,20 @@ export function createTreesFeature({
       nodes.start();
       sideQuests.start();
       splitThread.start();
+      const moveTabs = createTabsToTrees({
+        store,
+        records,
+        registry,
+        harness,
+        sessions: nodes.sessions,
+        resolveRepo,
+        releaseTab,
+        log,
+      });
+      // Not awaited: listing the saved sessions starts a host, which must not hold up boot.
+      tabsMoved = moveTabs().catch((err: unknown) =>
+        log.error({ err }, "Terminal tabs did not become sessions"),
+      );
     },
     async close() {
       closing.abort();

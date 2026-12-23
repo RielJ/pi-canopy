@@ -69,10 +69,8 @@ export type TabUpdate = Partial<
 export type TabRows = {
   get(id: TerminalTabId): TabRow | undefined;
   byRequest(requestId: string): TabRow | undefined;
-  /** The project's open tabs, oldest first. */
+  /** The project's open tabs that did not become a session, oldest first. */
   listOpen(projectId: ProjectId): TabRow[];
-  /** Every project's open tabs, oldest first. */
-  listAllOpen(): TabRow[];
   insert(tab: Omit<TabRow, "closedAt">): void;
   update(id: TerminalTabId, update: TabUpdate): void;
   /** For a tab that never opened. */
@@ -89,14 +87,9 @@ export function createTabRows({ store }: { store: Store }): TabRows {
     listOpen: (projectId) =>
       db
         .prepare(
-          "SELECT * FROM terminal_tabs WHERE project_id = ? AND closed_at IS NULL ORDER BY seq",
+          "SELECT * FROM terminal_tabs WHERE project_id = ? AND closed_at IS NULL AND thread_id IS NULL ORDER BY seq",
         )
         .all(projectId)
-        .map((raw) => Row.parse(raw)),
-    listAllOpen: () =>
-      db
-        .prepare("SELECT * FROM terminal_tabs WHERE closed_at IS NULL ORDER BY seq")
-        .all()
         .map((raw) => Row.parse(raw)),
     insert(tab) {
       db.prepare(

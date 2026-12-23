@@ -49,6 +49,7 @@ export function createTabsToTrees({
   harness: harnessId,
   sessions,
   resolveRepo,
+  releaseTab,
   log,
 }: {
   store: Store;
@@ -58,6 +59,8 @@ export function createTabsToTrees({
   harness: HarnessId;
   sessions: Pick<NodeSessions, "resumeHead" | "discardHead">;
   resolveRepo: ResolveRepo;
+  /** Closes the tab's session on a host that outlived the last server, so its file is free. */
+  releaseTab: (tabId: string) => Promise<void>;
   log: Logger;
 }): () => Promise<TabsMoved> {
   const { db } = store;
@@ -146,6 +149,7 @@ export function createTabsToTrees({
     const savedIn = new Map<string, readonly SavedSession[]>();
     for (const tab of tabs) {
       try {
+        await releaseTab(tab.id);
         const saved = savedIn.get(tab.cwd) ?? (await terminal.savedSessions({ cwd: tab.cwd }));
         savedIn.set(tab.cwd, saved);
         counts[await move(tab, saved)] += 1;

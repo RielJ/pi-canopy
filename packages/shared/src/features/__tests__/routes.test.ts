@@ -155,6 +155,7 @@ const ROUTE_NAMES_BEFORE_SPLIT = [
   "restartStatus",
   "restorePlan",
   "resumeSession",
+  "sessionOfTab",
   "retry",
   "searchPackageCatalog",
   "searchSkillCatalog",

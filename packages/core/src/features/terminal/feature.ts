@@ -53,12 +53,6 @@ export function createTerminalFeature({
       }),
     answerCard: (cardId, answer) => openedTabs().answerCard(cardId, answer),
     backgroundRuns: createTabBackgroundRuns({ tabs: openedTabs, background: access.background }),
-    listening({ log }) {
-      // Not awaited: a slow host must not hold up the server's start.
-      void openedTabs()
-        .takeBackAll()
-        .catch((err: unknown) => log.warn({ err }, "open terminal tabs were not taken back"));
-    },
     routes({ api, store, log }) {
       const tabs = new TerminalTabs({
         rows: createTabRows({ store }),

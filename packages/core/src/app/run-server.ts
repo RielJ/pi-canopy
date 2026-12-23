@@ -41,6 +41,7 @@ import { createSyncFeature } from "@/features/sync/feature";
 import { createTasksFeature, type TasksFeature } from "@/features/tasks/feature";
 import { createTopicRegistry } from "@/features/sync/topics";
 import { createTerminalFeature } from "@/features/terminal/feature";
+import { createReleaseTab } from "@/features/terminal/release-tab";
 import { createTreesFeature } from "@/features/trees/feature";
 import { createUpdateFeature } from "@/features/update/feature";
 import { updateAvailability } from "@/features/update/update-service";
@@ -116,6 +117,7 @@ export function composeFeatures({
     projectSetup: createProjectSetupReader({ settings: () => settings.settings() }),
     tasks: () => tasks.service(),
     answerOtherCard: terminal.answerCard,
+    releaseTab: createReleaseTab(pi.terminalAccess()),
   });
   const tasks: TasksFeature = createTasksFeature({
     settings,
