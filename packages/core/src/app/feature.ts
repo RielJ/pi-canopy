@@ -16,8 +16,16 @@ import type { SessionVariables } from "@/features/auth/session";
 import type { Store } from "@/features/store/store";
 import type { NetworkConfig, ServerPaths } from "./config";
 
+/**
+ * What `@hono/node-server` passes as `c.env`: the raw request, for its peer address. Absent when a
+ * test calls `app.request` without it.
+ */
+export type PeerBindings = {
+  readonly incoming?: { readonly socket: { readonly remoteAddress?: string | undefined } };
+};
+
 /** Hono env of the `/api` router: `c.var.session` is the caller's better-auth session. */
-export type ApiEnv = { Variables: SessionVariables };
+export type ApiEnv = { Variables: SessionVariables; Bindings: PeerBindings };
 
 /** What every hook can read. */
 export type FeatureBaseContext = {

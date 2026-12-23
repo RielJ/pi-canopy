@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer, type SetupServer } from "msw/node";
 import { PAIRING_SESSION_MS } from "@pi-canopy/shared/devices/pairing";
+import type { ThisDevice } from "@pi-canopy/shared/devices/shell-access";
 import { afterEach, describe, expect, it } from "vitest";
 import { DevicesSection } from "../devices-section";
 
@@ -75,8 +76,13 @@ afterEach(() => {
 });
 
 /** Every request to `/api/auth/list-sessions`, counted so a refetch is visible. */
-function renderSection(sessions: MockDeviceSession[], extra: ReturnType<typeof http.get>[] = []) {
+function renderSection(
+  sessions: MockDeviceSession[],
+  extra: ReturnType<typeof http.get>[] = [],
+  thisDevice?: ThisDevice,
+) {
   const api: MockApi = createMockApi({ signedIn: true, deviceSessions: sessions });
+  if (thisDevice !== undefined) api.state.thisDevice = thisDevice;
   let listCalls = 0;
   server = setupServer(...extra, ...api.handlers);
   server.events.on("request:start", ({ request }) => {
@@ -161,6 +167,36 @@ describe("DevicesSection", () => {
     ]);
     expect(listCalls()).toBeGreaterThan(before);
     expect(await rows()).toHaveLength(2);
+  });
+
+  it("allows and stops shells on another device from the machine canopy runs on", async () => {
+    const { state } = renderSection(SESSIONS);
+    const own = await screen.findByRole("switch", { name: "Shells on Chrome on Mac" });
+    expect(own).toBeChecked();
+    expect(own).toBeDisabled();
+    expect((await rows())[0]).toHaveTextContent("Runs canopy");
+
+    const phone = () => screen.getByRole("switch", { name: "Shells on Safari on iPhone" });
+    const allowed = () => state.deviceSessions.find((s) => s.id === "s-phone")?.shellAccess;
+    expect(phone()).not.toBeChecked();
+    await userEvent.click(phone());
+    await waitFor(() => expect(allowed()).toBe(true));
+    await waitFor(() => expect(phone()).toBeEnabled());
+    expect(phone()).toBeChecked();
+
+    await userEvent.click(phone());
+    await waitFor(() => expect(allowed()).toBe(false));
+    await waitFor(() => expect(phone()).toBeEnabled());
+    expect(phone()).not.toBeChecked();
+  });
+
+  it("shows a paired device only its own shell access, locked, and where to change it", async () => {
+    renderSection(SESSIONS, [], { local: false, shells: false });
+    const own = await screen.findByRole("switch");
+    expect(own).toHaveAccessibleName("Shells on Chrome on Mac");
+    expect(own).not.toBeChecked();
+    expect(own).toBeDisabled();
+    expect(screen.getByText(/open Settings on the machine canopy runs on/)).toBeInTheDocument();
   });
 
   it("asks to confirm before signing out all other devices", async () => {

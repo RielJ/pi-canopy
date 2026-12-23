@@ -10,6 +10,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
 import { useSession } from "@/features/auth/session";
 import { PairDeviceDialog } from "@/features/pair-device/pair-device-dialog";
 import { usePairDevice } from "@/features/pair-device/use-pair-device";
@@ -17,11 +18,18 @@ import { formatRelativeTime } from "@/features/chat-list/relative-time";
 import { useNow } from "@/features/chat-list/use-now";
 import { ApiRequestError, errorMessage } from "@/lib/api/errors";
 import { SmartphoneIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
+import type { ThisDevice } from "@pi-canopy/shared/devices/shell-access";
 import { SettingsSection } from "../settings-section";
 import { deviceLabel } from "./device-label";
 import { liveDeviceRows, type DeviceRow } from "./live-sessions";
-import { useDeviceSessions, useRevokeDeviceSession, useRevokeOtherDeviceSessions } from "./queries";
+import {
+  useDeviceSessions,
+  useRevokeDeviceSession,
+  useRevokeOtherDeviceSessions,
+  useSetDeviceShells,
+  useThisDevice,
+} from "./queries";
 
 /** Built once: constructing an `Intl.DateTimeFormat` is costly and the options never change. */
 const SIGNED_IN_DATE = new Intl.DateTimeFormat(undefined, {
@@ -44,7 +52,8 @@ function isNotFresh(error: unknown): boolean {
 
 /**
  * Devices (spec §8): every live session of the owner, with Revoke on each other device and
- * "Sign out all other devices". This device is marked and cannot be revoked here.
+ * "Sign out all other devices". This device is marked and cannot be revoked here. Shell access
+ * (SH-7) changes only from the machine canopy runs on; elsewhere this device's own is shown.
  */
 export function DevicesSection() {
   const pairDevice = usePairDevice();
@@ -52,7 +61,7 @@ export function DevicesSection() {
     <SettingsSection
       id="devices"
       title="Devices"
-      description="Browsers paired with this server. A revoked device must pair again to get back in."
+      description="Browsers paired with this server. A shell gives a device full control of the machine canopy runs on, so shells start off."
       action={
         <Button
           type="button"
@@ -76,6 +85,8 @@ function DeviceList() {
   const current = useSession();
   const now = useNow();
   const revoke = useRevokeDeviceSession();
+  const thisDevice = useThisDevice().data;
+  const setShells = useSetDeviceShells();
   if (sessions.data === undefined) {
     if (!sessions.isError) {
       return (
@@ -123,10 +134,31 @@ function DeviceList() {
               revoking={pendingToken === row.session.token}
               disabled={revoke.isPending}
               onRevoke={() => revoke.mutate(row.session.token)}
+              runsCanopy={row.current && thisDevice?.local === true}
+              shells={
+                thisDevice === undefined
+                  ? null
+                  : shellSwitchOf({
+                      row,
+                      thisDevice,
+                      pending: setShells.isPending ? setShells.variables : null,
+                    })
+              }
+              onShellsChange={(allowed) => setShells.mutate({ id: row.session.id, allowed })}
             />
           ))}
         </ul>
       )}
+      {thisDevice?.local === false ? (
+        <p className="text-sm text-pretty text-muted-foreground">
+          To allow shells on a device, open Settings on the machine canopy runs on.
+        </p>
+      ) : null}
+      {setShells.isError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {errorMessage(setShells.error)}
+        </p>
+      ) : null}
       {revoke.isError ? (
         <p role="alert" className="text-sm text-destructive">
           {errorMessage(revoke.error)}
@@ -137,19 +169,49 @@ function DeviceList() {
   );
 }
 
+type ShellSwitch = { readonly on: boolean; readonly locked: boolean };
+
+/**
+ * The Shells switch of one row, or null for none. This device's own is always locked: the machine
+ * canopy runs on has shells anyway, and another device may not allow itself.
+ */
+function shellSwitchOf({
+  row,
+  thisDevice,
+  pending,
+}: {
+  row: DeviceRow;
+  thisDevice: ThisDevice;
+  /** The change on its way to the server, shown at once. */
+  pending: { readonly id: string; readonly allowed: boolean } | null;
+}): ShellSwitch | null {
+  if (row.current) return { on: thisDevice.shells, locked: true };
+  if (!thisDevice.local) return null;
+  if (pending?.id === row.session.id) return { on: pending.allowed, locked: true };
+  return { on: row.session.shellAccess === true, locked: pending !== null };
+}
+
 function DeviceItem({
   row,
   now,
   revoking,
   disabled,
   onRevoke,
+  runsCanopy,
+  shells,
+  onShellsChange,
 }: {
   row: DeviceRow;
   now: number;
   revoking: boolean;
   disabled: boolean;
   onRevoke: () => void;
+  /** This row is the browser on the machine canopy runs on. */
+  runsCanopy: boolean;
+  shells: ShellSwitch | null;
+  onShellsChange: (allowed: boolean) => void;
 }) {
+  const switchId = useId();
   const { session, current } = row;
   const browser = deviceLabel(session.userAgent);
   const label =
@@ -164,7 +226,7 @@ function DeviceItem({
         </div>
         <p className="text-xs text-muted-foreground tabular-nums">
           <span className="whitespace-nowrap">
-            Signed in {SIGNED_IN_DATE.format(session.createdAt)}
+            {runsCanopy ? "Runs canopy" : `Signed in ${SIGNED_IN_DATE.format(session.createdAt)}`}
           </span>
           {" · "}
           <span className="whitespace-nowrap">
@@ -172,19 +234,35 @@ function DeviceItem({
           </span>
         </p>
       </div>
-      {current ? null : (
-        <Button
-          type="button"
-          variant="outline"
-          className="h-11 shrink-0 self-start sm:self-auto md:h-9"
-          disabled={disabled}
-          aria-label={`Revoke ${label}`}
-          onClick={onRevoke}
-        >
-          {revoking ? <Spinner /> : null}
-          Revoke
-        </Button>
-      )}
+      <div className="flex shrink-0 items-center justify-between gap-6">
+        {shells === null ? null : (
+          <div className="flex min-h-11 items-center gap-2.5 md:min-h-9">
+            <label htmlFor={switchId} className="text-sm text-muted-foreground">
+              Shells
+            </label>
+            <Switch
+              id={switchId}
+              aria-label={`Shells on ${label}`}
+              checked={shells.on}
+              disabled={shells.locked}
+              onCheckedChange={onShellsChange}
+            />
+          </div>
+        )}
+        {current ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 md:h-9"
+            disabled={disabled}
+            aria-label={`Revoke ${label}`}
+            onClick={onRevoke}
+          >
+            {revoking ? <Spinner /> : null}
+            Revoke
+          </Button>
+        )}
+      </div>
     </li>
   );
 }

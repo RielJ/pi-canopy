@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { contractRequest } from "@/lib/api/client";
 import {
   listDeviceSessions,
   revokeDeviceSession,
@@ -12,6 +13,24 @@ export function useDeviceSessions() {
   return useQuery({
     queryKey: deviceSessionsKey,
     queryFn: ({ signal }) => listDeviceSessions(signal),
+  });
+}
+
+/** Whether this browser runs on the machine canopy runs on, and whether it may open shells. */
+export function useThisDevice() {
+  return useQuery({
+    queryKey: ["this-device"] as const,
+    queryFn: ({ signal }) => contractRequest("thisDevice", { signal }),
+  });
+}
+
+/** Allows or stops shells on one other device, then refetches the list. */
+export function useSetDeviceShells() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, allowed }: { id: string; allowed: boolean }) =>
+      contractRequest("setDeviceShells", { params: { id }, body: { allowed } }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: deviceSessionsKey }),
   });
 }
 

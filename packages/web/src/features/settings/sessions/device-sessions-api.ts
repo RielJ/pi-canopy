@@ -27,6 +27,8 @@ export const DeviceSessionSchema = z.object({
   userAgent: z.string().nullish(),
   /** The Tailscale device name when the session came from Tailscale sign-in. */
   tailscaleDeviceName: z.string().nullish(),
+  /** Whether the owner let this device open shells. The machine canopy runs on needs no permission. */
+  shellAccess: z.boolean().nullish(),
 });
 export type DeviceSession = z.infer<typeof DeviceSessionSchema>;
 

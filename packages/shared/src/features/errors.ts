@@ -48,6 +48,8 @@ export const ApiErrorCodeSchema = z.enum([
   "not_built",
   /** 409: the tree's harness lacks the capability; see `details.capability`. */
   "unsupported",
+  /** 403: only the machine canopy runs on may do this (allow another device's shells). */
+  "local_only",
   "internal",
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCodeSchema>;

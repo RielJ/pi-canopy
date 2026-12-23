@@ -7,6 +7,7 @@ import type { ProjectId } from "@pi-canopy/shared/keys";
 import { join } from "node:path";
 import { type Logger, pino } from "pino";
 import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
+import { createShellAccessFeature } from "@/features/auth/shell-access/feature";
 import { writePairQr } from "@/features/auth/pair-link/pair-link";
 import { createCatalogsFeature } from "@/features/harness/pi/installs/catalogs/feature";
 import { detectExtensions } from "@/features/harness/pi/installs/detect/detect-extensions";
@@ -154,6 +155,7 @@ export function composeFeatures({
   });
   return [
     createPairLinkFeature(),
+    createShellAccessFeature(),
     createSyncFeature({ registry: topics }),
     // Before the features that read settings.
     settings,

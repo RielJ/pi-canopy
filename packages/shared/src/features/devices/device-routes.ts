@@ -1,14 +1,28 @@
 import { AckResponseSchema, type ContractRoute, RequestOnlySchema } from "../route";
 import { PairLinkViewSchema } from "./pairing";
 import { RestartStatusResponseSchema, UpdateStatusSchema } from "./server-update";
+import { DeviceParamsSchema, SetDeviceShellsRequestSchema, ThisDeviceSchema } from "./shell-access";
 
-/** Pairing a device, and restarting or updating the server. */
+/** Pairing a device, its shell access, and restarting or updating the server. */
 export const deviceRoutes = {
   createPairLink: {
     method: "POST",
     path: "/pair-links",
     body: RequestOnlySchema,
     response: PairLinkViewSchema,
+  },
+  thisDevice: {
+    method: "GET",
+    path: "/devices/current",
+    response: ThisDeviceSchema,
+  },
+  /** 403 `local_only` unless the request comes from the machine canopy runs on. */
+  setDeviceShells: {
+    method: "PUT",
+    path: "/devices/:id/shells",
+    params: DeviceParamsSchema,
+    body: SetDeviceShellsRequestSchema,
+    response: AckResponseSchema,
   },
   restartStatus: {
     method: "GET",

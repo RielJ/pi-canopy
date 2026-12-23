@@ -18,7 +18,8 @@ const IPV4_LOOPBACK = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 /** `::ffff:127.x.y.z` as `URL` writes it: `[::ffff:7fxx:yyzz]`. */
 const MAPPED_IPV4_LOOPBACK = /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/;
 
-function isLoopbackHostname(hostname: string): boolean {
+/** Whether `hostname`, as `URL` normalises it, names this machine's loopback. */
+export function isLoopbackHostname(hostname: string): boolean {
   return (
     hostname === "localhost" ||
     hostname.endsWith(".localhost") ||

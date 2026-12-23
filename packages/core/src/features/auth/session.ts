@@ -5,6 +5,7 @@
  */
 import { createMiddleware } from "hono/factory";
 import type { CanopyAuth } from "./create-auth";
+import { recordUserAgent } from "./owner";
 
 export type AuthSession = NonNullable<Awaited<ReturnType<CanopyAuth["api"]["getSession"]>>>;
 
@@ -27,7 +28,10 @@ export async function getSessionFromRequest({
   return { session: result.response, setCookie: result.headers.getSetCookie() };
 }
 
-/** 401s a request with no valid session; otherwise sets `c.var.session`. */
+/**
+ * 401s a request with no valid session; otherwise sets `c.var.session`. A device's first request
+ * also records its browser ({@link recordUserAgent}).
+ */
 export function requireSession({
   auth,
   onUnauthorized,
@@ -41,6 +45,10 @@ export function requireSession({
       headers: c.req.raw.headers,
     });
     if (session === null) return onUnauthorized();
+    const userAgent = c.req.header("user-agent");
+    if (!session.session.userAgent && userAgent) {
+      await recordUserAgent({ auth, session: session.session, userAgent });
+    }
     c.set("session", session);
     await next();
     for (const cookie of setCookie) c.res.headers.append("set-cookie", cookie);

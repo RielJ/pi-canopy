@@ -60,6 +60,12 @@ function authOptions(input: AuthOptionsInput) {
       // is no password to re-enter. freshAge also gates better-auth's update-user and delete-user
       // routes, which pi-canopy does not expose to the UI.
       freshAge: 0,
+      additionalFields: {
+        // Whether this device may open shells (spec SH-7). `input: false` makes better-auth's
+        // `POST /update-session` refuse it, so a device cannot allow itself. Only
+        // `setDeviceShells` in `./owner` writes it. It goes away with the session on revoke.
+        shellAccess: { type: "boolean", required: false, input: false, defaultValue: false },
+      },
     },
     // F50: better-auth turns its rate limit on when NODE_ENV=production and keys it by a client IP
     // read from `x-forwarded-for` (`@better-auth/core/dist/utils/ip.mjs:217-233`). pi-canopy binds

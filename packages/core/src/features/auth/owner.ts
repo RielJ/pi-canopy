@@ -20,6 +20,8 @@
  * - `internalAdapter.deleteUserSessions(userId)` — `context.d.mts:121`. With no secondary storage it
  *   deletes every `session` row of the user (`dist/db/internal-adapter.mjs:534-541`). The public
  *   `revokeSessions` route needs a session of its own, which the CLI does not have.
+ * - `internalAdapter.updateSession(token, fields)` — `dist/db/internal-adapter.mjs:446`. The public
+ *   `update-session` route changes only the caller's own session and refuses `input: false` fields.
  *
  * A pairing session starts short ({@link PAIRING_SESSION_MS}). An unused link's session expires
  * with it. A used one becomes a full-length session on the first `getSession` after verify:
@@ -70,6 +72,54 @@ export async function revokeAllOwnerSessions(auth: CanopyAuth): Promise<number> 
   const active = await internalAdapter.listSessions(userId, { onlyActiveSessions: true });
   await internalAdapter.deleteUserSessions(userId);
   return active.length;
+}
+
+/** Longer than any real browser's; the header is the caller's to choose. */
+const USER_AGENT_MAX = 512;
+
+/**
+ * Record which browser a paired session belongs to, for Settings, Devices. The server makes the
+ * session together with the pairing link, before any browser is involved, so better-auth stores an
+ * empty user agent and never fills it in. Runs on a session without one, so once per device.
+ */
+export async function recordUserAgent({
+  auth,
+  session,
+  userAgent,
+}: {
+  auth: CanopyAuth;
+  session: { readonly token: string; readonly updatedAt: Date };
+  userAgent: string;
+}): Promise<void> {
+  const { internalAdapter } = await auth.$context;
+  await internalAdapter.updateSession(session.token, {
+    userAgent: userAgent.slice(0, USER_AGENT_MAX),
+    updatedAt: session.updatedAt,
+  });
+}
+
+/**
+ * Allow or stop shells on one device (spec SH-7), by session id. False when the owner has no live
+ * session with that id. The caller checks who may ask.
+ */
+export async function setDeviceShells({
+  auth,
+  sessionId,
+  allowed,
+}: {
+  auth: CanopyAuth;
+  sessionId: string;
+  allowed: boolean;
+}): Promise<boolean> {
+  const { internalAdapter } = await auth.$context;
+  const owner = await internalAdapter.findUserByEmail(OWNER_EMAIL);
+  if (owner === null) return false;
+  const sessions = await internalAdapter.listSessions(owner.user.id, { onlyActiveSessions: true });
+  const device = sessions.find((session) => session.id === sessionId);
+  if (device === undefined) return false;
+  // `updatedAt` reads as "last active" in Settings, and this change is not that device's activity.
+  const fields = { shellAccess: allowed, updatedAt: device.updatedAt };
+  return (await internalAdapter.updateSession(device.token, fields)) !== null;
 }
 
 export type PairingLink = {

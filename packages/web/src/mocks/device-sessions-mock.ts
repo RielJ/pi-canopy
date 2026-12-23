@@ -1,5 +1,7 @@
+import type { ThisDevice } from "@pi-canopy/shared/devices/shell-access";
 import { http, HttpResponse, type AnyHandler } from "msw";
 import { z } from "zod";
+import { mockContractRoute, mockError } from "./mock-route";
 
 /** A better-auth session row as `GET /api/auth/list-sessions` returns it (dates as ISO strings). */
 export interface MockDeviceSession {
@@ -13,6 +15,7 @@ export interface MockDeviceSession {
   ipAddress: string | null;
   /** Set by Tailscale sign-in: the device's Tailscale name. */
   tailscaleDeviceName?: string | null;
+  shellAccess?: boolean;
 }
 
 export interface DeviceSessionsMockState {
@@ -20,6 +23,8 @@ export interface DeviceSessionsMockState {
   deviceSessions: MockDeviceSession[];
   /** Every `POST /api/auth/revoke-session` token and `revoke-other-sessions` call, in order. */
   deviceSessionRevokes: { route: "revoke-session" | "revoke-other-sessions"; token?: string }[];
+  /** What `GET /api/devices/current` answers. Default: the browser on canopy's own machine. */
+  thisDevice: ThisDevice;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -60,6 +65,7 @@ export function deviceSessionsMockState(sessions?: MockDeviceSession[]): DeviceS
   return {
     deviceSessions: structuredClone(sessions ?? defaultDeviceSessions()),
     deviceSessionRevokes: [],
+    thisDevice: { local: true, shells: true },
   };
 }
 
@@ -81,6 +87,30 @@ export function deviceSessionsHandlers({
   const unauthorized = () =>
     HttpResponse.json({ code: "UNAUTHORIZED", message: "Unauthorized" }, { status: 401 });
   return [
+    mockContractRoute("thisDevice", async () => {
+      await wait();
+      return state.thisDevice;
+    }),
+    mockContractRoute("setDeviceShells", async ({ params, body }) => {
+      await wait();
+      if (!state.thisDevice.local) {
+        return mockError({
+          status: 403,
+          code: "local_only",
+          message: "Change shell access on the machine canopy runs on.",
+        });
+      }
+      const session = state.deviceSessions.find((candidate) => candidate.id === params.id);
+      if (session === undefined) {
+        return mockError({
+          status: 404,
+          code: "not_found",
+          message: "That device is no longer signed in.",
+        });
+      }
+      session.shellAccess = body.allowed;
+      return { ok: true };
+    }),
     http.get("/api/auth/list-sessions", async () => {
       await wait();
       if (!signedIn()) return unauthorized();
