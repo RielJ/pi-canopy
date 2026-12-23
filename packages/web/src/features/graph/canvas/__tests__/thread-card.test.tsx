@@ -46,6 +46,24 @@ describe("ThreadCard: a thread that has taken a task (tracker FR-G2)", () => {
   });
 });
 
+describe("ThreadCard: a feature root's review state (pi-kit RS-5)", () => {
+  it.each([
+    ["ready_for_review", { kind: "idle" }, "Ready for review"],
+    ["approved", { kind: "done" }, "Approved"],
+    ["approved", { kind: "needs_you", cause: "turn_finished" }, "Approved"],
+  ] as const)("shows %s in place of a quiet status", (reviewState, status, text) => {
+    const card = renderCard(graphNode("n", { title: "Tooltips", status, reviewState }));
+    expect(card).toHaveTextContent(text);
+    expect(card).toHaveAccessibleName(new RegExp(text));
+  });
+
+  it("keeps a status that asks for something", () => {
+    const status = { kind: "needs_you", cause: "ask_user" } as const;
+    const card = renderCard(graphNode("n", { title: "T", status, reviewState: "approved" }));
+    expect(card).not.toHaveTextContent("Approved");
+  });
+});
+
 const GLOW = "shadow-[0_0_0_1px_var(--status-attention)]";
 
 function needsYouCard(emphasis: Emphasis): HTMLElement {

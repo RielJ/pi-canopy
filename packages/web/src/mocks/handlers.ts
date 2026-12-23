@@ -74,6 +74,7 @@ import { mockChatRows, mockNextRowsMessage } from "./tracker-mock";
 import { treeSummaryOf } from "./tree-summary";
 import { improveHandlers, type ImproveMockOptions } from "./improve-mock";
 import { featureRootsHandlers } from "./feature-roots-mock";
+import { createReviewMock } from "./review-mock";
 import { createInstallsAddMockState, installsAddHandlers } from "./installs-add-mock";
 import {
   addManagedFixtures,
@@ -450,15 +451,22 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
   /** The project of a `"project:<id>"` graph topic key; undefined for a root or every root. */
   const projectOfTopic = (topic: string) =>
     topic.startsWith(PROJECT_TOPIC) ? topic.slice(PROJECT_TOPIC.length) : undefined;
+  const review = createReviewMock({
+    roots: () => state.roots,
+    wait,
+    onChanged: (rootId) => pushRootGraph(rootId),
+  });
   /** The `reset` patch for one graph topic key; a project topic keeps only its roots' nodes. */
   const graphPatchFor = (topic: string): TreePatchMessage => {
     const rootId = topic === ALL_ROOTS || topic.startsWith(PROJECT_TOPIC) ? undefined : topic;
-    const patch = withAsks(
-      withRunBadges(
-        withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.threadViews),
-        state.backgroundRuns,
+    const patch = review.withReviews(
+      withAsks(
+        withRunBadges(
+          withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.threadViews),
+          state.backgroundRuns,
+        ),
+        state.asks,
       ),
-      state.asks,
     );
     const projectId = projectOfTopic(topic);
     if (projectId === undefined) return patch;
@@ -521,12 +529,14 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
    */
   const pushRootGraph = (rootId: string) => {
     state.threads.filter((t) => t.rootId === rootId).forEach((t) => pushThread(t.id));
-    const patch = withAsks(
-      withRunBadges(
-        withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.threadViews),
-        state.backgroundRuns,
+    const patch = review.withReviews(
+      withAsks(
+        withRunBadges(
+          withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.threadViews),
+          state.backgroundRuns,
+        ),
+        state.asks,
       ),
-      state.asks,
     );
     state.sockets.forEach((socket) => {
       socket.send(patch);
@@ -1234,7 +1244,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       wait,
     }),
     ...diffHandlers({ threads: () => state.threads, wait }),
-    ...changesHandlers({ threads: () => state.threads, wait }),
+    ...changesHandlers({ threads: () => state.threads, reviewOf: review.viewOf, wait }),
+    ...review.handlers,
   ];
 
   return {

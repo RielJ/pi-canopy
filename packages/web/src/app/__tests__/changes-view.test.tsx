@@ -1,12 +1,14 @@
 import { Toaster } from "@/components/ui/sonner";
 import type { ChatListItem } from "@/mocks/chat-list-item";
+import { MOCK_FEATURE_ROOT_IDS, seedFeatureRoots } from "@/mocks/feature-roots-mock";
+import { sampleData } from "@/mocks/fixtures";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
 import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderApp } from "../render-app";
+import { inProject, renderApp } from "../render-app";
 
 let server: SetupServer | undefined;
 let isWide = true;
@@ -244,5 +246,46 @@ describe("comments on the diff", () => {
     expect(await view.findByRole("region", { name: "Comments for Stops" })).toHaveTextContent(
       "Yours.",
     );
+  });
+});
+
+describe("the review gate of a feature root", () => {
+  function openFeature(progress?: { done: number; total: number; needsYou: number }) {
+    const data = sampleData(Date.now());
+    seedFeatureRoots(data, Date.now());
+    const id = MOCK_FEATURE_ROOT_IDS.ready;
+    const roots = data.roots.map((root) =>
+      root.id === id && root.feature !== undefined && progress !== undefined
+        ? { ...root, feature: { ...root.feature, progress } }
+        : root,
+    );
+    ({ server } = renderApp({
+      path: inProject(`/r/${id}/t/${id}`),
+      api: { signedIn: true, ...data, roots },
+    }));
+  }
+
+  it("approves, then grafts without asking, and shows why a graft was refused", async () => {
+    openFeature();
+    render(<Toaster />);
+    const view = await openChanges();
+    await userEvent.click(await view.findByRole("button", { name: "Approve" }));
+    expect(await view.findByText("Approved")).toBeVisible();
+    expect(view.queryByRole("button", { name: "Approve" })).toBeNull();
+
+    await userEvent.click(view.getByRole("button", { name: "Graft into main" }));
+    expect(await view.findByRole("alert")).toHaveTextContent("uncommitted changes");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await userEvent.click(view.getByRole("button", { name: "Graft into main" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Grafted into main")).toBeInTheDocument();
+  });
+
+  it("offers no Approve while a node is not done", async () => {
+    openFeature({ done: 1, total: 2, needsYou: 0 });
+    const view = await openChanges();
+    expect(await view.findByText(/^1 of 2/)).toBeVisible();
+    expect(view.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(view.queryByRole("button", { name: /^Graft/ })).toBeNull();
   });
 });

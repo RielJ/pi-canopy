@@ -39,16 +39,19 @@ export function useTreeChanges({
   threadId,
   turn,
   activityAt,
+  progress,
   enabled,
 }: {
   threadId: string;
   turn: number | undefined;
   /** The latest activity in the tree. */
   activityAt: number | undefined;
+  /** Changes with the tree's review gate, which can move without a turn. */
+  progress: string;
   enabled: boolean;
 }) {
   return useQuery({
-    queryKey: ["treeChanges", threadId, { turn }, activityAt],
+    queryKey: ["treeChanges", threadId, { turn }, activityAt, progress],
     queryFn: ({ signal }) =>
       contractRequest("treeChanges", { params: { id: threadId }, query: { turn }, signal }),
     enabled,

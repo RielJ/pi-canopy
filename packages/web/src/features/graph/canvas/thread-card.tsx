@@ -70,7 +70,7 @@ export type SiblingWait = { readonly settled: number; readonly total: number };
  * counts its children (thread-structure FR-G4); no edge joins siblings, so the count is the cue.
  */
 export function cardStatusText(
-  node: Pick<TreeNode, "status" | "waitsFor">,
+  node: Pick<TreeNode, "status" | "waitsFor" | "reviewState">,
   wait?: SiblingWait,
 ): string {
   // Multi-tree Grow FR-V3: a root HEAD held for other trees says so, whatever its own status.
@@ -79,7 +79,24 @@ export function cardStatusText(
   if (node.status.kind === "waiting_on_sibling" && wait !== undefined && wait.total > 0) {
     return `Waiting ${wait.settled}/${wait.total}`;
   }
-  return formatThreadStatus(node.status);
+  return cardReviewText(node) ?? formatThreadStatus(node.status);
+}
+
+/**
+ * A feature root's review gate, once every node is done (pi-kit RS-5). It takes the place of a
+ * status that says nothing more; a HEAD that asks, runs or failed keeps its own.
+ */
+function cardReviewText({
+  status,
+  reviewState,
+}: Pick<TreeNode, "status" | "reviewState">): string | undefined {
+  const isQuiet =
+    status.kind === "idle" ||
+    status.kind === "done" ||
+    (status.kind === "needs_you" && status.cause === "turn_finished");
+  if (!isQuiet) return undefined;
+  if (reviewState === "ready_for_review") return "Ready for review";
+  return reviewState === "approved" ? "Approved" : undefined;
 }
 
 /**
@@ -176,7 +193,15 @@ function cardAriaLabel({
 }: {
   node: Pick<
     TreeNode,
-    "label" | "title" | "status" | "reopens" | "waitsFor" | "shortId" | "number" | "backgroundRuns"
+    | "label"
+    | "title"
+    | "status"
+    | "reviewState"
+    | "reopens"
+    | "waitsFor"
+    | "shortId"
+    | "number"
+    | "backgroundRuns"
   >;
   task: CardTask | undefined;
   waitingOn: string;
@@ -186,6 +211,7 @@ function cardAriaLabel({
 }): string {
   return [
     threadAriaLabel(node),
+    ...(cardReviewText(node) === undefined ? [] : [cardReviewText(node)]),
     ...(node.waitsFor === undefined ? [] : [treeWaitText(node.waitsFor)]),
     ...(waitingOn === "" ? [] : [`waiting on ${waitingOn}`]),
     ...(task === undefined ? [] : [`${KIND_LABELS[task.kind]} task`]),

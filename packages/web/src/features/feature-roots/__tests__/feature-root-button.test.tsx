@@ -1,4 +1,5 @@
 import { sampleData } from "@/mocks/fixtures";
+import { SyncProvider } from "@/features/sync/sync-provider";
 import { MOCK_FEATURE_ROOT_IDS, seedFeatureRoots } from "@/mocks/feature-roots-mock";
 import { createMockApi } from "@/mocks/handlers";
 import { renderInProject } from "@/test/project-router";
@@ -39,7 +40,11 @@ describe("FeatureRootButton", () => {
 
   it("shows the merge state and opens the feature root bar", async () => {
     const root = rootsFor();
-    renderInProject(<FeatureRootButton root={root(MOCK_FEATURE_ROOT_IDS.conflict)} />);
+    renderInProject(
+      <SyncProvider>
+        <FeatureRootButton root={root(MOCK_FEATURE_ROOT_IDS.conflict)} />
+      </SyncProvider>,
+    );
     const button = await screen.findByRole("button", { name: "Feature branch: Merge conflict" });
     await userEvent.click(button);
     const panel = within(await screen.findByRole("dialog", { name: "Feature branch" }));

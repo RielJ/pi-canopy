@@ -4,7 +4,7 @@ import type {
   FileChange,
   NodeChanges,
 } from "@pi-canopy/shared/changes/changes";
-import type { ReviewDraft } from "@pi-canopy/shared/review/review";
+import type { ReviewDraft, ReviewView } from "@pi-canopy/shared/review/review";
 import type { ChatListItem } from "./chat-list-item";
 import { mockContractRoute, mockError } from "./mock-route";
 
@@ -113,9 +113,11 @@ function changesOf(thread: ChatListItem, { turn, commit }: ChangesQuery): NodeCh
 /** `GET /threads/:id/changes` and `/changes/tree`, and the comments on them. */
 export function changesHandlers({
   threads,
+  reviewOf,
   wait,
 }: {
   threads: () => readonly ChatListItem[];
+  reviewOf: (rootId: string) => ReviewView | undefined;
   wait: () => Promise<void>;
 }) {
   const noThread = () => mockError({ status: 404, code: "not_found", message: "No such thread" });
@@ -180,7 +182,7 @@ export function changesHandlers({
           subHeadId: null,
           ...changesOf(thread, { turn: query.turn }),
         }));
-      return { nodes, review: null };
+      return { nodes, review: reviewOf(head.id) ?? null };
     }),
   ];
 }

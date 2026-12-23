@@ -45,6 +45,8 @@ import { FileDiff } from "./file-diff";
 import { Counts, FileList, isSameFile, TreeFileList, type NodeFile } from "./file-list";
 import { fileCount, NodePicker } from "./node-picker";
 import { useNodeChanges, useTreeChanges } from "./queries";
+import { ReviewGate, ReviewProblem } from "./review/review-gate";
+import { useReview } from "./review/use-review";
 
 /** Room for the file list and a side-by-side diff. */
 const WIDE_QUERY = "(min-width: 1024px)";
@@ -194,6 +196,10 @@ export function ChangesDialog({
   const treeActivityAt = useStore(graph.store, ({ nodes }) =>
     Math.max(0, ...[...nodes.values()].map(({ lastActivityAt }) => lastActivityAt)),
   );
+  const treeProgress = useStore(graph.store, ({ nodes }) => {
+    const done = [...nodes.values()].filter(({ status }) => statusTone(status) === "done").length;
+    return `${nodes.get(threadId)?.reviewState ?? "none"}:${done}`;
+  });
   const loaded = useStore(graph.store, (state) => state.loaded);
   const shownId = nodeId ?? (isTree ? undefined : threadId);
   const shownNode = useStore(graph.store, ({ nodes }) =>
@@ -209,7 +215,14 @@ export function ChangesDialog({
     threadId,
     turn: shownId === undefined ? scope.turn : undefined,
     activityAt: treeActivityAt,
+    progress: treeProgress,
     enabled: loaded && isTree,
+  });
+  const review = useReview({
+    rootId: threadId,
+    view: tree.data?.review ?? undefined,
+    activityAt: treeActivityAt,
+    onGrafted: onClose,
   });
   const treeNodes = tree.data?.nodes;
   const pickable = useMemo(
@@ -365,18 +378,22 @@ export function ChangesDialog({
               <Counts {...countLines(files.map(({ file }) => file))} />
             </p>
           )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Close changes"
-            title="Close (Esc)"
-            className="-mr-1.5 ml-auto shrink-0 pointer-coarse:size-11"
-            onClick={onClose}
-          >
-            <XIcon aria-hidden />
-          </Button>
+          <div className="-mr-1.5 ml-auto flex min-w-0 shrink-0 items-center gap-2">
+            <ReviewGate review={review} />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Close changes"
+              title="Close (Esc)"
+              className="shrink-0 pointer-coarse:size-11"
+              onClick={onClose}
+            >
+              <XIcon aria-hidden />
+            </Button>
+          </div>
         </header>
+        <ReviewProblem review={review} />
         <Tabs
           value={tab}
           onValueChange={(value) => setTab(value === "comments" ? "comments" : "changes")}

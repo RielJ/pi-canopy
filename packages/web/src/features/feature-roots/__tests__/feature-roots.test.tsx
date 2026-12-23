@@ -45,6 +45,15 @@ async function strip() {
   return within(await screen.findByRole("region", { name: "Feature branch" }));
 }
 
+/** The sample features are not approved, so Graft asks first (pi-kit RS-4). */
+async function graftAnyway(bar: Awaited<ReturnType<typeof strip>>) {
+  await userEvent.click(await bar.findByRole("button", { name: "Graft into main" }));
+  const question = await screen.findByRole("alertdialog", {
+    name: "The changes are not approved. Graft anyway?",
+  });
+  await userEvent.click(within(question).getByRole("button", { name: "Graft anyway" }));
+}
+
 describe("feature root bar on the HEAD chat", () => {
   it("names the branch and the driver, then merges after a refused first try", async () => {
     open(headPath(MOCK_FEATURE_ROOT_IDS.ready));
@@ -55,7 +64,7 @@ describe("feature root bar on the HEAD chat", () => {
       inProject("/r/root-canopy/t/root-canopy"),
     );
 
-    await userEvent.click(bar.getByRole("button", { name: "Graft into main" }));
+    await graftAnyway(bar);
     const refusal = await bar.findByRole("alert");
     expect(refusal).toHaveTextContent("uncommitted changes");
     // F42: the 409's `details.files` as a list, under the message.
@@ -67,7 +76,7 @@ describe("feature root bar on the HEAD chat", () => {
     // F55: the message does not name the files a second time.
     expect(refusal.textContent?.match(/README\.md/g)).toHaveLength(1);
 
-    await userEvent.click(bar.getByRole("button", { name: "Graft into main" }));
+    await graftAnyway(bar);
     expect(await bar.findByRole("button", { name: "Clean up" })).toBeEnabled();
     expect(bar.getByRole("button", { name: "Keep" })).toBeEnabled();
     expect(bar.queryByRole("alert")).not.toBeInTheDocument();
@@ -245,7 +254,7 @@ describe("HEAD-led feature root bar (thread-structure FR-L4)", () => {
     expect(bar.getByText("Tooltips shipped.")).toBeInTheDocument();
     expect(bar.getByText("canopy/feat-tooltips: abc1234 Add tooltips.")).toBeInTheDocument();
 
-    await userEvent.click(bar.getByRole("button", { name: "Graft into main" }));
+    await graftAnyway(bar);
     expect(await bar.findByRole("alert")).toHaveTextContent("uncommitted changes");
   });
 

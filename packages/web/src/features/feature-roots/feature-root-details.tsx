@@ -5,12 +5,12 @@ import { Link } from "@tanstack/react-router";
 import { CircleCheckIcon, GitBranchIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { Markdown } from "@/features/chat/content/markdown";
 import { useThreads } from "@/features/chat-list/queries";
 import { useThreadPlans } from "@/features/sync/sync-provider";
 import { apiErrorFiles, errorMessage } from "@/lib/api/errors";
+import { ActionButton } from "./action-button";
+import { GraftButton } from "./graft-button";
 import type { FeatureRootActions } from "./queries";
 
 /** A short label for the merge state, for the toolbar button and screen readers. */
@@ -165,11 +165,12 @@ function MergeStateBody({
   const { merge, pending } = actions;
   const mergeError = merge.isError ? <ErrorNote error={merge.error} /> : null;
   const mergeButton = (label: string) => (
-    <ActionButton
+    <GraftButton
+      rootId={rootId}
       label={label}
       busy={merge.isPending}
       disabled={pending}
-      onClick={() => merge.mutate(feature.mergeState)}
+      onGraft={() => merge.mutate(feature.mergeState)}
     />
   );
 
@@ -354,36 +355,8 @@ function Actions({ children }: { children: ReactNode }) {
   );
 }
 
-function ActionButton({
-  label,
-  busy,
-  disabled,
-  variant = "default",
-  onClick,
-}: {
-  label: string;
-  busy: boolean;
-  disabled: boolean;
-  variant?: "default" | "outline";
-  onClick(): void;
-}) {
-  return (
-    <Button
-      type="button"
-      variant={variant}
-      disabled={disabled}
-      aria-busy={busy || undefined}
-      className="pointer-coarse:h-10"
-      onClick={onClick}
-    >
-      {busy ? <Spinner data-icon="inline-start" /> : null}
-      {label}
-    </Button>
-  );
-}
-
 /** A refused merge or cleanup: the server's message, then the files its 409 names (F42). */
-function ErrorNote({ error }: { error: unknown }) {
+export function ErrorNote({ error }: { error: unknown }) {
   return (
     <Alert
       variant="destructive"
