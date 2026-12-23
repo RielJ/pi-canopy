@@ -1,6 +1,7 @@
 /**
  * better-auth 1.7.27 setup for pi-canopy (spec §8). One owner user, no sign-up, no password, no
- * social login: the only way in is a pairing link (`one-time-token` plugin). The `bearer` plugin
+ * social login. The ways in are a pairing link (`one-time-token` plugin), Tailscale
+ * (`./tailscale`) and, on this machine only, a PIN (`./pin`). The `bearer` plugin
  * accepts the same session as `Authorization: Bearer <session token>` for tests and the CLI.
  *
  * Storage: `<dataDir>/auth.sqlite` through the kysely adapter's `node:sqlite` dialect, which
@@ -16,6 +17,9 @@ import { oneTimeToken } from "better-auth/plugins/one-time-token";
 import { PAIRING_TOKEN_MINUTES } from "@pi-canopy/shared/devices/pairing";
 import type { Logger } from "pino";
 import { preparePrivateSqliteFile } from "@/lib/private-sqlite-file";
+import { loopbackCookie } from "./loopback-cookie";
+import { pinSignIn } from "./pin/pin-plugin";
+import { openPinStore, type PinStore } from "./pin/pin-store";
 import type { AuthSecret } from "./secret";
 import type { TailscaleSignInPolicy } from "./tailscale/caller";
 import { tailscaleSignIn } from "./tailscale/tailscale-plugin";
@@ -39,7 +43,7 @@ type AuthOptionsInput = {
   readonly tailscaleSignIn?: TailscaleSignInPolicy | undefined;
 };
 
-function authOptions(input: AuthOptionsInput) {
+function authOptions(input: AuthOptionsInput & { readonly pins: PinStore }) {
   return {
     appName: "pi-canopy",
     baseURL: input.baseURL,
@@ -71,8 +75,9 @@ function authOptions(input: AuthOptionsInput) {
     // read from `x-forwarded-for` (`@better-auth/core/dist/utils/ip.mjs:217-233`). pi-canopy binds
     // directly (loopback, Tailscale or LAN; no proxy sets that header), so every request fell into
     // one shared per-path bucket: no per-client protection, and anyone who can reach the port could
-    // drain it and lock the owner out. There is no password to guess: pairing tokens are minted
-    // server-side only and single-use, so the limiter is off.
+    // drain it and lock the owner out. Pairing tokens are minted server-side only
+    // and single-use, and the PIN counts its own wrong tries (`./pin/pin-store`), so the limiter is
+    // off.
     rateLimit: { enabled: false },
     advanced: {
       defaultCookieAttributes: { httpOnly: true, sameSite: "strict" },
@@ -97,6 +102,8 @@ function authOptions(input: AuthOptionsInput) {
         policy: input.tailscaleSignIn,
         log: input.log.child({ source: "tailscale-sign-in" }),
       }),
+      pinSignIn({ pins: input.pins, log: input.log.child({ source: "pin-sign-in" }) }),
+      loopbackCookie(),
     ],
   } satisfies BetterAuthOptions;
 }
@@ -106,6 +113,8 @@ export type CanopyAuth = Auth<CanopyAuthOptions>;
 
 export type OpenedAuth = {
   readonly auth: CanopyAuth;
+  /** The sign-in PIN, for `bun canopy pin`. */
+  readonly pins: PinStore;
   /** Close `auth.sqlite`. Call after the HTTP server stops. */
   readonly close: () => void;
 };
@@ -130,10 +139,11 @@ export async function openAuth(
   try {
     // Persistent once set; a no-op on a database that is already in WAL mode.
     database.exec("PRAGMA journal_mode = WAL");
-    const options = authOptions({ ...input, database });
+    const pins = openPinStore({ database });
+    const options = authOptions({ ...input, database, pins });
     const { runMigrations } = await getMigrations(options);
     await runMigrations();
-    return { auth: betterAuth(options), close: () => database.close() };
+    return { auth: betterAuth(options), pins, close: () => database.close() };
   } catch (error) {
     database.close();
     throw error;

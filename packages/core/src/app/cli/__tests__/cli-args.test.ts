@@ -12,6 +12,14 @@ describe("parseCliArgs", () => {
     expect(parseCliArgs(["pair"])).toEqual({ kind: "pair" });
   });
 
+  it("parses pin and pin off, and never repeats a PIN typed as an argument", () => {
+    expect(parseCliArgs(["pin"])).toEqual({ kind: "set-pin" });
+    expect(parseCliArgs(["pin", "off"])).toEqual({ kind: "remove-pin" });
+    const refused = parseCliArgs(["pin", "246810"]);
+    expect(refused.kind).toBe("usage-error");
+    expect(JSON.stringify(refused)).not.toContain("246810");
+  });
+
   it("parses sessions revoke --all, with the flag anywhere", () => {
     expect(parseCliArgs(["sessions", "revoke", "--all"])).toEqual({ kind: "revoke-all-sessions" });
     expect(parseCliArgs(["--all", "sessions", "revoke"])).toEqual({ kind: "revoke-all-sessions" });

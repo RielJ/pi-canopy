@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { getSession, type Session, signInWithTailscale } from "./auth-api";
+import { getPinStatus, getSession, type Session, signInWithTailscale } from "./auth-api";
 
 export const sessionQueryKey = ["auth", "session"] as const;
 
@@ -27,6 +27,18 @@ export function useTailscaleSignIn({ enabled }: { enabled: boolean }) {
       }
       return result;
     },
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+/** With no session, ask once per visit whether this browser can sign in with the PIN. */
+export function usePinStatus({ enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: [...sessionQueryKey, "pin"],
+    queryFn: ({ signal }) => getPinStatus(signal),
     enabled,
     staleTime: 0,
     gcTime: 0,

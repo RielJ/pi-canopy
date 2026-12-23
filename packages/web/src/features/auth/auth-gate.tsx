@@ -4,15 +4,18 @@ import { Spinner } from "@/components/ui/spinner";
 import { errorMessage } from "@/lib/api/errors";
 import type { ReactNode } from "react";
 import { PairDeviceScreen } from "./pair-device-screen";
-import { useSession, useTailscaleSignIn } from "./session";
+import { PinScreen } from "./pin-screen";
+import { usePinStatus, useSession, useTailscaleSignIn } from "./session";
 
-/** Renders `children` only with a valid session; otherwise the pair screen (spec §8). */
+/** Renders `children` only with a valid session; otherwise the PIN or pair screen (spec §8). */
 export function AuthGate({ children }: { children: ReactNode }) {
   const session = useSession();
   const tailscale = useTailscaleSignIn({ enabled: session.data === null });
 
+  const pin = usePinStatus({ enabled: session.data === null });
+
   // The Tailscale attempt refetches the session before it settles, so a success never flashes the pair screen.
-  if (session.isPending || (session.data === null && tailscale.isPending)) {
+  if (session.isPending || (session.data === null && (tailscale.isPending || pin.isPending))) {
     return (
       <main className="flex min-h-dvh items-center justify-center">
         <Spinner className="text-muted-foreground" />
@@ -37,7 +40,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   if (session.data === null) {
-    return <PairDeviceScreen signedOut={tailscale.data?.kind === "device-signed-out"} />;
+    if (pin.data === "set") return <PinScreen />;
+    return (
+      <PairDeviceScreen
+        signedOut={tailscale.data?.kind === "device-signed-out"}
+        canUsePin={pin.data === "not-set"}
+      />
+    );
   }
   return children;
 }

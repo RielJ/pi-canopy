@@ -166,6 +166,8 @@ export interface MockApiOptions
    * through `tailscale serve`, like a plain dev server.
    */
   tailscaleSignIn?: "signs-in" | "device-signed-out" | "refused";
+  /** The sign-in PIN; null when none is set. Absent: this browser is not on canopy's machine. */
+  pin?: string | null;
   /** Valid one-time tokens. Each works once. */
   oneTimeTokens?: string[];
   roots?: RootSummary[];
@@ -300,6 +302,7 @@ export interface MockApi {
       tailscaleSignIn: NonNullable<MockApiOptions["tailscaleSignIn"]>;
       /** How many times the app called `POST /api/auth/tailscale/sign-in`. */
       tailscaleSignInCalls: number;
+      pin: string | null | undefined;
       oneTimeTokens: Set<string>;
       roots: RootSummary[];
       threads: ChatListItem[];
@@ -371,6 +374,7 @@ const MOCK_SESSION: MockSession = {
 };
 
 const VerifyBodySchema = z.object({ token: z.string() });
+const PinBodySchema = z.object({ pin: z.string() });
 
 /** The mock's key for the all-roots graph topic in {@link MockSocket.graphTopics}. */
 const ALL_ROOTS = "*";
@@ -402,6 +406,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     signedIn: options.signedIn ?? false,
     tailscaleSignIn: options.tailscaleSignIn ?? "refused",
     tailscaleSignInCalls: 0,
+    pin: options.pin,
     oneTimeTokens: new Set(options.oneTimeTokens ?? []),
     roots: [...(options.roots ?? [])],
     threads: [...(options.threads ?? [])],
@@ -797,6 +802,26 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           return _exhaustive;
         }
       }
+    }),
+
+    http.get("/api/auth/pin/status", async () => {
+      await wait();
+      return state.pin === undefined
+        ? HttpResponse.json({ code: "PIN_NOT_LOCAL", message: "Not this machine" }, { status: 403 })
+        : HttpResponse.json({ set: state.pin !== null });
+    }),
+
+    http.post("/api/auth/pin/sign-in", async ({ request }) => {
+      await wait();
+      const { pin } = PinBodySchema.parse(await request.json());
+      if (pin !== state.pin) {
+        return HttpResponse.json(
+          { code: "PIN_WRONG", message: "Wrong PIN", retryAfterSeconds: 0 },
+          { status: 403 },
+        );
+      }
+      state.signedIn = true;
+      return HttpResponse.json({ ok: true });
     }),
 
     http.post("/api/auth/one-time-token/verify", async ({ request }) => {

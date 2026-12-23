@@ -34,6 +34,9 @@ describe("the mock's handler list", () => {
       "GET /api/auth/get-session",
       // better-auth's tailscale plugin route (`features/auth/tailscale` on the server).
       "POST /api/auth/tailscale/sign-in",
+      // better-auth's PIN plugin routes (`features/auth/pin` on the server).
+      "GET /api/auth/pin/status",
+      "POST /api/auth/pin/sign-in",
       "POST /api/auth/one-time-token/verify",
       "all /api/*",
       // better-auth's session routes for Settings > Devices (`./device-sessions-mock`).

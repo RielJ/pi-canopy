@@ -149,14 +149,34 @@ You need Tailscale on this machine and on the phone, signed in to the same tailn
 6. Scan the QR code with the phone's camera and open the link. The link works once and expires
    after 5 minutes, so run `bun canopy pair` again for each device.
 
-The browser on this machine must pair again too. With an `https` `publicUrl`, the server renames
-its session cookie, so the session from `http://127.0.0.1:7420` no longer signs you in. Open the
-app at `publicUrl` and pair it with a new link.
+On this machine, open the app at `publicUrl` and pair it with a new link, or keep using
+`http://127.0.0.1:7420` [with a PIN](#sign-in-with-a-pin-on-this-machine).
 
 `bun canopy pair` mints links for the server that uses `~/.local/share/pi-canopy`, the release's
 data dir. Set `PI_CANOPY_DATA_DIR` to pick another one. The command works whether the server is
 running or stopped. When you pipe it, it prints only the URL, so `bun canopy pair | pbcopy`
 copies the link.
+
+### Sign in with a PIN on this machine
+
+Pairing links point at `publicUrl` when it is set. To use `http://127.0.0.1:7420` on the machine
+that runs the server, set a PIN:
+
+```sh
+bun canopy pin
+```
+
+The command asks for at least 6 digits, twice, and works whether the server is running or stopped.
+Then open `http://127.0.0.1:7420` and type the PIN. The browser stays signed in until you do not
+open the app in it for 30 days, or you revoke its session.
+
+- The PIN works only on this machine. The server refuses it through `publicUrl` and from every other
+  device.
+- After 5 wrong tries the server makes you wait 30 seconds. Each further wrong try doubles the wait,
+  up to 15 minutes. A pairing link still works in the meantime.
+- If you forget the PIN, run `bun canopy pin` again. A new PIN also ends the wait.
+- `bun canopy pin off` removes the PIN. Neither command signs out a browser: to do that,
+  [revoke its session](#revoke-a-device).
 
 ### Sign in with Tailscale instead of a pairing link
 
@@ -232,7 +252,8 @@ bun canopy sessions revoke --all
 It prints `Revoked 3 device sessions. Every device must pair again.` and works whether the server
 is running or stopped. A revoked device gets a 401 on its next request, and its live connection
 closes at the next heartbeat. Unused pairing links stop working too. The command also signs out
-the browser on this machine, so pair it again with `bun canopy pair`.
+the browser on this machine, so pair it again with `bun canopy pair` or type your PIN. The PIN
+itself keeps working: to change it, run `bun canopy pin`.
 
 To stop proxying, run `tailscale serve reset`. It removes every Tailscale Serve setting on this
 machine.

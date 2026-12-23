@@ -36,6 +36,18 @@ function isLoopbackUrl(url: string): boolean {
   }
 }
 
+/**
+ * Whether these headers read like a browser on this machine that opened canopy at a loopback
+ * address. They are the caller's to choose, so this decides nothing about trust on its own.
+ */
+export function isLoopbackRequest(headers: Headers): boolean {
+  if (PROXY_HEADERS.some((name) => headers.has(name))) return false;
+  const host = headers.get("host");
+  if (host === null || !isLoopbackUrl(`http://${host}`)) return false;
+  const origin = headers.get("origin");
+  return origin === null || isLoopbackUrl(origin);
+}
+
 export function isLocalCaller({
   remoteAddress,
   headers,
@@ -45,9 +57,5 @@ export function isLocalCaller({
   headers: Headers;
 }): boolean {
   if (remoteAddress === undefined || !isLoopbackAddress(remoteAddress)) return false;
-  if (PROXY_HEADERS.some((name) => headers.has(name))) return false;
-  const host = headers.get("host");
-  if (host === null || !isLoopbackUrl(`http://${host}`)) return false;
-  const origin = headers.get("origin");
-  return origin === null || isLoopbackUrl(origin);
+  return isLoopbackRequest(headers);
 }

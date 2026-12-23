@@ -1,6 +1,7 @@
 import { sampleData } from "@/mocks/fixtures";
 import { LAST_PROJECT_KEY } from "@/features/projects/active-project";
 import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
@@ -96,6 +97,41 @@ describe("pair flow", () => {
 
     expect(await screen.findByText(/This device was signed out\./)).toBeInTheDocument();
     expect(screen.getByText("Pair this device")).toBeInTheDocument();
+  });
+
+  it("asks for the PIN on canopy's machine, and opens the app once it is right", async () => {
+    const app = renderApp({
+      path: "/terminal/all",
+      api: { signedIn: false, pin: "246810", ...sampleData(Date.now()) },
+    });
+    server = app.server;
+    const user = userEvent.setup();
+
+    const box = await screen.findByLabelText("PIN");
+    // A focused password field turns on macOS Secure Input, which blocks AeroSpace's shortcuts.
+    expect(box).toHaveAttribute("type", "text");
+    expect(screen.queryByText("Pair this device")).not.toBeInTheDocument();
+    await user.type(box, "111111{Enter}");
+    expect(await screen.findByText("Wrong PIN.")).toBeInTheDocument();
+    expect(box).toHaveValue("");
+    expect(box).toHaveFocus();
+
+    await user.type(box, "246810{Enter}");
+    expect(await screen.findByRole("heading", { name: "All sessions" })).toBeInTheDocument();
+    expect(storedValues().join("|")).not.toContain("246810");
+  });
+
+  it("says how to set a PIN on canopy's machine, and nowhere else", async () => {
+    const here = renderApp({ path: "/terminal/all", api: { signedIn: false, pin: null } });
+    server = here.server;
+    expect(await screen.findByText("bun canopy pin")).toBeInTheDocument();
+    here.unmount();
+    here.server.close();
+
+    const phone = renderApp({ path: "/terminal/all", api: { signedIn: false } });
+    server = phone.server;
+    expect(await screen.findByText("Pair this device")).toBeInTheDocument();
+    expect(screen.queryByText("bun canopy pin")).not.toBeInTheDocument();
   });
 
   it("does not try Tailscale when the device already has a session", async () => {

@@ -49,7 +49,11 @@ export type TailscaleSignInResult =
   /** Off, refused, or not opened through `tailscale serve`: pair with a link. */
   | { readonly kind: "unavailable" };
 
-const BetterAuthErrorSchema = z.object({ code: z.string() });
+const BetterAuthErrorSchema = z.object({
+  code: z.string(),
+  /** Only on a refused PIN. 0: try again now. */
+  retryAfterSeconds: z.number().optional(),
+});
 
 /**
  * `POST /api/auth/tailscale/sign-in`: sign in without a pairing link when this device opened
@@ -71,12 +75,14 @@ export async function signInWithTailscale(signal?: AbortSignal): Promise<Tailsca
     return { kind: "unavailable" };
   }
   if (response.ok) return { kind: "signed-in" };
-  return (await errorCode(response)) === "TAILSCALE_DEVICE_SIGNED_OUT"
+  return (await readError(response))?.code === "TAILSCALE_DEVICE_SIGNED_OUT"
     ? { kind: "device-signed-out" }
     : { kind: "unavailable" };
 }
 
-async function errorCode(response: Response): Promise<string | null> {
+async function readError(
+  response: Response,
+): Promise<z.infer<typeof BetterAuthErrorSchema> | null> {
   let json: unknown;
   try {
     json = await response.json();
@@ -84,5 +90,48 @@ async function errorCode(response: Response): Promise<string | null> {
     return null;
   }
   const body = BetterAuthErrorSchema.safeParse(json);
-  return body.success ? body.data.code : null;
+  return body.success ? body.data : null;
+}
+
+/** Whether this browser can sign in with the PIN: it must run on the machine canopy runs on. */
+export type PinStatus = "set" | "not-set" | "unavailable";
+
+/** `GET /api/auth/pin/status`. Any failure is `unavailable`: the pair screen still works. */
+export async function getPinStatus(signal?: AbortSignal): Promise<PinStatus> {
+  try {
+    const { set } = await requestJson({
+      url: `${AUTH_BASE}/pin/status`,
+      method: "GET",
+      schema: z.object({ set: z.boolean() }),
+      signal,
+    });
+    return set ? "set" : "not-set";
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return "unavailable";
+  }
+}
+
+/** What `POST /api/auth/pin/sign-in` decided. */
+export type PinSignInResult =
+  /** Signed in; the session cookie is set. */
+  | { readonly kind: "signed-in" }
+  | { readonly kind: "wrong"; readonly retryAfterSeconds: number }
+  /** Too many wrong tries: this one was not checked. */
+  | { readonly kind: "locked"; readonly retryAfterSeconds: number };
+
+/** Throws when canopy does not answer, or answers something else. */
+export async function signInWithPin(pin: string): Promise<PinSignInResult> {
+  const response = await fetch(`${AUTH_BASE}/pin/sign-in`, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify({ pin }),
+  });
+  if (response.ok) return { kind: "signed-in" };
+  const error = await readError(response);
+  const retryAfterSeconds = error?.retryAfterSeconds ?? 0;
+  if (error?.code === "PIN_WRONG") return { kind: "wrong", retryAfterSeconds };
+  if (error?.code === "PIN_LOCKED") return { kind: "locked", retryAfterSeconds };
+  throw new Error(`PIN sign-in failed with ${response.status}`);
 }

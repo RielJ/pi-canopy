@@ -5,6 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
 import type { Logger } from "pino";
 import { AUTH_BASE_PATH, type CanopyAuth } from "@/features/auth/create-auth";
+import { localOnly } from "@/features/auth/pin/pin-plugin";
 import { requireSession } from "@/features/auth/session";
 import type { NetworkConfig } from "./config";
 import { apiErrorResponse, handleApiError } from "./errors";
@@ -98,6 +99,7 @@ export async function createApp({
       ? imageBodyLimit(c, next)
       : defaultLimit(c, next),
   );
+  app.use(`${AUTH_BASE_PATH}/pin/*`, localOnly);
   // better-auth's Hono integration: hand the raw Request to `auth.handler`.
   app.on(["GET", "POST"], `${AUTH_BASE_PATH}/*`, (c) => auth.handler(c.req.raw));
 

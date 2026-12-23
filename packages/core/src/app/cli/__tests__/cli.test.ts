@@ -67,13 +67,17 @@ async function boot(): Promise<CanopyServer> {
 }
 
 /** Run a command the way `main.ts` does and collect stdout and stderr. */
-async function cli(command: OneShotCommand, { isTTY = false }: { isTTY?: boolean } = {}) {
+async function cli(
+  command: OneShotCommand,
+  { isTTY = false, typed = null }: { isTTY?: boolean; typed?: string | null } = {},
+) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCliCommand({
     command,
     paths,
     env: {},
+    askPin: async () => typed,
     io: {
       out: { isTTY, write: (s: string) => out.push(s) },
       err: { write: (s: string) => err.push(s) },
@@ -181,6 +185,58 @@ describe("pair", () => {
     expect(code).toBe(1);
     expect(out).toBe("");
     expect(err).toContain("invalid publicUrl");
+  });
+});
+
+describe("pin", () => {
+  async function signIn(pin: string): Promise<number> {
+    const res = await fetch(`${origin}/api/auth/pin/sign-in`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin },
+      body: JSON.stringify({ pin }),
+    });
+    return res.status;
+  }
+
+  it("sets, replaces and removes the PIN of a running server, and never prints it", async () => {
+    await boot();
+    expect(await signIn("246810")).toBe(404);
+
+    const set = await cli({ kind: "set-pin" }, { typed: "246810" });
+    expect(set).toEqual({
+      code: 0,
+      out: `PIN set. Open ${origin} on this machine and type it.\n`,
+      err: "",
+    });
+    expect(await signIn("246810")).toBe(200);
+
+    await cli({ kind: "set-pin" }, { typed: "135791" });
+    expect(await signIn("246810")).toBe(403);
+    expect(await signIn("135791")).toBe(200);
+
+    expect((await cli({ kind: "remove-pin" })).out).toMatch(/^PIN removed\./);
+    expect(await signIn("135791")).toBe(404);
+    expect((await cli({ kind: "remove-pin" })).out).toBe("No PIN is set.\n");
+  });
+
+  it.each([
+    ["a short PIN", "12345"],
+    ["letters", "abcdef"],
+    ["a cancelled prompt", null],
+  ])("keeps the old PIN after %s", async (_name, typed) => {
+    await boot();
+    await cli({ kind: "set-pin" }, { typed: "246810" });
+    const { code, out, err } = await cli({ kind: "set-pin" }, { typed });
+    expect({ code, out }).toEqual({ code: 1, out: "" });
+    expect(err).toContain("The PIN did not change.");
+    expect(await signIn("246810")).toBe(200);
+  });
+
+  it("refuses when the server does not listen on loopback, where a PIN never works", async () => {
+    await writeJson(paths.configJson, { port, bind: "192.168.1.20" });
+    const { code, err } = await cli({ kind: "set-pin" }, { typed: "246810" });
+    expect(code).toBe(1);
+    expect(err).toContain("works only at 127.0.0.1");
   });
 });
 

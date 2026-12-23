@@ -1,12 +1,15 @@
 /**
  * The server entry's command line (spec §8), parsed with `node:util` `parseArgs`. No arguments
- * starts the server; `pair` and `sessions revoke --all` run once against the data dir and exit.
+ * starts the server; `pair`, `pin` and `sessions revoke --all` run once against the data dir and
+ * exit.
  */
 import { parseArgs } from "node:util";
 
 export type CliCommand =
   | { readonly kind: "serve" }
   | { readonly kind: "pair" }
+  | { readonly kind: "set-pin" }
+  | { readonly kind: "remove-pin" }
   | { readonly kind: "revoke-all-sessions" }
   | { readonly kind: "help" }
   /** Bad arguments: print `message` and {@link USAGE} on stderr, exit {@link EXIT_USAGE}. */
@@ -20,6 +23,8 @@ export const USAGE = `Usage: bun canopy [command]
 Commands:
   (none)                   Start the server.
   pair                     Print a single-use pair link and its QR code, then exit.
+  pin                      Set the PIN that signs in browsers on this machine, then exit.
+  pin off                  Remove the PIN, then exit.
   sessions revoke --all    Sign out every paired device, then exit.
 
 Options:
@@ -57,6 +62,13 @@ export function parseCliArgs(argv: readonly string[]): CliCommand {
     case "pair":
       if (positionals.length > 1) return usageError(`pair takes no arguments`);
       return all ? usageError("pair takes no --all") : { kind: "pair" };
+    case "pin":
+      if (all) return usageError("pin takes no --all");
+      if (sub === undefined) return { kind: "set-pin" };
+      // Never echo what was typed: it may be the PIN itself.
+      return sub === "off" && rest.length === 0
+        ? { kind: "remove-pin" }
+        : usageError("pin takes no arguments but off: it asks for the PIN");
     case "sessions":
       if (sub !== "revoke" || rest.length > 0) {
         return usageError(
