@@ -83,6 +83,18 @@ export type NewHead = {
   readonly startInstructions?: string | undefined;
 };
 
+/** A head that goes on with a session the harness saved itself, in the project folder. */
+export type SavedHead = Pick<NewHead, "id" | "harness" | "repo"> & { readonly savedId: string };
+
+/** `settings`: what the saved session runs with, for the head's record. */
+export type ResumedHead = StartedHead & { readonly settings: RunSettings };
+
+/** `message` is for the user. */
+export type ResumeHeadFailure = {
+  readonly kind: SessionFailure["kind"] | "unsupported" | "unknown_saved";
+  readonly message: string;
+};
+
 export interface NodeSessions {
   /**
    * The node's session, ready for a delivery: attached when the thread has one, else started and
@@ -100,6 +112,12 @@ export interface NodeSessions {
    * fails leaves no tree, session or worktree behind.
    */
   startHead(head: NewHead): Promise<Result<StartedHead, SessionFailure>>;
+  /**
+   * Makes a saved session the head's. It stays asleep and starts no process: the first message
+   * wakes it. The same saved session gives the same session id, so the caller looks for a thread
+   * that has it before it saves another.
+   */
+  resumeHead(head: SavedHead): Promise<Result<ResumedHead, ResumeHeadFailure>>;
   /**
    * Removes the session and the worktree `startHead` made for a tree that was not saved. Never
    * throws: what stays behind is logged.
@@ -566,6 +584,39 @@ export function createNodeSessions({
           await removeHeadWorktree({ repoPath: repo.path, path: worktreePath });
         }
       }
+    },
+
+    async resumeHead({ id, harness: harnessId, repo, savedId }) {
+      const harness = harnessOf(harnessId);
+      if (!harness.ok) return harness;
+      const { terminal } = harness.value.capabilities;
+      if (!terminal.on) return err({ kind: "unsupported", message: terminal.reason });
+      const who: NodeIdentity = { threadId: id, role: "lead", isHead: true };
+      const cwd = repo.path;
+      const resumed = await terminal.resume({
+        savedId,
+        cwd,
+        systemPrompt: [systemPromptFor(who), ...notesOn({ cwd, repo })].join("\n\n"),
+        tools: toolsFor(who),
+        guard: guardFor({ worktrees, ...who, folder: cwd, repo }),
+        process: processOf(who),
+      });
+      if (!resumed.ok) {
+        return err({
+          kind: resumed.error.kind,
+          message: `The ${harnessId} harness has no saved session ${savedId} for ${cwd}.`,
+        });
+      }
+      const { sessionId, model, thinkingLevel } = resumed.value;
+      return ok({
+        sessionId,
+        harness: harness.value,
+        worktreePath: null,
+        settings: {
+          ...(model === undefined ? {} : { model }),
+          ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+        },
+      });
     },
 
     async discardHead({ repo, worktreePath, ...session }) {
