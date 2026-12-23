@@ -94,7 +94,10 @@ export const SetupProposalSchema = z.object({
 });
 export type SetupProposal = z.infer<typeof SetupProposalSchema>;
 
-/** `paused`: Finish later; detected values cover the steps not reached. */
+/**
+ * `paused`: Finish later. The detected commands are saved for the steps not reached; files to copy
+ * are not, as they can be secrets.
+ */
 export const SetupPhaseSchema = z.enum(["setup", "paused", "done"]);
 export type SetupPhase = z.infer<typeof SetupPhaseSchema>;
 

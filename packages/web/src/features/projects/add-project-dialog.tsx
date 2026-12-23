@@ -5,61 +5,42 @@ import { errorMessage } from "@/lib/api/errors";
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import { useRef, useState } from "react";
 import { useAddProject } from "./add-project-queries";
-import { AddProjectSetup } from "./add-project-setup";
 import { FsBrowser, useFsSelection } from "./fs-browser";
 import { useGitInit } from "./fs-browser-queries";
 
 export interface AddProjectDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The dialog has closed; the caller opens the new project's setup page (PS-1). */
   onAdded: (projectId: string) => void;
 }
 
 /**
  * ⋯ → Add project (F1 steps 1–3). Pick a git repo by path or in the folder browser, or git init an
- * empty or missing folder, then fill in the setup step. A dialog on desktop, a bottom sheet on a
- * phone. The project exists once Add succeeds; Save or Skip on the setup step calls `onAdded`.
+ * empty or missing folder. A dialog on desktop, a bottom sheet on a phone.
  */
 export function AddProjectDialog({ open, onOpenChange, onAdded }: AddProjectDialogProps) {
   const returnTo = useRef<HTMLElement | null>(null);
-  const [added, setAdded] = useState<ProjectView | null>(null);
-  // Remount the steps each time the dialog opens, so it starts empty.
+  // Remount the step each time the dialog opens, so it starts empty.
   const [session, setSession] = useState(0);
   const setOpen = (next: boolean) => {
-    if (!next && added !== null) {
-      // Closing the setup step keeps the defaults, like Skip.
-      onAdded(added.id);
-    }
-    if (!next) {
-      setAdded(null);
-      setSession((value) => value + 1);
-    }
+    if (!next) setSession((value) => value + 1);
     onOpenChange(next);
   };
   return (
     <ResponsivePanel
       panel={{ open, setOpen, returnTo }}
-      title={added === null ? "Add project" : `Set up ${added.name}`}
-      description={
-        added === null
-          ? "Pick a git repository, or an empty folder to run git init in."
-          : "Name, base branch, defaults and build limit for the new project."
-      }
+      title="Add project"
+      description="Pick a git repository, or an empty folder to run git init in."
     >
-      {added === null ? (
-        <PickStep key={session} onAdded={setAdded} onCancel={() => setOpen(false)} />
-      ) : (
-        <AddProjectSetup
-          project={added}
-          onDone={() => {
-            const id = added.id;
-            setAdded(null);
-            setSession((value) => value + 1);
-            onOpenChange(false);
-            onAdded(id);
-          }}
-        />
-      )}
+      <PickStep
+        key={session}
+        onAdded={(project) => {
+          setOpen(false);
+          onAdded(project.id);
+        }}
+        onCancel={() => setOpen(false)}
+      />
     </ResponsivePanel>
   );
 }

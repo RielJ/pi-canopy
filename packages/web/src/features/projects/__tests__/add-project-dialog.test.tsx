@@ -78,58 +78,34 @@ describe("AddProjectDialog", () => {
     ).toBeInTheDocument();
   });
 
-  it("adds a repo, then saves the setup step", async () => {
-    const { state, onAdded } = renderDialog();
+  it("adds a repo, closes and hands it over", async () => {
+    const { state, onAdded, onOpenChange } = renderDialog();
     const dialog = await typePath("/Users/dev/code/blog");
     await within(dialog).findByText("Git repository.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Add project" }));
-
-    const setup = await screen.findByRole("dialog", { name: "Set up blog" });
-    const name = await within(setup).findByLabelText("Name");
-    expect(name).toHaveValue("blog");
-    expect(within(setup).getByLabelText("Base branch")).toHaveValue("main");
-    expect(within(setup).getByText("Configure later in Settings.")).toBeInTheDocument();
-    await userEvent.clear(name);
-    await userEvent.type(name, "Blog");
-    await userEvent.type(within(setup).getByLabelText("Build limit"), "1");
-    await userEvent.click(within(setup).getByRole("button", { name: "Save" }));
-
     await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
     const project = state.projects.find((p) => p.path === "/Users/dev/code/blog");
     expect(onAdded).toHaveBeenCalledWith(project?.id);
-    expect(project?.name).toBe("Blog");
-    expect(state.projectSettings.get(project?.id ?? "")?.buildLimit).toBe(1);
-  });
-
-  it("saves a build limit above the global default: there is no hard cap", async () => {
-    const { onAdded, state } = renderDialog();
-    const dialog = await typePath("/Users/dev/code/blog");
-    await within(dialog).findByText("Git repository.");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Add project" }));
-    const setup = await screen.findByRole("dialog", { name: "Set up blog" });
-    await userEvent.type(await within(setup).findByLabelText("Build limit"), "9");
-    await userEvent.click(within(setup).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
-    const project = state.projects.find((p) => p.path === "/Users/dev/code/blog");
-    expect(state.projectSettings.get(project?.id ?? "")?.buildLimit).toBe(9);
+    expect(project).toMatchObject({ name: "blog", baseBranch: "main" });
   });
 
   it("runs git init in an empty folder, then adds it", async () => {
-    const { state } = renderDialog();
+    const { state, onAdded } = renderDialog();
     const dialog = await typePath("/Users/dev/code/empty-idea");
     await userEvent.click(await within(dialog).findByRole("button", { name: "git init and add" }));
-    await screen.findByRole("dialog", { name: "Set up empty-idea" });
+    await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
     expect(state.folders.get("/Users/dev/code/empty-idea")?.isGit).toBe(true);
     expect(state.projects.some((p) => p.path === "/Users/dev/code/empty-idea")).toBe(true);
   });
 
   it("offers to create a missing folder", async () => {
-    const { state } = renderDialog();
+    const { state, onAdded } = renderDialog();
     const dialog = await typePath("/Users/dev/code/brand-new");
     await userEvent.click(
       await within(dialog).findByRole("button", { name: "Create, git init and add" }),
     );
-    await screen.findByRole("dialog", { name: "Set up brand-new" });
+    await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
     expect(state.folders.get("/Users/dev/code/brand-new")?.isGit).toBe(true);
   });
 

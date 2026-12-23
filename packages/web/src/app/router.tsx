@@ -260,6 +260,13 @@ const settingsRoute = createRoute({
   component: lazyRouteComponent(() => import("./settings-route-page"), "SettingsRoutePage"),
 });
 
+/** First-time project setup (pi-kit PS-1). */
+const setupRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "/setup",
+  component: lazyRouteComponent(() => import("./setup-route"), "SetupRoute"),
+});
+
 const routeTree = rootRoute.addChildren([
   pairRoute,
   appRoute.addChildren([
@@ -277,6 +284,7 @@ const routeTree = rootRoute.addChildren([
       terminalRoute,
       terminalTabRoute,
       settingsRoute,
+      setupRoute,
     ]),
   ]),
 ]);

@@ -48,5 +48,7 @@ describe("ToggleGroup outline", () => {
     // Neighbours overlap by one pixel instead, and the picked item draws on top.
     expect(tokens.some((token) => token.endsWith(":not-first:-ml-px"))).toBe(true);
     expect(tokens).toContain("data-[state=on]:z-10");
+    // Only within the group: without this it also draws over sticky headers and footers (F205).
+    expect(screen.getByRole("radiogroup", { name: "Mode" })).toHaveClass("isolate");
   });
 });

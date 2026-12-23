@@ -120,6 +120,20 @@ describe("the setup routes", () => {
     });
   });
 
+  it("saves the found commands on Finish later, but not the files, and keeps what was set", async () => {
+    await repo.write("justfile", "test:\n  bun test\n\nlint:\n  oxlint\n");
+    await repo.write("bun.lock", "{}\n");
+    await repo.write(".gitignore", ".env\n");
+    await repo.write(".env", "KEY=1\n");
+    await put({ checks: { lint: "just check" } });
+    await put({ phase: "paused" });
+    expect(await read()).toMatchObject({
+      phase: "paused",
+      checks: { test: "just test", lint: "just check" },
+      worktree: { install: "bun install --frozen-lockfile", copyFiles: [] },
+    });
+  });
+
   it("refuses an unknown step and a file outside the repo, and saves nothing", async () => {
     const checks = { test: "just test" };
     const unknown = await put({ checks, steps: [{ step: "nope", status: "done" }] });

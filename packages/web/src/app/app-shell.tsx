@@ -22,7 +22,8 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { SquareTerminalIcon } from "lucide-react";
 import { useId, type ComponentType, type ReactNode } from "react";
 
-type Section = "next" | "graph" | "tracker" | "improve" | "chats" | "terminal" | "settings";
+type Section =
+  "next" | "graph" | "tracker" | "improve" | "chats" | "terminal" | "settings" | "setup";
 
 const SECTION_TITLE = {
   next: "Your turn",
@@ -32,16 +33,18 @@ const SECTION_TITLE = {
   chats: "Threads",
   terminal: "Terminal",
   settings: "Settings",
+  setup: "Set up",
 } as const satisfies Record<Section, string>;
 
 /**
  * `/next`, `/tracker` and `/improve` (with its chats) are their own sections; the chat list and every thread belong to Chats;
- * the graph routes (`/`, `/r/$rootId`) to Graph. `/settings` has no nav tab (FR-U2). Paths are read
+ * the graph routes (`/`, `/r/$rootId`) to Graph. `/settings` and `/setup` have no nav tab (FR-U2). Paths are read
  * without their `/p/$projectId` prefix.
  */
 export function sectionOf(fullPath: string): Section {
   const pathname = fullPath.replace(/^\/p\/[^/]+/, "") || "/";
   if (pathname.startsWith("/settings")) return "settings";
+  if (pathname.startsWith("/setup")) return "setup";
   if (pathname.startsWith("/next")) return "next";
   if (pathname.startsWith("/tracker")) return "tracker";
   if (pathname.startsWith("/improve")) return "improve";

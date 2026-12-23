@@ -21,6 +21,7 @@ import type {
 } from "@pi-canopy/shared/projects/project";
 import { type AnyHandler } from "msw";
 import { mockContractRoute, mockError } from "./mock-route";
+import type { MockSetup } from "./project-setup-mock";
 
 /** One mock folder: whether it holds a git repo, and its current branch when it does. */
 export interface MockFolder {
@@ -37,6 +38,8 @@ export interface SettingsMockState {
   projects: ProjectView[];
   projectSettings: Map<string, ProjectSettingsView>;
   projectCheckConfigs: Map<string, ProjectChecksView>;
+  /** Setup progress by project id; one without an entry finished it (`project-setup-mock.ts`). */
+  projectSetups: Map<string, MockSetup>;
   global: GlobalSettingsView;
   harnesses: HarnessEntry[];
   /** Absolute folder paths under the browse roots. Parents are implied by the paths. */
@@ -132,6 +135,7 @@ export function createSettingsMockState(now: number = Date.now()): SettingsMockS
     projects: records.map((project) => projectView(folders, project)),
     projectSettings,
     projectCheckConfigs: new Map(records.map((project) => [project.id, {}])),
+    projectSetups: new Map(),
     global: GlobalSettingsViewSchema.parse({ harness: "pi" }),
     harnesses: [PI_READY],
     folders,
@@ -384,6 +388,7 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
           }),
         );
         state.projectCheckConfigs.set(project.id, {});
+        state.projectSetups.set(project.id, { phase: "setup", steps: {} });
         return { project };
       },
       // The server answers every add, a revived project too, with 201 (`projects/feature.ts`).

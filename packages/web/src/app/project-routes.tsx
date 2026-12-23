@@ -28,20 +28,20 @@ export function ProjectRedirect() {
   const { pathname, searchStr } = useLocation();
   const navigate = useNavigate();
   const [addOpen, setAddOpen] = useState(true);
-  // Set once the list loads empty. Add project then lists the new project before its setup step,
-  // so the redirect waits for the dialog to close (F29).
+  // Set once the list loads empty. Add project lists the new project before the dialog closes, so
+  // the redirect waits for it and opens the project's setup (F29, PS-1).
   const [firstRun, setFirstRun] = useState(false);
   if (!firstRun && projects.data?.length === 0) setFirstRun(true);
   const [addedId, setAddedId] = useState<string>();
   // An unknown path under `/p/` is not a legacy path: prefixing it again would never end.
   const legacy = !pathname.startsWith("/p/");
   const startId =
-    addedId ??
-    (projects.data === undefined || (firstRun && addOpen)
+    projects.data === undefined || (firstRun && addOpen)
       ? undefined
-      : pickStartProject(projects.data, readLastProjectId())?.id);
-  const target =
-    startId === undefined || !legacy ? undefined : projectHref(startId, pathname, searchStr);
+      : pickStartProject(projects.data, readLastProjectId())?.id;
+  const start = startId === undefined ? undefined : projectHref(startId, pathname, searchStr);
+  const setup = addedId === undefined ? undefined : projectHref(addedId, "/setup", "");
+  const target = legacy ? (setup ?? start) : undefined;
 
   useEffect(() => {
     // `navigate({ to })` needs a typed route; the legacy path is only known as text. `href` also

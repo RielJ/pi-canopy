@@ -39,7 +39,7 @@ function ToggleGroup({
       data-orientation={orientation}
       style={{ "--gap": spacing } as React.CSSProperties}
       className={cn(
-        "group/toggle-group flex w-fit flex-row items-center gap-[--spacing(var(--gap))] rounded-lg data-[size=sm]:rounded-[min(var(--radius-md),10px)] data-vertical:flex-col data-vertical:items-stretch",
+        "group/toggle-group isolate flex w-fit flex-row items-center gap-[--spacing(var(--gap))] rounded-lg data-[size=sm]:rounded-[min(var(--radius-md),10px)] data-vertical:flex-col data-vertical:items-stretch",
         className,
       )}
       {...props}
@@ -61,7 +61,8 @@ function ToggleGroupItem({
   const context = React.useContext(ToggleGroupContext);
 
   // Joined outline items overlap by one pixel rather than dropping a border, and the picked item
-  // draws on top, so its primary outline shows on all four sides.
+  // draws on top, so its primary outline shows on all four sides. The group is `isolate`, so that
+  // item never draws over a sticky header or footer.
   return (
     <ToggleGroupPrimitive.Item
       data-slot="toggle-group-item"

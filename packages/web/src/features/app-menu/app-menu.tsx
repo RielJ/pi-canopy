@@ -189,7 +189,7 @@ export function AppMenu({
       <AddProjectDialog
         open={adding}
         onOpenChange={setAdding}
-        onAdded={(id) => void navigate({ to: "/p/$projectId", params: { projectId: id } })}
+        onAdded={(id) => void navigate({ to: "/p/$projectId/setup", params: { projectId: id } })}
       />
       <PairDeviceDialog pair={pairDevice} />
     </>

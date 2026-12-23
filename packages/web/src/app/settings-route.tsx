@@ -25,7 +25,11 @@ export function SettingsRouteView(props: SettingsPageProps) {
           else openProject(next);
         }}
       />
-      <AddProjectDialog open={adding} onOpenChange={setAdding} onAdded={openProject} />
+      <AddProjectDialog
+        open={adding}
+        onOpenChange={setAdding}
+        onAdded={(id) => void navigate({ to: "/p/$projectId/setup", params: { projectId: id } })}
+      />
     </>
   );
 }

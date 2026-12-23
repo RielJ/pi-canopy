@@ -5,6 +5,8 @@
 import type { ProjectId } from "@pi-canopy/shared/keys";
 import type { Project } from "@pi-canopy/shared/projects/project";
 import type {
+  CheckCommands,
+  DetectedSetupValue,
   ProjectSetupView,
   PutProjectSetupRequest,
   SetupStep,
@@ -91,6 +93,34 @@ export function createProjectSetupFeature({
         };
       }
 
+      /**
+       * What Finish later saves for the steps nobody reached. Never the files to copy: those can be
+       * secrets, and only the list the user saved copies them (PS-5).
+       */
+      async function unreached(project: Project): Promise<{
+        readonly checks?: CheckCommands;
+        readonly install?: string;
+      }> {
+        const { steps } = setups.get(project.id);
+        const detected = await detectSetup(project.path);
+        const valueOf = (field: DetectedSetupValue["field"]): string | undefined =>
+          detected.find((one) => one.field === field)?.value;
+        const isOpen = (step: string): boolean => (steps[step] ?? "todo") === "todo";
+        const install = isOpen("worktree") ? valueOf("install") : undefined;
+        return {
+          ...(isOpen("checks")
+            ? {
+                checks: {
+                  test: valueOf("test"),
+                  lint: valueOf("lint"),
+                  typecheck: valueOf("typecheck"),
+                },
+              }
+            : {}),
+          ...(install === undefined ? {} : { install }),
+        };
+      }
+
       async function save(project: Project, body: PutProjectSetupRequest): Promise<void> {
         const { defaultHarness, checks, worktree, phase, steps = [], proposals = [] } = body;
         if (defaultHarness !== undefined && !registry.get(defaultHarness).ok) {
@@ -105,6 +135,7 @@ export function createProjectSetupFeature({
         });
         const unknown = steps.find(({ step }) => !known.some((one) => one.step === step));
         if (unknown !== undefined) throw invalid(`No setup step ${unknown.step}`);
+        const found = phase === "paused" ? await unreached(project) : {};
 
         // Read again: another tab may have saved while the harness listed its steps.
         settings.transaction(() => {
@@ -115,8 +146,12 @@ export function createProjectSetupFeature({
             settings: {
               ...current,
               harness: defaultHarness ?? current.harness,
-              checkCommands: checks ?? current.checkCommands,
-              worktreeSetup: worktree ?? current.worktreeSetup,
+              // A command the user already saved, here or in Settings, wins over a found one.
+              checkCommands: checks ?? { ...found.checks, ...current.checkCommands },
+              worktreeSetup: worktree ?? {
+                ...current.worktreeSetup,
+                install: current.worktreeSetup.install ?? found.install ?? null,
+              },
             },
           });
           const record = setups.get(project.id);

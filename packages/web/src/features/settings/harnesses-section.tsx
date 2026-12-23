@@ -2,53 +2,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { errorMessage } from "@/lib/api/errors";
-import type { HarnessEntry } from "@pi-canopy/shared/settings/harness-settings";
+import { harnessRow } from "./harness-row";
 import { useHarnesses } from "./queries";
 import { SettingsSection } from "./settings-section";
-
-interface HarnessRow {
-  readonly name: string;
-  readonly label: string;
-  readonly tone: "secondary" | "destructive";
-  readonly summary: string;
-  readonly fixHint?: string | undefined;
-}
-
-function rowOf(entry: HarnessEntry): HarnessRow {
-  switch (entry.state) {
-    case "ready": {
-      const { harness, health } = entry.settings;
-      const { state, summary, fixHint } = health;
-      return state === "ok"
-        ? { name: harness, label: "Ready", tone: "secondary", summary }
-        : { name: harness, label: "Needs attention", tone: "destructive", summary, fixHint };
-    }
-    case "failed":
-      return {
-        name: entry.harness,
-        label: "Did not load",
-        tone: "destructive",
-        summary: entry.reason,
-        fixHint: entry.fixHint,
-      };
-    case "noSettings":
-      return {
-        name: entry.harness,
-        label: "No settings",
-        tone: "secondary",
-        summary: entry.reason,
-      };
-    default: {
-      const _exhaustive: never = entry;
-      return _exhaustive;
-    }
-  }
-}
 
 /** Every harness this server has, with what is wrong and how to fix it when one is not usable. */
 export function HarnessesSection() {
   const harnesses = useHarnesses();
-  const rows = harnesses.data?.harnesses.map(rowOf);
+  const rows = harnesses.data?.harnesses.map(harnessRow);
   const canRetry = harnesses.isError || rows?.some((row) => row.tone === "destructive") === true;
   return (
     <SettingsSection

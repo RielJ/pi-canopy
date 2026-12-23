@@ -51,6 +51,7 @@ import { approvalHandlers, withApprovals, type ApprovalCall } from "./approval-m
 import { askHandlers, withAsks, type AskAnswerCall } from "./ask-mock";
 import type { OpenAskView } from "@pi-canopy/shared/canopy-tools/messaging";
 import { outsideReadHandlers, type OutsideReadCall } from "./outside-read-mock";
+import { projectSetupHandlers } from "./project-setup-mock";
 import { settingsHandlers } from "./settings-mock";
 import {
   deviceSessionsHandlers,
@@ -1198,6 +1199,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       }),
     }),
     ...settingsHandlers(state.settings),
+    ...projectSetupHandlers(state.settings),
     ...deviceSessionsHandlers({ state, signedIn: () => state.signedIn, wait }),
     ...pairLinkHandlers({ state: state.pairLink, wait }),
     ...archiveHandlers({ state, wait }),
