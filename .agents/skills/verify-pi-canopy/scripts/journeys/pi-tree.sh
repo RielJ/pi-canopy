@@ -35,7 +35,7 @@ journey_pi_tree() {
 
   # 1. The HEAD proposes two children: both show on the graph below it.
   if need add-project grow; then
-    if start_chat "$TREE_PROMPT"; then
+    if start_chat "$TREE_PROMPT" && approve_split; then
       root="$(js "location.pathname.split('/r/')[1]?.split('/')[0] ?? ''")"
       ab open "$ORIGIN/p/$PROJECT_ID/r/$root" >/dev/null
       if graph_has "Write a" "Look"; then

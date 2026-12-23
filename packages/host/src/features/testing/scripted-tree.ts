@@ -112,7 +112,7 @@ const BY_PREFIX: readonly (readonly [string, readonly ScriptStep[]])[] = [
   ],
   ['[canopy] The session "Search" you started was merged', [say("Search is merged.")]],
   [
-    '[canopy] The session "Export" you started was closed',
+    '[canopy] The session "Export" you started was abandoned',
     [
       tools("call_complete", "propose_complete", { summary: "Search and export are **done**." }),
       say("Confirm it when you are happy."),

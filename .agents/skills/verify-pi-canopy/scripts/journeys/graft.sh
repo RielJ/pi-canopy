@@ -20,6 +20,7 @@ journey_graft() {
       ab find label "Message text" fill "$TREE_PROMPT" >/dev/null || true
       ab find role button click --name "Build" --exact >/dev/null || true
       wait_jsf 'return flat().includes("Two children proposed.");' 45 || true
+      approve_split || true
       ab open "$ORIGIN/p/$PROJECT_ID/r/$root" >/dev/null
       graph_has "Write a" "Look" && write_a="$(node_id "Write a")"
       ab open "$ORIGIN/p/$PROJECT_ID/r/$root/t/$write_a" >/dev/null

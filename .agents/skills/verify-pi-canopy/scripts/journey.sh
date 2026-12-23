@@ -29,6 +29,10 @@
 #                a review comment sent to its node (journeys/pi-tree.sh)
 #   graft        a Build HEAD's tree: Approve in its Changes, then Graft into main from the same
 #                header (journeys/graft.sh)
+#   split        the Ready to build card of a split: rename an agent, commit the uncommitted file,
+#                start (journeys/split.sh)
+#   separate     a session starts two sessions: the strip, one merged, one closed, then Close this
+#                session (journeys/separate.sh)
 #   setup        first-time project setup: every step, the same values in Settings, and a new
 #                worktree with its file copied and its install run (journeys/setup.sh)
 #   restart      the server restarts and crashes: a running turn goes on in the open page, and an
@@ -58,7 +62,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft setup restart session improve"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft split separate setup restart session improve"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
@@ -78,6 +82,10 @@ source "$HERE/journeys/restart.sh"
 source "$HERE/journeys/session.sh"
 # shellcheck source=journeys/improve.sh
 source "$HERE/journeys/improve.sh"
+# shellcheck source=journeys/split.sh
+source "$HERE/journeys/split.sh"
+# shellcheck source=journeys/separate.sh
+source "$HERE/journeys/separate.sh"
 
 usage() {
   echo "usage: journey.sh --list | journey.sh [RUN_DIR] [JOURNEY...]   (journeys: $JOURNEYS)" >&2
@@ -318,7 +326,8 @@ ensure_scratch_repo() {
   SCRATCH_REPO="$(cd "$(mktemp -d "$SCRATCH_HOME/verify-repo.XXXXXX")" && pwd -P)"
   echo "SCRATCH_REPO='$SCRATCH_REPO'" >>"$RUN/state.env"
   (
-    cd "$SCRATCH_REPO" && git init -q -b main && echo "# verify" >README.md && mkdir src &&
+    cd "$SCRATCH_REPO" && git init -q -b main &&
+      git config user.name verify && git config user.email verify@example.com && echo "# verify" >README.md && mkdir src &&
       for i in $(seq 1 40); do echo "export const line$i = $i;"; done >src/verify.ts &&
       git add -A && git -c user.name=verify -c user.email=verify@example.com commit -qm init
   )
@@ -775,7 +784,7 @@ journey_lineage() {
   # part 2 and 3 wait on part 1, and part 2 also on part 3, so both stay drafts: only a draft takes a
   # new dependency. Two user forks, Sibling A and B, make a fork group: proposed children have none.
   if need add-project setup; then
-    if start_chat "core: plan a lineage" &&
+    if start_chat "core: plan a lineage" && approve_split &&
       wait_jsf 'return conversation().includes("Three children proposed.");' 30 &&
       manual_draft "Sibling A" && manual_draft "Sibling B"; then
       ROOT_PATH="$(js 'location.pathname')"
@@ -920,11 +929,11 @@ journey_lineage() {
   fi
   shot 09-pull-summary
 
-  # 9. Open in Canopy, focused on this thread.
+  # 9. Open in Tree, focused on this thread.
   if need lineage-panel open-graph; then
     if wait_jsf 'return !!dialog("Lineage & dependencies");' 2 || { menu_item "Lineage & graph" &&
       wait_jsf 'return !!dialog("Lineage & dependencies");' 10; }; then
-      if ab find role link click --name "Open in Canopy" >/dev/null &&
+      if ab find role link click --name "Open in Tree" >/dev/null &&
         wait_js '/^\/p\/[^/]+\/r\//.test(location.pathname) && !location.pathname.includes("/t/") && new URLSearchParams(location.search).has("focus")' 10; then
         record open-graph PASS "at $(js 'location.pathname + location.search')"
       else

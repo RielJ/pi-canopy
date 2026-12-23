@@ -1,0 +1,118 @@
+# shellcheck shell=bash
+# separate: a session starts two sessions, follows them, and closes when both are finished
+# (sessions-spec.md, GR-1 to GR-4). Sourced by journey.sh, after split.sh, whose card helpers it
+# uses. The scripted steps are in packages/host/src/features/testing/scripted-tree.ts.
+
+STRIP='all("nav").find((n) => txt(n).startsWith("Started "))'
+
+# The transcript stays hidden for a moment while it opens; wait for a row to show before a shot.
+transcript_shown() {
+  wait_jsf 'return all("[data-row-index]").some((r) => r.checkVisibility({ visibilityProperty: true }));' 10 || true
+}
+
+journey_separate() {
+  local starter="" search="" export_url=""
+  ensure_paired
+  ensure_project
+  # An earlier journey can leave files here, and the card would ask about them.
+  git -C "$SCRATCH_REPO" stash -uq 2>/dev/null || true
+  # An earlier run merged search.txt: with it on main, Search would have nothing to commit.
+  if git -C "$SCRATCH_REPO" cat-file -e main:search.txt 2>/dev/null; then
+    git -C "$SCRATCH_REPO" rm -q search.txt && git -C "$SCRATCH_REPO" commit -qm "Remove search"
+  fi
+
+  # 1. The card offers separate sessions, and the review lists both.
+  if need add-project review; then
+    if start_chat "core: build two features" && card_says "Review 2 sessions" 45; then
+      starter="$(js 'location.pathname')"
+      shot 01-card
+      card_click "Review 2 sessions" || true
+      if card_says "Start 2 sessions" && card_says "Search" && card_says "Export"; then
+        record review PASS "$(card_text)"
+      else
+        record review FAIL "card: $(card_text)"
+      fi
+    else
+      record review FAIL "card: $(card_text)"
+    fi
+    shot 02-review
+  fi
+
+  # 2. Started: the strip links to both.
+  if need review strip; then
+    card_click "Start 2 sessions" || true
+    if wait_jsf "const s = $STRIP; return !!s && all('a', s).length === 2;" 30; then
+      search="$(jsf "return all('a', $STRIP).find((a) => txt(a).startsWith('Search')).getAttribute('href');")"
+      export_url="$(jsf "return all('a', $STRIP).find((a) => txt(a).startsWith('Export')).getAttribute('href');")"
+      record strip PASS "$(jsf "return txt($STRIP).replace(/\\s+/g, ' ');")"
+    else
+      record strip FAIL "strip: $(jsf "return txt($STRIP);" 2>/dev/null); card: $(card_text)"
+    fi
+    shot 03-strip
+  fi
+
+  # 3. Search is merged on its own, and the starting session hears it.
+  if need strip merged; then
+    ab open "$ORIGIN$search" >/dev/null
+    wait_jsf 'return flat().includes("Committed search.txt.");' 60 || true
+    shot 04-search
+    ab open "$ORIGIN$search?changes=all" >/dev/null
+    wait_jsf 'return all("[role=dialog] header button").some((b) => txt(b) === "Approve");' 20 || true
+    click_el 'return all("[role=dialog] header button").find((b) => txt(b) === "Approve");' || true
+    wait_js '!!document.querySelector("[role=dialog] header button[aria-label=\"Graft into main\"]:not(:disabled)")' 15 || true
+    click_el 'return document.querySelector("[role=dialog] header button[aria-label=\"Graft into main\"]");' || true
+    wait_jsf 'return document.body.innerText.includes("Grafted into main");' 30 || true
+    shot 05-merged
+    ab open "$ORIGIN$starter" >/dev/null
+    if wait_jsf 'return flat().includes("Search is merged.");' 45 &&
+      git -C "$SCRATCH_REPO" cat-file -e main:search.txt; then
+      record merged PASS "main holds search.txt, and the starting session said so"
+    else
+      record merged FAIL "starting session: $(jsf 'return flat().slice(-400);' 2>/dev/null)"
+    fi
+    transcript_shown
+    shot 06-heard
+  fi
+
+  # 4. Export is closed: the starting session proposes that everything is finished.
+  if need merged finished; then
+    ab open "$ORIGIN$export_url" >/dev/null
+    wait_jsf 'return flat().includes("Committed export.txt.");' 60 || true
+    menu_item "Close" || true
+    wait_js '!!document.querySelector("[role=alertdialog] [role=radio]")' 10 || true
+    click_el 'return document.querySelector("[role=alertdialog] [role=radio][value=abandoned]");' || true
+    click_el 'return all("[role=alertdialog] button").find((b) => txt(b).startsWith("Close "));' || true
+    wait_js '!document.querySelector("[role=alertdialog]")' 20 || true
+    ab open "$ORIGIN$starter" >/dev/null
+    if wait_jsf 'return all("section h3").some((h) => txt(h) === "Everything is finished");' 45; then
+      record finished PASS "$(jsf "return txt($STRIP).replace(/\\s+/g, ' ');")"
+    else
+      record finished FAIL "starting session: $(jsf 'return flat().slice(-400);' 2>/dev/null)"
+    fi
+    transcript_shown
+    shot 07-finished
+    ab set viewport 390 844 >/dev/null
+    transcript_shown
+    shot 08-phone
+    ab set viewport 1280 900 >/dev/null
+  fi
+
+  # 5. Confirming closes the starting session.
+  if need finished closed; then
+    # Going back from phone width builds the transcript again, which would replace the button
+    # between finding it and clicking it. A fresh page has only one.
+    ab open "$ORIGIN$starter" >/dev/null
+    transcript_shown
+    wait_jsf 'return all("button").some((b) => txt(b) === "Close this session" && b.checkVisibility({ visibilityProperty: true }));' 20 || true
+    click_el 'return all("button").find((b) => txt(b) === "Close this session");' || true
+    if wait_jsf "return !all('button').some((b) => txt(b) === 'Close this session');" 20 &&
+      ab open "$ORIGIN$starter" >/dev/null &&
+      wait_jsf 'return /Closed/i.test(document.querySelector("main")?.innerText ?? "");' 20; then
+      record closed PASS "the starting session is closed"
+    else
+      record closed FAIL "page: $(jsf 'return txt(document.querySelector("main")).replace(/\s+/g, " ").slice(0, 300);' 2>/dev/null)"
+    fi
+    transcript_shown
+    shot 09-closed
+  fi
+}
