@@ -427,17 +427,18 @@ function BranchRow({
       data-branch={branch.id}
       className="flex min-w-0 flex-col gap-1.5 rounded-lg border bg-card-inner px-3 py-2.5 sm:px-4"
     >
-      {/* Narrow cards stack the title over the chip and actions; wide ones share a line. */}
-      <div className="flex flex-col gap-2 @md:flex-row @md:items-center @md:gap-3">
+      {/* Narrow cards stack the title over the chip and actions; wide ones share a line, unless a
+          long chip would leave the title less than its minimum. */}
+      <div className="flex flex-col gap-2 @md:flex-row @md:flex-wrap @md:items-center @md:gap-x-3">
         <Link
           from="/p/$projectId"
           to="/p/$projectId/r/$rootId/t/$threadId"
           params={{ rootId, threadId: branch.id }}
-          className="min-w-0 flex-1 text-sm font-semibold [overflow-wrap:anywhere] underline-offset-4 outline-none focus-visible:underline [@media(hover:hover)]:hover:underline"
+          className="min-w-0 flex-1 text-sm font-semibold @md:min-w-40 [overflow-wrap:anywhere] underline-offset-4 outline-none focus-visible:underline [@media(hover:hover)]:hover:underline"
         >
           {branch.title}
         </Link>
-        <span className="flex flex-wrap items-center justify-end gap-2 @md:shrink-0">
+        <span className="flex flex-wrap items-center justify-end gap-2 @md:ml-auto">
           <ThreadStatusChip status={chip.status} label={chip.label} />
           {onComplete === undefined || settled || !summaryFailed ? null : (
             <Button

@@ -1,4 +1,4 @@
-import { usePaneFocused } from "@/features/panes/pane";
+import { useIsPaneCompact, usePaneFocused } from "@/features/panes/pane";
 import { cn } from "@/lib/utils";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FileViewerPanel } from "./file-viewer";
@@ -52,10 +52,12 @@ export function FileViewerProvider({
   return (
     <FileViewerContext value={api}>
       <FileViewerOpenContext value={open}>
-        <div className="flex min-w-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1">
           {/* Below md the viewer covers the chat; hiding it keeps its scroll and takes it out of
             the tab order and the accessibility tree. */}
-          <div className={cn("flex min-w-0 flex-1 flex-col", open && "max-md:invisible")}>
+          <div
+            className={cn("flex min-w-0 flex-1 flex-col lg:min-h-0", open && "max-md:invisible")}
+          >
             {children}
           </div>
           {open && (
@@ -80,6 +82,7 @@ function Viewer({
 }) {
   const panel = useRef<HTMLElement>(null);
   const paneFocused = usePaneFocused();
+  const isCompact = useIsPaneCompact();
 
   // Focus moves into the viewer on open and on each new file, so Escape and the keyboard land here.
   const { path } = fileRef;
@@ -103,7 +106,12 @@ function Viewer({
       ref={panel}
       tabIndex={-1}
       aria-label="File viewer"
-      className="fixed inset-0 z-50 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] outline-none md:sticky md:inset-auto md:top-[calc(var(--app-header-h)+env(safe-area-inset-top))] md:z-auto md:h-[calc(100dvh-var(--app-header-h)-env(safe-area-inset-top))] md:w-[min(640px,45vw)] md:shrink-0 md:self-start md:border-l md:border-border md:pt-0 md:pb-0"
+      className={cn(
+        "fixed inset-0 z-50 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] outline-none",
+        isCompact
+          ? "lg:absolute lg:z-20 lg:pt-0 lg:pb-0"
+          : "md:sticky md:inset-auto md:top-[calc(var(--app-header-h)+env(safe-area-inset-top))] md:z-auto md:h-[calc(100dvh-var(--app-header-h)-env(safe-area-inset-top))] md:w-[min(640px,45vw)] md:shrink-0 md:self-start md:border-l md:border-border md:pt-0 md:pb-0",
+      )}
     >
       <FileViewerPanel threadId={threadId} fileRef={fileRef} onOpen={onOpen} onClose={onClose} />
     </aside>

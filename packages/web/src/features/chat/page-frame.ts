@@ -6,6 +6,13 @@
  */
 export const PAGE_FRAME = "mx-auto w-full max-w-[90rem]";
 
+/**
+ * From lg up the chat page does not scroll: its frame is the viewport under the app header
+ * (`--app-header-h` plus its 1px border), and the chat column scrolls inside it.
+ */
+export const FRAME_HEIGHT =
+  "lg:h-[calc(100dvh-var(--app-header-h)-1px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:flex-none";
+
 /** Media queries for the chat page's columns (Tailwind `lg` and `xl`). */
 export const LEFT_COLUMN_QUERY = "(min-width: 1024px)";
 export const RIGHT_COLUMN_QUERY = "(min-width: 1280px)";

@@ -237,30 +237,27 @@ const sessionsRoute = createRoute({
   component: lazyRouteComponent(() => import("./sessions-route"), "SessionsRoute"),
 });
 
+// The pages below have no component of their own: SessionsRoute reads the URL and shows them.
 const threadRoute = createRoute({
   getParentRoute: () => sessionsRoute,
   path: "/r/$rootId/t/$threadId",
   validateSearch: validateChatSearch,
-  component: lazyRouteComponent(() => import("./thread-route"), "ThreadRoute"),
 });
 
 const terminalRoute = createRoute({
   getParentRoute: () => sessionsRoute,
   path: "/terminal",
-  component: lazyRouteComponent(() => import("./sessions-route"), "SessionsHomeRoute"),
 });
 
 const newSessionRoute = createRoute({
   getParentRoute: () => sessionsRoute,
   path: "/terminal/new",
-  component: lazyRouteComponent(() => import("./sessions-route"), "NewSessionRoute"),
 });
 
 const allSessionsRoute = createRoute({
   getParentRoute: () => sessionsRoute,
   path: "/terminal/all",
   validateSearch: validateAllSessionsSearch,
-  component: lazyRouteComponent(() => import("./sessions-route"), "AllSessionsRoute"),
 });
 
 /** A Terminal tab from before tabs became sessions; goes to the session it became. */

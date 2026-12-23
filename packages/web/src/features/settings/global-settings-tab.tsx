@@ -17,6 +17,7 @@ import { useId, useState } from "react";
 import { ConfigEditor } from "./config-editor";
 import { HarnessesSection } from "./harnesses-section";
 import { RestartBanner } from "./installs/restart/restart-banner";
+import { PaneKeysSection } from "./pane-keys-section";
 import { INHERIT, modelKey } from "./project-general";
 import { SaveRow, TabStatus } from "./settings-form-status";
 import { useGlobalSettings, usePutGlobalSettings, useSetGlobalSwitch } from "./queries";
@@ -112,6 +113,7 @@ export function GlobalSettingsTab({
       <SettingsSection title="General">
         <GlobalGeneralForm key={JSON.stringify(general)} settings={current} />
       </SettingsSection>
+      <PaneKeysSection />
       <HarnessesSection />
       <SkillsSection
         projectId={projectId}

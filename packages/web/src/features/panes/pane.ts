@@ -6,10 +6,17 @@ import { createContext, use } from "react";
  * names the focused pane's thread, so only that pane may read what else the URL holds.
  */
 export type Pane = {
-  /** The session (tree) the pane's thread belongs to. */
-  readonly rootId: string;
+  /** The session (tree) the pane's thread belongs to; undefined in a new session. */
+  readonly rootId: string | undefined;
   /** PA-2: `Esc`, and whatever the URL opens over a chat, go to this pane only. */
   readonly focused: boolean;
+  /** Other panes are on screen beside it: no side column, and a file covers the chat. */
+  readonly isCompact: boolean;
+  readonly isZoomed: boolean;
+  /** Undefined where the pane can't: four are open, or it is the only one. */
+  readonly split: (() => void) | undefined;
+  readonly toggleZoom: (() => void) | undefined;
+  readonly close: (() => void) | undefined;
 };
 
 /** `null` where a page shows one chat: it has the focus, and the URL names its session. */
@@ -19,10 +26,15 @@ export function usePaneFocused(): boolean {
   return use(PaneContext)?.focused ?? true;
 }
 
+export function useIsPaneCompact(): boolean {
+  return use(PaneContext)?.isCompact ?? false;
+}
+
 /** The session of the chat around the caller; undefined on a page that is not in one. */
 export function useSessionRootId(): string | undefined {
   const fromUrl = useParams({ strict: false }).rootId;
-  return use(PaneContext)?.rootId ?? fromUrl;
+  const pane = use(PaneContext);
+  return pane === null ? fromUrl : pane.rootId;
 }
 
 /** Marks a chat's outermost element, so a lookup can tell one chat's parts from another's. */

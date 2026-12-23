@@ -34,7 +34,13 @@ import { Button } from "@/components/ui/button";
 import { FileViewerProvider } from "@/features/files/file-viewer-provider";
 import { useFileViewerOpen } from "@/features/files/file-viewer-context";
 import { cn } from "@/lib/utils";
-import { CHAT_PANE_ATTRIBUTE, usePaneFocused, useSessionRootId } from "@/features/panes/pane";
+import {
+  CHAT_PANE_ATTRIBUTE,
+  useIsPaneCompact,
+  usePaneFocused,
+  useSessionRootId,
+} from "@/features/panes/pane";
+import { PaneControls } from "@/features/panes/pane-controls";
 import { useLocation, useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon, PanelRightOpenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -47,7 +53,7 @@ import { useSessionCommands } from "./composer/session-commands";
 import { ClosedTreeBanner } from "@/features/tree-close/closed-tree-banner";
 import { ArchivedTreeBanner } from "@/features/archive/archived-tree";
 import { useArchivedRootIds } from "@/features/archive/queries";
-import { LEFT_COLUMN_QUERY, PAGE_FRAME, RIGHT_COLUMN_QUERY } from "./page-frame";
+import { FRAME_HEIGHT, LEFT_COLUMN_QUERY, PAGE_FRAME, RIGHT_COLUMN_QUERY } from "./page-frame";
 import {
   BuildButton,
   ComposerThreadActionsMenu,
@@ -103,7 +109,7 @@ export function ChatPage({
     <section
       {...{ [CHAT_PANE_ATTRIBUTE]: "" }}
       aria-label="Conversation"
-      className="flex min-w-0 flex-1 flex-col"
+      className="flex min-w-0 flex-1 flex-col lg:min-h-0"
     >
       <ChatBody
         key={threadId}
@@ -139,13 +145,6 @@ const EMPTY_IDS: readonly string[] = [];
 const SIDE_COLUMN = "h-full w-64 shrink-0 flex-col gap-6 overflow-hidden py-4";
 
 /**
- * From lg up the page does not scroll: the frame is the viewport under the app header
- * (`--app-header-h` plus its 1px border), and the chat column scrolls inside it.
- */
-const FRAME_HEIGHT =
-  "lg:h-[calc(100dvh-var(--app-header-h)-1px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:flex-none";
-
-/**
  * Keyed by thread, so a switch drops the draft, the list's scroll and the outline position.
  * Three sections in the page frame: the Outline on the left, the chat column in the centre, the
  * Graph section (the lineage list) on the right. Below 1280 px the Graph section moves into the
@@ -176,7 +175,8 @@ function ChatBody({
   const source = useThreadChatSource(threadId);
   const waking = useWakingSends(source, sync.store);
   const hasOutline = useHasOutline(sync.store);
-  const graphSide = useGraphSide({ open: graphOpen, besideSessions });
+  const isCompact = useIsPaneCompact();
+  const graphSide = useGraphSide({ open: graphOpen && !isCompact, besideSessions });
   // The composer's lineage chip shows only while no Graph section is on screen.
   const graphShown = graphSide !== undefined;
   // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
@@ -407,7 +407,7 @@ function ChatBody({
                 trailing={
                   <>
                     <ChangesButton graph={graph} node={node} onOpen={changes.open} />
-                    {graphOpen ? null : (
+                    {graphOpen || isCompact ? null : (
                       <Button
                         type="button"
                         variant="ghost"
@@ -422,6 +422,7 @@ function ChatBody({
                         <PanelRightOpenIcon />
                       </Button>
                     )}
+                    <PaneControls />
                   </>
                 }
                 leading={
@@ -546,6 +547,7 @@ function ChatColumns({
   // so the chat column keeps its width: squeezed between them it reflowed every row many times
   // taller, the list remounted the clicked row, and Escape had no link to give focus back to.
   const viewerOpen = useFileViewerOpen();
+  const isCompact = useIsPaneCompact();
   // The chat column scrolls from lg up; below lg the window does (iOS collapses its address bar and a tap
   // on the status bar goes to the top only for the document's scroll).
   const cardScrolls = useMediaQuery(LEFT_COLUMN_QUERY);
@@ -555,8 +557,8 @@ function ChatColumns({
     <div
       className={cn(
         PAGE_FRAME,
-        FRAME_HEIGHT,
-        "flex flex-1 gap-6 md:px-4 lg:px-6",
+        isCompact ? "lg:min-h-0 lg:px-0" : cn(FRAME_HEIGHT, "lg:px-6"),
+        "flex flex-1 gap-6 md:px-4",
         // The session list's own rule is the one on the left.
         !hasLeftColumn && "lg:pl-0",
       )}
@@ -581,7 +583,8 @@ function ChatColumns({
           data-chat-column=""
           inert={overlay === undefined || overlay === null ? undefined : true}
           className={cn(
-            "flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain lg:border-r",
+            "flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain",
+            !isCompact && "lg:border-r",
             hasLeftColumn && "lg:border-l",
           )}
         >
@@ -595,7 +598,7 @@ function ChatColumns({
       </div>
       <div
         data-column="right"
-        className={cn(SIDE_COLUMN, viewerOpen ? "hidden" : "hidden xl:flex")}
+        className={cn(SIDE_COLUMN, viewerOpen || isCompact ? "hidden" : "hidden xl:flex")}
       >
         {graphSide === "right" ? graph("right") : null}
       </div>

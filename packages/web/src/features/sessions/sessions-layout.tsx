@@ -10,12 +10,15 @@ import { SessionList } from "./session-list";
 export function SessionsLayout({
   projectId,
   threadId,
+  shownIds,
   page,
   children,
 }: {
   projectId: string;
   /** The thread on screen, if the page is one. */
   threadId: string | undefined;
+  /** The threads in every pane; more than the one while several are side by side. */
+  shownIds: ReadonlySet<string>;
   page: "home" | "all" | "new" | "thread";
   children: ReactNode;
 }) {
@@ -28,7 +31,12 @@ export function SessionsLayout({
           isHome ? "flex" : "hidden",
         )}
       >
-        <SessionList projectId={projectId} currentId={threadId} isNew={page === "new"} />
+        <SessionList
+          projectId={projectId}
+          currentId={threadId}
+          shownIds={shownIds}
+          isNew={page === "new"}
+        />
       </div>
       <div className={cn("min-w-0 flex-1 flex-col lg:flex", isHome ? "hidden" : "flex")}>
         {children}

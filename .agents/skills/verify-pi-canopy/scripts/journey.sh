@@ -33,6 +33,8 @@
 #                start (journeys/split.sh)
 #   separate     a session starts two sessions: the strip, one merged, one closed, then Close this
 #                session (journeys/separate.sh)
+#   panes        two sessions side by side: split, move, zoom, reload, phone, close
+#                (journeys/panes.sh)
 #   setup        first-time project setup: every step, the same values in Settings, and a new
 #                worktree with its file copied and its install run (journeys/setup.sh)
 #   restart      the server restarts and crashes: a running turn goes on in the open page, and an
@@ -60,7 +62,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft split separate setup restart session"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft split separate panes setup restart session"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
@@ -82,6 +84,8 @@ source "$HERE/journeys/session.sh"
 source "$HERE/journeys/split.sh"
 # shellcheck source=journeys/separate.sh
 source "$HERE/journeys/separate.sh"
+# shellcheck source=journeys/panes.sh
+source "$HERE/journeys/panes.sh"
 
 usage() {
   echo "usage: journey.sh --list | journey.sh [RUN_DIR] [JOURNEY...]   (journeys: $JOURNEYS)" >&2

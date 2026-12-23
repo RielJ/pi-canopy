@@ -1,40 +1,108 @@
+import { movePane, closePane, focusedPane, panesOf, toggleZoom } from "@/features/panes/layout";
+import type { PaneContent, PaneLayout } from "@/features/panes/layout";
+import { LEFT_COLUMN_QUERY } from "@/features/chat/page-frame";
+import { usePaneKeys } from "@/features/panes/pane-keys";
+import { PanesView } from "@/features/panes/panes-view";
+import { usePanes } from "@/features/panes/use-panes";
 import { AllSessionsPage } from "@/features/sessions/all/all-sessions-page";
-import { NewSession } from "@/features/sessions/new-session";
 import { SessionsHome } from "@/features/sessions/sessions-home";
 import { SessionsLayout } from "@/features/sessions/sessions-layout";
-import { getRouteApi, Outlet, useMatchRoute, useParams } from "@tanstack/react-router";
+import { useNextRows } from "@/features/sync/sync-provider";
+import { useMediaQuery } from "@/lib/use-media-query";
+import { getRouteApi, useMatchRoute, useNavigate, useParams } from "@tanstack/react-router";
+import { toast } from "sonner";
 
 const route = getRouteApi("/app/p/$projectId/sessions");
 const allRoute = getRouteApi("/app/p/$projectId/sessions/terminal/all");
 
-/** Terminals, around its home, All sessions, a new session, and every session's chat. */
 export function SessionsRoute() {
   const { projectId } = route.useParams();
-  const { threadId } = useParams({ strict: false });
+  // Keyed: each project has its own panes.
+  return <Sessions key={projectId} projectId={projectId} />;
+}
+
+function threadIdsOf(layout: PaneLayout): ReadonlySet<string> {
+  return new Set(
+    panesOf(layout).flatMap(({ content }) => (content.kind === "thread" ? content.threadId : [])),
+  );
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/** Terminals: the session list around its home, All sessions, or the panes (PA-1). */
+function Sessions({ projectId }: { projectId: string }) {
+  const { rootId, threadId } = useParams({ strict: false });
   const matchRoute = useMatchRoute();
-  const isNew = matchRoute({ to: "/p/$projectId/terminal/new" }) !== false;
   const isAll = matchRoute({ to: "/p/$projectId/terminal/all" }) !== false;
+  const isNew = matchRoute({ to: "/p/$projectId/terminal/new" }) !== false;
+  const content: PaneContent | undefined =
+    threadId !== undefined && rootId !== undefined
+      ? { kind: "thread", rootId, threadId }
+      : isNew
+        ? { kind: "new" }
+        : undefined;
+  const panes = usePanes({ projectId, content });
+  const { layout } = panes;
+  const goToNext = useGoToNext(projectId, threadId);
+  const isWide = useMediaQuery(LEFT_COLUMN_QUERY);
+  usePaneKeys({
+    enabled: isWide && content !== undefined,
+    onKey: (key) => {
+      if (key === "next") return goToNext();
+      panes.update(
+        (current) => {
+          if (key === "zoom") return toggleZoom(current);
+          return key === "close" ? closePane(current, current.focusedId) : movePane(current, key);
+        },
+        { takesKeyboard: true },
+      );
+    },
+  });
+
+  const shows = content !== undefined && layout !== undefined;
   return (
     <SessionsLayout
       projectId={projectId}
       threadId={threadId}
-      page={threadId !== undefined ? "thread" : isNew ? "new" : isAll ? "all" : "home"}
+      shownIds={shows && isWide ? threadIdsOf(layout) : NONE}
+      page={content?.kind ?? (isAll ? "all" : "home")}
     >
-      <Outlet />
+      {shows ? (
+        <PanesView layout={layout} panes={panes} />
+      ) : isAll ? (
+        <AllSessions projectId={projectId} />
+      ) : (
+        <SessionsHome
+          projectId={projectId}
+          saved={
+            layout !== undefined && panesOf(layout).length > 1
+              ? focusedPane(layout)?.content
+              : undefined
+          }
+        />
+      )}
     </SessionsLayout>
   );
 }
 
-export function SessionsHomeRoute() {
-  const { projectId } = route.useParams();
-  return <SessionsHome projectId={projectId} />;
+/** PA-6 `n`: the next session waiting for the user after the one on screen, round to the first. */
+function useGoToNext(projectId: string, threadId: string | undefined): () => void {
+  const navigate = useNavigate();
+  const waiting = useNextRows().filter(({ group }) => group === "needs-you" || group === "plan");
+  return () => {
+    const index = waiting.findIndex((row) => row.threadId === threadId);
+    const next = waiting[(index + 1) % waiting.length];
+    if (next === undefined || next.threadId === threadId) {
+      toast(next === undefined ? "No session needs you." : "No other session needs you.");
+      return;
+    }
+    void navigate({
+      to: "/p/$projectId/r/$rootId/t/$threadId",
+      params: { projectId, rootId: next.rootId, threadId: next.threadId },
+    });
+  };
 }
 
-export function NewSessionRoute() {
-  return <NewSession />;
-}
-
-export function AllSessionsRoute() {
-  const { projectId } = route.useParams();
+function AllSessions({ projectId }: { projectId: string }) {
   return <AllSessionsPage projectId={projectId} search={allRoute.useSearch()} />;
 }

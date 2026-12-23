@@ -20,11 +20,14 @@ const HEADER_BUTTON = "text-muted-foreground pointer-coarse:size-11";
 export function SessionList({
   projectId,
   currentId,
+  shownIds,
   isNew = false,
 }: {
   projectId: string;
   /** The thread on screen, session or agent. */
   currentId: string | undefined;
+  /** The threads in every pane, with several side by side. */
+  shownIds: ReadonlySet<string>;
   /** A new session is on screen: it gets the first row before it exists. */
   isNew?: boolean;
 }) {
@@ -81,6 +84,7 @@ export function SessionList({
                       projectId={projectId}
                       row={row}
                       isCurrent={row.thread.id === currentId}
+                      isShown={shownIds.has(row.thread.id)}
                       onFold={(isOpen) =>
                         setFolds((current) => new Map(current).set(row.thread.id, isOpen))
                       }
@@ -100,11 +104,14 @@ function SessionRowView({
   projectId,
   row,
   isCurrent,
+  isShown,
   onFold,
 }: {
   projectId: string;
   row: SessionRow;
   isCurrent: boolean;
+  /** In a pane, but not the focused one. */
+  isShown: boolean;
   onFold: (isOpen: boolean) => void;
 }) {
   const { thread, depth, isOpen, note, tone } = row;
@@ -113,7 +120,7 @@ function SessionRowView({
   const spokenStatus =
     isAsleep && thread.status.kind === "idle" ? "Asleep" : formatThreadStatus(thread.status);
   return (
-    <li className={cn(ROW, isCurrent ? CURRENT_ROW : "hover:bg-muted/60")}>
+    <li className={cn(ROW, isCurrent ? CURRENT_ROW : isShown ? "bg-muted" : "hover:bg-muted/60")}>
       {row.guides.map((guide, index) => (
         // oxlint-disable-next-line react/no-array-index-key -- a guide is its level
         <GuideLine key={index} guide={guide} />
@@ -160,7 +167,7 @@ function SessionRowView({
       {note === undefined ? null : (
         <span
           className={cn(
-            "shrink-0 pl-2 text-xs whitespace-nowrap tabular-nums",
+            "max-w-1/2 shrink-0 truncate pl-2 text-xs tabular-nums",
             note.isUrgent ? "font-medium text-status-attention" : "text-muted-foreground",
           )}
         >
