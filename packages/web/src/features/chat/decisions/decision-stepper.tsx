@@ -16,6 +16,7 @@ import {
   DeferredHint,
   StepperFrame,
 } from "@/features/terminal/terminal-cards";
+import { clockTime } from "@/lib/clock-time";
 import { ApprovalCard } from "../approvals/approval-card";
 import { AskCard } from "../asks/ask-card";
 import {
@@ -27,8 +28,6 @@ import {
   receiptOf,
 } from "./decision-items";
 import { SourceMarkers } from "./source-marker";
-
-const TIME = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
 function cardOutcome(answer: CardAnswer): Outcome {
   if (answer.kind === "reject") return "rejected";
@@ -64,7 +63,7 @@ export function useDecisionStepper({
   const resolve = (item: DecisionItem, outcome: Outcome) =>
     setReceipts((list) => [
       ...list.filter((receipt) => receipt.key !== item.key),
-      receiptOf(item, outcome, TIME.format(new Date())),
+      receiptOf(item, outcome, clockTime(new Date())),
     ]);
   const open = (key: string) => {
     setSkipped((set) => {

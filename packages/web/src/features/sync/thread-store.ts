@@ -1,6 +1,7 @@
 import type { PlanView } from "@pi-canopy/shared/plans/plan-view";
 import type { ForkGroupView } from "@pi-canopy/shared/cards/fork-group";
 import type { DecisionCard } from "@pi-canopy/shared/cards/cards";
+import type { NeedsYouView } from "@pi-canopy/shared/needs-you/needs-you";
 import {
   ListRowsResponseSchema,
   type ListRowsResponse,
@@ -51,6 +52,8 @@ export type ThreadState = {
   readonly forks: readonly ForkGroupView[];
   /** The thread's plans (`thread.snapshot`, `thread.plans`; W12), in creation order. */
   readonly plans: readonly PlanView[];
+  /** What the thread and the nodes below it ask the user (`thread.needsYou`; NY-1). */
+  readonly needsYou: NeedsYouView;
 };
 
 export type ThreadSync = {
@@ -79,6 +82,8 @@ export type ThreadSync = {
   applyForks(groups: readonly ForkGroupView[]): void;
   /** Take a `thread.plans`: its plans replace the previous list. */
   applyPlans(plans: readonly PlanView[]): void;
+  /** Take a `thread.needsYou`: its view replaces the previous one. */
+  applyNeedsYou(view: NeedsYouView): void;
   /** Record an error the server sent about this subscription. */
   fail(message: string): void;
   /** The subscribe `fromKey` that resumes this transcript: the newest saved row's key. */
@@ -100,6 +105,7 @@ const NO_ROWS: readonly TranscriptRow[] = [];
 const NO_FORKS: readonly ForkGroupView[] = [];
 const NO_PLANS: readonly PlanView[] = [];
 const NO_CARDS: readonly DecisionCard[] = [];
+const NO_NEEDS_YOU: NeedsYouView = { open: [], answered: [] };
 const NO_STREAMED: ReadonlyMap<Key, readonly AssistantPart[]> = new Map();
 const NO_OUTPUT: ReadonlyMap<string, ToolOutputTail> = new Map();
 
@@ -177,6 +183,7 @@ export function createThreadSync(id: string): ThreadSync {
     error: undefined,
     forks: NO_FORKS,
     plans: NO_PLANS,
+    needsYou: NO_NEEDS_YOU,
   }));
 
   /** Merge rows; drop streamed copies the change replaces and tails of tools that finished. */
@@ -265,6 +272,9 @@ export function createThreadSync(id: string): ThreadSync {
     },
     applyPlans(plans) {
       store.setState({ plans: plans.length === 0 ? NO_PLANS : plans });
+    },
+    applyNeedsYou(view) {
+      store.setState({ needsYou: view });
     },
     fail(message) {
       store.setState({ error: message });

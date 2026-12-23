@@ -56,7 +56,7 @@ function buttonOf(decision: Decision): string {
 const ALWAYS: Decision = { approve: true, allowAlways: true };
 
 /** The grant buttons, after Approve. Each also approves the tree's other calls of the tool. */
-const GRANTS: readonly { grant: ApprovalGrant; label: string; title: string }[] = [
+export const GRANTS: readonly { grant: ApprovalGrant; label: string; title: string }[] = [
   { grant: "15m", label: "Allow 15 min", title: "for the next 15 minutes" },
   { grant: "untilDone", label: "Allow until done", title: "until this tree is done" },
 ];
@@ -89,7 +89,13 @@ function SplitSummary({ labelId, parts }: { labelId: string; parts: SplitParts }
 }
 
 /** A tool call's heading (why it waits) and what it would run or write. */
-function ToolSummary({ labelId, approval }: { labelId: string; approval: ApprovalCardView }) {
+export function ToolSummary({
+  labelId,
+  approval,
+}: {
+  labelId: string;
+  approval: ApprovalCardView;
+}) {
   return (
     <>
       <p id={labelId} className="flex min-w-0 items-start gap-1.5 text-sm font-medium">

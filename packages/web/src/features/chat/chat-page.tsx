@@ -56,6 +56,7 @@ import { useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
 import { useDecisionStepper } from "./decisions/decision-stepper";
 import { StatusLine } from "./decisions/status-line";
+import { NeedsYouDock } from "./needs-you/needs-you-dock";
 import { usePeekRoute } from "@/features/background-runs/peek-route";
 import { RunPeek } from "@/features/background-runs/run-peek";
 import { QueuedBubble, useQueuedBubble } from "./queued/queued-bubble";
@@ -313,6 +314,7 @@ function ChatBody({
                 <>
                   {decisions.hint}
                   <StatusLine store={sync.store} threadId={sync.id} queued={queued !== undefined} />
+                  <NeedsYouDock threadId={threadId} store={sync.store} />
                   <JumpBar />
                 </>
               }

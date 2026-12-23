@@ -103,8 +103,7 @@ function applyThreadMessage(sync: ThreadSync, message: ThreadContractMessage): v
     case "thread.plans":
       return sync.applyPlans(message.plans);
     case "thread.needsYou":
-      // No view reads the thread's Needs-you panel yet.
-      return;
+      return sync.applyNeedsYou(message.view);
     default: {
       const exhaustive: never = message;
       return exhaustive;

@@ -25,6 +25,10 @@ import { PendingPlans, PlansProvider } from "@/features/plans/plans-context";
 import { AskUserContext, questionsIn } from "../ask-user/ask-user";
 import { OutsideReadContext } from "../outside-read/outside-read-card";
 import { outsideReadDecisions } from "../outside-read/outside-read";
+import type { AnsweredNeedsYouItem } from "@pi-canopy/shared/needs-you/needs-you";
+import { AnsweredRows } from "../needs-you/answered-rows";
+import { answeredBelow } from "../needs-you/drafts";
+import { placeAnswered } from "../needs-you/place-answered";
 import type { TurnWork } from "./turn-work";
 
 function itemKey(_index: number, item: ListItem): string {
@@ -58,6 +62,9 @@ type ListContext = {
   readonly failedKey?: string;
   /** User rows a question card already shows. They keep their place in the list, drawn empty. */
   readonly inCard: ReadonlySet<string>;
+  readonly threadId: string;
+  /** The answered asks of the nodes below, by the key of the row they go under (NY-4). */
+  readonly answered: ReadonlyMap<string, readonly AnsweredNeedsYouItem[]>;
 };
 
 /**
@@ -190,7 +197,7 @@ function renderItem(_index: number, item: ListItem, context: ListContext) {
   const { placement, renderGroup } = context;
   const running = context.runFrom !== undefined && item.rowIndex >= context.runFrom;
   if (item.kind === "activity") {
-    // A row with a fork card is never grouped, so the group has no cards under it.
+    // A row with a fork card or an answered ask is never grouped, so the group has none under it.
     return (
       <div
         className={cn(
@@ -241,6 +248,7 @@ function renderItem(_index: number, item: ListItem, context: ListContext) {
         />
       )}
       <GroupCards groups={placement.byRow.get(row.key)} renderGroup={renderGroup} />
+      <AnsweredRows items={context.answered.get(row.key)} threadId={context.threadId} />
     </div>
   );
 }
@@ -405,10 +413,15 @@ export function Transcript({
     () => (renderGroup === undefined ? NO_PLACEMENT : placeGroups(rows, groups)),
     [renderGroup, rows, groups],
   );
+  const needsYou = useStore(sync.store, (state) => state.needsYou);
+  const answered = useMemo(
+    () => placeAnswered(rows, answeredBelow(needsYou, sync.id)),
+    [rows, needsYou, sync.id],
+  );
   // FR-30a: runs of tool calls collapse at render time; rows, and their indexes, stay as they are.
   const { items, itemOfRow, runFrom } = useMemo(
-    () => groupActivity(rows, (key) => placement.byRow.has(key)),
-    [rows, placement],
+    () => groupActivity(rows, (key) => placement.byRow.has(key) || answered.has(key)),
+    [rows, placement, answered],
   );
   // The `ask_user` question still waiting for an answer takes answers (§12.3); answered ones show
   // the reply that followed them.
@@ -429,6 +442,8 @@ export function Transcript({
     setExpanded,
     quietLive: followsRunningGroup(items),
     inCard: questions.inCard,
+    threadId: sync.id,
+    answered,
     ...(runFrom === undefined ? {} : { runFrom }),
     ...(retry === undefined ? {} : { retry, failedKey: failedTurnKey(rows) }),
     ...(rows[0]?.kind === "earlier" ? {} : { origin }),
