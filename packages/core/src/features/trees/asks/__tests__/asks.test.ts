@@ -176,6 +176,8 @@ describe("an unanswered ask", () => {
     const [a, b] = await start("a", "b");
     if (a === undefined || b === undefined) throw new Error("no children");
     await call(b.id, "report", { text: "Done." });
+    // The script is one queue for all sessions: the head's turn must start before b's is added.
+    await eventually(() => expect(messagesTo(fx, fx.headId).join()).toContain("Done."));
     await ask(a.id, "b");
     // b's next turn, after the question, is held too.
     fx.fake.script([HELD]);
