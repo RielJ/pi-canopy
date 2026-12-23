@@ -13,6 +13,7 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry } from "@/features/sync/topics";
 import type { TaskService } from "@/features/tasks/task-service";
 import { type AnswerOtherCard, registerCardRoutes } from "./cards/card-routes";
+import { registerChangesRoutes } from "./changes/changes-routes";
 import { createAckOnce } from "./create/ack-once";
 import { createTreeHandler, type ResolveTreeProject } from "./create/create-tree";
 import { createRequestReplays } from "./create/request-replays";
@@ -233,6 +234,7 @@ export function createTreesFeature({
       });
       registerBackgroundRoutes({ api, sources });
       registerNeedsYouRoutes({ api, needsYou });
+      registerChangesRoutes({ api, records, readModel, snapshots: nodes.snapshots });
       const once = createAckOnce({ replays });
       const { cleanup } = lifecycle;
       const messages = createNodeMessages({ records, registry, ...nodes, cleanup });

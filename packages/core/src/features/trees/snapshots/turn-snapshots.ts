@@ -49,6 +49,7 @@ export type TurnSnapshots = {
   /** Null while the turn runs, and when its end was not recorded. */
   readonly after: TreeSnapshot | null;
   readonly isPartial: boolean;
+  readonly isRunning: boolean;
   readonly startedAt: number;
 };
 
@@ -59,6 +60,10 @@ export interface Snapshots {
   /** Resolves when the snapshots the node has asked for so far are taken. Never rejects. */
   settled(threadId: ThreadId): Promise<void>;
   list(threadId: ThreadId): TurnSnapshots[];
+  /** The node's folder as it is now, for a turn that still runs. Undefined when git fails. */
+  current(threadId: ThreadId): Promise<TreeSnapshot | undefined>;
+  /** The repository that holds the snapshots of the project at `repoPath`. */
+  gitDirOf(repoPath: string): Promise<string>;
   /** Deletes what is past its time: 30 days after the tree was archived, closed or merged. */
   sweep(): Promise<void>;
   start(): void;
@@ -109,11 +114,13 @@ export function createSnapshots({
     return next;
   }
 
-  async function take(threadId: ThreadId): Promise<Taken | undefined> {
+  async function take(
+    threadId: ThreadId,
+    ref = `refs/canopy/${randomUUID()}`,
+  ): Promise<Taken | undefined> {
     const thread = records.getThread(threadId);
     if (thread === undefined || ownWorktree(thread) === null) return undefined;
     if (thread.worktreePath === null) return undefined;
-    const ref = `refs/canopy/${randomUUID()}`;
     fresh.add(ref);
     try {
       return { ...(await shadow.snapshot({ folder: thread.worktreePath, ref })), ref };
@@ -281,6 +288,14 @@ export function createSnapshots({
     async settled(threadId) {
       await chains.get(threadId);
     },
+    async current(threadId) {
+      // One ref per node, moved each time. The sweep deletes it.
+      const ref = `refs/canopy/live/${threadId}`;
+      const taken = await chain(threadId, () => take(threadId, ref));
+      fresh.delete(ref);
+      return taken;
+    },
+    gitDirOf: (repoPath) => shadow.gitDirOf(repoPath),
     list: (threadId) =>
       db
         .prepare(
@@ -299,6 +314,7 @@ export function createSnapshots({
                 ? null
                 : { tree: row.after_tree, head: row.after_head },
             isPartial: row.is_partial,
+            isRunning: row.ended_at === null,
             startedAt: row.started_at,
           };
         }),

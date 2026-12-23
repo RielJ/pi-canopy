@@ -16,7 +16,6 @@ export const changesRoutes = {
     params: ThreadParamsSchema,
     query: ChangesQuerySchema,
     response: ChangesResponseSchema,
-    deferred: true,
   },
   /** A HEAD's or sub-head's subtree, grouped by node. */
   treeChanges: {
@@ -25,6 +24,5 @@ export const changesRoutes = {
     params: ThreadParamsSchema,
     query: TreeChangesQuerySchema,
     response: TreeChangesResponseSchema,
-    deferred: true,
   },
 } as const satisfies Record<string, ContractRoute>;

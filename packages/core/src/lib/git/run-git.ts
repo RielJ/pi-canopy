@@ -61,6 +61,8 @@ export function runGit(input: {
   readonly signal?: AbortSignal | undefined;
   /** Written to the command's standard input. */
   readonly stdin?: string;
+  /** `latin1` keeps every byte of the output as one character, for output that is not all text. */
+  readonly encoding?: "utf8" | "latin1";
 }): Promise<GitResult> {
   const { signal } = input;
   return new Promise((resolve) => {
@@ -70,7 +72,7 @@ export function runGit(input: {
       {
         cwd: input.cwd,
         env: { ...scrubbedEnv(), ...input.env },
-        encoding: "utf8",
+        encoding: input.encoding ?? "utf8",
         maxBuffer: MAX_OUTPUT_BYTES,
         timeout: READ_ONLY.has(input.args[0] ?? "") ? READ_TIMEOUT_MS : 0,
         killSignal: "SIGKILL",
