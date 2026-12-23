@@ -177,3 +177,15 @@ it("a wake that fails says why, the session sleeps on, and a retry arrives once"
   expect(await again()).toEqual({ ok: true, value: "delivered" });
   expect(messagesTo(fx, fx.headId)).toEqual(["hello", "again"]);
 });
+
+it("a session attached after a restart is announced once, so an open chat can follow it", async () => {
+  await say("hello");
+  await quiet(fx.headId);
+  const after = await fx.restart();
+  const changes: RecordChange[] = [];
+  const stop = fx.records.onChange((change) => changes.push(change));
+  await after.nodes.sessions.ensureSession(fx.headId);
+  await after.nodes.sessions.ensureSession(fx.headId);
+  stop();
+  expect(changes).toEqual([{ kind: "thread", id: fx.headId }]);
+});

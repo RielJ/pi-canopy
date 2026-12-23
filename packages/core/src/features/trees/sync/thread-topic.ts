@@ -23,6 +23,7 @@ import type { TranscriptRow } from "@pi-canopy/shared/transcript/transcript-rows
 import type { Logger } from "pino";
 import type { HarnessEvent } from "@/features/harness/port/events";
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
+import type { SessionId } from "@/features/harness/port/ids";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry, Unsubscribe } from "@/features/sync/topics";
 import { LiveStream, type Schedule } from "@/features/transcript/live-stream";
@@ -37,7 +38,13 @@ import type { BackgroundSources } from "../sessions/background-sources";
 import { createActivityWatch } from "./activity-watch";
 import { subscribeMember } from "./member-topic";
 import { coalesced, createSerial, gate } from "./serial";
-import { isActivityEvent, watchSession, type WatchedSession } from "./session-watch";
+import {
+  isActivityEvent,
+  sessionOf,
+  type ThreadSession,
+  watchSession,
+  type WatchedSession,
+} from "./session-watch";
 
 export type ThreadTopicDeps = {
   readonly records: ThreadRecords;
@@ -69,10 +76,11 @@ export function registerThreadTopic(args: ThreadTopicDeps & { readonly topics: T
   });
 }
 
-type Connected = {
-  readonly session: WatchedSession;
+type Read<S extends ThreadSession> = {
+  readonly session: S;
   readonly entries: readonly TranscriptEntry[];
 };
+type Connected = Read<WatchedSession>;
 
 async function subscribeThread(args: {
   readonly deps: ThreadTopicDeps;
@@ -93,8 +101,10 @@ async function subscribeThread(args: {
   let closed = false;
   let session: WatchedSession | null = null;
   let stream: LiveStream | null = null;
-  /** Whether the subscriber has rows of a session, which another session's must replace. */
-  let hasFollowed = false;
+  /** The session whose rows the subscriber has. Another session's must replace them. */
+  let shown: SessionId | null = null;
+  /** The rows it got of a session that nothing attached yet, by key and as JSON. */
+  let savedRows = new Map<string, string>();
   let buffered: HarnessEvent[] = [];
   const sent = { header: "", composer: "", needsYou: "", forks: "" };
   /** The open cards this subscriber has: key and JSON. */
@@ -212,9 +222,26 @@ async function subscribeThread(args: {
     const watched = watchSession({ records, registry, thread, listener: onEvent });
     if (watched === null) return null;
     session = watched;
-    const entries = await watched.harness.transcript({ sessionId: watched.sessionId });
-    return { session: watched, entries: entries.ok ? entries.value : [] };
+    return read(watched);
   };
+
+  const read = async <S extends ThreadSession>(from: S): Promise<Read<S>> => {
+    const entries = await from.harness.transcript({ sessionId: from.sessionId });
+    return { session: from, entries: entries.ok ? entries.value : [] };
+  };
+
+  /**
+   * A session that nothing attached since the server started has no events, but its chat is saved.
+   * Viewing it attaches nothing: that can make a worktree again. `connect` follows it once a
+   * message attaches it.
+   */
+  const readSaved = async (thread: ThreadRecord): Promise<Read<ThreadSession> | null> => {
+    const from = sessionOf({ records, registry, thread });
+    return from === null ? null : read(from);
+  };
+
+  const allRows = ({ session: { capabilities }, entries }: Read<ThreadSession>): TranscriptRow[] =>
+    rowsFromEntries({ entries, capabilities, viewOf });
 
   /** Starts the stream after the read and plays the events held since the subscribe. */
   const startStream = ({ session: watched, entries }: Connected): void => {
@@ -228,14 +255,15 @@ async function subscribeThread(args: {
       clock: deps.clock,
       ...(deps.schedule === undefined ? {} : { schedule: deps.schedule }),
     });
-    hasFollowed = true;
+    shown = watched.sessionId;
+    savedRows = new Map();
     const held = buffered;
     buffered = [];
     for (const event of held) stream.handle(event);
     if (held.some(isActivityEvent)) serial(pushState);
   };
 
-  const sendSnapshot = async (connected: Connected | null): Promise<void> => {
+  const sendSnapshot = async (connected: Read<ThreadSession> | null): Promise<void> => {
     const page = connected === null ? null : snapshotPage(connected, viewOf);
     const [header, composer, forks] = await Promise.all([
       readModel.header(id),
@@ -290,12 +318,10 @@ async function subscribeThread(args: {
       // A session that started after the subscribe, or replaced the one before: its rows, then its stream.
       const connected = await connect(thread);
       if (connected !== null && !closed) {
-        if (!hasFollowed) {
-          const rows = rowsFromEntries({
-            entries: connected.entries,
-            capabilities: connected.session.capabilities,
-            viewOf,
-          });
+        if (shown === null || shown === connected.session.sessionId) {
+          const rows = allRows(connected).filter(
+            (row) => savedRows.get(row.key) !== JSON.stringify(row),
+          );
           if (rows.length > 0) send({ type: "thread.rows", id, upsert: rows, remove: [] });
         } else {
           await sendSnapshot(connected);
@@ -312,7 +338,12 @@ async function subscribeThread(args: {
     const connected = await connect(first);
     forkActivity.watchTree(first.treeId);
     watchLaunched();
-    await sendSnapshot(connected);
+    const saved = connected === null ? await readSaved(first) : null;
+    await sendSnapshot(connected ?? saved);
+    if (saved !== null) {
+      shown = saved.session.sessionId;
+      savedRows = new Map(allRows(saved).map((row) => [row.key, JSON.stringify(row)]));
+    }
     pushNeedsYou();
     if (connected !== null) startStream(connected);
     snapshotSent.open();
@@ -324,7 +355,7 @@ async function subscribeThread(args: {
 }
 
 function snapshotPage(
-  connected: Connected,
+  connected: Read<ThreadSession>,
   viewOf: ViewOf,
 ): { rows: TranscriptRow[]; more: boolean } {
   const page = rowsPage({

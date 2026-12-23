@@ -231,13 +231,15 @@ export function createNodeSessions({
         });
   }
 
-  function watch(threadId: ThreadId, { sessionId, harness }: NodeSession): void {
-    if (onEvent === undefined || watched.has(sessionId)) return;
+  /** True when nothing followed the session before. */
+  function watch(threadId: ThreadId, { sessionId, harness }: NodeSession): boolean {
+    if (onEvent === undefined || watched.has(sessionId)) return false;
     const subscribed = harness.subscribe({
       sessionId,
       listener: (event) => onEvent(threadId, event),
     });
     if (subscribed.ok) watched.set(sessionId, { threadId, harness, unsubscribe: subscribed.value });
+    return subscribed.ok;
   }
 
   /** The node's own session, when it is attached. */
@@ -389,7 +391,8 @@ export function createNodeSessions({
         return err(sessionGone(tree.harness, sessionId));
       }
       const session = { sessionId, harness: harness.value };
-      watch(threadId, session);
+      // An open chat shows the saved rows until the session is attached; now it can follow it.
+      if (watch(threadId, session)) records.touch(threadId);
       return ok(session);
     }
 

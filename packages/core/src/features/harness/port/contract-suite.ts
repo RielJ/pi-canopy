@@ -1006,6 +1006,7 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
         await runTurn(session, { requestId: "r1", text: "hello" });
         const before = await transcriptOf(session.harness, session.sessionId);
         const restarted = await session.fixture.restart();
+        expect(await transcriptOf(restarted, session.sessionId)).toEqual(before);
         expect(
           await restarted.attach({
             sessionId: missing,

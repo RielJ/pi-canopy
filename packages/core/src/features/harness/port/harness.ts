@@ -199,7 +199,10 @@ export interface Harness {
     readonly sessionId: SessionId;
     readonly listener: HarnessEventListener;
   }): Result<Unsubscribe, UnknownSession>;
-  /** The transcript, converted on read from the harness's own session file (TR-1). */
+  /**
+   * The transcript, converted on read from the harness's own session file (TR-1). Also for a
+   * session nothing attached since a restart.
+   */
   transcript(args: {
     readonly sessionId: SessionId;
   }): Promise<Result<readonly TranscriptEntry[], UnknownSession>>;

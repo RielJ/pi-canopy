@@ -57,6 +57,56 @@ run_outlives() {
   fi
 }
 
+# The sleep state of the chat header's chip, "" when the session is awake.
+CHIP='document.querySelector("h1")?.closest(".sticky")?.querySelector("[data-status]")'
+CHIP_SLEEP="($CHIP?.dataset.sleep ?? '')"
+
+# chat_hosts DATA_DIR: pids of the hosts that belong to one chat (`--id own-…`).
+chat_hosts() {
+  local pid
+  for pid in $(hosts_of "$1"); do
+    if [[ "$(ps -o command= -p "$pid")" == *" --id own-"* ]]; then echo "$pid"; fi
+  done
+}
+
+# sleep_wake: a chat whose pi host is gone after a restart reads Asleep and starts no process until
+# a message arrives. The message shows as Waking, then gets its answer.
+sleep_wake() {
+  local data at
+  data="$(data_dir "$SCRATCH_HOME")"
+  if ! start_chat "hello before sleep" || ! wait_jsf 'return replies() === 1;' 30; then
+    record sleep-wake FAIL "no first answer: $(jsf 'return flat().slice(-200);' 2>/dev/null)"
+    return
+  fi
+  at="$(js 'location.pathname')"
+  if ! stop_hosts "$data" || ! restart_server USR2; then
+    record sleep-wake FAIL "the pi hosts or the server did not stop"
+    return
+  fi
+  ab open "$ORIGIN$at" >/dev/null
+  if ! wait_jsf "return $CHIP_SLEEP === 'asleep';" 20; then
+    record sleep-wake FAIL "the chip does not read Asleep: $(js "$CHIP?.outerHTML ?? 'no chip'" 2>/dev/null)"
+    shot 06-asleep
+    return
+  fi
+  shot 06-asleep
+  # Only a chat's own host counts: the health check at start runs in a shared, empty one.
+  if [[ -n "$(chat_hosts "$data")" ]]; then
+    record sleep-wake FAIL "opening the chat started its pi host"
+    return
+  fi
+  # Waking can be over between two polls, so the page notes it.
+  js 'window.__waking = false; new MutationObserver(() => { window.__waking ||= document.body.innerText.includes("Waking…"); }).observe(document.body, { subtree: true, childList: true, characterData: true }); true' >/dev/null
+  ab find label "Message text" fill "hello after sleep" >/dev/null
+  click_el 'return document.querySelector("button[aria-label=Send]:not(:disabled)");' || true
+  if wait_jsf "return replies() === 2 && $CHIP_SLEEP === '' && window.__waking && !flat().includes('Waking…') && all('[data-row-key]').map(txt).join(' ').split('hello after sleep').length === 2;" 40; then
+    record sleep-wake PASS "Asleep with no pi host of its own; the message showed as Waking, woke the session and was answered once"
+  else
+    record sleep-wake FAIL "waking seen: $(js 'window.__waking'), chip '$(js "$CHIP_SLEEP")': $(jsf 'return flat().slice(-300);' 2>/dev/null)"
+  fi
+  shot 07-awake
+}
+
 journey_restart() {
   ensure_paired
   ensure_project
@@ -65,6 +115,8 @@ journey_restart() {
 
   # 1. A write outside the project folder waits for the user.
   if need add-project approval; then
+    # An earlier run on this instance left it.
+    rm -f "$SCRATCH_HOME/$OUTSIDE_FILE"
     if start_chat "$OUTSIDE_PROMPT" &&
       wait_jsf "return txt($stepper).includes('$OUTSIDE_FILE');" 30; then
       asked="$(js 'location.pathname')"
@@ -104,4 +156,7 @@ journey_restart() {
     fi
     shot 05-approval-kept
   fi
+
+  # 5. A session with no process sleeps until a message wakes it.
+  if need add-project sleep-wake; then sleep_wake; fi
 }

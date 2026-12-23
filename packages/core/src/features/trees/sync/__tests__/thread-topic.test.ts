@@ -53,7 +53,12 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "canopy-thread-topic-"));
   store = await openStore({ path: join(dir, "canopy.sqlite") });
   records = createThreadRecords({ store });
-  fake = new FakeHarness();
+  await serve(new FakeHarness());
+});
+
+/** The server's side of the topic over `harness`. */
+async function serve(harness: FakeHarness): Promise<void> {
+  fake = harness;
   const registry = createHarnessRegistry([{ harness: fake }]);
   await registry.checkHealth("pi");
   topics = createTopicRegistry();
@@ -78,7 +83,17 @@ beforeEach(async () => {
     clock: () => now,
     schedule: microtaskSchedule,
   });
-});
+}
+
+/** The server restarted, and nothing took the sessions back yet. */
+const restart = () => serve(new FakeHarness({ store: fake.store }));
+
+/** What `ensureSession` does for the first message after a restart. */
+async function takeBack(sessionId: SessionId): Promise<void> {
+  const guard = { folder: dir, writes: true };
+  await fake.attach({ sessionId, tools: [], guard, process: "shared" });
+  records.touch(THREAD);
+}
 
 afterEach(async () => {
   store.close();
@@ -200,6 +215,36 @@ describe("thread topic", () => {
     });
     expect(client.shape()).toEqual(await savedShape(sessionId));
     expect(client.shape().map((row) => row.kind)).toEqual(["user", "assistant"]);
+    stop();
+  });
+
+  it("shows a session no one took back after a restart, and follows it from then on", async () => {
+    const sessionId = await startSession();
+    createThread(sessionId);
+    fake.script([{ steps: [{ kind: "text", text: "Hello" }], usage: null }]);
+    await deliver(sessionId, "hi");
+    await settle();
+    await restart();
+
+    const { client, stop } = await subscribe();
+    expect(client.shape().map((row) => row.kind)).toEqual(["user", "assistant"]);
+    expect(fake.subscribe({ sessionId, listener: () => {} }).ok).toBe(false);
+    await takeBack(sessionId);
+    await settle();
+    // Nothing changed, so the rows are not sent twice.
+    expect(client.of("thread.snapshot")).toHaveLength(1);
+    expect(client.of("thread.rows")).toEqual([]);
+
+    fake.script([{ steps: [{ kind: "text", text: "Again" }], usage: null }]);
+    await deliver(sessionId, "more");
+    await settle();
+    expect(client.shape()).toEqual(await savedShape(sessionId));
+    expect(client.shape().map((row) => row.kind)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
     stop();
   });
 

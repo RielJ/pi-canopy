@@ -148,10 +148,7 @@ describe("FakeHarness", () => {
     const before = await harness.transcript({ sessionId });
 
     const restarted = new FakeHarness({ store: harness.store });
-    expect(await restarted.transcript({ sessionId })).toEqual({
-      ok: false,
-      error: { kind: "unknown_session" },
-    });
+    expect(await restarted.transcript({ sessionId })).toEqual(before);
     expect(
       await restarted.attach({ sessionId, tools: [], guard: writesIn("/repo"), process: "shared" }),
     ).toEqual({

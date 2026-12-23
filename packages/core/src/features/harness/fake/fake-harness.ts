@@ -467,7 +467,8 @@ export class FakeHarness implements Harness {
   }
 
   async transcript({ sessionId }: { readonly sessionId: SessionId }) {
-    const record = this.live.get(sessionId)?.record;
+    // Read from what is saved, so also for a session nothing attached since a restart.
+    const record = this.store.sessions.get(sessionId);
     if (!record) return err(UNKNOWN_SESSION);
     return ok([...record.entries]);
   }

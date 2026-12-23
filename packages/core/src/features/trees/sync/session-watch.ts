@@ -25,12 +25,30 @@ export function isActivityEvent(event: HarnessEvent): boolean {
   }
 }
 
-export type WatchedSession = {
+export type ThreadSession = {
   readonly sessionId: SessionId;
   readonly harness: Harness;
   readonly capabilities: Capabilities;
-  readonly unsubscribe: Unsubscribe;
 };
+
+export type WatchedSession = ThreadSession & { readonly unsubscribe: Unsubscribe };
+
+/** The thread's session and its harness. Null without a session or a registered harness. */
+export function sessionOf(args: {
+  readonly records: ThreadRecords;
+  readonly registry: HarnessRegistry;
+  readonly thread: ThreadRecord;
+}): ThreadSession | null {
+  const { records, registry, thread } = args;
+  const { sessionId } = thread;
+  if (sessionId === null) return null;
+  const tree = records.getTree(thread.treeId);
+  if (tree === undefined) return null;
+  const harness = registry.get(tree.harness);
+  const capabilities = registry.capabilities(tree.harness);
+  if (!harness.ok || !capabilities.ok) return null;
+  return { sessionId, harness: harness.value, capabilities: capabilities.value };
+}
 
 /**
  * Subscribes `listener` to the thread's session. Null when the thread has no session yet, or its
@@ -42,20 +60,9 @@ export function watchSession(args: {
   readonly thread: ThreadRecord;
   readonly listener: HarnessEventListener;
 }): WatchedSession | null {
-  const { records, registry, thread, listener } = args;
-  const { sessionId } = thread;
-  if (sessionId === null) return null;
-  const tree = records.getTree(thread.treeId);
-  if (tree === undefined) return null;
-  const harness = registry.get(tree.harness);
-  const capabilities = registry.capabilities(tree.harness);
-  if (!harness.ok || !capabilities.ok) return null;
-  const subscribed = harness.value.subscribe({ sessionId, listener });
-  if (!subscribed.ok) return null;
-  return {
-    sessionId,
-    harness: harness.value,
-    capabilities: capabilities.value,
-    unsubscribe: subscribed.value,
-  };
+  const session = sessionOf(args);
+  if (session === null) return null;
+  const { sessionId, harness } = session;
+  const subscribed = harness.subscribe({ sessionId, listener: args.listener });
+  return subscribed.ok ? { ...session, unsubscribe: subscribed.value } : null;
 }
