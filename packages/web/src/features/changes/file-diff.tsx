@@ -4,6 +4,7 @@ import { languageForPath } from "@/features/files/file-language";
 import { useHighlighted } from "@/features/files/use-highlighted";
 import { cn } from "@/lib/utils";
 import type { DiffHunk, FileChange } from "@pi-canopy/shared/changes/changes";
+import type { ReviewSide } from "@pi-canopy/shared/review/review-comment";
 import { PlusIcon } from "lucide-react";
 import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import type { HighlightToken } from "streamdown";
@@ -126,13 +127,13 @@ function LineNumber({
       style={style}
       className={cn(
         NUMBER,
-        "relative cursor-pointer outline-none [-webkit-touch-callout:none] group-hover/line:text-foreground focus-visible:text-foreground",
+        "group/number relative flex cursor-pointer items-start justify-end outline-none [-webkit-touch-callout:none] group-hover/line:text-foreground focus-visible:text-foreground",
       )}
     >
       {shown}
       <PlusIcon
         aria-hidden
-        className="absolute top-0.5 -right-2 size-4 rounded bg-primary p-0.5 text-primary-foreground opacity-0 group-hover/line:opacity-100 in-focus-visible:opacity-100 pointer-coarse:hidden"
+        className="absolute top-0.5 -right-2 size-4 rounded bg-primary p-0.5 text-primary-foreground opacity-0 group-hover/line:opacity-100 group-focus-visible/number:opacity-100 pointer-coarse:hidden"
       />
     </button>
   );
@@ -140,11 +141,19 @@ function LineNumber({
 
 const ROW = "group/line data-picked:bg-primary/20";
 
+/** Only the side the range is on: the other side's lines are not in the comment. */
+const PICKED_CELL = {
+  old: "group-data-[picked=old]/row:bg-primary/20",
+  new: "group-data-[picked=new]/row:bg-primary/20",
+} as const satisfies Record<ReviewSide, string>;
+
 function SplitCell({
+  side,
   line,
   number,
   tokens,
 }: {
+  side: ReviewSide;
   line: NumberedLine | null;
   number: ReactNode;
   tokens: readonly HighlightToken[];
@@ -153,10 +162,7 @@ function SplitCell({
   return (
     <div
       data-kind={line.kind}
-      className={cn(
-        "group/line flex min-w-0 pl-2 group-data-picked/row:bg-primary/20",
-        TINT[line.kind],
-      )}
+      className={cn("group/line flex min-w-0 pl-2", TINT[line.kind], PICKED_CELL[side])}
     >
       {number}
       <Sign kind={line.kind} />
@@ -276,6 +282,7 @@ function Hunk({ hunk, path, isSplit, gutter, notes, openAt, onPick }: HunkProps)
               className="group/row grid grid-cols-2"
             >
               <SplitCell
+                side="old"
                 line={row.old}
                 number={
                   row.old === null ? null : (
@@ -293,6 +300,7 @@ function Hunk({ hunk, path, isSplit, gutter, notes, openAt, onPick }: HunkProps)
               />
               <div className="flex min-w-0 flex-col border-l *:flex-1">
                 <SplitCell
+                  side="new"
                   line={row.new}
                   number={
                     row.new === null ? null : (

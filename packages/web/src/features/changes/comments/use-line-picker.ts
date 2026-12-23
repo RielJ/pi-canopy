@@ -50,7 +50,7 @@ function numberOfRow(row: Element | null | undefined, side: ReviewSide): number 
 /**
  * Picks lines of one hunk by its line numbers: press for one line, drag for more, hold and drag on
  * touch, Enter from the keyboard. The range stays on the side and in the hunk where it started.
- * The rows are marked with `data-picked` on the DOM, so a drag renders nothing.
+ * The rows are marked with `data-picked="old|new"` on the DOM, so a drag renders nothing.
  */
 export function useLinePicker({
   hunk,
@@ -70,7 +70,8 @@ export function useLinePicker({
         number !== undefined &&
         number >= Math.min(current.from, current.to) &&
         number <= Math.max(current.from, current.to);
-      row.toggleAttribute("data-picked", isPicked);
+      if (isPicked) row.setAttribute("data-picked", current.side);
+      else row.removeAttribute("data-picked");
     }
   }
 
