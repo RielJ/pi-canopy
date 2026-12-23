@@ -170,9 +170,21 @@ export const registerTestTools: ExtensionFactory = (pi) => {
   });
 };
 
+/** Browser journey `session`: `/greet` asks a yes/no question, and yes sends "say hello". */
+const registerGreetCommand: ExtensionFactory = (pi) => {
+  pi.registerCommand("greet", {
+    description: "Say hello, after asking",
+    handler: async (_args, ctx) => {
+      const yes = await ctx.ui.confirm(CONFIRM_TITLE, "It only exists for this test.");
+      if (yes) pi.sendUserMessage("say hello");
+    },
+  });
+};
+
 const extension: ExtensionFactory = async (pi) => {
   await provider.factory(pi);
   await registerTestTools(pi);
+  await registerGreetCommand(pi);
   await registerScriptedPlanMulti(pi);
 };
 

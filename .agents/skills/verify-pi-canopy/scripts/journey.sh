@@ -33,6 +33,8 @@
 #                worktree with its file copied and its install run (journeys/setup.sh)
 #   restart      the server restarts and crashes: a running turn goes on in the open page, and an
 #                approval still waits (journeys/restart.sh)
+#   session      a main session's slash commands: the list, an extension command that asks on a
+#                card, /compact and /model (journeys/session.sh)
 #   improve      Grow: Start a driver, its launch card, the launched tree, the Feature complete
 #                card and Confirm, phone (journeys/improve.sh)
 #
@@ -56,7 +58,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft setup restart improve"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft setup restart session improve"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
@@ -72,6 +74,8 @@ source "$HERE/journeys/graft.sh"
 source "$HERE/journeys/setup.sh"
 # shellcheck source=journeys/restart.sh
 source "$HERE/journeys/restart.sh"
+# shellcheck source=journeys/session.sh
+source "$HERE/journeys/session.sh"
 # shellcheck source=journeys/improve.sh
 source "$HERE/journeys/improve.sh"
 
