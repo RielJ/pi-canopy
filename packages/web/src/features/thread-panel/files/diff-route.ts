@@ -1,3 +1,4 @@
+import { usePaneFocused } from "@/features/panes/pane";
 import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import { useCanGoBack, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useCallback } from "react";
@@ -5,11 +6,17 @@ import type { DiffFile } from "./files-model";
 
 /**
  * The diff open over a chat, kept in the URL (`?diff=` and, for a head's child, `&node=`) so
- * browser Back closes it (SP-18). `nodeId` is the thread whose change it is.
+ * browser Back closes it (SP-18). It opens over the focused pane only. `nodeId` is the thread whose change it is.
  */
 export function useDiffRoute(threadId: string) {
-  const path = useSearch({ strict: false, select: (search) => search.diff });
-  const nodeId = useSearch({ strict: false, select: (search) => search.node }) ?? threadId;
+  const focused = usePaneFocused();
+  const path = useSearch({
+    strict: false,
+    select: (search) => (focused ? search.diff : undefined),
+  });
+  const nodeId =
+    useSearch({ strict: false, select: (search) => (focused ? search.node : undefined) }) ??
+    threadId;
   const navigate = useNavigate();
   const router = useRouter();
   const canGoBack = useCanGoBack();

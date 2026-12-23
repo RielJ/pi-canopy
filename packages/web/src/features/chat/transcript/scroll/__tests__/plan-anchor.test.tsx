@@ -85,7 +85,7 @@ describe("usePlanAnchor", () => {
     scroller.scrollTop = 5189;
     Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 6000 });
     Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 811 });
-    placed("div", { top: -4000, bottom: -3700 }, planAnchorId("p1"));
+    scroller.append(placed("div", { top: -4000, bottom: -3700 }, planAnchorId("p1")));
     const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
     const nav: TranscriptNav = {
       ...createTranscriptNav(),

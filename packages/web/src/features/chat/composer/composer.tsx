@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ImageZoom } from "@/features/files/image-zoom";
+import { chatPaneOf, usePaneFocused } from "@/features/panes/pane";
 import type { ThreadState } from "@/features/sync/thread-store";
 import { apiErrorCode, errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
@@ -21,7 +22,6 @@ import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
 import { ACCEPTED_IMAGE_TYPES, checkFiles, readFiles, type Attachment } from "./attachments";
 import { ComposerActionsContext, type ComposerActions } from "./composer-actions";
-import { COMPOSER_TEXTBOX_ID } from "./composer-textbox";
 import type { ChatSource, SendInput } from "../chat-source";
 import { useChatAbort, useChatSend } from "./queries";
 import { type SlashCommands, useSkillPicker } from "./skill-picker";
@@ -174,9 +174,11 @@ export function ChatDropzone({
       {isDragActive ? (
         <div
           aria-hidden
-          className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center bg-background/80 text-sm font-medium backdrop-blur-sm"
+          // From lg up it covers this chat only: another can be beside it. The chat is as tall as its
+          // transcript there, so the label sticks to the middle of what shows.
+          className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center bg-background/80 text-sm font-medium backdrop-blur-sm lg:absolute lg:items-start"
         >
-          <span className="rounded-xl border-2 border-dashed border-primary px-6 py-4">
+          <span className="rounded-xl lg:sticky lg:top-[45%] border-2 border-dashed border-primary px-6 py-4">
             Drop images to attach them
           </span>
         </div>
@@ -227,9 +229,16 @@ function draftKey(
   );
 }
 
-/** Esc stops the run, unless it is closing a dialog or sheet first. */
-function isEscapeForOverlay(event: KeyboardEvent | globalThis.KeyboardEvent): boolean {
-  return event.defaultPrevented || document.querySelector("[role='dialog']") !== null;
+/**
+ * Esc stops the run, unless it is closing a dialog or sheet first. One open over another chat (a
+ * background run's peek) does not count.
+ */
+function isEscapeForOverlay(event: globalThis.KeyboardEvent, composer: Element | null): boolean {
+  if (event.defaultPrevented) return true;
+  return [...document.querySelectorAll("[role='dialog']")].some((dialog) => {
+    const pane = chatPaneOf(dialog);
+    return pane === null || pane === chatPaneOf(composer);
+  });
 }
 
 function Composer({
@@ -263,6 +272,7 @@ function Composer({
   queued: boolean;
   wake: ((input: SendInput) => void) | undefined;
 }) {
+  const paneFocused = usePaneFocused();
   const [text, setText] = useState("");
   const textbox = useRef<HTMLTextAreaElement>(null);
   const attempt = useRef<{ key: string; requestId: string } | null>(null);
@@ -374,9 +384,9 @@ function Composer({
     if (running && !abort.isPending) abort.mutate();
   };
   useHotkeys("esc", stop, {
-    enabled: running,
+    enabled: running && paneFocused,
     enableOnFormTags: true,
-    ignoreEventWhen: isEscapeForOverlay,
+    ignoreEventWhen: (event) => isEscapeForOverlay(event, textbox.current),
   });
 
   const picker = useSkillPicker({
@@ -464,7 +474,6 @@ function Composer({
         <div className="@container flex flex-col rounded-xl border bg-card focus-within:border-ring/60 focus-within:ring-3 focus-within:ring-ring/30">
           <TextareaAutosize
             ref={textbox}
-            id={COMPOSER_TEXTBOX_ID}
             aria-label="Message text"
             {...picker.textboxProps}
             placeholder={running ? BUSY_PLACEHOLDER : placeholder}

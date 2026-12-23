@@ -1,3 +1,4 @@
+import { usePaneFocused } from "@/features/panes/pane";
 import { cn } from "@/lib/utils";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FileViewerPanel } from "./file-viewer";
@@ -78,6 +79,7 @@ function Viewer({
   onClose: () => void;
 }) {
   const panel = useRef<HTMLElement>(null);
+  const paneFocused = usePaneFocused();
 
   // Focus moves into the viewer on open and on each new file, so Escape and the keyboard land here.
   const { path } = fileRef;
@@ -86,6 +88,7 @@ function Viewer({
   }, [path]);
 
   useEffect(() => {
+    if (!paneFocused) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
@@ -93,7 +96,7 @@ function Viewer({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [onClose, paneFocused]);
 
   return (
     <aside

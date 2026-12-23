@@ -1,3 +1,4 @@
+import { usePaneFocused } from "@/features/panes/pane";
 import { useCanGoBack, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useCallback } from "react";
 
@@ -7,10 +8,14 @@ export const COMPARE_TAB = "compare";
 /**
  * The background run open in the peek overlay, kept in the URL (`?run=<id>&peek=<key>`) so
  * browser Back closes it, as the diff view does. `peek` is a member key or {@link COMPARE_TAB};
- * without it the overlay shows the run's first member.
+ * without it the overlay shows the run's first member. It opens over the focused pane only.
  */
 export function usePeekRoute() {
-  const runId = useSearch({ strict: false, select: (search) => search.run });
+  const focused = usePaneFocused();
+  const runId = useSearch({
+    strict: false,
+    select: (search) => (focused ? search.run : undefined),
+  });
   const tab = useSearch({ strict: false, select: (search) => search.peek });
   const navigate = useNavigate();
   const router = useRouter();

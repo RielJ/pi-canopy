@@ -7,8 +7,9 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useSessionRootId } from "@/features/panes/pane";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { MessageSquareIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { resolveThreadLink, type ThreadLinkTarget } from "./thread-link-target";
@@ -18,7 +19,7 @@ import { resolveThreadLink, type ThreadLinkTarget } from "./thread-link-target";
  * outside a root route). Short ids are unique across roots, so a miss there means another root.
  */
 function useTargetRoot(target: ThreadLinkTarget): string | undefined {
-  const { rootId } = useParams({ strict: false });
+  const rootId = useSessionRootId();
   return target.kind === "route" ? target.rootId : rootId;
 }
 

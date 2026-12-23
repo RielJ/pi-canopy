@@ -1,10 +1,10 @@
 import { Button } from "@/components/ui/button";
 import { useSendMessage } from "@/features/chat/composer/queries";
 import { useThreads } from "@/features/chat-list/queries";
+import { useSessionRootId } from "@/features/panes/pane";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import type { PendingPlanView, PlanView } from "@pi-canopy/shared/plans/plan-view";
 import type { TreeNode } from "@pi-canopy/shared/tree/tree";
-import { useParams } from "@tanstack/react-router";
 import { PencilIcon, RefreshCcwIcon, Undo2Icon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { LaunchButton, planWarningsOf } from "./launch-button";
@@ -105,8 +105,7 @@ function useLiveThreads(rootId: string, planThreadId: string): readonly Dependen
 
 function PlanEditorCard({ plan, onClose }: { plan: PendingPlanView; onClose: () => void }) {
   // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
-  const params = useParams({ strict: false });
-  const rootId = params.rootId ?? plan.threadId;
+  const rootId = useSessionRootId() ?? plan.threadId;
   const threads = useLiveThreads(rootId, plan.threadId);
   return (
     <PlanCard plan={plan} editor={<PlanEditor plan={plan} threads={threads} onClose={onClose} />} />
@@ -129,8 +128,7 @@ function untitledThreadParent(branch: PendingPlanView["branches"][number]): stri
  * thread's own, so without the list every such parent read "another thread" (F48).
  */
 function useParentThreads(plan: PendingPlanView): readonly NamedThread[] {
-  const params = useParams({ strict: false });
-  const rootId = params.rootId ?? plan.threadId;
+  const rootId = useSessionRootId() ?? plan.threadId;
   const live = useLiveThreads(rootId, plan.threadId);
   const { data: listed } = useThreads(false);
   return useMemo(() => {

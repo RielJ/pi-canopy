@@ -34,6 +34,7 @@ import { Button } from "@/components/ui/button";
 import { FileViewerProvider } from "@/features/files/file-viewer-provider";
 import { useFileViewerOpen } from "@/features/files/file-viewer-context";
 import { cn } from "@/lib/utils";
+import { CHAT_PANE_ATTRIBUTE, usePaneFocused, useSessionRootId } from "@/features/panes/pane";
 import { useLocation, useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon, PanelRightOpenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -99,7 +100,11 @@ export function ChatPage({
   const [graphOpen, setGraphOpen] = useState(true);
 
   return (
-    <section aria-label="Conversation" className="flex flex-1 flex-col">
+    <section
+      {...{ [CHAT_PANE_ATTRIBUTE]: "" }}
+      aria-label="Conversation"
+      className="flex min-w-0 flex-1 flex-col"
+    >
       <ChatBody
         key={threadId}
         threadId={threadId}
@@ -176,9 +181,10 @@ function ChatBody({
   const graphShown = graphSide !== undefined;
   // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
   const params = useParams({ strict: false });
-  const rootId = params.rootId ?? threadId;
+  const rootId = useSessionRootId() ?? threadId;
+  const paneFocused = usePaneFocused();
   const groups = useThreadForks(threadId);
-  const hash = useLocation({ select: (location) => location.hash });
+  const hash = useLocation({ select: (location) => (paneFocused ? location.hash : "") });
   // FR-10: while a group is open, the composer says how many of its branches are still open.
   const openGroup = groups.find((group) => group.state === "open");
   const banner =

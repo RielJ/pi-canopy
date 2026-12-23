@@ -2,7 +2,14 @@ import { planAnchorId } from "@/features/plans/plan-card";
 import { drawsAtBottom } from "@/features/plans/plans-context";
 import type { PlanView } from "@pi-canopy/shared/plans/plan-view";
 import { useEffect, useRef } from "react";
-import { maxScrollTop, scrollTopFor, scrollTopOf, scrollToTop, type Scroller } from "./scroller";
+import {
+  chatRoot,
+  maxScrollTop,
+  scrollTopFor,
+  scrollTopOf,
+  scrollToTop,
+  type Scroller,
+} from "./scroller";
 import type { TranscriptRow } from "../transcript-model";
 import type { TranscriptNav } from "./transcript-nav";
 
@@ -92,7 +99,7 @@ export function usePlanAnchor({
     let stable = 0;
     const step = () => {
       frames += 1;
-      const card = document.getElementById(planAnchorId(planId));
+      const card = chatRoot(scroller).querySelector(`#${CSS.escape(planAnchorId(planId))}`);
       if (card === null) {
         if (frames % RETRY_ROW_EVERY === 0) nav?.scrollToRow(row);
       } else {

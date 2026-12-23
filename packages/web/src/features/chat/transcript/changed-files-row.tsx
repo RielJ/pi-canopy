@@ -1,7 +1,7 @@
+import { useSessionRootId } from "@/features/panes/pane";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import { ThreadLink } from "@/features/thread-links/thread-link";
 import type { ChangedFilesRow as ChangedFiles } from "@pi-canopy/shared/transcript/transcript-rows";
-import { useParams } from "@tanstack/react-router";
 import { RefreshCwIcon } from "lucide-react";
 import { NoticeLine } from "./notice-line";
 
@@ -11,7 +11,7 @@ type ChangedFile = ChangedFiles["files"][number];
 const MAX_OPEN = 3;
 
 function LandedBy({ node }: { node: NonNullable<ChangedFile["landedBy"]> }) {
-  const { rootId } = useParams({ strict: false });
+  const rootId = useSessionRootId();
   const graph = useGraphSubscription(rootId);
   const known = useGraphState(graph, (state) => state.nodes.get(node.threadId));
   const number = node.number ?? known?.number;

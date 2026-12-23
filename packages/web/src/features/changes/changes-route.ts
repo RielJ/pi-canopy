@@ -1,3 +1,4 @@
+import { usePaneFocused } from "@/features/panes/pane";
 import type { ChangesQuery } from "@pi-canopy/shared/changes/changes";
 import { useCanGoBack, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useCallback } from "react";
@@ -10,10 +11,15 @@ export type ChangesView = { readonly nodeId: string | undefined; readonly scope:
 
 /**
  * The Changes view open over a chat, kept in the URL (`?changes=all&turn=2`) so that a link opens
- * it and browser Back closes it. `view` is undefined while it is closed.
+ * it and browser Back closes it. `view` is undefined while it is closed, and in a pane without the
+ * focus.
  */
 export function useChangesRoute() {
-  const changes = useSearch({ strict: false, select: (search) => search.changes });
+  const focused = usePaneFocused();
+  const changes = useSearch({
+    strict: false,
+    select: (search) => (focused ? search.changes : undefined),
+  });
   const turn = useSearch({ strict: false, select: (search) => search.turn });
   const commit = useSearch({ strict: false, select: (search) => search.commit });
   const navigate = useNavigate();

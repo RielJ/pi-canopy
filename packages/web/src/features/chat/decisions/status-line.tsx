@@ -13,6 +13,7 @@ import { isRunLive, type BackgroundRun } from "@pi-canopy/shared/background-runs
 import { ClockIcon, GitForkIcon, type LucideIcon } from "lucide-react";
 import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { useStore } from "zustand";
+import { chatRoot, useScroller } from "../transcript/scroll/scroller";
 import { useTranscriptNav, type TranscriptNav } from "../transcript/scroll/transcript-nav";
 
 /** What a segment jumps to: the element under the last row with this `data-decision-target`. */
@@ -133,6 +134,7 @@ export function StatusLine({
   queued: boolean;
 }) {
   const nav = useTranscriptNav();
+  const chat = chatRoot(useScroller() ?? null);
   const runRows = useRunRows(nav);
   const runs = useLiveRuns(threadId, runRows);
   const proposals = useStore(store, (state) => state.plans.filter(drawsAtBottom).length);
@@ -147,7 +149,7 @@ export function StatusLine({
           onClick={() => {
             const row = runRows.get(run.runId);
             jumpTo(
-              () => document.querySelector(`[data-run-id="${CSS.escape(run.runId)}"]`),
+              () => chat.querySelector(`[data-run-id="${CSS.escape(run.runId)}"]`),
               row === undefined ? undefined : () => nav?.scrollToRow(row),
             );
           }}
@@ -161,7 +163,7 @@ export function StatusLine({
           // The list draws its footer only near the end: go there, then look again.
           onClick={() =>
             jumpTo(
-              () => document.querySelector(`[data-decision-target="${target}"]`),
+              () => chat.querySelector(`[data-decision-target="${target}"]`),
               nav?.scrollToLatest,
             )
           }

@@ -172,17 +172,17 @@ describe("useWindowFollow in the chat card (lg+)", () => {
   });
 
   /** The sticky composer (154 px: a queued message and the open-branch note) covers 746..900. */
-  function composer() {
+  function composer(scroller: HTMLElement) {
     const form = document.createElement("form");
     form.setAttribute("aria-label", "Message");
     form.dataset.testid = "composer";
-    document.body.append(form);
+    scroller.append(form);
     boxes.set("composer", { top: 746, bottom: 900 });
   }
 
   it("lets go once scrolled up past the composer's top, though the list still ends inside the view", () => {
-    composer();
     const scroller = card();
+    composer(scroller);
     render(<List nav={createTranscriptNav()} scroller={scroller} />);
 
     // At the end: the list ends where the composer starts.
@@ -201,8 +201,8 @@ describe("useWindowFollow in the chat card (lg+)", () => {
   });
 
   it("stays stuck when the list's end moves down without the reader scrolling up", () => {
-    composer();
     const scroller = card();
+    composer(scroller);
     render(<List nav={createTranscriptNav()} scroller={scroller} />);
     // Virtuoso opens at the last row (scrolling down), its end under the composer's spot.
     scroller.scrollTop = 3000;
@@ -212,9 +212,9 @@ describe("useWindowFollow in the chat card (lg+)", () => {
   });
 
   it("stays stuck when the list itself scrolls up while it opens", () => {
-    composer();
     const nav = createTranscriptNav();
     const scroller = card();
+    composer(scroller);
     render(<List nav={nav} scroller={scroller} />);
     scroller.scrollTop = 3200;
     scrollCard(scroller, 746);
@@ -227,9 +227,9 @@ describe("useWindowFollow in the chat card (lg+)", () => {
   });
 
   it("lets go when a link jumps to a row, without the reader's input", () => {
-    composer();
     const nav = createTranscriptNav();
     const scroller = card();
+    composer(scroller);
     render(<List nav={nav} scroller={scroller} />);
     scroller.scrollTop = 3200;
     scrollCard(scroller, 746);

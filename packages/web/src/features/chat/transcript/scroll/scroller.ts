@@ -18,6 +18,11 @@ export function useScroller(): Scroller | undefined {
   return use(ScrollerContext);
 }
 
+/** Where to look up the chat's own parts: other chats can be on screen beside a card. */
+export function chatRoot(scroller: Scroller): ParentNode {
+  return scroller ?? document;
+}
+
 /** Where the scroller's top edge is, in viewport pixels: the window's is under the app header. */
 function edgeTop(scroller: Scroller): number {
   return scroller === null ? topBarsBottom() : scroller.getBoundingClientRect().top;
@@ -28,7 +33,7 @@ function edgeTop(scroller: Scroller): number {
  * window) and the chat's sticky header (both scrollers).
  */
 export function viewTop(scroller: Scroller): number {
-  return edgeTop(scroller) + chatHeaderHeight();
+  return edgeTop(scroller) + chatHeaderHeight(chatRoot(scroller));
 }
 
 /** How much of the scroller's own top the sticky bars cover: where a jump puts a row. */
@@ -44,7 +49,7 @@ export function viewBottom(scroller: Scroller): number {
 /** Where the reader's view ends: above the sticky composer, which covers the scroller's bottom. */
 export function readableBottom(scroller: Scroller): number {
   const bottom = viewBottom(scroller);
-  const composer = document.querySelector('form[aria-label="Message"]');
+  const composer = chatRoot(scroller).querySelector('form[aria-label="Message"]');
   return composer === null ? bottom : Math.min(bottom, composer.getBoundingClientRect().top);
 }
 

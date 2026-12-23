@@ -9,9 +9,10 @@ export function topBarsBottom(): number {
 /**
  * The sticky chat header's height: once stuck it covers that much of the top of the chat's view.
  * Its height, not its box: before it sticks it sits above the transcript and covers nothing, but a
- * jump lands where it will be stuck.
+ * jump lands where it will be stuck. `chat` is what to look in: with several chats on screen, the
+ * one that scrolls.
  */
-export function chatHeaderHeight(): number {
-  const bar = document.querySelector(`[${TOP_BAR_ATTRIBUTE}]`);
+export function chatHeaderHeight(chat: ParentNode): number {
+  const bar = chat.querySelector(`[${TOP_BAR_ATTRIBUTE}]`);
   return bar instanceof HTMLElement ? bar.offsetHeight : 0;
 }

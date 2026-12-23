@@ -1,3 +1,4 @@
+import { isInOtherPane } from "@/features/panes/pane";
 import { useEffect, type RefObject } from "react";
 import {
   maxScrollTop,
@@ -60,8 +61,8 @@ export function useWindowFollow(
     let stuck = true;
     // Virtuoso scrolls by itself while it opens, also up: that must not count as the reader leaving.
     let readerMoved = false;
-    const onInput = () => {
-      readerMoved = true;
+    const onInput = (event: Event) => {
+      if (!isInOtherPane(event.target, list.current)) readerMoved = true;
     };
     let lastTop = scrollTopOf(scroller);
     let frame = 0;

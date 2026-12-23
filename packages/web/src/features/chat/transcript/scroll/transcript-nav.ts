@@ -3,7 +3,14 @@ import type { VirtuosoHandle } from "react-virtuoso";
 import { createStore, type StoreApi } from "zustand";
 import { BOLD_TITLE_ATTRIBUTE } from "../../content/bold-title";
 import { NO_JUMP_TARGETS, type JumpTargets } from "../jump-targets";
-import { coveredTop, maxScrollTop, scrollTopFor, scrollToTop, type Scroller } from "./scroller";
+import {
+  chatRoot,
+  coveredTop,
+  maxScrollTop,
+  scrollTopFor,
+  scrollToTop,
+  type Scroller,
+} from "./scroller";
 
 /** Where the reader is in the transcript; written by the list, read by the outline. */
 export type NavState = {
@@ -58,8 +65,8 @@ export const HEADING_REACHED_PX = HEADING_GAP * 3;
 /** Frames to wait for a row scrolled to by index to render its headings. */
 const MAX_FRAMES = 30;
 
-function rowElement(key: string): Element | null {
-  return document.querySelector(`[data-row-key="${CSS.escape(key)}"]`);
+function rowElement(scroller: Scroller, key: string): Element | null {
+  return chatRoot(scroller).querySelector(`[data-row-key="${CSS.escape(key)}"]`);
 }
 
 export function createTranscriptNav(): TranscriptNav {
@@ -102,7 +109,7 @@ export function createTranscriptNav(): TranscriptNav {
       scrollToRow(row);
       let frames = 0;
       const find = () => {
-        const heading = rowElement(key)?.querySelectorAll(MARKDOWN_HEADINGS)[index];
+        const heading = rowElement(scroller, key)?.querySelectorAll(MARKDOWN_HEADINGS)[index];
         if (heading !== undefined) {
           scrollToTop(scroller, scrollTopFor(scroller, heading, HEADING_GAP));
           return;
