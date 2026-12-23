@@ -158,6 +158,24 @@ describe("graph topic", () => {
     graph.stop();
   });
 
+  it("names no root in a project topic's patches, so the client gives them to the project's graph", async () => {
+    createRoot({ id: "a", projectId: "p1" });
+    const graph = await subscribe({ projectId: "p1" });
+
+    records.updateThread({ id: "a", patch: { title: "Renamed" } });
+    await settle();
+    createRoot({ id: "b", projectId: "p1" });
+    await settle();
+
+    const patches = graph.of("tree.patch").slice(1);
+    expect(patches.flatMap((patch) => patch.upsertNodes.map((node) => node.id))).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(patches.map((patch) => patch.rootId)).toEqual([undefined, undefined]);
+    graph.stop();
+  });
+
   it("upserts a node when its session's activity changes its status", async () => {
     const sessionId = await startSession();
     createRoot({ id: "a", sessionId });

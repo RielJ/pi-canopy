@@ -6,6 +6,9 @@
  * Scope: `rootId` alone, or every root of `projectId`, or every root. Each change rebuilds the
  * affected tree's nodes and edges through the read model and sends only what differs from what
  * this subscriber has, so a write that changes nothing visible sends nothing.
+ *
+ * A `tree.patch` carries the subscription's own `rootId`, never the changed tree's: the client
+ * routes by it, so a project's patch that named a root would miss the project's graph.
  */
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { GraphTopic, ServerMessage, TreePatchMessage } from "@pi-canopy/shared/sync/sync";
@@ -57,6 +60,18 @@ async function subscribeGraph(args: {
   const { deps, params, send } = args;
   const { records, registry, readModel, log } = deps;
 
+  const treePatch = (patch: Partial<Omit<TreePatchMessage, "type" | "rootId">>) =>
+    ({
+      type: "tree.patch",
+      ...(params.rootId === undefined ? {} : { rootId: params.rootId }),
+      reset: false,
+      upsertNodes: [],
+      removeNodeIds: [],
+      upsertEdges: [],
+      removeEdgeIds: [],
+      ...patch,
+    }) satisfies TreePatchMessage;
+
   let closed = false;
   const sent = new Map<TreeId, SentTree>();
   /** The JSON of the `next.rows` rows last sent. */
@@ -99,7 +114,7 @@ async function subscribeGraph(args: {
     if (now === undefined) {
       if (before === undefined) return;
       sent.delete(treeId);
-      send(treePatch({ rootId: treeId, removeNodeIds: [...before.nodes.keys()] }));
+      send(treePatch({ removeNodeIds: [...before.nodes.keys()] }));
       send({ type: "trees.patch", reset: false, upsert: [], remove: [treeId] });
       return;
     }
@@ -114,7 +129,7 @@ async function subscribeGraph(args: {
     const removeEdgeIds = [...known.edges].filter((id) => !edgeIds.has(id));
     sent.set(treeId, remember(now));
     if (upsertNodes.length + removeNodeIds.length + upsertEdges.length + removeEdgeIds.length > 0) {
-      send(treePatch({ rootId: treeId, upsertNodes, removeNodeIds, upsertEdges, removeEdgeIds }));
+      send(treePatch({ upsertNodes, removeNodeIds, upsertEdges, removeEdgeIds }));
     }
     const summary = JSON.stringify(now.summary);
     if (summary !== known.summary) {
@@ -168,7 +183,6 @@ async function subscribeGraph(args: {
     for (const [id, now] of shown) sent.set(id, remember(now));
     send(
       treePatch({
-        ...(params.rootId === undefined ? {} : { rootId: params.rootId }),
         reset: true,
         upsertNodes: shown.flatMap(([, now]) => now.nodes),
         upsertEdges: shown.flatMap(([, now]) => now.edges),
@@ -194,17 +208,5 @@ function remember(view: TreeView): SentTree {
     nodes: new Map(view.nodes.map((node) => [node.id, JSON.stringify(node)])),
     edges: new Set(view.edges.map((edge) => edge.id)),
     summary: JSON.stringify(view.summary),
-  };
-}
-
-function treePatch(patch: Partial<Omit<TreePatchMessage, "type">>): TreePatchMessage {
-  return {
-    type: "tree.patch",
-    reset: false,
-    upsertNodes: [],
-    removeNodeIds: [],
-    upsertEdges: [],
-    removeEdgeIds: [],
-    ...patch,
   };
 }
