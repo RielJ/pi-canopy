@@ -5,7 +5,7 @@ import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { OptionToggles } from "@/features/terminal/select-answer";
+import { OptionToggles } from "../decisions/select-answer";
 import { clockTime } from "@/lib/clock-time";
 import { GRANTS, ToolSummary } from "../approvals/approval-card";
 import { Markdown } from "../content/markdown";

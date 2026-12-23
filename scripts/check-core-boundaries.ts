@@ -4,7 +4,7 @@
  *
  * - MG-2: `@earendil-works/pi-durable`, anywhere in core.
  * - AR-1: pi internals (`@pi-canopy/host`, any other `@earendil-works/pi-*`) outside
- *   `features/harness/pi/`, `features/terminal/` and `app/`. The pi adapter itself
+ *   `features/harness/pi/` and `app/`. The pi adapter itself
  *   (`features/harness/pi/`) counts as a pi internal: the rest of core uses the harness port.
  *
  * A script, not a lint override: an override replaces the `no-restricted-imports` patterns of
@@ -19,7 +19,7 @@ const SOURCE_FILE = /\.tsx?$/;
 const SKIPPED_DIRS = new Set(["node_modules", "dist", "vendor"]);
 
 /** Folders under `packages/core/src` that may import pi internals (AR-1). */
-const PI_ALLOWED_DIRS = ["features/harness/pi/", "features/terminal/", "app/"];
+const PI_ALLOWED_DIRS = ["features/harness/pi/", "app/"];
 
 /**
  * Module specifiers: `from "x"`, side-effect `import "x"`, `import("x")`, `require("x")`. Lines

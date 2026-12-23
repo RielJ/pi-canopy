@@ -16,7 +16,6 @@ import { modelRoutes } from "../settings/model-routes";
 import { settingsRoutes } from "../settings/settings-routes";
 import { sidePanelRoutes } from "../side-panel/side-panel-routes";
 import { taskRoutes } from "../tasks/task-routes";
-import { terminalRoutes } from "../terminal/terminal-routes";
 import { planRoutes } from "../threads/plan-routes";
 import { threadActionRoutes } from "../threads/thread-action-routes";
 import {
@@ -43,7 +42,6 @@ const featureRoutes = {
   taskRoutes,
   backgroundRunRoutes,
   cardRoutes,
-  terminalRoutes,
   previewRoutes,
   growRoutes,
   metricsRoutes,
@@ -71,7 +69,6 @@ const PI_KIT_ROUTE_NAMES = [
 /** The route names before the table was split by feature, sorted. */
 const ROUTE_NAMES_BEFORE_SPLIT = [
   "abort",
-  "abortTerminal",
   "acceptTag",
   "addBranch",
   "addProject",
@@ -86,15 +83,12 @@ const ROUTE_NAMES_BEFORE_SPLIT = [
   "checkInstallUpdates",
   "cleanupFeature",
   "closeTask",
-  "closeTerminalTab",
   "closeTree",
   "compact",
-  "compactTerminal",
   "complete",
   "confirmFeatureComplete",
   "createPairLink",
   "createTask",
-  "createTerminalTab",
   "createTree",
   "decideApproval",
   "decideOutsideRead",
@@ -122,13 +116,11 @@ const ROUTE_NAMES_BEFORE_SPLIT = [
   "listExtensions",
   "listHarnesses",
   "listModels",
-  "listProjectCards",
   "listProjects",
   "listRows",
   "listSavedSessions",
   "listSkills",
   "listTasks",
-  "listTerminalTabs",
   "listTrees",
   "mergeFeature",
   "overview",
@@ -160,11 +152,8 @@ const ROUTE_NAMES_BEFORE_SPLIT = [
   "searchPackageCatalog",
   "searchSkillCatalog",
   "sendMessage",
-  "sendTerminal",
   "setDenyList",
   "setSmallModel",
-  "setTerminalModel",
-  "setTerminalThinking",
   "sideQuest",
   "split",
   "startPreview",
@@ -173,8 +162,6 @@ const ROUTE_NAMES_BEFORE_SPLIT = [
   "startUpdate",
   "stopAllProject",
   "stopPreview",
-  "terminalCommands",
-  "terminalHistory",
   "threadCommands",
   "threadHeader",
   "threadPreviews",

@@ -28,7 +28,7 @@ function setup() {
     return started.value;
   };
   const pidOf = async (sessionId: SessionId) => {
-    const hosts = await harness.terminalAccess().hosts();
+    const hosts = await harness.hosts();
     return hosts.hostFor(decodeSessionId(sessionId)?.key ?? "")?.record.pid;
   };
   const say = (sessionId: SessionId, requestId: string, text: string) => {

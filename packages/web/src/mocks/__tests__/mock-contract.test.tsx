@@ -52,7 +52,6 @@ describe("the mock's handler list", () => {
     // threadHeader, listRows: the mock threads send whole transcripts as their view over sync.
     // deleteThread: no delete control in the web yet.
     // setSmallModel, setDenyList: Settings does not write them yet.
-    // listProjectCards: the project cards are not on a page yet.
     // treeMetrics: no page shows a tree's metrics yet.
     // needsYou: the dock gets its view over sync.
     // Add the handler with the page that first calls the route, and drop its name here.
@@ -62,7 +61,6 @@ describe("the mock's handler list", () => {
       "deleteThread",
       "setSmallModel",
       "setDenyList",
-      "listProjectCards",
       "treeMetrics",
       "needsYou",
     ]);

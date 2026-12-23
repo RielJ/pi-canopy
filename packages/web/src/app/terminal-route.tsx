@@ -1,10 +1,9 @@
-import { TerminalPage } from "@/features/terminal/terminal-page";
+import { OldTabLink } from "@/features/sessions/old-tab-link";
 import { getRouteApi } from "@tanstack/react-router";
 
 const tabRoute = getRouteApi("/app/p/$projectId/terminal/$tabId");
 
-/** `/terminal/$tabId`: one tab's chat. */
+/** `/terminal/$tabId`: where a Terminal tab was before tabs became sessions. */
 export function TerminalTabRoute() {
-  const { projectId, tabId } = tabRoute.useParams();
-  return <TerminalPage projectId={projectId} tabId={tabId} />;
+  return <OldTabLink {...tabRoute.useParams()} />;
 }

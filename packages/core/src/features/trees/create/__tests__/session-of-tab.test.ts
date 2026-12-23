@@ -4,8 +4,8 @@ import { SessionOfTabResponseSchema } from "@pi-canopy/shared/tree/saved-session
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { openStore } from "@/features/store/store";
 import { bootTasks, type TasksTestServer } from "@/features/tasks/testing";
-import { createTabRows } from "@/features/terminal/tab-rows";
 import { createTempRepo, removeDir, tempDir } from "@/lib/git/testing/temp-repo";
+import { insertOldTab } from "./old-tabs";
 
 let dir: string;
 let app: TasksTestServer;
@@ -28,19 +28,7 @@ async function restartWithTabs(tabs: Record<string, string>): Promise<void> {
   await server.close();
   const store = await openStore({ path: join(dir, "data", "canopy.sqlite") });
   for (const [id, savedId] of Object.entries(tabs)) {
-    createTabRows({ store }).insert({
-      id,
-      requestId: `req-${id}`,
-      projectId,
-      cwd: repoPath,
-      sessionFile: join("/pi/sessions", savedId),
-      resumed: false,
-      title: `Tab ${id}`,
-      model: undefined,
-      thinking: undefined,
-      createdAt: 100,
-      lastActiveAt: 200,
-    });
+    insertOldTab(store, { id, projectId, cwd: repoPath, savedId });
   }
   store.close();
   app = await bootTasks({ dir, repoPath, fake: { store: fake.store } });

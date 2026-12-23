@@ -13,7 +13,7 @@ import { registerRoute } from "@/app/register-route";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry } from "@/features/sync/topics";
 import type { TaskService } from "@/features/tasks/task-service";
-import { type AnswerOtherCard, registerCardRoutes } from "./cards/card-routes";
+import { registerCardRoutes } from "./cards/card-routes";
 import { registerChangesRoutes } from "./changes/changes-routes";
 import { createAckOnce } from "./create/ack-once";
 import { createTreeHandler, type ResolveTreeProject } from "./create/create-tree";
@@ -52,7 +52,7 @@ import {
 import type { ReadModel } from "./read-model/read-model";
 import { createThreadRecords, type ThreadRecords } from "./records/thread-records";
 import { registerBackgroundRoutes } from "./sessions/background-routes";
-import { createBackgroundSources, type OtherBackgroundRuns } from "./sessions/background-sources";
+import { createBackgroundSources } from "./sessions/background-sources";
 import { createNodeRuntime, type NodeRuntime } from "./sessions/node-runtime";
 import { createPullRecords } from "./pulls/pull-records";
 import { registerPullRoutes } from "./pulls/pull-routes";
@@ -103,8 +103,6 @@ export function createTreesFeature({
   resolveProject,
   projectSetup,
   tasks,
-  answerOtherCard,
-  otherBackgroundRuns,
   releaseTab = async () => {},
 }: {
   registry: HarnessRegistry;
@@ -126,10 +124,6 @@ export function createTreesFeature({
    * thread. Called once this feature's routes run, so list the tasks feature before it.
    */
   tasks?: () => TaskService;
-  /** Answers a card no node has, on the answer route this feature owns. */
-  answerOtherCard?: AnswerOtherCard;
-  /** The background runs of threads that are no node, on the routes this feature owns. */
-  otherBackgroundRuns?: OtherBackgroundRuns;
   /** Frees the session file of an old Terminal tab before it becomes a tree. */
   releaseTab?: (tabId: string) => Promise<void>;
 }): TreesFeature {
@@ -191,7 +185,7 @@ export function createTreesFeature({
         log,
       });
       const readTranscript = createReadTranscript({ records, registry });
-      const sources = createBackgroundSources({ records, registry, other: otherBackgroundRuns });
+      const sources = createBackgroundSources({ records, registry });
       if (topics !== undefined) {
         const { outbox } = nodes;
         const forkGroups = createForkGroups({
@@ -265,7 +259,6 @@ export function createTreesFeature({
         api,
         answers: nodes.answers,
         asks: nodes.asks,
-        answerOther: answerOtherCard,
       });
       registerBackgroundRoutes({ api, sources });
       registerNeedsYouRoutes({ api, needsYou });

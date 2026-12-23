@@ -1,11 +1,9 @@
 /** MG-6: every Terminal tab with a session is one tree afterwards, with nothing lost or doubled. */
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createTabCards } from "@/features/terminal/tab-cards";
-import { createTabRows, type TabRow } from "@/features/terminal/tab-rows";
 import { createNodeFixture, type NodeFixture } from "../../sessions/__tests__/node-testing";
 import { resolveRepo } from "../resolve-repo";
 import { createTabsToTrees } from "../tabs-to-trees";
+import { insertOldTab, insertOldTabCard, type OldTab } from "./old-tabs";
 
 let fx: NodeFixture;
 beforeEach(async () => {
@@ -28,26 +26,10 @@ const run = (
     log: fx.log,
   })();
 
-const rows = () => createTabRows({ store: fx.store });
 const save = (message: string) => fx.fake.saveOutside({ cwd: fx.repo.path, message });
 
-function addTab(id: string, savedId: string | undefined, tab: Partial<TabRow> = {}): void {
-  const { closedAt, ...rest } = tab;
-  rows().insert({
-    id,
-    requestId: `req-${id}`,
-    projectId: "p1",
-    cwd: fx.repo.path,
-    sessionFile: savedId === undefined ? undefined : join("/pi/sessions", savedId),
-    resumed: false,
-    title: `Tab ${id}`,
-    model: undefined,
-    thinking: undefined,
-    createdAt: 100,
-    lastActiveAt: 200,
-    ...rest,
-  });
-  if (closedAt !== undefined) rows().update(id, { closedAt });
+function addTab(id: string, savedId: string | undefined, tab: Partial<OldTab> = {}): void {
+  insertOldTab(fx.store, { id, projectId: "p1", cwd: fx.repo.path, savedId, ...tab });
 }
 
 const threadIdOf = (tabId: string) =>
@@ -112,7 +94,7 @@ describe("moving Terminal tabs into trees", () => {
     addTab("good", save("one"));
     expect(await run()).toEqual({ moved: 1, joined: 0, left: 2 });
     expect(migrated().map((tree) => tree.id)).toEqual(["good"]);
-    expect(rows().get("lost")).toBeDefined();
+    expect([threadIdOf("empty"), threadIdOf("lost")]).toEqual([null, null]);
   });
 
   it("frees a tab's session before it moves the tab, and leaves one that is not freed", async () => {
@@ -132,11 +114,7 @@ describe("moving Terminal tabs into trees", () => {
 
   it("drops the dialogs of a tab it moved", async () => {
     addTab("a", save("one"));
-    createTabCards({ store: fx.store }).open({
-      tabId: "a",
-      dialog: { sessionKey: "terminal:a", dialogId: "d1", kind: "confirm", title: "Sure?" },
-      prompt: { kind: "confirm", title: "Sure?", message: "" },
-    });
+    insertOldTabCard(fx.store, "a");
     const cards = () => fx.store.db.prepare("SELECT id FROM cards").all().length;
     expect(cards()).toBe(1);
     await run();

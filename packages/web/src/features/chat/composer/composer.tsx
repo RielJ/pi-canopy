@@ -119,7 +119,7 @@ export function ChatDropzone({
   instead,
   commands,
 }: {
-  /** Where sends and Stop go: a thread, or a Terminal tab. */
+  /** Where sends and Stop go: the thread. */
   source: ChatSource;
   store: StoreApi<ThreadState>;
   children: ReactNode;
@@ -135,7 +135,7 @@ export function ChatDropzone({
   mode?: ThreadMode;
   /** FR-S6: the project whose enabled skills the `/` picker lists; no picker without one. */
   projectId?: string;
-  /** The `/` list in place of the project's skills: a Terminal tab's pi commands. */
+  /** The `/` list in place of the project's skills: a session's pi commands. */
   commands?: SlashCommands;
   /** W10.6: from the thread's mode and execution, e.g. `Build (queued)…`. */
   placeholder?: string;

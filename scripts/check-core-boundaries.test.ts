@@ -67,19 +67,16 @@ describe("findBoundaryViolations", () => {
     const root = makeRoot({
       "app/a.ts": `import x from "@earendil-works/pi-durable";\n`,
       "features/harness/pi/b.ts": `import x from "@earendil-works/pi-durable/sub";\n`,
-      "features/terminal/c.ts": `import x from "@earendil-works/pi-durable";\n`,
     });
     expect(findBoundaryViolations({ root }).map((v) => [v.file, v.rule])).toEqual([
       ["packages/core/src/app/a.ts", "MG-2"],
       ["packages/core/src/features/harness/pi/b.ts", "MG-2"],
-      ["packages/core/src/features/terminal/c.ts", "MG-2"],
     ]);
   });
 
-  it("allows pi internals in features/harness/pi, features/terminal and app, and nowhere else (AR-1)", () => {
+  it("allows pi internals in features/harness/pi and app, and nowhere else (AR-1)", () => {
     const root = makeRoot({
       "features/harness/pi/adapter.ts": `import { Host } from "@pi-canopy/host";\nimport a from "@earendil-works/pi-ai";\n`,
-      "features/terminal/tab.ts": `import a from "@earendil-works/pi-tui";\n`,
       "app/boot.ts": `import a from "@earendil-works/pi-ai/models";\n`,
       "features/harness/fake/fake.ts": `import { Host } from "@pi-canopy/host";\n`,
       "features/sync/feature.ts": `import a from "@earendil-works/pi-ai";\n`,
@@ -90,7 +87,7 @@ describe("findBoundaryViolations", () => {
     ]);
   });
 
-  it("keeps the pi adapter private to itself, terminal and app (AR-1)", () => {
+  it("keeps the pi adapter private to itself and app (AR-1)", () => {
     const root = makeRoot({
       "features/harness/pi/pi-harness.ts": `import { x } from "./hosts/host";\n`,
       "features/harness/fake/fake.ts": `import { x } from "../pi/hosts/host";\n`,

@@ -253,7 +253,7 @@ const allSessionsRoute = createRoute({
   component: lazyRouteComponent(() => import("./sessions-route"), "AllSessionsRoute"),
 });
 
-/** A Terminal tab from before sessions were one kind. */
+/** A Terminal tab from before tabs became sessions; goes to the session it became. */
 const terminalTabRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "/terminal/$tabId",

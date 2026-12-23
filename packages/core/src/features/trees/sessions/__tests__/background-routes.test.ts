@@ -1,4 +1,4 @@
-/** The background-run routes: a node's runs come from its harness, other threads from their owner. */
+/** The background-run routes: a node's runs come from its harness. */
 import type { BackgroundRun } from "@pi-canopy/shared/background-runs/background-runs";
 import { Hono } from "hono";
 import { pino } from "pino";
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { handleApiError } from "@/app/errors";
 import type { ApiEnv } from "@/app/feature";
 import { registerBackgroundRoutes } from "../background-routes";
-import { createBackgroundSources, type OtherBackgroundRuns } from "../background-sources";
+import { createBackgroundSources } from "../background-sources";
 import { createNodeFixture, type NodeFixture } from "./node-testing";
 
 const RUN: BackgroundRun = {
@@ -36,11 +36,11 @@ beforeEach(async () => {
 });
 afterEach(() => fx.close());
 
-function client(other?: OtherBackgroundRuns) {
+function client() {
   const api = new Hono<ApiEnv>();
   api.onError(handleApiError({ log: pino({ level: "silent" }) }));
   const { records, registry } = fx;
-  registerBackgroundRoutes({ api, sources: createBackgroundSources({ records, registry, other }) });
+  registerBackgroundRoutes({ api, sources: createBackgroundSources({ records, registry }) });
   return async (path: string) => {
     const res = await api.request(`/threads/${path}`);
     return { status: res.status, body: await res.json() };
@@ -66,20 +66,4 @@ it("serves a node's runs and one member's files", async () => {
   expect((await get(`${runs}/r1/members/A/run.json`)).status).toBe(400);
   expect((await get("nope/background-runs")).status).toBe(404);
   expect((await get("nope/background-runs/r1/members/A/output")).status).toBe(404);
-});
-
-it("asks the other owner first", async () => {
-  const get = client({
-    harness: () => undefined,
-    memberTranscript: async () => undefined,
-    runs: async (id) => (id === "terminal:t1" ? [RUN] : undefined),
-    memberFile: async ({ id }) =>
-      id === "terminal:t1" ? { text: "from the tab", truncated: false } : undefined,
-  });
-  expect((await get("terminal:t1/background-runs")).body).toEqual({ runs: [RUN] });
-  expect((await get("terminal:t1/background-runs/r1/members/A/prompt")).body).toEqual({
-    text: "from the tab",
-    truncated: false,
-  });
-  expect((await get(`${fx.headId}/background-runs`)).body).toEqual({ runs: [] });
 });

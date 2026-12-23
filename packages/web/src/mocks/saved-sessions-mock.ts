@@ -1,5 +1,5 @@
 import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings";
-import type { SavedSessionView } from "@pi-canopy/shared/tree/saved-sessions";
+import type { SavedSessionView, SessionOfTabResponse } from "@pi-canopy/shared/tree/saved-sessions";
 import type { ChatListItem } from "./chat-list-item";
 import { mockContractRoute, mockError } from "./mock-route";
 import type { RootSummary } from "./root-summary";
@@ -9,12 +9,20 @@ import { treeSummaryOf } from "./tree-summary";
 export type SavedSessionsMockOptions = {
   /** What the harness saved itself, newest first; every project lists them. */
   savedSessions?: SavedSessionView[];
+  /** The session each old Terminal tab became, by tab id. */
+  sessionsOfTabs?: Record<string, SessionOfTabResponse>;
 };
 
-export type SavedSessionsMockState = { savedSessions: SavedSessionView[] };
+export type SavedSessionsMockState = {
+  savedSessions: SavedSessionView[];
+  sessionsOfTabs: Record<string, SessionOfTabResponse>;
+};
 
 export function savedSessionsMockState(options: SavedSessionsMockOptions): SavedSessionsMockState {
-  return { savedSessions: structuredClone(options.savedSessions ?? []) };
+  return {
+    savedSessions: structuredClone(options.savedSessions ?? []),
+    sessionsOfTabs: { ...options.sessionsOfTabs },
+  };
 }
 
 /** Resuming makes a root of one idle head, once per saved session, as on the server. */
@@ -33,6 +41,13 @@ export function savedSessionsHandlers({
     mockContractRoute("listSavedSessions", async () => {
       await wait();
       return { sessions: state.savedSessions };
+    }),
+    mockContractRoute("sessionOfTab", async ({ params }) => {
+      await wait();
+      return (
+        state.sessionsOfTabs[params.tabId] ??
+        mockError({ status: 404, code: "not_found", message: "No session for this tab." })
+      );
     }),
     mockContractRoute("resumeSession", async ({ body }) => {
       await wait();

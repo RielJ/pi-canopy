@@ -42,8 +42,7 @@ function setup() {
     expect(existsSync(ref.file)).toBe(true);
     return { sessionId, ref };
   };
-  const hostOf = async ({ key }: PiSessionRef) =>
-    (await harness.terminalAccess().hosts()).hostFor(key);
+  const hostOf = async ({ key }: PiSessionRef) => (await harness.hosts()).hostFor(key);
   const promptsOf = ({ key }: PiSessionRef) =>
     readdirSync(join(fixture.root, "data", "prompts")).filter((name) => name.startsWith(key));
   return { fixture, harness, prompted, hostOf, promptsOf };

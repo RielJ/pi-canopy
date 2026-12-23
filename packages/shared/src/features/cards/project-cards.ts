@@ -1,15 +1,11 @@
 import { z } from "zod";
 import { ThreadIdSchema } from "../keys";
 import { RequestIdSchema } from "../route";
-import { AnswerableCardSchema, CardAnswerSchema, CardIdSchema } from "./cards";
+import { CardAnswerSchema, CardIdSchema } from "./cards";
 
 /** `:cardId` of a card route. */
 export const CardParamsSchema = z.object({ cardId: CardIdSchema });
 export type CardParams = z.infer<typeof CardParamsSchema>;
-
-/** The open cards of a project's Terminal tabs, oldest first. */
-export const ListProjectCardsResponseSchema = z.object({ cards: z.array(AnswerableCardSchema) });
-export type ListProjectCardsResponse = z.infer<typeof ListProjectCardsResponseSchema>;
 
 /** `POST` body that answers a card. */
 export const AnswerCardRequestSchema = z.object({

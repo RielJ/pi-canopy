@@ -29,10 +29,7 @@ export async function disposePiFixtures(): Promise<void> {
   for (const harness of harnesses.splice(0)) {
     // A harness stops only the hosts it knows. One made by `restart` that no call reached yet has
     // not taken back the hosts its predecessor left running, so make it look first.
-    await harness
-      .terminalAccess()
-      .hosts()
-      .catch(() => {});
+    await harness.hosts().catch(() => {});
     await harness.shutdown().catch(() => {});
   }
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });

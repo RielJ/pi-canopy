@@ -28,14 +28,14 @@ export type HostLostReason =
   | "disconnected";
 
 /**
- * Where a session goes: `own`, a host no other session gets; `shared`, a host of up to 8 sessions;
- * `tabs`, the one host of every Terminal tab.
+ * Where a session goes: `own`, a host no other session gets, or `shared`, a host of up to 8.
  */
-export type Placement = "own" | "shared" | "tabs";
+export type Placement = "own" | "shared";
 
 /**
  * A session's own host is of the `interactive` class, so hosts and servers of different builds
- * still read each other's records. Its id tells it from the tabs' host, also after a restart.
+ * still read each other's records. Its id tells it from the one host all Terminal tabs shared
+ * before they became sessions; that one may still run after an update.
  */
 const OWN_HOST_PREFIX = "own-";
 const isOwn = (host: HostClient): boolean => host.hostId.startsWith(OWN_HOST_PREFIX);
@@ -57,7 +57,7 @@ export interface HostManagerOptions {
   /** Sessions per `shared` host. Default 8. */
   sharedCapacity?: number;
   /**
-   * How long a `shared` or `tabs` host without sessions stays, so a health check and the session
+   * How long a `shared` host without sessions stays, so a health check and the session
    * after it use one host. Default 30 s. An `own` host stops at once.
    */
   emptyHostMs?: number;
@@ -176,8 +176,6 @@ export class HostManager {
         return false;
       case "shared":
         return host.hostClass === "tree" && host.sessionCount < (this.options.sharedCapacity ?? 8);
-      case "tabs":
-        return host.hostClass === "interactive" && !isOwn(host);
       default: {
         const _exhaustive: never = placement;
         return _exhaustive;

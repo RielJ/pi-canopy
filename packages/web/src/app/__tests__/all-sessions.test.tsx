@@ -321,3 +321,30 @@ describe("New session", () => {
     expect(app.mock.state.roots).toEqual([]);
   });
 });
+
+describe("A link to an old Terminal tab", () => {
+  it("opens the session the tab became, in place of the link", async () => {
+    const app = renderApp({
+      path: inProject("/terminal/tab-1"),
+      api: {
+        signedIn: true,
+        roots,
+        threads,
+        sessionsOfTabs: { "tab-1": { treeId: "r-docs", threadId: "r-docs" } },
+      },
+    });
+    server = app.server;
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toBe(inProject("/r/r-docs/t/r-docs")),
+    );
+    expect(app.router.history.length).toBe(1);
+  });
+
+  it("says the session is gone and leads to All sessions", async () => {
+    const app = openAll("/terminal/tab-gone");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This tab has no session any more.");
+    await userEvent.click(screen.getByRole("link", { name: "All sessions" }));
+    await allList();
+    expect(app.router.state.location.pathname).toBe(inProject("/terminal/all"));
+  });
+});

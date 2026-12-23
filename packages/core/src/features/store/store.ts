@@ -377,7 +377,7 @@ export const MIGRATIONS: readonly Migration[] = [
     },
   },
   {
-    // Terminal tabs (CP8g, `features/terminal/tab-rows.ts`): plain harness sessions in a project's
+    // Terminal tabs (CP8g, replaced by sessions): plain harness sessions in a project's
     // checkout, with no thread or tree row. `resumed`: the session file came from History. A closed
     // tab keeps its row, so its create request never opens a second one.
     id: 16,
@@ -427,7 +427,7 @@ export const MIGRATIONS: readonly Migration[] = [
     },
   },
   {
-    // A card belongs to a thread or to a Terminal tab (F130, `features/terminal/tab-cards.ts`).
+    // A card belongs to a thread or to a Terminal tab (F130).
     // SQLite cannot drop a NOT NULL, so the table is built again.
     id: 19,
     name: "terminal_tab_cards",

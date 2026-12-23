@@ -1,15 +1,12 @@
 /**
- * The cards a Terminal tab's agent waits on (option1-rewrite.md, "Decision mode"): extension
- * dialogs (`select`, `confirm`, `input`, `editor`) and approvals. They replace the composer as a
- * stepper, one card at a time: "Agent is waiting · 1 of 3", the card, then Skip for now and Write
- * instead. Once every card is skipped (or Write instead is chosen) the composer returns with a
- * hint line whose Review reopens the stepper. Nothing is pinned under the transcript. A card
- * raised after that opens the stepper again.
+ * A card the agent waits on (`select`, `confirm`, `input`, `editor` or an approval) with its answer
+ * controls, and the stepper's frame and hint around it.
  */
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import {
   type AnswerableCard,
@@ -18,9 +15,9 @@ import {
   type DecisionCard,
   isAnswerableCard,
 } from "@pi-canopy/shared/cards/cards";
+import { useMutation } from "@tanstack/react-query";
 import { PauseIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
-import { useAnswerCard } from "./queries";
 import { SelectOptions } from "./select-answer";
 
 /** The thread's cards the user answers through `answerCard` (prompts and approvals), in order. */
@@ -29,48 +26,8 @@ export function answerableCards(cards: readonly DecisionCard[]): AnswerableCard[
 }
 
 /**
- * The stepper's cards: the open ones the user has not set aside. Write instead sets aside every
- * card open at that moment, so a card raised later still brings the stepper back.
- */
-export function stepperCards(
-  cards: readonly AnswerableCard[],
-  skipped: ReadonlySet<CardId>,
-): AnswerableCard[] {
-  return cards.filter((card) => !skipped.has(card.id));
-}
-
-/** The stepper in place of the composer. */
-export function CardStepper({
-  cards,
-  total,
-  onSkip,
-  onWrite,
-}: {
-  /** The cards still to decide, current first. */
-  cards: readonly AnswerableCard[];
-  /** Every open card, for "1 of 3". */
-  total: number;
-  onSkip: (card: AnswerableCard) => void;
-  onWrite: () => void;
-}) {
-  const card = cards[0];
-  if (card === undefined) return null;
-  return (
-    <StepperFrame
-      position={total - cards.length + 1}
-      total={total}
-      onSkip={() => onSkip(card)}
-      onWrite={onWrite}
-    >
-      {/* A new card gets fresh form state. */}
-      <CardBody key={card.id} card={card} />
-    </StepperFrame>
-  );
-}
-
-/**
  * The stepper's frame in place of the composer: "Agent is waiting · 1 of 3", Skip for now and
- * Write instead, then the current item's body. The chat's decision stepper uses it too.
+ * Write instead, then the current item's body.
  */
 export function StepperFrame({
   position,
@@ -143,6 +100,15 @@ export function DeferredHint({ count, onReview }: { count: number; onReview: () 
       </Button>
     </p>
   );
+}
+
+/** The card leaves through `thread.cards` once the server stored the answer. */
+function useAnswerCard(cardId: CardId) {
+  return useMutation({
+    mutationKey: ["answerCard", cardId],
+    mutationFn: (answer: CardAnswer) =>
+      contractRequest("answerCard", { params: { cardId }, body: { answer } }),
+  });
 }
 
 /** One card's prompt and its answer controls. `onAnswered` runs when the user sends an answer. */

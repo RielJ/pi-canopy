@@ -10,15 +10,10 @@ import type { NodeAsk } from "@pi-canopy/shared/tree/tree";
 import { type ReactNode, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import type { ThreadSync } from "@/features/sync/thread-store";
-import {
-  answerableCards,
-  CardBody,
-  DeferredHint,
-  StepperFrame,
-} from "@/features/terminal/terminal-cards";
 import { clockTime } from "@/lib/clock-time";
 import { ApprovalCard } from "../approvals/approval-card";
 import { AskCard } from "../asks/ask-card";
+import { answerableCards, CardBody, DeferredHint, StepperFrame } from "./card-body";
 import {
   type DecisionItem,
   decisionItems,

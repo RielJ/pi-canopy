@@ -117,13 +117,7 @@ import {
   type PairLinkMockOptions,
   type PairLinkMockState,
 } from "./pair-link-mock";
-import {
-  seedTerminalViews,
-  terminalHandlers,
-  terminalMockState,
-  type TerminalMockOptions,
-  type TerminalMockState,
-} from "./terminal-mock";
+import { cardsHandlers, cardsMockState, type CardsMockState } from "./cards-mock";
 import {
   archiveHandlers,
   archiveMockState,
@@ -148,7 +142,6 @@ export interface MockApiOptions
   extends
     ImproveMockOptions,
     ProjectsMockOptions,
-    TerminalMockOptions,
     SavedSessionsMockOptions,
     ArchiveMockOptions,
     BackgroundRunsMockOptions {
@@ -194,7 +187,7 @@ export interface MockApiOptions
   completeMs?: number;
   /** Done threads' summaries by thread id: fork rows' Summary and what a pull copies. */
   summaries?: Record<string, string>;
-  /** `GET /api/models?harness=pi`, also the model list of every Terminal tab. Default: {@link MOCK_MODELS}. */
+  /** `GET /api/models?harness=pi`. Default: {@link MOCK_MODELS}. */
   models?: ModelsView;
   /** `GET /api/projects/:id/branches`, the same for every project. Default: {@link MOCK_BRANCHES}. */
   branches?: ListBranchesResponse;
@@ -212,7 +205,7 @@ export interface MockApiOptions
   pairLink?: PairLinkMockOptions;
 }
 
-/** Three models, the first the default, for the model pickers (a thread's and a Terminal tab's). */
+/** Three models, the first the default, for the model pickers . */
 export const MOCK_MODELS: ModelsView = {
   harness: "pi",
   models: [
@@ -294,7 +287,7 @@ export interface MockApi {
     ProjectsMockState &
     LineageMockState &
     TasksMockState &
-    TerminalMockState &
+    CardsMockState &
     SavedSessionsMockState &
     ArchiveMockState &
     BackgroundRunsMockState &
@@ -442,12 +435,11 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...projectsMockState(options),
     ...deviceSessionsMockState(options.deviceSessions),
     ...tasksMockState(options),
-    ...terminalMockState(options),
+    ...cardsMockState(),
     ...savedSessionsMockState(options),
     ...archiveMockState(options),
     ...backgroundRunsMockState(options),
   };
-  seedTerminalViews(state, state.threadViews);
   if (options.managedInstalls === true) addManagedFixtures(state.settings);
   const rootProjects = options.rootProjects ?? MOCK_ROOT_PROJECTS;
   const projectOfRoot = (rootId: string) => rootProjects[rootId] ?? MOCK_PROJECT_ID;
@@ -1259,22 +1251,9 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...archiveHandlers({ state, wait }),
     ...backgroundRunsHandlers({ state, wait }),
     ...savedSessionsHandlers({ state, wait }),
-    ...terminalHandlers({
-      models: () => state.models.models,
+    ...cardsHandlers({
       state,
-      views: state.threadViews,
       wait,
-      reply: (threadId, message) => {
-        if (options.fakeReplies === undefined) return;
-        void streamFakeReply({
-          views: state.threadViews,
-          threadId,
-          message,
-          stepMs: options.fakeReplies.stepMs,
-          broadcast: (frame) =>
-            state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
-        });
-      },
       pushCards: (message) =>
         state.sockets.filter((s) => s.subscribed.has(message.id)).forEach((s) => s.send(message)),
     }),

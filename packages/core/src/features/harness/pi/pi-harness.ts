@@ -846,18 +846,6 @@ export class PiHarness implements Harness {
     await this.manager.shutdownAll({ graceful: false });
   }
 
-  /**
-   * The hosts, the router and the background runs, for `features/terminal`: its tabs are plain
-   * sessions on the `interactive` host, and only one manager may own the hosts of a data folder.
-   */
-  terminalAccess(): {
-    readonly router: SessionRouter;
-    readonly hosts: () => Promise<HostManager>;
-    readonly background: Pick<BackgroundRuns, "views" | "memberFile" | "memberTranscript">;
-  } {
-    return { router: this.router, hosts: () => this.hosts(), background: this.background };
-  }
-
   // Sessions.
 
   private dropSessions(): void {
@@ -878,7 +866,8 @@ export class PiHarness implements Harness {
     );
   }
 
-  private hosts(): Promise<HostManager> {
+  /** The hosts of the data folder: only one manager may own them. */
+  hosts(): Promise<HostManager> {
     this.started ??= this.manager.start();
     return this.started.then(() => this.manager);
   }

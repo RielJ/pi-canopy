@@ -6,8 +6,7 @@ import { afterEach, expect, it } from "vitest";
 import { MIGRATIONS, openStore, type Store } from "@/features/store/store";
 import { createCardStore } from "@/features/trees/cards/card-store";
 import { createThreadRecords } from "@/features/trees/records/thread-records";
-import { createTabCards } from "../tab-cards";
-import { createTabRows } from "../tab-rows";
+import { insertOldTab, insertOldTabCard } from "../../create/__tests__/old-tabs";
 
 const dir = mkdtempSync(join(tmpdir(), "canopy-tab-cards-"));
 const path = join(dir, "canopy.sqlite");
@@ -52,29 +51,9 @@ it("keeps a node's cards, and ties each card to one owner", async () => {
   const nodes = createCardStore({ store, records: createThreadRecords({ store }) });
   expect(nodes.get(nodeCard)).toMatchObject({ threadId: treeId, state: { kind: "open" } });
 
-  const rows = createTabRows({ store });
-  rows.insert({
-    id: "tab1",
-    requestId: "r1",
-    projectId: "p1",
-    cwd: "/w",
-    sessionFile: undefined,
-    resumed: false,
-    title: "Tab",
-    model: undefined,
-    thinking: undefined,
-    createdAt: 1,
-    lastActiveAt: 1,
-  });
-  const tabs = createTabCards({ store });
-  const prompt = { kind: "input", title: "Tab?" } as const;
-  const dialog = { sessionKey: "terminal:tab1", dialogId: "d1", kind: "input", title: "Tab?" };
-  tabs.open({ tabId: "tab1", dialog: { ...dialog, kind: "input" }, prompt });
-  const [tabCard] = tabs.listOpen("p1");
-  expect(tabCard?.card).toMatchObject({ prompt });
-  // Neither store sees the other's cards.
-  expect(nodes.get(tabCard?.card.id ?? "")).toBeUndefined();
-  expect(tabs.get(nodeCard)).toBeUndefined();
+  insertOldTab(store, { id: "tab1", projectId: "p1", cwd: "/w", savedId: undefined });
+  insertOldTabCard(store, "tab1");
+  expect(nodes.get("card-tab1")).toBeUndefined();
 
   const own = (threadId: string | null, tabId: string | null) => () =>
     store.db
@@ -87,7 +66,7 @@ it("keeps a node's cards, and ties each card to one owner", async () => {
   expect(own(treeId, "tab1")).toThrow(/CHECK/);
   expect(own(null, "no-tab")).toThrow(/FOREIGN KEY/);
 
-  rows.remove("tab1");
-  expect(tabs.listOpen("p1")).toEqual([]);
+  store.db.exec("DELETE FROM terminal_tabs");
+  expect(store.db.prepare("SELECT id FROM cards WHERE tab_id IS NOT NULL").all()).toEqual([]);
   expect(nodes.list({ threadId: treeId })).toHaveLength(1);
 });

@@ -138,7 +138,7 @@ it("a compaction ends when its host dies", async () => {
     timeout: 10_000,
   });
   if (!(fixture.harness instanceof PiHarness)) throw new Error("not the pi harness");
-  const hosts = await fixture.harness.terminalAccess().hosts();
+  const hosts = await fixture.harness.hosts();
   const pid = hosts.hostFor(decodeSessionId(sessionId)?.key ?? "")?.record.pid;
   if (pid === undefined) throw new Error("no host");
   process.kill(pid, "SIGKILL");

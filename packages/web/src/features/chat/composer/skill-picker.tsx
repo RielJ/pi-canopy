@@ -88,7 +88,7 @@ export function skillPickRef(skill: Pick<SkillView, "name">): string {
   return `/skill:${skill.name} `;
 }
 
-/** One `/` row from a list other than the project's skills, e.g. a Terminal tab's pi commands. */
+/** One `/` row from a list other than the project's skills, e.g. a session's pi commands. */
 export interface SlashCommand {
   /** Without the slash: `review`, `skill:tdd`. A pick inserts `/name `. */
   readonly name: string;
@@ -183,7 +183,7 @@ export interface SkillPicker {
  * caret with `/skill:name` and keeps the rest of the draft (F54).
  * Without a `projectId` (a composer outside a project route) it never opens.
  *
- * With `commands` it lists those instead (a Terminal tab's pi commands): a pick inserts `/name `,
+ * With `commands` it lists those instead (a session's pi commands): a pick inserts `/name `,
  * or runs the command's control and removes the typed `/word`.
  */
 export function useSkillPicker({

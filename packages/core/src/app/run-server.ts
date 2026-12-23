@@ -3,8 +3,8 @@
  * graceful shutdown, and the one printed pairing link. Features are added to {@link composeFeatures}
  * as they are ported; C1 has the pairing-link route and the sync socket (no topics until CP6).
  */
-import { join } from "node:path";
 import type { ProjectId } from "@pi-canopy/shared/keys";
+import { join } from "node:path";
 import { type Logger, pino } from "pino";
 import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
 import { writePairQr } from "@/features/auth/pair-link/pair-link";
@@ -16,7 +16,6 @@ import { createPackageInstaller } from "@/features/harness/pi/installs/packages/
 import { settingsSwitches } from "@/features/harness/pi/installs/switches/settings-switches";
 import { storeSwitches } from "@/features/harness/pi/installs/switches/store-switches";
 import { PiHarness } from "@/features/harness/pi/pi-harness";
-import { capabilityFlags } from "@/features/harness/port/capabilities";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createHarnessSettingsFeature } from "@/features/harness/settings/feature";
 import { createPreviewsFeature } from "@/features/previews/feature";
@@ -40,8 +39,7 @@ import { createStatusFeature } from "@/features/status/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createTasksFeature, type TasksFeature } from "@/features/tasks/feature";
 import { createTopicRegistry } from "@/features/sync/topics";
-import { createTerminalFeature } from "@/features/terminal/feature";
-import { createReleaseTab } from "@/features/terminal/release-tab";
+import { createReleaseTab } from "@/features/harness/pi/hosts/release-tab";
 import { createTreesFeature } from "@/features/trees/feature";
 import { createUpdateFeature } from "@/features/update/feature";
 import { updateAvailability } from "@/features/update/update-service";
@@ -100,24 +98,16 @@ export function composeFeatures({
     const project = settings.settings().getProject(projectId);
     return project === undefined || project.removedAt !== undefined ? undefined : project.path;
   };
-  const terminal = createTerminalFeature({
-    access: pi.terminalAccess(),
-    projectCwd: projectPath,
-    denyList: () => settings.settings().harnessSettings("pi").denyLists?.interactive,
-    capabilities: () => capabilityFlags(pi.capabilities),
-  });
   const projectSetup = createProjectSetupFeature({ settings, registry });
   const trees = createTreesFeature({
     registry,
     harness: "pi",
-    // The trees own the `thread` topic; a Terminal tab's id on it goes to the terminal, and a
-    // setup agent's to project setup.
-    topics: projectSetup.threadTopics(terminal.threadTopics(topics)),
+    // The trees own the `thread` topic; a setup agent's id on it goes to project setup.
+    topics: projectSetup.threadTopics(topics),
     resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
     projectSetup: createProjectSetupReader({ settings: () => settings.settings() }),
     tasks: () => tasks.service(),
-    answerOtherCard: terminal.answerCard,
-    releaseTab: createReleaseTab(pi.terminalAccess()),
+    releaseTab: createReleaseTab({ hosts: () => pi.hosts() }),
   });
   const tasks: TasksFeature = createTasksFeature({
     settings,
@@ -155,7 +145,6 @@ export function composeFeatures({
       records: () => trees.parts().records,
       commands: (projectId) => settings.settings().projectSettings(projectId)?.previews ?? [],
     }),
-    terminal,
     createProjectsFeature({
       settings,
       trees,

@@ -20,10 +20,10 @@ export type SendInput = {
 
 /**
  * Where a chat's messages go. The composer and transcript work against this, not a thread id, so
- * the same chat body drives a canopy thread and a Terminal tab.
+ * a test can drive the same chat body without a server.
  */
 export type ChatSource = {
-  /** The sync key the transcript follows: a thread id, or `terminal:<tabId>` for a tab. */
+  /** The sync key the transcript follows: a thread id. */
   readonly id: string;
   /** Sends one draft; the reply streams over the sync socket. Rejects with the API error. */
   readonly send: (input: SendInput) => Promise<unknown>;

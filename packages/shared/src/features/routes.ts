@@ -15,7 +15,6 @@ import { modelRoutes } from "./settings/model-routes";
 import { settingsRoutes } from "./settings/settings-routes";
 import { sidePanelRoutes } from "./side-panel/side-panel-routes";
 import { taskRoutes } from "./tasks/task-routes";
-import { terminalRoutes } from "./terminal/terminal-routes";
 import { planRoutes } from "./threads/plan-routes";
 import { threadActionRoutes } from "./threads/thread-action-routes";
 import { threadRoutes } from "./threads/thread-routes";
@@ -46,7 +45,6 @@ export const contractRoutes = {
   ...taskRoutes,
   ...backgroundRunRoutes,
   ...cardRoutes,
-  ...terminalRoutes,
   ...previewRoutes,
   ...growRoutes,
   ...metricsRoutes,
@@ -63,6 +61,5 @@ export const CONTRACT_IMAGE_BODY_ROUTES = [
   "sendMessage",
   "createTree",
   "startProjectImprove",
-  "sendTerminal",
   "sendSetupMessage",
 ] as const satisfies readonly ContractRouteName[];

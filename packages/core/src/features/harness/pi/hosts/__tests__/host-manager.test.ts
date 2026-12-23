@@ -171,7 +171,7 @@ describe("HostManager", () => {
     const f = fixture();
     const manager = f.manager();
     await manager.start();
-    const interactive = await openSession(f, manager, "terminal:t", "tabs");
+    const interactive = await openSession(f, manager, "node:head", "own");
     const tree = await openSession(f, manager, "node:1");
     expect(interactive.hostId).not.toBe(tree.hostId);
     expect(interactive.hostClass).toBe("interactive");
@@ -211,7 +211,7 @@ describe("HostManager", () => {
     );
     expect(f.lost).toEqual([]);
     // The drained interactive host still serves its open session.
-    expect(manager.hostFor("terminal:t")?.hostId).toBe(interactive.hostId);
+    expect(manager.hostFor("node:head")?.hostId).toBe(interactive.hostId);
   }, 120_000);
 
   it("gives each own session a host no other session gets, also after a restart", async () => {
@@ -224,11 +224,10 @@ describe("HostManager", () => {
     await manager.start();
     const others = await Promise.all([
       manager.acquire("own", "node:head2"),
-      manager.acquire("tabs", "terminal:t"),
       manager.acquire("shared", "node:1"),
     ]);
     const ids = [own, ...others].map((host) => host.hostId);
-    expect(new Set(ids).size).toBe(4);
+    expect(new Set(ids).size).toBe(3);
     expect(manager.hostFor("node:head")?.hello.pid).toBe(own.hello.pid);
   }, 90_000);
 
