@@ -703,6 +703,51 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("ALTER TABLE trees ADD COLUMN splits_unasked INTEGER NOT NULL DEFAULT 0");
     },
   },
+  {
+    // Each Grow chat becomes a session of its own (sessions-spec.md, MG-3). Its tree takes the
+    // chat's thread id, so `trees.driver_id` still points at it. A finished chat becomes a closed
+    // session. The Improve trees that held the chats go; their heads never had a session.
+    id: 38,
+    name: "grow_chats_to_sessions",
+    up: (db) => {
+      db.exec(`
+        INSERT INTO trees (id, harness, project_id, repo_path, base_branch, base_sha, title,
+            created_at, closed_outcome, closed_at, build_choice)
+          SELECT chat.id, improve.harness, improve.project_id, improve.repo_path,
+            improve.base_branch, improve.base_sha, chat.title, chat.created_at,
+            CASE chat.lifecycle WHEN 'completed' THEN 'done' WHEN 'dropped' THEN 'abandoned' END,
+            CASE WHEN chat.lifecycle IN ('completed', 'dropped') THEN chat.last_activity_at END,
+            CASE chat.mode WHEN 'build' THEN 'own_worktree' END
+          FROM threads AS chat JOIN trees AS improve ON improve.id = chat.parent_id
+          WHERE improve.system = 'improve';
+
+        WITH RECURSIVE moved (id, session) AS (
+          SELECT chat.id, chat.id
+            FROM threads AS chat JOIN trees AS improve ON improve.id = chat.parent_id
+            WHERE improve.system = 'improve'
+          UNION ALL
+          SELECT threads.id, moved.session FROM threads JOIN moved ON threads.parent_id = moved.id
+        )
+        UPDATE threads SET tree_id = moved.session FROM moved WHERE threads.id = moved.id;
+
+        UPDATE worktrees SET tree_id = threads.tree_id
+          FROM threads WHERE threads.id = worktrees.thread_id;
+
+        DELETE FROM thread_deps WHERE thread_id IN (
+          SELECT threads.id FROM threads JOIN trees ON trees.id = threads.parent_id
+            WHERE trees.system = 'improve');
+
+        UPDATE threads SET parent_id = NULL, kind = 'head', role = 'lead', child_order = 0,
+            fork_anchor = NULL, reported_at = NULL,
+            pending_completion =
+              CASE WHEN lifecycle IN ('completed', 'dropped') THEN NULL ELSE pending_completion END,
+            lifecycle = CASE WHEN lifecycle = 'draft' THEN 'draft' ELSE 'active' END
+          WHERE parent_id IN (SELECT id FROM trees WHERE system = 'improve');
+
+        DELETE FROM trees WHERE system = 'improve';
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {
