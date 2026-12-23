@@ -23,7 +23,11 @@ export function usePutProjectSetup(projectId: string) {
     mutationFn: (body: SetupChange) =>
       contractRequest("putProjectSetup", { params: { id: projectId }, body }),
     onSuccess: (view: ProjectSetupView) => {
-      queryClient.setQueryData(projectSetupKey(projectId), view);
+      const key = projectSetupKey(projectId);
+      // The setup agent's proposals refetch this too. One in flight may be older than this save.
+      const isFetching = queryClient.isFetching({ queryKey: key, exact: true }) > 0;
+      queryClient.setQueryData(key, view);
+      if (isFetching) void queryClient.invalidateQueries({ queryKey: key, exact: true });
       // Setup writes the project's settings (PS-6). A skill switch sends the whole cached copy
       // back, so an old copy would undo this save.
       queryClient.setQueryData<ProjectSettingsResponse>(projectSettingsKey(projectId), (old) =>

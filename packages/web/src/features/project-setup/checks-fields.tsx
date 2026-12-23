@@ -1,7 +1,7 @@
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import type { ProjectSetupView } from "@pi-canopy/shared/project-setup/project-setup";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { DetectedHint } from "./detected-hint";
 import { CHECK_FIELDS, detectedValue, type CheckField, type ChecksDraft } from "./setup-draft";
 
@@ -16,10 +16,13 @@ export function ChecksFields({
   view,
   draft,
   onChange,
+  note,
 }: {
   view: Pick<ProjectSetupView, "detected">;
   draft: ChecksDraft;
   onChange: (draft: ChecksDraft) => void;
+  /** Under a field: what the setup agent proposes there. */
+  note?: (field: CheckField) => ReactNode;
 }) {
   const id = useId();
   return (
@@ -45,6 +48,7 @@ export function ChecksFields({
               onUse={(value) => onChange({ ...draft, [field]: value })}
             />
           </FieldDescription>
+          {note?.(field)}
         </Field>
       ))}
     </FieldGroup>

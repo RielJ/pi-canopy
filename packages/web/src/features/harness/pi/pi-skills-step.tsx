@@ -10,6 +10,8 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { pendingOn, ProposalCard } from "@/features/project-setup/agent/proposal-card";
+import { useProjectSetup, usePutProjectSetup } from "@/features/project-setup/queries";
 import { pastedSource, SOURCE_FORMS_TEXT } from "@/features/settings/installs/add/install-source";
 import type { InstallChoices } from "@/features/settings/installs/add/preview-facts";
 import {
@@ -47,13 +49,19 @@ import {
   type SkillPreview,
 } from "@pi-canopy/shared/installs/install";
 import type { SkillView } from "@pi-canopy/shared/installs/skills-extensions";
-import type { SkillModes } from "@pi-canopy/shared/settings/project-settings";
+import type { SetupProposal } from "@pi-canopy/shared/project-setup/project-setup";
+import { SkillModeSchema, type SkillModes } from "@pi-canopy/shared/settings/project-settings";
 import { ArrowRightIcon, SearchIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 /** A skill added to this project here or in Settings. One inside a package goes with its package. */
 const isAdded = (skill: SkillView) =>
   skill.scope === "project" && skill.installedBy === "canopy" && skill.fromPackage === undefined;
+
+/** The step and fields pi's setup guide lets the agent propose on (core's `setup-guide.ts`). */
+const STEP = "pi:skills";
+const ADD_FIELD = "add";
+const modeField = (name: string) => `skill:${name}`;
 
 const rowKey = (skill: SkillView) => `${skill.scope}:${skill.name}`;
 
@@ -128,6 +136,10 @@ function SkillSearch({
   // The open preview is the staging request itself; `reset` closes it and drops a late reply.
   const staged = usePreviewInstall();
   const source = staged.isIdle ? undefined : staged.variables.source;
+  const setup = useProjectSetup(projectId);
+  const decide = usePutProjectSetup(projectId);
+  const proposed = pendingOn(setup.data, STEP, ADD_FIELD);
+  const openProposal = proposed.find((one) => one.to === source);
 
   const open = (next: string) => {
     install.reset();
@@ -146,6 +158,9 @@ function SkillSearch({
         onSuccess: () => {
           staged.reset();
           onText("");
+          if (openProposal !== undefined) {
+            decide.mutate({ proposals: [{ id: openProposal.id, decision: "accept" }] });
+          }
         },
       },
     );
@@ -188,7 +203,10 @@ function SkillSearch({
   const own = new Set(
     skills.data?.skills.filter((skill) => skill.scope === "project").map((skill) => skill.name),
   );
-  const hits = catalog.data?.results.filter((hit) => !own.has(hit.name)) ?? [];
+  const hits =
+    catalog.data?.results.filter(
+      (hit) => !own.has(hit.name) && !proposed.some((one) => one.to === hit.id),
+    ) ?? [];
   return (
     <div className="flex flex-col gap-3">
       <form
@@ -220,7 +238,21 @@ function SkillSearch({
           />
         </InputGroup>
       </form>
-      {pasted === null
+      {proposed.map((one) =>
+        one.id === openProposal?.id ? (
+          <div key={one.id}>{preview}</div>
+        ) : (
+          <ProposalCard
+            key={one.id}
+            projectId={projectId}
+            proposal={one}
+            title={one.title}
+            review={{ label: "Preview", onPress: () => open(one.to) }}
+          />
+        ),
+      )}
+      <WriteError error={decide.error} />
+      {pasted === null || openProposal !== undefined
         ? null
         : (preview ?? (
             <Button
@@ -309,6 +341,7 @@ function InstalledSkills({ projectId, filter }: { projectId: string; filter: str
   const settings = useProjectSettings(projectId);
   const global = useGlobalSettings();
   const skills = useProjectSkills(projectId);
+  const setup = useProjectSetup(projectId);
   if (settings.data === undefined) {
     return (
       <TabStatus
@@ -326,10 +359,25 @@ function InstalledSkills({ projectId, filter }: { projectId: string; filter: str
     );
   }
   const words = filter.toLowerCase();
+  const proposals = pendingOn(setup.data, STEP);
+  const isProposed = (skill: SkillView) =>
+    proposals.some((one) => one.field === modeField(skill.name));
   const shown = skills.data.skills
     .filter((skill) => `${skill.name} ${skill.description}`.toLowerCase().includes(words))
-    .toSorted((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
-  if (shown.length === 0) {
+    // One with a proposal comes first, so it is never on a later page.
+    .toSorted(
+      (a, b) =>
+        Number(isProposed(b)) - Number(isProposed(a)) ||
+        rank(a) - rank(b) ||
+        a.name.localeCompare(b.name),
+    );
+  // For a skill the project has no row for, such as one proposed with its mode.
+  const unlisted = proposals.filter(
+    (one) =>
+      one.field !== ADD_FIELD &&
+      !skills.data.skills.some((skill) => one.field === modeField(skill.name)),
+  );
+  if (shown.length === 0 && unlisted.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
         {filter === ""
@@ -346,6 +394,8 @@ function InstalledSkills({ projectId, filter }: { projectId: string; filter: str
       skills={shown}
       global={global.data?.settings.skills ?? {}}
       project={settings.data.settings.skills}
+      proposals={proposals}
+      unlisted={unlisted}
     />
   );
 }
@@ -355,13 +405,22 @@ function SkillList({
   skills,
   global,
   project,
+  proposals,
+  unlisted,
 }: {
   projectId: string;
   skills: readonly SkillView[];
   global: SkillModes;
   project: SkillModes;
+  proposals: readonly SetupProposal[];
+  /** Those of `proposals` for a skill not in the project. */
+  unlisted: readonly SetupProposal[];
 }) {
   const setSwitch = useSetProjectSwitch(projectId);
+  const setMode = (name: string, to: string) => {
+    const mode = SkillModeSchema.safeParse(to);
+    if (mode.success) setSwitch.set({ kind: "skills", name, value: mode.data });
+  };
   const [pageIndex, setPageIndex] = useState(0);
   const [openKey, setOpenKey] = useState<string>();
   const panel = usePanelState();
@@ -370,9 +429,19 @@ function SkillList({
   const open = skills.find((skill) => rowKey(skill) === openKey);
   return (
     <>
+      {unlisted.map((one) => (
+        <ProposalCard
+          key={one.id}
+          projectId={projectId}
+          proposal={one}
+          title={one.title}
+          onAccepted={() => setMode(one.field.slice(modeField("").length), one.to)}
+        />
+      ))}
       <SwitchList label="Skills">
         {page.items.map((skill) => {
           const ref = isAdded(skill) ? skillRef(skill) : undefined;
+          const proposal = proposals.find((one) => one.field === modeField(skill.name));
           return (
             <SkillRow
               key={rowKey(skill)}
@@ -381,6 +450,16 @@ function SkillList({
               update={
                 ref === undefined ? undefined : (
                   <UninstallButton item={ref} target={rowTarget(skill.scope, projectId)} />
+                )
+              }
+              note={
+                proposal === undefined ? undefined : (
+                  <ProposalCard
+                    key={proposal.id}
+                    projectId={projectId}
+                    proposal={proposal}
+                    onAccepted={() => setMode(skill.name, proposal.to)}
+                  />
                 )
               }
               onPreview={(opener) => {

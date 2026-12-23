@@ -68,6 +68,31 @@ export const SCENARIOS: Readonly<Record<string, readonly ScriptStep[]>> = {
     },
     { kind: "text", text: "Part two is here.", delayMs: 3_000 },
   ],
+  /** Browser journey `setup`: the setup agent's starter prompt. The write must be refused. */
+  "Look through this repo and propose what each setup step should have.": [
+    { kind: "tools", calls: [{ name: "read_setup", arguments: {}, id: "call_read_setup" }] },
+    {
+      kind: "tools",
+      calls: [
+        {
+          name: "write",
+          arguments: { path: "setup-agent-wrote.txt", content: "no\n" },
+          id: "call_setup_write",
+        },
+        {
+          name: "propose_setup",
+          arguments: {
+            step: "checks",
+            field: "lint",
+            to: "true --lint",
+            why: "`package.json` has no lint script.",
+          },
+          id: "call_propose_setup",
+        },
+      ],
+    },
+    { kind: "text", text: "I proposed a lint command." },
+  ],
   /** Browser journey `restart`: the server restarts between the two parts. */
   "answer over a restart": [
     {

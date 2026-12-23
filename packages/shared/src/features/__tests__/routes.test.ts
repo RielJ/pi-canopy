@@ -53,6 +53,7 @@ const featureRoutes = {
 
 /** The pi-kit routes (CP3b-K0). */
 const PI_KIT_ROUTE_NAMES = [
+  "abortSetupAgent",
   "approveReview",
   "changes",
   "getProjectSetup",
@@ -61,6 +62,7 @@ const PI_KIT_ROUTE_NAMES = [
   "putProjectSetup",
   "putReviewDraft",
   "sendReview",
+  "sendSetupMessage",
   "treeChanges",
 ] as const satisfies readonly ContractRouteName[];
 

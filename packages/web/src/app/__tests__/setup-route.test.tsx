@@ -149,6 +149,40 @@ describe("project setup", () => {
     expect(preview).not.toBeInTheDocument();
   });
 
+  it("shows the setup agent's proposals on their steps, and applies what is accepted (PS-1a)", async () => {
+    const { settings, saved } = openSetup({ steps: { harness: "done" } });
+    await userEvent.click(await screen.findByRole("button", { name: /^Setup agent/ }));
+    await press("Propose a setup");
+    // jsdom has no layout, so the virtual transcript in the sheet stays empty here.
+    expect(await screen.findByRole("dialog", { name: /3 changes to review/ })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    // A skill opens its preview first, and counts as accepted once it is installed.
+    const skill = await screen.findByRole("group", { name: /acme\/agent-skills$/ });
+    await userEvent.click(within(skill).getByRole("button", { name: "Preview" }));
+    const statusOf = (id: string) =>
+      settings.projectSetups.get(ID)?.proposals?.find((one) => one.id === id)?.status;
+    const preview = await screen.findByRole("region", { name: "Preview of acme/agent-skills" });
+    expect(statusOf("sp-3")).toBe("pending");
+    await userEvent.click(await within(preview).findByRole("button", { name: /^Add/ }));
+    await waitFor(() => expect(statusOf("sp-3")).toBe("accepted"));
+
+    await press("4 Checks, 1 to review");
+    const lint = await screen.findByRole("group", { name: "Setup agent: Lint, just lint" });
+    expect(within(lint).getByText("just lint", { selector: "p code" })).toBeInTheDocument();
+    await userEvent.click(within(lint).getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(screen.getByLabelText("Lint")).toHaveValue("just lint"));
+    expect(lint).not.toBeInTheDocument();
+    expect(saved()?.checkCommands.lint).toBe("just lint");
+
+    await press("5 Worktree setup, 1 to review");
+    const file = await screen.findByRole("group", { name: /packages\/server\/\.env$/ });
+    await userEvent.click(within(file).getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(file).not.toBeInTheDocument());
+    expect(screen.queryByRole("checkbox", { name: "packages/server/.env" })).toBeNull();
+    expect(statusOf("sp-2")).toBe("rejected");
+  });
+
   it("keeps the saved checks when a skill mode changes after them", async () => {
     const { saved } = openSetup({ steps: { ...PI_DONE, "pi:skills": "todo" } });
     expect(await screen.findByRole("list", { name: "Skills" })).toBeInTheDocument();

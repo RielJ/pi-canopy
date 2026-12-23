@@ -32,6 +32,7 @@ export function SkillRow({
   skill,
   state,
   update,
+  note,
   onPreview,
   onChange,
   onReset,
@@ -40,6 +41,8 @@ export function SkillRow({
   state: SkillState;
   /** The Update button, once Check for updates found a newer version. */
   update?: ReactNode;
+  /** A line of its own under the row. */
+  note?: ReactNode;
   onPreview: (opener: HTMLElement) => void;
   onChange: (mode: SkillMode) => void;
   /** Set on the Project tab: removes the project's mode. */
@@ -104,6 +107,7 @@ export function SkillRow({
           ))}
         </ToggleGroup>
       </div>
+      {note ? <div className="basis-full">{note}</div> : null}
     </li>
   );
 }

@@ -719,8 +719,11 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           socket.subscribed.delete(subscription.id);
           return;
         }
-        // A thread with a list row but no scripted transcript opens empty, like a new chat.
-        const knownRow = state.threads.some((thread) => thread.id === subscription.id);
+        // A thread with a list row but no scripted transcript opens empty, like a new chat. So does
+        // a project's setup agent (`setupThreadId`), which has no row.
+        const knownRow =
+          subscription.id.startsWith("setup:") ||
+          state.threads.some((thread) => thread.id === subscription.id);
         const view =
           state.threadViews[subscription.id] ??
           (knownRow
@@ -1199,7 +1202,32 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       }),
     }),
     ...settingsHandlers(state.settings),
-    ...projectSetupHandlers(state.settings),
+    ...projectSetupHandlers({
+      state: state.settings,
+      reply: (threadId, message, answer) => {
+        state.threadViews[threadId] ??= threadView({ entries: [] });
+        void streamFakeReply({
+          views: state.threadViews,
+          threadId,
+          message,
+          ...answer,
+          stepMs: options.fakeReplies?.stepMs ?? 0,
+          broadcast: (frame) =>
+            state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
+        });
+      },
+      stop: (threadId) => {
+        const view = state.threadViews[threadId];
+        if (view === undefined) return;
+        const composer = { ...view.composer, running: false };
+        const rows = view.rows.filter((row) => row.key !== "live");
+        state.threadViews[threadId] = { ...view, rows, composer };
+        for (const socket of state.sockets.filter((s) => s.subscribed.has(threadId))) {
+          socket.send({ type: "thread.rows", id: threadId, upsert: [], remove: ["live"] });
+          socket.send({ type: "thread.composer", id: threadId, composer });
+        }
+      },
+    }),
     ...deviceSessionsHandlers({ state, signedIn: () => state.signedIn, wait }),
     ...pairLinkHandlers({ state: state.pairLink, wait }),
     ...archiveHandlers({ state, wait }),

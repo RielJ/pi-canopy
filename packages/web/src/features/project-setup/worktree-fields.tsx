@@ -6,7 +6,7 @@ import {
   WorktreeSetupSchema,
   type ProjectSetupView,
 } from "@pi-canopy/shared/project-setup/project-setup";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { DetectedHint } from "./detected-hint";
 import { detectedFiles, detectedValue, type WorktreeDraft } from "./setup-draft";
 
@@ -15,16 +15,20 @@ export function WorktreeFields({
   view,
   draft,
   onChange,
+  note,
 }: {
   view: Pick<ProjectSetupView, "detected">;
   draft: WorktreeDraft;
   onChange: (draft: WorktreeDraft) => void;
+  /** Under a field: what the setup agent proposes there. */
+  note?: (field: "install" | "copyFile") => ReactNode;
 }) {
   const id = useId();
   // A file taken off the list stays visible, so it can be put back.
-  const [known, setKnown] = useState<readonly string[]>(() => [
+  const [seen, setSeen] = useState<readonly string[]>(() => [
     ...new Set([...detectedFiles(view), ...draft.copyFiles]),
   ]);
+  const known = [...new Set([...seen, ...draft.copyFiles])];
   const [adding, setAdding] = useState("");
   const [problem, setProblem] = useState<string>();
   const setCopied = (file: string, copied: boolean) =>
@@ -43,7 +47,7 @@ export function WorktreeFields({
     const file = parsed.data;
     setProblem(undefined);
     setAdding("");
-    setKnown((files) => (files.includes(file) ? files : [...files, file]));
+    setSeen((files) => (files.includes(file) ? files : [...files, file]));
     setCopied(file, true);
   };
   return (
@@ -68,6 +72,7 @@ export function WorktreeFields({
             onUse={(install) => onChange({ ...draft, install })}
           />
         </FieldDescription>
+        {note?.("install")}
       </Field>
       <fieldset className="flex min-w-0 flex-col gap-3">
         <legend className="mb-1 text-sm font-medium">Files to copy</legend>
@@ -89,6 +94,7 @@ export function WorktreeFields({
             ))}
           </ul>
         )}
+        {note?.("copyFile")}
         <Field data-invalid={problem !== undefined || undefined}>
           <FieldLabel htmlFor={`${id}-file`} className="sr-only">
             Another file to copy

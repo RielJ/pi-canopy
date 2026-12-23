@@ -3,11 +3,16 @@ import { Spinner } from "@/components/ui/spinner";
 import { useProjects } from "@/features/settings/queries";
 import { TabStatus } from "@/features/settings/settings-form-status";
 import { SettingsSection } from "@/features/settings/settings-section";
+import { LEFT_COLUMN_QUERY } from "@/features/chat/page-frame";
 import { errorMessage } from "@/lib/api/errors";
+import { useMediaQuery } from "@/lib/use-media-query";
+import { cn } from "@/lib/utils";
 import type { ProjectSetupView, SetupStep } from "@pi-canopy/shared/project-setup/project-setup";
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import { CirclePauseIcon, FolderGit2Icon, GitBranchIcon } from "lucide-react";
 import { useId, useState, type ComponentType, type ReactNode } from "react";
+import { pendingOn } from "./agent/proposal-card";
+import { SetupAgentColumn, SetupAgentPeek } from "./agent/setup-agent";
 import { ChecksStep, WorktreeStep } from "./core-steps";
 import { HarnessStep } from "./harness-step";
 import { useProjectSetup, usePutProjectSetup, type SetupChange } from "./queries";
@@ -22,6 +27,10 @@ type HarnessSetupStep = {
   /** Follows "Skip" on the button: what skipping keeps. */
   readonly SkipNote?: ComponentType<{ projectId: string }>;
 };
+
+/** The agent runs on the project's harness, and closes when setup is done (PS-1a). */
+const hasAgent = (view: ProjectSetupView): boolean =>
+  view.phase !== "done" && view.defaultHarness !== null;
 
 /**
  * First-time project setup (PS-1): one step at a time, each with Skip but the first, and Finish
@@ -42,9 +51,16 @@ export function ProjectSetupPage({
   const setup = useProjectSetup(projectId);
   const projects = useProjects();
   const project = projects.data?.projects.find((one) => one.id === projectId);
+  // With the agent beside them, the steps and the chat each scroll inside the card.
+  const isSplit = setup.data !== undefined && hasAgent(setup.data);
   return (
-    <div className="mx-auto w-full max-w-4xl md:px-4 md:py-8">
-      <div className="flex min-h-[calc(100dvh-8rem)] flex-col bg-card md:min-h-[36rem] md:rounded-2xl md:border">
+    <div className={cn("mx-auto w-full max-w-4xl md:px-4 md:py-8", isSplit && "lg:max-w-6xl")}>
+      <div
+        className={cn(
+          "flex min-h-[calc(100dvh-8rem)] flex-col bg-card md:min-h-[36rem] md:rounded-2xl md:border",
+          isSplit && "lg:h-[calc(100dvh-var(--app-header-h)-4rem)]",
+        )}
+      >
         <ProjectHeader project={project} />
         {setup.data === undefined ? (
           <TabStatus
@@ -112,6 +128,7 @@ function SetupSteps({
   const formId = useId();
   const put = usePutProjectSetup(projectId);
   const { mutate } = put;
+  const isWide = useMediaQuery(LEFT_COLUMN_QUERY);
   const [picked, setPicked] = useState<string>();
   const { steps } = view;
   const open = steps.filter((one) => one.status === "todo");
@@ -138,20 +155,40 @@ function SetupSteps({
   }
   const last = open.every((one) => one.step === step.step);
   const SkipNote = step.owner === "harness" ? harnessSteps[step.step]?.SkipNote : undefined;
+  const undecided = pendingOn(view, step.step).length;
+  const pending = view.proposals.filter((one) => one.status === "pending").length;
   return (
     <>
-      <SetupRail steps={steps} current={step.step} onPick={pick} />
-      <div key={step.step} className="min-w-0 flex-1 px-4 py-5 md:px-7">
-        <StepBody
-          step={step}
-          projectId={projectId}
-          view={view}
-          formId={formId}
-          harnessSteps={harnessSteps}
-          onSave={(change) => answer({ step, status: "done", change })}
-        />
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <SetupRail
+            steps={steps}
+            current={step.step}
+            toReview={(one) => pendingOn(view, one).length}
+            onPick={pick}
+          />
+          <div
+            key={step.step}
+            className="min-h-0 min-w-0 flex-1 px-4 py-5 md:px-7 lg:overflow-y-auto lg:overscroll-contain"
+          >
+            <StepBody
+              step={step}
+              projectId={projectId}
+              view={view}
+              formId={formId}
+              harnessSteps={harnessSteps}
+              onSave={(change) => answer({ step, status: "done", change })}
+            />
+          </div>
+        </div>
+        {isWide && hasAgent(view) ? (
+          <SetupAgentColumn projectId={projectId} pending={pending} />
+        ) : null}
       </div>
       <footer className="sticky bottom-0 flex flex-col gap-2 border-t bg-card px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:rounded-b-2xl md:px-7">
+        {!isWide && hasAgent(view) ? (
+          <SetupAgentPeek projectId={projectId} pending={pending} />
+        ) : null}
         {put.isError ? (
           <p role="alert" className="text-sm text-destructive">
             {errorMessage(put.error)}
@@ -180,6 +217,11 @@ function SetupSteps({
             </Button>
           )}
           <div className="flex items-center gap-2">
+            {undecided === 0 ? null : (
+              <span className="text-xs text-muted-foreground max-md:hidden">
+                {undecided} undecided
+              </span>
+            )}
             {step.owner === "core" && step.step === "harness" ? null : (
               <Button
                 type="button"
@@ -223,9 +265,9 @@ function StepBody({
       case "harness":
         return <HarnessStep view={view} formId={formId} onSave={onSave} />;
       case "checks":
-        return <ChecksStep view={view} formId={formId} onSave={onSave} />;
+        return <ChecksStep projectId={projectId} view={view} formId={formId} onSave={onSave} />;
       case "worktree":
-        return <WorktreeStep view={view} formId={formId} onSave={onSave} />;
+        return <WorktreeStep projectId={projectId} view={view} formId={formId} onSave={onSave} />;
       default: {
         const _exhaustive: never = step;
         return _exhaustive;

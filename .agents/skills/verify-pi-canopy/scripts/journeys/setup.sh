@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# setup: first-time project setup (pi-kit PS-1, PS-2, PS-4 to PS-6). Sourced by journey.sh.
+# setup: first-time project setup (pi-kit PS-1, PS-1a, PS-2, PS-4 to PS-6). Sourced by journey.sh.
 #
 # `ensure_project` left the setup page with Finish later, so this journey opens it where it stopped.
 # The scratch repo gets a test script and a `.env` git ignores: one to detect, one to copy. The
@@ -33,15 +33,31 @@ journey_setup() {
     fi
   fi
 
-  # 2. Checks come filled in from package.json, and the worktree step offers the ignored `.env`.
+  # 2. The setup agent proposes a lint command (PS-1a); its own write is refused, and Accept fills
+  # the field.
+  if need steps agent; then
+    local lint='[role=group][aria-label="Setup agent: Lint, true --lint"]'
+    if click_el 'return all("button").find((b) => txt(b) === "Propose a setup");' &&
+      wait_jsf "return !!document.querySelector($(json "$lint")) && txt(document.body).includes(\"I proposed a lint command.\");" 30 &&
+      shot 05-proposal &&
+      click_el "return [...document.querySelectorAll($(json "$lint button"))].find((b) => txt(b) === \"Accept\");" &&
+      wait_jsf 'return [...document.querySelectorAll("label")].find((l) => txt(l) === "Lint")?.control?.value === "true --lint";' 10 &&
+      [[ ! -e "$SCRATCH_REPO/setup-agent-wrote.txt" ]]; then
+      record agent PASS "proposed, accepted into Lint; its write was refused"
+    else
+      record agent FAIL "$(jsf 'return txt(document.querySelector("main")).replace(/\s+/g, " ").slice(0, 900);' 2>/dev/null); $(ls "$SCRATCH_REPO" | tr '\n' ' ')"
+    fi
+  fi
+
+  # 3. Checks come filled in from package.json, and the worktree step offers the ignored `.env`.
   if need steps detected; then
     local test_command
     test_command="$(jsf 'return [...document.querySelectorAll("label")].find((l) => txt(l) === "Test")?.control?.value ?? "";')"
-    shot 05-checks
+    shot 06-checks
     setup_press "Save and continue" || true
     setup_step "Worktree" || true
     ab find label "Install command" fill "cp .env .env.installed" >/dev/null || true
-    shot 06-worktree
+    shot 07-worktree
     if [[ "$test_command" == *test* ]] &&
       [[ "$(jsf 'return all("ul[aria-label=\"Files to copy\"] label").some((l) => txt(l) === ".env" && !!l.querySelector("[data-state=checked]"));')" == true ]] &&
       setup_press "Save and finish" &&
@@ -50,10 +66,10 @@ journey_setup() {
     else
       record detected FAIL "test: '$test_command'; $(setup_seen 2>/dev/null)"
     fi
-    shot 07-summary
+    shot 08-summary
   fi
 
-  # 3. Settings holds the same values, and no longer asks to finish.
+  # 4. Settings holds the same values, and no longer asks to finish.
   if need detected in-settings; then
     ab open "$ORIGIN/p/$PROJECT_ID/settings" >/dev/null
     if wait_jsf 'const v = (name) => [...document.querySelectorAll("label")].find((l) => txt(l) === name)?.control?.value ?? "";
@@ -63,10 +79,10 @@ return v("Install command") === "cp .env .env.installed" && v("Test").includes("
       record in-settings FAIL "$(setup_seen 2>/dev/null)"
     fi
     click_el 'return [...document.querySelectorAll("label")].find((l) => txt(l) === "Install command");' || true
-    shot 08-settings
+    shot 09-settings
   fi
 
-  # 4. A chat moved to Build gets a worktree with `.env` copied and the install command run.
+  # 5. A chat moved to Build gets a worktree with `.env` copied and the install command run.
   if need detected worktree; then
     local path="" deadline
     if new_chat "Plan the setup tree"; then
@@ -85,6 +101,6 @@ return v("Install command") === "cp .env .env.installed" && v("Test").includes("
     else
       record worktree FAIL "worktrees: $(git -C "$SCRATCH_REPO" worktree list | tr '\n' ' '); $(jsf 'return flat().slice(-200);' 2>/dev/null)"
     fi
-    shot 09-worktree
+    shot 10-worktree
   fi
 }
