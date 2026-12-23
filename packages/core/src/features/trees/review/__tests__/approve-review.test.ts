@@ -52,7 +52,11 @@ it("opens for approval once every node is done, and the next turn takes the appr
   expect(await feature()).toMatchObject({ mergeState: "none", progress: { done: 1, total: 2 } });
   expect(errorOf((await approve()).json).message).toContain("still at work");
 
-  await eventually(() => expect(fx.thread("b").lastTurn?.state.kind).toBe("completed"));
+  // The head reads both results. Its turn on the second would take an approval back.
+  await eventually(() => {
+    expect(fx.messages(fx.headId)).toHaveLength(2);
+    expect(fx.thread(fx.headId).lastTurn?.state.kind).toBe("completed");
+  });
   fx.records.updateThread({ id: "b", patch: { lifecycle: "dropped" } });
   expect(await review()).toEqual({ state: "ready_for_review" });
   expect(await states()).toEqual(["ready_for_review", undefined, undefined]);
