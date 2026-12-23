@@ -201,6 +201,11 @@ export function ChangesDialog({
     return `${nodes.get(threadId)?.reviewState ?? "none"}:${done}`;
   });
   const loaded = useStore(graph.store, (state) => state.loaded);
+  // A session that builds alone has no tree to list, but it is reviewed and merged like one.
+  const isReviewed = useStore(
+    graph.store,
+    ({ nodes }) => nodes.get(threadId)?.reviewState !== undefined,
+  );
   const shownId = nodeId ?? (isTree ? undefined : threadId);
   const shownNode = useStore(graph.store, ({ nodes }) =>
     shownId === undefined ? undefined : nodes.get(shownId),
@@ -216,7 +221,7 @@ export function ChangesDialog({
     turn: shownId === undefined ? scope.turn : undefined,
     activityAt: treeActivityAt,
     progress: treeProgress,
-    enabled: loaded && isTree,
+    enabled: loaded && (isTree || isReviewed),
   });
   const review = useReview({
     rootId: threadId,
