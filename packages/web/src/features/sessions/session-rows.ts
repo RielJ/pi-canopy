@@ -1,19 +1,30 @@
 import { statusTone, type StatusTone } from "@/features/threads/status-chip";
+import type { Shell } from "@pi-canopy/shared/shells/shell";
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 
 /** What a level left of a row draws: a line that goes on to a later sibling, or nothing. */
 export type Guide = "pass" | "none";
 
-/** One visible row of the session list: a session, or an agent below one. */
-export interface SessionRow {
-  readonly thread: ChatRow;
-  /** 0 for a session. */
+interface RowPlace {
+  /** 0 for a session, and for a shell of the project folder. */
   readonly depth: number;
   /** One per level between the session and this row's own connector. */
   readonly guides: readonly Guide[];
   /** The last of its siblings: its connector ends there. */
   readonly isLast: boolean;
+}
+
+/** A shell, below the session or agent whose folder it is in (SH-1). */
+export interface ShellRow extends RowPlace {
+  readonly kind: "shell";
+  readonly shell: Shell;
+}
+
+/** One visible row of the session list: a session, or an agent below one. */
+export interface SessionRow extends RowPlace {
+  readonly kind: "thread";
+  readonly thread: ChatRow;
   /** `undefined` when nothing is below it. */
   readonly isOpen: boolean | undefined;
   /** Its own, or the most urgent one below it while it is folded (SE-5). */
@@ -21,10 +32,12 @@ export interface SessionRow {
   readonly note: { readonly text: string; readonly isUrgent: boolean } | undefined;
 }
 
-/** A session and its visible agents, session first. */
+export type ListRow = SessionRow | ShellRow;
+
+/** A session with its visible agents and shells, session first; or one shell of the project folder. */
 export interface SessionGroup {
   readonly id: string;
-  readonly rows: readonly SessionRow[];
+  readonly rows: readonly ListRow[];
 }
 
 /** Whether the user opened or folded a row; a row they never touched is not in it. */
@@ -78,16 +91,20 @@ export function isInOpenSession(
  * The open sessions of a project with their agents nested below them (SE-3). `threads` are the
  * open rows of `GET /chats`. A session opens when it holds `currentId`, an agent always, unless the
  * user chose otherwise. Sessions with the newest activity anywhere in them come first; agents keep
- * the order they were made in.
+ * the order they were made in, with the shells after them. A shell that is in no open session comes
+ * last, on its own.
  */
 export function sessionGroups(
   threads: readonly ChatRow[],
   {
     currentId,
     folds,
+    shells = [],
   }: {
+    /** The thread or shell on screen. */
     currentId: string | undefined;
     folds: FoldChoices;
+    shells?: readonly Shell[];
   },
 ): SessionGroup[] {
   const open = threads.filter((thread) => isInOpenSession(thread));
@@ -111,25 +128,27 @@ export function sessionGroups(
     );
   }
 
+  const shellsOf = (id: string) => shells.filter((shell) => shell.threadId === id);
+
   const descendants = (id: string): ChatRow[] =>
     (below.get(id) ?? []).flatMap((child) => [child, ...descendants(child.id)]);
 
-  const visit = (
-    thread: ChatRow,
-    place: Pick<SessionRow, "depth" | "guides" | "isLast">,
-  ): SessionRow[] => {
+  const visit = (thread: ChatRow, place: RowPlace): ListRow[] => {
     const children = below.get(thread.id) ?? [];
+    const ownShells = shellsOf(thread.id);
     const agents = descendants(thread.id);
     const isSession = place.depth === 0;
-    const holdsCurrent = thread.id === currentId || agents.some((agent) => agent.id === currentId);
-    const isOpen =
-      children.length === 0 ? undefined : (folds.get(thread.id) ?? (!isSession || holdsCurrent));
+    const holdsCurrent = [thread, ...agents].some(
+      ({ id }) => id === currentId || shellsOf(id).some((shell) => shell.id === currentId),
+    );
+    const count = children.length + ownShells.length;
+    const isOpen = count === 0 ? undefined : (folds.get(thread.id) ?? (!isSession || holdsCurrent));
     const tone = toneOf(isOpen === false ? mostUrgent(thread, agents) : thread);
     const note =
       isSession && agents.length > 0
         ? { text: `${agents.filter(isDone).length}/${agents.length} done`, isUrgent: false }
         : statusNote(thread);
-    const row: SessionRow = { thread, ...place, isOpen, tone, note };
+    const row: SessionRow = { kind: "thread", thread, ...place, isOpen, tone, note };
     if (isOpen !== true) return [row];
     const guides: readonly Guide[] = isSession
       ? []
@@ -137,14 +156,21 @@ export function sessionGroups(
     return [
       row,
       ...children.flatMap((child, index) =>
-        visit(child, { depth: place.depth + 1, guides, isLast: index === children.length - 1 }),
+        visit(child, { depth: place.depth + 1, guides, isLast: index === count - 1 }),
       ),
+      ...ownShells.map((shell, index): ShellRow => ({
+        kind: "shell",
+        shell,
+        depth: place.depth + 1,
+        guides,
+        isLast: children.length + index === count - 1,
+      })),
     ];
   };
 
   const newest = (root: ChatRow) =>
     Math.max(root.lastActivityAt, ...descendants(root.id).map((agent) => agent.lastActivityAt));
-  return open
+  const sessions = open
     .filter((thread) => thread.id === thread.rootId)
     .map((root) => ({ root, at: newest(root) }))
     .toSorted((a, b) => b.at - a.at)
@@ -152,4 +178,11 @@ export function sessionGroups(
       id: root.id,
       rows: visit(root, { depth: 0, guides: [], isLast: true }),
     }));
+  const alone = shells
+    .filter(({ threadId }) => threadId === null || !ids.has(threadId))
+    .map((shell): SessionGroup => ({
+      id: shell.id,
+      rows: [{ kind: "shell", shell, depth: 0, guides: [], isLast: true }],
+    }));
+  return [...sessions, ...alone];
 }

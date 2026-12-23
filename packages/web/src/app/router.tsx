@@ -254,6 +254,11 @@ const newSessionRoute = createRoute({
   path: "/terminal/new",
 });
 
+const shellRoute = createRoute({
+  getParentRoute: () => sessionsRoute,
+  path: "/terminal/shell/$shellId",
+});
+
 const allSessionsRoute = createRoute({
   getParentRoute: () => sessionsRoute,
   path: "/terminal/all",
@@ -307,7 +312,13 @@ const routeTree = rootRoute.addChildren([
       nextRoute,
       improveRoute,
       improveChatRoute,
-      sessionsRoute.addChildren([threadRoute, terminalRoute, allSessionsRoute, newSessionRoute]),
+      sessionsRoute.addChildren([
+        threadRoute,
+        terminalRoute,
+        allSessionsRoute,
+        newSessionRoute,
+        shellRoute,
+      ]),
       terminalTabRoute,
       settingsRoute,
       setupRoute,

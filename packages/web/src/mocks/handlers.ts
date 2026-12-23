@@ -5,6 +5,8 @@ import type { ModelsView } from "@pi-canopy/shared/settings/models";
 import type { PatchThreadRequest } from "@pi-canopy/shared/threads/thread-requests";
 import type { PlanView } from "@pi-canopy/shared/plans/plan-view";
 import type { NextRow } from "@pi-canopy/shared/sync/next-rows";
+import type { Shell } from "@pi-canopy/shared/shells/shell";
+import { shellsHandlers, shellsMockState, type ShellsMockState } from "./shells-mock";
 import {
   ClientMessageSchema,
   type NextRowsMessage,
@@ -146,6 +148,8 @@ export interface MockApiOptions
     BackgroundRunsMockOptions {
   /** The owner's sessions for `GET /api/auth/list-sessions`. Default: this Mac and an iPhone. */
   deviceSessions?: MockDeviceSession[];
+  /** The shells there are. Default none. */
+  shells?: Shell[];
   /**
    * Root id to project id. A root not listed belongs to {@link MOCK_PROJECT_ID}. Default:
    * {@link MOCK_ROOT_PROJECTS}, which gives `p-ship` the sample `root-docs`.
@@ -290,6 +294,7 @@ export interface MockApi {
     SavedSessionsMockState &
     ArchiveMockState &
     BackgroundRunsMockState &
+    ShellsMockState &
     DeviceSessionsMockState & {
       signedIn: boolean;
       tailscaleSignIn: NonNullable<MockApiOptions["tailscaleSignIn"]>;
@@ -433,6 +438,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     pairLink: pairLinkMockState(options.pairLink),
     ...projectsMockState(options),
     ...deviceSessionsMockState(options.deviceSessions),
+    ...shellsMockState(options),
     ...tasksMockState(options),
     ...cardsMockState(),
     ...savedSessionsMockState(options),
@@ -1244,6 +1250,15 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       },
     }),
     ...deviceSessionsHandlers({ state, signedIn: () => state.signedIn, wait }),
+    ...shellsHandlers({
+      state,
+      socketOrigin: mockOrigin.replace(/^http/, "ws"),
+      mayOpen: () => state.thisDevice.shells,
+      folderOf: (threadId) =>
+        threadId === undefined
+          ? "/Users/you/pi-canopy"
+          : `/Users/you/.pi-canopy/worktrees/${threadId}`,
+    }),
     ...pairLinkHandlers({ state: state.pairLink, wait }),
     ...archiveHandlers({ state, wait }),
     ...backgroundRunsHandlers({ state, wait }),

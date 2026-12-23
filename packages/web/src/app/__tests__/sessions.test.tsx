@@ -66,7 +66,8 @@ describe("Terminals", () => {
   it("starts a session from its first message and opens it (SE-1)", async () => {
     const user = userEvent.setup();
     const app = open("/terminal");
-    await user.click(within(await sessionList()).getByRole("link", { name: "New session" }));
+    await user.click(within(await sessionList()).getByRole("button", { name: "New" }));
+    await user.click(await screen.findByRole("menuitem", { name: "New session" }));
     const form = await screen.findByRole("form", { name: "New session" });
     await user.type(
       within(form).getByRole("textbox", { name: "First message" }),

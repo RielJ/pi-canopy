@@ -7,6 +7,7 @@ import { usePanes } from "@/features/panes/use-panes";
 import { AllSessionsPage } from "@/features/sessions/all/all-sessions-page";
 import { SessionsHome } from "@/features/sessions/sessions-home";
 import { SessionsLayout } from "@/features/sessions/sessions-layout";
+import { ShellIdSchema } from "@pi-canopy/shared/shells/shell";
 import { useNextRows } from "@/features/sync/sync-provider";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { getRouteApi, useMatchRoute, useNavigate, useParams } from "@tanstack/react-router";
@@ -21,26 +22,43 @@ export function SessionsRoute() {
   return <Sessions key={projectId} projectId={projectId} />;
 }
 
-function threadIdsOf(layout: PaneLayout): ReadonlySet<string> {
+/** The threads and shells in the panes. */
+function shownIdsOf(layout: PaneLayout): ReadonlySet<string> {
   return new Set(
-    panesOf(layout).flatMap(({ content }) => (content.kind === "thread" ? content.threadId : [])),
+    panesOf(layout).flatMap(({ content }) => {
+      if (content.kind === "thread") return content.threadId;
+      return content.kind === "shell" ? content.shellId : [];
+    }),
   );
+}
+
+/** What the URL names; undefined on a page without panes. */
+function contentOf({
+  rootId,
+  threadId,
+  shellId,
+  isNew,
+}: {
+  rootId?: string;
+  threadId?: string;
+  shellId?: string;
+  isNew: boolean;
+}): PaneContent | undefined {
+  if (threadId !== undefined && rootId !== undefined) return { kind: "thread", rootId, threadId };
+  const shell = ShellIdSchema.safeParse(shellId);
+  if (shell.success) return { kind: "shell", shellId: shell.data };
+  return isNew ? { kind: "new" } : undefined;
 }
 
 const NONE: ReadonlySet<string> = new Set();
 
 /** Terminals: the session list around its home, All sessions, or the panes (PA-1). */
 function Sessions({ projectId }: { projectId: string }) {
-  const { rootId, threadId } = useParams({ strict: false });
+  const { rootId, threadId, shellId } = useParams({ strict: false });
   const matchRoute = useMatchRoute();
   const isAll = matchRoute({ to: "/p/$projectId/terminal/all" }) !== false;
   const isNew = matchRoute({ to: "/p/$projectId/terminal/new" }) !== false;
-  const content: PaneContent | undefined =
-    threadId !== undefined && rootId !== undefined
-      ? { kind: "thread", rootId, threadId }
-      : isNew
-        ? { kind: "new" }
-        : undefined;
+  const content = contentOf({ rootId, threadId, shellId, isNew });
   const panes = usePanes({ projectId, content });
   const { layout } = panes;
   const goToNext = useGoToNext(projectId, threadId);
@@ -63,8 +81,8 @@ function Sessions({ projectId }: { projectId: string }) {
   return (
     <SessionsLayout
       projectId={projectId}
-      threadId={threadId}
-      shownIds={shows && isWide ? threadIdsOf(layout) : NONE}
+      currentId={threadId ?? shellId}
+      shownIds={shows && isWide ? shownIdsOf(layout) : NONE}
       page={content?.kind ?? (isAll ? "all" : "home")}
     >
       {shows ? (

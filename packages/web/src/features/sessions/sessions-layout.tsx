@@ -9,17 +9,17 @@ import { SessionList } from "./session-list";
  */
 export function SessionsLayout({
   projectId,
-  threadId,
+  currentId,
   shownIds,
   page,
   children,
 }: {
   projectId: string;
-  /** The thread on screen, if the page is one. */
-  threadId: string | undefined;
-  /** The threads in every pane; more than the one while several are side by side. */
+  /** The thread or shell on screen, if the page is one. */
+  currentId: string | undefined;
+  /** The threads and shells in every pane; more than the one while several are side by side. */
   shownIds: ReadonlySet<string>;
-  page: "home" | "all" | "new" | "thread";
+  page: "home" | "all" | "new" | "thread" | "shell";
   children: ReactNode;
 }) {
   const isHome = page === "home";
@@ -33,7 +33,7 @@ export function SessionsLayout({
       >
         <SessionList
           projectId={projectId}
-          currentId={threadId}
+          currentId={currentId}
           shownIds={shownIds}
           isNew={page === "new"}
         />

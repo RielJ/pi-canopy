@@ -1,6 +1,7 @@
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import { describe, expect, it } from "vitest";
-import { sessionGroups, type FoldChoices, type SessionGroup } from "../session-rows";
+import { type Shell, ShellSchema } from "@pi-canopy/shared/shells/shell";
+import { sessionGroups, type FoldChoices, type ListRow, type SessionGroup } from "../session-rows";
 
 const thread = (id: string, overrides: Partial<ChatRow> = {}): ChatRow => ({
   id,
@@ -36,18 +37,38 @@ const PROJECT = [
 
 function groups(
   threads: readonly ChatRow[],
-  { currentId, folds = new Map() }: { currentId?: string; folds?: FoldChoices } = {},
+  {
+    currentId,
+    folds = new Map(),
+    shells,
+  }: { currentId?: string; folds?: FoldChoices; shells?: readonly Shell[] } = {},
 ) {
-  return sessionGroups(threads, { currentId, folds });
+  return sessionGroups(threads, { currentId, folds, shells });
 }
+
+const shell = (id: string, threadId: string | null): Shell =>
+  ShellSchema.parse({
+    id,
+    projectId: "p",
+    threadId,
+    title: null,
+    program: "zsh",
+    folder: "/repo",
+    state: { kind: "idle" },
+    attachCommand: "tmux",
+  });
+
+const idOf = (row: ListRow) => (row.kind === "shell" ? row.shell.id : row.thread.id);
+const threadRows = ({ rows }: SessionGroup) =>
+  rows.flatMap((row) => (row.kind === "thread" ? row : []));
 
 /** Each row as `guides + connector + id`, so a test reads like the list. */
 const drawn = (list: readonly SessionGroup[]) =>
   list.map((group) =>
-    group.rows.map(({ thread: { id }, depth, guides, isLast }) =>
-      depth === 0
-        ? id
-        : `${guides.map((guide) => (guide === "pass" ? "│ " : "  ")).join("")}${isLast ? "└ " : "├ "}${id}`,
+    group.rows.map((row) =>
+      row.depth === 0
+        ? idOf(row)
+        : `${row.guides.map((guide) => (guide === "pass" ? "│ " : "  ")).join("")}${row.isLast ? "└ " : "├ "}${idOf(row)}`,
     ),
   );
 
@@ -82,15 +103,17 @@ describe("sessionGroups", () => {
 
   it("puts the most urgent state below a folded row on it, and its own once open (SE-5)", () => {
     const toneOfWeb = (threads: readonly ChatRow[], currentId?: string) =>
-      groups(threads, { currentId }).find((group) => group.id === "web")?.rows[0]?.tone;
+      groups(threads, { currentId })
+        .filter((group) => group.id === "web")
+        .flatMap(threadRows)[0]?.tone;
     expect(toneOfWeb(PROJECT)).toBe("attention");
     expect(toneOfWeb(PROJECT, "web")).toBe("neutral");
     expect(toneOfWeb(PROJECT.filter(({ id }) => id !== "a1-cookies"))).toBe("running");
   });
 
   it("counts done agents at every depth, and notes only what the mark does not say", () => {
-    const notes = groups(PROJECT, { currentId: "web" }).flatMap(({ rows }) =>
-      rows.map((row) => [row.thread.id, row.note?.text]),
+    const notes = groups(PROJECT, { currentId: "web" }).flatMap((group) =>
+      threadRows(group).map((row) => [row.thread.id, row.note?.text]),
     );
     expect(Object.fromEntries(notes)).toEqual({
       web: "1/4 done",
@@ -100,6 +123,29 @@ describe("sessionGroups", () => {
       "c-list": "Waiting on sibling",
       quick: undefined,
     });
+  });
+
+  it("puts shells after the agents of their session or agent, and the others last (SH-1)", () => {
+    const shells = [
+      shell("dev", null),
+      shell("on-web", "web"),
+      shell("on-cookies", "a1-cookies"),
+      shell("on-gone", "gone"),
+    ];
+    expect(drawn(groups(PROJECT, { currentId: "on-cookies", shells }))).toEqual([
+      [
+        "web",
+        "├ a-router",
+        "│ └ a1-cookies",
+        "│   └ on-cookies",
+        "├ b-mock",
+        "├ c-list",
+        "└ on-web",
+      ],
+      ["quick"],
+      ["dev"],
+      ["on-gone"],
+    ]);
   });
 
   it("leaves out archived sessions, and moves an orphan agent to its session", () => {

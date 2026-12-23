@@ -1,4 +1,5 @@
 import { useParams } from "@tanstack/react-router";
+import type { ShellId } from "@pi-canopy/shared/shells/shell";
 import { createContext, use } from "react";
 
 /**
@@ -17,6 +18,8 @@ export type Pane = {
   readonly split: (() => void) | undefined;
   readonly toggleZoom: (() => void) | undefined;
   readonly close: (() => void) | undefined;
+  /** Opens a shell in a pane beside this one; undefined where one pane shows at a time. */
+  readonly showShell: ((shellId: ShellId) => void) | undefined;
 };
 
 /** `null` where a page shows one chat: it has the focus, and the URL names its session. */

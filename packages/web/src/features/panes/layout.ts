@@ -1,3 +1,4 @@
+import { ShellIdSchema } from "@pi-canopy/shared/shells/shell";
 import { z } from "zod";
 
 /**
@@ -5,7 +6,7 @@ import { z } from "zod";
  * the layout it was given when nothing changes. The URL names the focused pane's content.
  */
 
-/** What a pane shows. A layout holds each thread once, and one new session at most. */
+/** What a pane shows. A layout holds each thread and shell once, and one new session at most. */
 const PaneContentSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("new") }),
   z.object({
@@ -13,6 +14,7 @@ const PaneContentSchema = z.discriminatedUnion("kind", [
     rootId: z.string().min(1),
     threadId: z.string().min(1),
   }),
+  z.object({ kind: z.literal("shell"), shellId: ShellIdSchema }),
 ]);
 export type PaneContent = z.infer<typeof PaneContentSchema>;
 
@@ -55,8 +57,9 @@ export function focusedPane(layout: PaneLayout): PaneItem | undefined {
 
 /** A thread is the same content whichever session it is listed under: that can change. */
 export function isSameContent(a: PaneContent, b: PaneContent): boolean {
-  if (a.kind === "new" || b.kind === "new") return a.kind === b.kind;
-  return a.threadId === b.threadId;
+  if (a.kind === "thread") return b.kind === "thread" && a.threadId === b.threadId;
+  if (a.kind === "shell") return b.kind === "shell" && a.shellId === b.shellId;
+  return b.kind === "new";
 }
 
 function singlePane(content: PaneContent): PaneLayout {
@@ -122,6 +125,12 @@ export function splitPane(layout: PaneLayout): PaneLayout {
       ? [...layout.rows, { id: freeId("row", layout.rows), panes: [added] }]
       : layout.rows.map((row) => (row === target ? { ...row, panes: [...row.panes, added] } : row));
   return { ...layout, rows, focusedId: added.id, isZoomed: false };
+}
+
+/** `content` in a pane of its own beside the focused one; in the focused one when four are open. */
+export function showBeside(layout: PaneLayout, content: PaneContent): PaneLayout {
+  const isOpen = panesOf(layout).some((pane) => isSameContent(pane.content, content));
+  return showContent(isOpen ? layout : splitPane(layout), content);
 }
 
 /** The last pane stays. Closing the focused pane focuses its neighbour in the row, else the other row. */

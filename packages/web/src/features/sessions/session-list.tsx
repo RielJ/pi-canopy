@@ -1,21 +1,47 @@
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useChatRows } from "@/features/chat-list/queries";
+import { useProjectShells } from "@/features/shells/queries";
+import { shellName } from "@/features/shells/shell-name";
+import { useNewShell } from "@/features/shells/use-new-shell";
 import { SleepGlyph, StatusGlyph, TONE_TEXT } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { Link } from "@tanstack/react-router";
-import { ChevronDownIcon, ChevronRightIcon, HistoryIcon, PlusIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  HistoryIcon,
+  MessageSquareTextIcon,
+  PlusIcon,
+  SquareTerminalIcon,
+} from "lucide-react";
 import { useMemo, useState } from "react";
-import { sessionGroups, type FoldChoices, type Guide, type SessionRow } from "./session-rows";
+import {
+  sessionGroups,
+  type FoldChoices,
+  type Guide,
+  type SessionRow,
+  type ShellRow,
+} from "./session-rows";
 
 const ROW = "relative flex h-8 items-center rounded-md pr-2.5 pl-2 max-lg:h-12 max-lg:pr-3";
 const CURRENT_ROW =
   "bg-primary/14 before:absolute before:left-0 before:h-4 before:w-[3px] before:rounded-full before:bg-primary";
+/** The link covers the row, so a click beside the title opens it too. */
+const ROW_LINK =
+  "min-w-0 flex-1 truncate pl-1 leading-5 outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-3 focus-visible:after:ring-ring/50";
 const HEADER_BUTTON = "text-muted-foreground pointer-coarse:size-11";
 
 /**
- * The project's open sessions, each with its agents below it (SE-3). The left column of Terminals,
- * or its whole page on a phone. History opens All sessions, + a new one.
+ * The project's open sessions, each with its agents and shells below it (SE-3, SH-1). The left
+ * column of Terminals, or its whole page on a phone. History opens All sessions, + starts something.
  */
 export function SessionList({
   projectId,
@@ -24,18 +50,19 @@ export function SessionList({
   isNew = false,
 }: {
   projectId: string;
-  /** The thread on screen, session or agent. */
+  /** The session, agent or shell on screen. */
   currentId: string | undefined;
-  /** The threads in every pane, with several side by side. */
+  /** The threads and shells in every pane, with several side by side. */
   shownIds: ReadonlySet<string>;
   /** A new session is on screen: it gets the first row before it exists. */
   isNew?: boolean;
 }) {
   const chats = useChatRows({ archived: false });
+  const { data: shells } = useProjectShells(projectId);
   const [folds, setFolds] = useState<FoldChoices>(new Map());
   const groups = useMemo(
-    () => sessionGroups(chats.data ?? [], { currentId, folds }),
-    [chats.data, currentId, folds],
+    () => sessionGroups(chats.data ?? [], { currentId, folds, shells }),
+    [chats.data, currentId, folds, shells],
   );
 
   return (
@@ -47,11 +74,7 @@ export function SessionList({
             <HistoryIcon aria-hidden />
           </Link>
         </Button>
-        <Button asChild variant="ghost" size="icon" className={HEADER_BUTTON}>
-          <Link to="/p/$projectId/terminal/new" params={{ projectId }} aria-label="New session">
-            <PlusIcon aria-hidden />
-          </Link>
-        </Button>
+        <AddMenu projectId={projectId} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
         {chats.isError ? (
@@ -78,18 +101,28 @@ export function SessionList({
             {groups.map((group) => (
               <li key={group.id}>
                 <ul>
-                  {group.rows.map((row) => (
-                    <SessionRowView
-                      key={row.thread.id}
-                      projectId={projectId}
-                      row={row}
-                      isCurrent={row.thread.id === currentId}
-                      isShown={shownIds.has(row.thread.id)}
-                      onFold={(isOpen) =>
-                        setFolds((current) => new Map(current).set(row.thread.id, isOpen))
-                      }
-                    />
-                  ))}
+                  {group.rows.map((row) =>
+                    row.kind === "shell" ? (
+                      <ShellRowView
+                        key={row.shell.id}
+                        projectId={projectId}
+                        row={row}
+                        isCurrent={row.shell.id === currentId}
+                        isShown={shownIds.has(row.shell.id)}
+                      />
+                    ) : (
+                      <SessionRowView
+                        key={row.thread.id}
+                        projectId={projectId}
+                        row={row}
+                        isCurrent={row.thread.id === currentId}
+                        isShown={shownIds.has(row.thread.id)}
+                        onFold={(isOpen) =>
+                          setFolds((current) => new Map(current).set(row.thread.id, isOpen))
+                        }
+                      />
+                    ),
+                  )}
                 </ul>
               </li>
             ))}
@@ -98,6 +131,89 @@ export function SessionList({
       </div>
     </nav>
   );
+}
+
+function AddMenu({ projectId }: { projectId: string }) {
+  const newShell = useNewShell(projectId);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className={HEADER_BUTTON} aria-label="New">
+          <PlusIcon aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuItem asChild>
+          <Link to="/p/$projectId/terminal/new" params={{ projectId }}>
+            <MessageSquareTextIcon />
+            New session
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => newShell()}>
+          <SquareTerminalIcon />
+          New shell
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/p/$projectId/terminal/all" params={{ projectId }}>
+            <HistoryIcon />
+            Resume an old pi session
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function ShellRowView({
+  projectId,
+  row,
+  isCurrent,
+  isShown,
+}: {
+  projectId: string;
+  row: ShellRow;
+  isCurrent: boolean;
+  isShown: boolean;
+}) {
+  const { shell, depth } = row;
+  const name = shellName(shell);
+  const isRunning = shell.state.kind === "running";
+  return (
+    <li className={cn(ROW, isCurrent ? CURRENT_ROW : isShown ? "bg-muted" : "hover:bg-muted/60")}>
+      <Guides guides={row.guides} />
+      {depth === 0 ? (
+        <span aria-hidden className="w-5 shrink-0" />
+      ) : (
+        <Connector isLast={row.isLast} isShort={false} />
+      )}
+      <span
+        className={cn(
+          "flex w-5 shrink-0 justify-center",
+          isRunning ? "text-status-running" : "text-muted-foreground",
+        )}
+      >
+        <SquareTerminalIcon aria-hidden className="size-3.5" />
+      </span>
+      <Link
+        to="/p/$projectId/terminal/shell/$shellId"
+        params={{ projectId, shellId: shell.id }}
+        aria-current={isCurrent ? "page" : undefined}
+        title={name}
+        className={cn(ROW_LINK, "font-mono text-xs max-lg:text-sm")}
+      >
+        {name}
+        <span className="sr-only">, shell{isRunning ? ", running" : ""}</span>
+      </Link>
+    </li>
+  );
+}
+
+function Guides({ guides }: { guides: readonly Guide[] }) {
+  return guides.map((guide, index) => (
+    // oxlint-disable-next-line react/no-array-index-key -- a guide is its level
+    <GuideLine key={index} guide={guide} />
+  ));
 }
 
 function SessionRowView({
@@ -121,10 +237,7 @@ function SessionRowView({
     isAsleep && thread.status.kind === "idle" ? "Asleep" : formatThreadStatus(thread.status);
   return (
     <li className={cn(ROW, isCurrent ? CURRENT_ROW : isShown ? "bg-muted" : "hover:bg-muted/60")}>
-      {row.guides.map((guide, index) => (
-        // oxlint-disable-next-line react/no-array-index-key -- a guide is its level
-        <GuideLine key={index} guide={guide} />
-      ))}
+      <Guides guides={row.guides} />
       {isSession ? null : <Connector isLast={row.isLast} isShort={isOpen !== undefined} />}
       {isOpen === undefined ? (
         isSession ? (
@@ -154,9 +267,9 @@ function SessionRowView({
         params={{ projectId, rootId: thread.rootId, threadId: thread.id }}
         aria-current={isCurrent ? "page" : undefined}
         title={thread.title}
-        // The link covers the row, so a click beside the title opens it too.
         className={cn(
-          "min-w-0 flex-1 truncate pl-1 text-[13px] leading-5 outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-3 focus-visible:after:ring-ring/50 max-lg:text-[15px]",
+          ROW_LINK,
+          "text-[13px] max-lg:text-[15px]",
           isAsleep && "text-muted-foreground",
           isSession ? (isAsleep ? "font-medium" : "font-semibold") : isCurrent && "font-medium",
         )}

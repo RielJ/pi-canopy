@@ -1,3 +1,4 @@
+import { ShellIdSchema } from "@pi-canopy/shared/shells/shell";
 import { describe, expect, it } from "vitest";
 import {
   closePane,
@@ -7,6 +8,7 @@ import {
   PaneLayoutSchema,
   panesOf,
   resize,
+  showBeside,
   showContent,
   sizesOf,
   splitPane,
@@ -32,7 +34,7 @@ function layoutOf(...ids: string[]): PaneLayout {
 
 const shape = (layout: PaneLayout) =>
   layout.rows.map((row) =>
-    row.panes.map(({ content }) => (content.kind === "new" ? "new" : content.threadId)),
+    row.panes.map(({ content }) => (content.kind === "thread" ? content.threadId : content.kind)),
   );
 const focus = (layout: PaneLayout) => {
   const content = focusedPane(layout)?.content;
@@ -51,6 +53,25 @@ describe("showContent", () => {
     const moved = showContent(layoutOf("a", "b"), thread("a", "other"));
     expect(shape(moved)).toEqual([["a", "b"]]);
     expect(focusedPane(moved)?.content).toEqual(thread("a", "other"));
+  });
+});
+
+describe("showBeside", () => {
+  const shell: PaneContent = { kind: "shell", shellId: ShellIdSchema.parse("s1") };
+
+  it("gives the shell its own pane, once", () => {
+    const two = showBeside(layoutOf("a"), shell);
+    expect(shape(two)).toEqual([["a", "shell"]]);
+    expect(focus(two)).toBe("shell");
+    expect(shape(showBeside(showContent(two, thread("a")), shell))).toEqual([["a", "shell"]]);
+    expect(PaneLayoutSchema.parse(two)).toEqual(two);
+  });
+
+  it("takes the focused pane when four are open", () => {
+    expect(shape(showBeside(layoutOf("a", "b", "c", "d"), shell))).toEqual([
+      ["a", "b"],
+      ["c", "shell"],
+    ]);
   });
 });
 

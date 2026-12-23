@@ -6,6 +6,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { storeThreadRow } from "@/features/chat-list/queries";
+import { useActiveProjectId } from "@/features/projects/active-project";
+import { useNewShell } from "@/features/shells/use-new-shell";
 import { useArchiveThread } from "@/features/thread-actions/archive";
 import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
@@ -19,6 +21,7 @@ import {
   ChevronDownIcon,
   LinkIcon,
   PencilIcon,
+  SquareTerminalIcon,
   TagIcon,
 } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
@@ -53,7 +56,7 @@ function useTitleEdit(threadId: string) {
 
 /**
  * The header title (W10.1): the page's `h1`, and a button that opens the thread's menu: Rename,
- * Tags, Copy link, Archive (spec §1; Zed, Amp and Codex put the same actions on the title). Rename
+ * Tags, New shell here, Copy link, Archive (spec §1; Zed, Amp and Codex put the same actions on the title). Rename
  * edits the title in place: Enter or leaving the field saves, Esc cancels. `thread` is undefined
  * until the thread list loads (or for an archived thread, which the open list leaves out); Tags and
  * Archive wait for it.
@@ -76,6 +79,7 @@ export function ThreadTitle({
   const requestId = useRequestId();
   const send = (change: TitleEdit) => edit.mutate({ edit: change, requestId: requestId(change) });
   const archive = useArchiveThread();
+  const newShell = useNewShell(useActiveProjectId() ?? "");
 
   // Hold the slot until the title loads, without an empty heading for screen readers to land on.
   if (title === undefined) return <div aria-hidden className="min-w-0 text-sm font-medium" />;
@@ -118,6 +122,10 @@ export function ThreadTitle({
               {(thread.tags ?? []).length === 0 ? "Add tags" : "Edit tags"}
             </DropdownMenuItem>
           )}
+          <DropdownMenuItem onSelect={() => newShell(threadId)}>
+            <SquareTerminalIcon />
+            New shell here
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={copyLink}>
             <LinkIcon />
             Copy link

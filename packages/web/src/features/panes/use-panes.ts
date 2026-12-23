@@ -26,8 +26,10 @@ export type Panes = {
   readonly moveToSession: (paneId: string, content: PaneContent) => void;
 };
 
-const keyOf = (content: PaneContent | undefined) =>
-  content?.kind === "thread" ? `${content.rootId}/${content.threadId}` : content?.kind;
+function keyOf(content: PaneContent | undefined): string | undefined {
+  if (content?.kind === "thread") return `${content.rootId}/${content.threadId}`;
+  return content?.kind === "shell" ? `shell/${content.shellId}` : content?.kind;
+}
 
 /**
  * The project's panes. The URL names the focused pane's content, so a link, the session list and
@@ -68,6 +70,14 @@ export function usePanes({
   const goTo = (target: PaneContent) => {
     if (target.kind === "new") {
       void navigate({ to: "/p/$projectId/terminal/new", params: { projectId }, replace: true });
+      return;
+    }
+    if (target.kind === "shell") {
+      void navigate({
+        to: "/p/$projectId/terminal/shell/$shellId",
+        params: { projectId, shellId: target.shellId },
+        replace: true,
+      });
       return;
     }
     const { rootId, threadId } = target;

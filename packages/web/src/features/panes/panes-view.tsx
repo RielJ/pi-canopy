@@ -2,8 +2,10 @@ import { ChatPage } from "@/features/chat/chat-page";
 import { useThreadFacts } from "@/features/chat/header/thread-facts";
 import { FRAME_HEIGHT, LEFT_COLUMN_QUERY } from "@/features/chat/page-frame";
 import { NewSession } from "@/features/sessions/new-session";
+import { ShellPage } from "@/features/shells/shell-page";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { Activity, Fragment, useEffect, useRef, type ReactNode } from "react";
 import { Group, Panel, Separator, type GroupProps } from "react-resizable-panels";
 import {
@@ -12,6 +14,7 @@ import {
   MAX_PANES,
   panesOf,
   resize,
+  showBeside,
   sizesOf,
   splitPane,
   toggleZoom,
@@ -101,6 +104,13 @@ function PaneFrame({
   const isZoomed = isWide && layout.isZoomed;
   const isCompact = isWide && count > 1 && !isZoomed;
   const byButton = { takesKeyboard: true };
+  const navigate = useNavigate();
+  const { projectId = "" } = useParams({ strict: false });
+  /** Its shell is closed. The last pane has nothing left to show, so it goes to the list. */
+  const onShellGone = () => {
+    if (count > 1) panes.update((current) => closePane(current, id));
+    else void navigate({ to: "/p/$projectId/terminal", params: { projectId }, replace: true });
+  };
   const focus = () => {
     if (!focused) panes.update((current) => focusPane(current, id));
   };
@@ -125,6 +135,13 @@ function PaneFrame({
             count === 1
               ? undefined
               : () => panes.update((current) => closePane(current, id), byButton),
+          showShell: !isWide
+            ? undefined
+            : (shellId) =>
+                panes.update(
+                  (current) => showBeside(focusPane(current, id), { kind: "shell", shellId }),
+                  byButton,
+                ),
         }}
       >
         <PaneBox
@@ -141,6 +158,8 @@ function PaneFrame({
           ) : null}
           {content.kind === "new" ? (
             <NewSession />
+          ) : content.kind === "shell" ? (
+            <ShellPage key={content.shellId} shellId={content.shellId} onGone={onShellGone} />
           ) : (
             <ThreadPane
               key={content.threadId}
