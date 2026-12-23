@@ -493,7 +493,7 @@ export class TerminalTabs {
     /** The tab's own picks win over pi's defaults, until pi no longer knows the model. */
     let picks = row.model !== undefined;
     for (;;) {
-      const host = await hosts.acquire("interactive", sessionKey);
+      const host = await hosts.acquire("tabs", sessionKey);
       try {
         const opened = await host.connection.request("session.open", {
           sessionKey,
@@ -573,7 +573,7 @@ export class TerminalTabs {
     const hosts = await this.deps.hosts();
     // Any interactive host can list; the key only reserves it for the call.
     const key = `terminal-history:${randomUUID()}`;
-    const host = await hosts.acquire("interactive", key);
+    const host = await hosts.acquire("tabs", key);
     try {
       return (await host.connection.request("sessions.list", { cwd })).sessions;
     } finally {

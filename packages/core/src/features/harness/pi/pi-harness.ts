@@ -311,7 +311,7 @@ export class PiHarness implements Harness {
     if (loggedOut !== undefined && !(await this.aProjectHasModels())) return loggedOut;
     try {
       const hosts = await this.hosts();
-      await hosts.acquire("tree", HEALTH_PROBE_KEY);
+      await hosts.acquire("shared", HEALTH_PROBE_KEY);
       hosts.releaseSession(HEALTH_PROBE_KEY);
       return { kind: "available" };
     } catch (error) {
@@ -389,7 +389,7 @@ export class PiHarness implements Harness {
   private async readHostModels(folder: string) {
     const slot = `pi-model-list-${randomUUID()}`;
     const hosts = await this.hosts();
-    const { connection } = await hosts.acquire("tree", slot);
+    const { connection } = await hosts.acquire("shared", slot);
     try {
       const { models, warnings } = await connection.request("models.forFolder", {
         cwd: folder,
@@ -958,7 +958,7 @@ export class PiHarness implements Harness {
     const switches = this.options.switches?.(source.cwd);
     const unregister = this.register(live, entries);
     try {
-      const host = await hosts.acquire("tree", live.ref.key);
+      const host = await hosts.acquire(live.process, live.ref.key);
       const opened = await this.hostLock(host.hostId, () =>
         host.connection.request("session.open", {
           sessionKey: live.ref.key,

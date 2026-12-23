@@ -11,7 +11,7 @@ import type { SessionEvent } from "@pi-canopy/host/protocol/messages";
 import type { ReleaseChoice } from "@pi-canopy/host/protocol/release";
 import { afterEach, describe, expect, it } from "vitest";
 import type { HostConnection } from "../host-client";
-import { HostManager, type HostLostReason } from "../host-manager";
+import { HostManager, type HostLostReason, type Placement } from "../host-manager";
 import { snapshotsDir } from "../release-snapshot";
 import { readHostRecords } from "../supervisor";
 
@@ -29,7 +29,7 @@ interface Fixture {
   events: SessionEvent[];
   lost: Array<{ hostId: string; reason: HostLostReason; sessionKeys: string[] }>;
   release: { current: ReleaseChoice };
-  manager(): HostManager;
+  manager(options?: { readonly emptyHostMs?: number }): HostManager;
 }
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -64,8 +64,9 @@ function fixture(): Fixture {
     events,
     lost,
     release,
-    manager() {
+    manager(options) {
       const manager = new HostManager({
+        ...options,
         dataDir,
         logsDir: join(root, "logs"),
         log: silent,
@@ -108,9 +109,9 @@ async function openSession(
   f: Fixture,
   manager: HostManager,
   sessionKey: string,
-  hostClass: "tree" | "interactive" = "tree",
+  placement: Placement = "shared",
 ) {
-  const host = await manager.acquire(hostClass, sessionKey);
+  const host = await manager.acquire(placement, sessionKey);
   const cwd = join(f.root, "work");
   mkdirSync(cwd, { recursive: true });
   await host.connection.request("session.open", {
@@ -170,14 +171,14 @@ describe("HostManager", () => {
     const f = fixture();
     const manager = f.manager();
     await manager.start();
-    const interactive = await openSession(f, manager, "terminal:t", "interactive");
+    const interactive = await openSession(f, manager, "terminal:t", "tabs");
     const tree = await openSession(f, manager, "node:1");
     expect(interactive.hostId).not.toBe(tree.hostId);
     expect(interactive.hostClass).toBe("interactive");
     expect(tree.hostClass).toBe("tree");
-    expect((await manager.acquire("tree", "node:1")).hostId).toBe(tree.hostId);
+    expect((await manager.acquire("shared", "node:1")).hostId).toBe(tree.hostId);
     // A second tree session packs onto the same host (capacity 8).
-    expect((await manager.acquire("tree", "node:1b")).hostId).toBe(tree.hostId);
+    expect((await manager.acquire("shared", "node:1b")).hostId).toBe(tree.hostId);
     expect(tree.sessionCount).toBe(2);
     manager.releaseSession("node:1b");
 
@@ -212,4 +213,69 @@ describe("HostManager", () => {
     // The drained interactive host still serves its open session.
     expect(manager.hostFor("terminal:t")?.hostId).toBe(interactive.hostId);
   }, 120_000);
+
+  it("gives each own session a host no other session gets, also after a restart", async () => {
+    const f = fixture();
+    const first = f.manager();
+    await first.start();
+    const own = await openSession(f, first, "node:head", "own");
+    first.detach();
+    const manager = f.manager();
+    await manager.start();
+    const others = await Promise.all([
+      manager.acquire("own", "node:head2"),
+      manager.acquire("tabs", "terminal:t"),
+      manager.acquire("shared", "node:1"),
+    ]);
+    const ids = [own, ...others].map((host) => host.hostId);
+    expect(new Set(ids).size).toBe(4);
+    expect(manager.hostFor("node:head")?.hello.pid).toBe(own.hello.pid);
+  }, 90_000);
+
+  it("stops an own host with its session, and a shared one when it stays empty", async () => {
+    const f = fixture();
+    const manager = f.manager({ emptyHostMs: 300 });
+    await manager.start();
+    const own = await openSession(f, manager, "node:head", "own");
+    const shared = await openSession(f, manager, "node:1");
+    const close = async (sessionKey: string) => {
+      const host = manager.hostFor(sessionKey);
+      await host?.connection.request("session.close", { sessionKey, requestId: `${sessionKey}-c` });
+      manager.releaseSession(sessionKey);
+    };
+    const exited = (pid: number) =>
+      waitFor(`exit of ${pid}`, () => {
+        try {
+          process.kill(pid, 0);
+          return undefined;
+        } catch {
+          return true;
+        }
+      });
+    await close("node:head");
+    await exited(own.hello.pid);
+
+    await close("node:1");
+    // Used again before it stops, so it stays.
+    expect((await manager.acquire("shared", "node:2")).hostId).toBe(shared.hostId);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(shared.draining).toBe(false);
+    manager.releaseSession("node:2");
+    await exited(shared.hello.pid);
+    expect(f.lost).toEqual([]);
+    expect(manager.list()).toEqual([]);
+  }, 90_000);
+
+  it("stops an empty host the server before it left running", async () => {
+    const f = fixture();
+    const first = f.manager();
+    await first.start();
+    await first.acquire("shared", "node:never-opened");
+    first.detach();
+    const manager = f.manager({ emptyHostMs: 50 });
+    await manager.start();
+    expect(manager.list()).toHaveLength(1);
+    await waitFor("no hosts", () => (manager.list().length === 0 ? true : undefined));
+    expect(f.lost).toEqual([]);
+  }, 90_000);
 });

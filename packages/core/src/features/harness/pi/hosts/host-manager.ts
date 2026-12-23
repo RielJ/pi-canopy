@@ -1,9 +1,9 @@
 /**
  * Owns the host processes (option1-rewrite.md, "Processes"). Hosts outlive the server: on start
  * the manager reattaches to the live ones and clears the files of dead ones. It places sessions on
- * hosts by class (one `interactive` host; `tree` hosts of up to 8 sessions), pins each host to the
- * release snapshot it started with, and drains hosts on an older release when `pi update` changes
- * `current-version` (SP10).
+ * hosts (see `Placement`), stops hosts that hold none, pins each host to the release snapshot it
+ * started with, and drains hosts on an older release when `pi update` changes `current-version`
+ * (SP10).
  */
 import { randomBytes } from "node:crypto";
 import { type FSWatcher, watch } from "node:fs";
@@ -27,6 +27,21 @@ export type HostLostReason =
   /** The socket closed while the process lives on; the next `start` reattaches. */
   | "disconnected";
 
+/**
+ * Where a session goes: `own`, a host no other session gets; `shared`, a host of up to 8 sessions;
+ * `tabs`, the one host of every Terminal tab.
+ */
+export type Placement = "own" | "shared" | "tabs";
+
+/**
+ * A session's own host is of the `interactive` class, so hosts and servers of different builds
+ * still read each other's records. Its id tells it from the tabs' host, also after a restart.
+ */
+const OWN_HOST_PREFIX = "own-";
+const isOwn = (host: HostClient): boolean => host.hostId.startsWith(OWN_HOST_PREFIX);
+
+const EMPTY_HOST_MS = 30_000;
+
 export interface HostManagerOptions {
   dataDir: string;
   logsDir: string;
@@ -39,8 +54,13 @@ export interface HostManagerOptions {
   agentDir?: string;
   /** The environment hosts start from; default `process.env`. Hosts sanitize it themselves. */
   env?: NodeJS.ProcessEnv;
-  /** Sessions per `tree` host. Default 8. */
-  treeCapacity?: number;
+  /** Sessions per `shared` host. Default 8. */
+  sharedCapacity?: number;
+  /**
+   * How long a `shared` or `tabs` host without sessions stays, so a health check and the session
+   * after it use one host. Default 30 s. An `own` host stops at once.
+   */
+  emptyHostMs?: number;
   /** Tests: pick the release without reading `agentDir`. */
   resolveRelease?: () => ReleaseChoice;
 }
@@ -57,6 +77,8 @@ export class HostManager {
   private readonly hosts = new Map<string, HostClient>();
   /** Hosts this manager closed on purpose; their socket close is not a loss. */
   private readonly closing = new Set<string>();
+  /** The stop of each host that holds no session now, by host id. */
+  private readonly stops = new Map<string, NodeJS.Timeout>();
   private readonly lock = createKeyedLock();
   private target: Target | undefined;
   private watcher: FSWatcher | undefined;
@@ -72,6 +94,7 @@ export class HostManager {
     }
     await Promise.all(records.map((record) => this.reattach(record)));
     await this.checkRelease();
+    for (const host of this.hosts.values()) this.stopIfEmpty(host);
   }
 
   /** Reacts to `pi update`: re-reads `current-version` whenever the install folder changes. */
@@ -115,34 +138,77 @@ export class HostManager {
   }
 
   /**
-   * The host to open `sessionKey` on: a running host of `hostClass` on the current release with
+   * The host to open `sessionKey` on: a running host of that placement on the current release with
    * room, or a new one. Counts the session against the host until `releaseSession`, so call that
    * when `session.open` fails too: a host the manager thinks holds sessions is reported lost if it
    * exits.
    */
-  async acquire(hostClass: HostClass, sessionKey: string): Promise<HostClient> {
+  async acquire(placement: Placement, sessionKey: string): Promise<HostClient> {
     const existing = this.hostFor(sessionKey);
     if (existing) return existing;
     return this.lock("hosts", async () => {
       const target = this.target ?? (await this.targetFor(this.choose()));
       this.target = target;
-      const capacity = hostClass === "tree" ? (this.options.treeCapacity ?? 8) : Infinity;
       const host =
         [...this.hosts.values()].find(
           (candidate) =>
-            candidate.hostClass === hostClass &&
             !candidate.draining &&
             candidate.releaseDir === target.releaseDir &&
-            candidate.sessionCount < capacity,
-        ) ?? (await this.spawn(hostClass, target));
+            this.hasRoom(candidate, placement),
+        ) ?? (await this.spawn(placement, target));
       host.reserve(sessionKey);
+      this.keep(host.hostId);
       return host;
     });
   }
 
-  /** The session closed: free its slot. A draining host exits on its own at zero sessions. */
+  /** The session closed: free its slot. A host stops once it holds no session. */
   releaseSession(sessionKey: string): void {
-    this.hostFor(sessionKey)?.release(sessionKey);
+    const host = this.hostFor(sessionKey);
+    if (host === undefined) return;
+    host.release(sessionKey);
+    this.stopIfEmpty(host);
+  }
+
+  private hasRoom(host: HostClient, placement: Placement): boolean {
+    switch (placement) {
+      case "own":
+        return false;
+      case "shared":
+        return host.hostClass === "tree" && host.sessionCount < (this.options.sharedCapacity ?? 8);
+      case "tabs":
+        return host.hostClass === "interactive" && !isOwn(host);
+      default: {
+        const _exhaustive: never = placement;
+        return _exhaustive;
+      }
+    }
+  }
+
+  private stopIfEmpty(host: HostClient): void {
+    if (host.sessionCount > 0 || host.draining || this.stops.has(host.hostId)) return;
+    if (isOwn(host)) {
+      this.drain(host);
+      return;
+    }
+    const stop = setTimeout(() => {
+      this.stops.delete(host.hostId);
+      if (host.sessionCount === 0 && !host.draining) this.drain(host);
+    }, this.options.emptyHostMs ?? EMPTY_HOST_MS);
+    stop.unref();
+    this.stops.set(host.hostId, stop);
+  }
+
+  private keep(hostId: string): void {
+    clearTimeout(this.stops.get(hostId));
+    this.stops.delete(hostId);
+  }
+
+  /** Marks the host at once, so `acquire` skips it; it exits when it holds no session. */
+  private drain(host: HostClient): void {
+    host.drain().catch((error: unknown) => {
+      this.options.log.warn({ err: error, hostId: host.hostId }, "drain failed");
+    });
   }
 
   hostFor(sessionKey: string): HostClient | undefined {
@@ -163,6 +229,7 @@ export class HostManager {
   detach(): void {
     this.watcher?.close();
     this.watcher = undefined;
+    for (const hostId of this.stops.keys()) this.keep(hostId);
     for (const host of this.hosts.values()) {
       this.closing.add(host.hostId);
       host.dispose();
@@ -199,8 +266,10 @@ export class HostManager {
     return { choice, release: snapshot, releaseDir: snapshot, label: choice.version };
   }
 
-  private async spawn(hostClass: HostClass, target: Target): Promise<HostClient> {
-    const hostId = `${hostClass}-${randomBytes(4).toString("hex")}`;
+  private async spawn(placement: Placement, target: Target): Promise<HostClient> {
+    const hostClass: HostClass = placement === "shared" ? "tree" : "interactive";
+    const prefix = placement === "own" ? OWN_HOST_PREFIX : `${hostClass}-`;
+    const hostId = `${prefix}${randomBytes(4).toString("hex")}`;
     const record = await spawnHost({
       hostId,
       hostClass,
@@ -268,6 +337,7 @@ export class HostManager {
 
   private onClosed(client: HostClient): void {
     const { hostId } = client;
+    this.keep(hostId);
     if (this.hosts.get(hostId) === client) this.hosts.delete(hostId);
     if (this.closing.delete(hostId)) return;
     const alive = isHostAlive(client.record);
