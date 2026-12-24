@@ -18,6 +18,7 @@ import {
   CheckIcon,
   CompassIcon,
   EllipsisIcon,
+  FolderGit2Icon,
   GitForkIcon,
   LinkIcon,
   NetworkIcon,
@@ -42,7 +43,7 @@ import { useAddAgents, useCompleteBranch, useCompletingIds } from "./queries";
 /** The fields of a thread that decide which actions apply. */
 export type ThreadActionTarget = Pick<
   ThreadFacts,
-  "id" | "rootId" | "kind" | "title" | "status" | "archived" | "closed"
+  "id" | "rootId" | "kind" | "title" | "mode" | "status" | "archived" | "closed"
 >;
 
 const SETTLED = new Set(["done", "dropped", "completing", "archived"]);
@@ -89,8 +90,8 @@ export function ThreadActionsMenu({
   const branch = thread !== undefined && isOpenBranch(thread) ? thread : undefined;
   const closeTarget = thread === undefined ? null : closeTreeTarget(thread, roots);
   const reopenTarget = thread === undefined ? null : reopenTreeTarget(thread, roots);
-  const canAddAgents =
-    thread?.kind === "head" && !thread.archived && reopenTarget === null && !addAgents.isPending;
+  const session =
+    thread?.kind === "head" && !thread.archived && reopenTarget === null ? thread : undefined;
 
   return (
     <DropdownMenu>
@@ -120,14 +121,27 @@ export function ThreadActionsMenu({
             <DropdownMenuSeparator className="sm:hidden" />
           </>
         )}
-        {canAddAgents ? (
+        {session === undefined || addAgents.isPending ? null : (
           <DropdownMenuItem
             onSelect={() =>
-              addAgents.mutate({ threadId: thread.id, requestId: crypto.randomUUID() })
+              addAgents.mutate({ threadId: session.id, requestId: crypto.randomUUID() })
             }
           >
             <UsersIcon />
             Add agents
+          </DropdownMenuItem>
+        )}
+        {session?.mode === "discuss" ? (
+          <DropdownMenuItem
+            onSelect={() =>
+              openDialog(
+                { kind: "moveToWorktree", session: { id: session.id, title: session.title } },
+                trigger.current,
+              )
+            }
+          >
+            <FolderGit2Icon />
+            Move to its own worktree
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuItem onSelect={() => openDialog({ kind: "fork" }, trigger.current)}>

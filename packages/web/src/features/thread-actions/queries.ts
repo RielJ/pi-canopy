@@ -34,6 +34,29 @@ function failed(action: string) {
   };
 }
 
+/**
+ * PATCH /threads/:id { mode: "build" }: a quiet session goes on in a worktree of its own, with its
+ * conversation. The server refuses while a turn or background work runs.
+ */
+export function useMoveToWorktree() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: ["moveToWorktree"],
+    mutationFn: ({ threadId, requestId }: { threadId: string } & WithRequestId) =>
+      contractRequest("patchThread", {
+        params: { id: threadId },
+        body: { mode: "build" },
+        requestId,
+      }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["threads"] }),
+        queryClient.invalidateQueries({ queryKey: ["tracker"] }),
+      ]),
+    onError: failed("move the session"),
+  });
+}
+
 export type ForkInput = Omit<ForkRequest, "requestId"> & WithRequestId;
 
 /** POST /threads/:id/fork. No anchor means the latest entry (W3). */

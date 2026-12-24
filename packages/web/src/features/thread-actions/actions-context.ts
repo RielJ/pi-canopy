@@ -20,6 +20,8 @@ export type ActionDialog =
   | { readonly kind: "addBranch"; readonly group: ForkGroupView }
   | { readonly kind: "drop"; readonly branch: BranchRef }
   | { readonly kind: "cancelFork"; readonly group: ForkGroupView }
+  /** Move to its own worktree, for a session that works in the project folder. */
+  | { readonly kind: "moveToWorktree"; readonly session: BranchRef }
   /** Close feature… / Close chat tree… (`POST /threads/:id/close-tree`). */
   | { readonly kind: "closeTree"; readonly target: TreeTarget };
 

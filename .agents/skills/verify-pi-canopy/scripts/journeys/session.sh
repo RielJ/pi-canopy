@@ -71,4 +71,29 @@ journey_session() {
     shot 05-model
     ab press Escape >/dev/null 2>&1 || true
   fi
+
+  # 5. ⋯ → Move to its own worktree: the session goes on there, with its conversation.
+  if need commands move-to-worktree; then
+    local before after
+    before="$(git -C "$SCRATCH_REPO" worktree list | wc -l | tr -d ' ')"
+    ab reload >/dev/null
+    wait_js '!!document.querySelector("button[aria-label=\"Thread actions\"]")' 15 || true
+    menu_item "Move to its own worktree" || true
+    wait_js '!!document.querySelector("[role=alertdialog]")' 10 || true
+    shot 06-move-dialog
+    click_el 'return all("[role=alertdialog] button").find((b) => txt(b) === "Move session");' || true
+    wait_js '!document.querySelector("[role=alertdialog]")' 30 || true
+    after="$(git -C "$SCRATCH_REPO" worktree list | wc -l | tr -d ' ')"
+    # A session that builds sends with Build. Told of its worktree, the scripted model writes b.txt.
+    ab find label "Message text" fill "say hello" >/dev/null &&
+      ab find role button click --name "Build" --exact >/dev/null || true
+    if [[ "$after" == $((before + 1)) ]] &&
+      wait_jsf 'return flat().includes("You are now in your own worktree") && flat().includes("Wrote b.txt") && replies("Hello from the script.") >= 1;' 30 &&
+      [[ ! -e "$SCRATCH_REPO/b.txt" ]]; then
+      record move-to-worktree PASS "a worktree was cut; the old messages are there and the next edit left the project folder alone"
+    else
+      record move-to-worktree FAIL "worktrees $before -> $after; $(jsf 'return flat().slice(-300);' 2>/dev/null)"
+    fi
+    shot 07-moved
+  fi
 }

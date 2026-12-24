@@ -6,7 +6,7 @@ import {
   type ForkContext,
   type ThreadActions,
 } from "./actions-context";
-import { CancelForkDialog, DropDialog } from "./confirm-dialogs";
+import { CancelForkDialog, DropDialog, MoveToWorktreeDialog } from "./confirm-dialogs";
 import { AddBranchDialog } from "./create-branch-dialogs";
 import { ForkConversationDialog } from "./fork-dialog";
 import { CloseTreeDialog } from "@/features/tree-close/close-tree-dialog";
@@ -105,6 +105,8 @@ function ActiveDialog({
       return <DropDialog {...open} branch={dialog.branch} />;
     case "cancelFork":
       return <CancelForkDialog {...open} group={dialog.group} />;
+    case "moveToWorktree":
+      return <MoveToWorktreeDialog {...open} session={dialog.session} />;
     case "closeTree":
       return <CloseTreeDialog {...open} target={dialog.target} />;
     default: {

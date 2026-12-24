@@ -15,7 +15,7 @@ import type { ForkGroupView } from "@pi-canopy/shared/cards/fork-group";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { BranchRef } from "./actions-context";
-import { useCancelFork, useDropBranch } from "./queries";
+import { useCancelFork, useDropBranch, useMoveToWorktree } from "./queries";
 import { EndingShells } from "@/features/shells/ending-shells";
 import { useRequestId } from "@/lib/use-request-id";
 
@@ -70,6 +70,45 @@ export function DropDialog({ branch, ...dialog }: DialogProps & { branch: Branch
           <Button variant="destructive" disabled={drop.isPending} onClick={confirm}>
             {drop.isPending ? <Spinner data-icon="inline-start" /> : null}
             Drop branch
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** Asks first: the session cannot move back, and uncommitted files do not come along. */
+export function MoveToWorktreeDialog({ session, ...dialog }: DialogProps & { session: BranchRef }) {
+  const move = useMoveToWorktree();
+  const requestId = useRequestId();
+
+  const confirm = () => {
+    move.mutate(
+      { threadId: session.id, requestId: requestId(session.id) },
+      {
+        onSuccess: () => {
+          dialog.onOpenChange(false);
+          toast(`“${session.title}” now works in its own worktree`);
+        },
+      },
+    );
+  };
+
+  return (
+    <AlertDialog {...dialog}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Move to its own worktree?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The session keeps its conversation and changes files on a new branch. Uncommitted files
+            stay in the project folder, so commit the ones it needs first. It can’t move back.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <Button disabled={move.isPending} onClick={confirm}>
+            {move.isPending ? <Spinner data-icon="inline-start" /> : null}
+            Move session
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

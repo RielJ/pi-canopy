@@ -201,6 +201,19 @@ describe("thread actions", () => {
     );
   });
 
+  it("moves the session to its own worktree after a confirm, and offers it no more", async () => {
+    const app = await openThread();
+    await chooseThreadAction("Move to its own worktree");
+    const dialog = await screen.findByRole("alertdialog", { name: "Move to its own worktree?" });
+    expect(app.mock.state.patches).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move session" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(app.mock.state.patches).toMatchObject([{ threadId: ROOT, mode: "build" }]);
+    await userEvent.click(screen.getByRole("button", { name: "Thread actions" }));
+    await screen.findByRole("menuitem", { name: "Add agents" });
+    expect(screen.queryByRole("menuitem", { name: "Move to its own worktree" })).toBeNull();
+  });
+
   it("archives the open thread from the menu, and Undo brings it back", async () => {
     // Sonner's Toaster reads the colour scheme; jsdom has no matchMedia.
     vi.stubGlobal("matchMedia", (query: string) => ({
