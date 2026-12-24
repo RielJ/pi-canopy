@@ -79,7 +79,7 @@ Run named journeys. Never improvise a browser session for something a journey co
 
 | Journey       | Spec          | Steps                                                                                                                                                                                                  |
 | ------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `core`        | M1            | `pair`, `bad-repo-refused` (Add project refuses a plain folder), `add-project`, `create-chat` (New session's first message), `send-stream`, `outline-desktop`, `paste-image`, `image-stored`, `pick-and-remove-image`, `outline-phone`, `chat-listed`, `used-pair-link` |
+| `core`        | M1            | `pair`, `bad-repo-refused` (Home does not add a plain folder), `add-project`, `create-chat` (New session's first message), `send-stream`, `outline-desktop`, `paste-image`, `image-stored`, `pick-and-remove-image`, `outline-phone`, `chat-listed`, `used-pair-link` |
 | `fork`        | W10.4         | `pair`, `add-project`, `setup`, `fork-dialog`, `manual-draft`, `fork-card`, `split-with-ai` (SKIP while its route answers 501 `not_built`), `side-quest`, `open-branch` (from the fork card, else the graph)                                           |
 | `lineage`     | W10.1, W10.2  | `pair`, `add-project`, `setup` (three proposed children and two forks), `breadcrumbs`, `lineage-panel`, `unlink-dependency`, `link-dependency`, `cycle-refused`, `sibling-chip`, `complete-sibling`, `card-done`, `pull-prompt`, `pull-summary`, `open-graph`     |
 | `file-viewer` | W10.7         | `pair`, `add-project`, `setup`, `file-link` (reply only, not the user message), `open-viewer`, `line-selection`, `copy-path`, `escape-closes` (focus back on the link), `missing-file`, `phone-sheet`                 |
@@ -99,7 +99,7 @@ Run named journeys. Never improvise a browser session for something a journey co
 - No name runs `core`. Several names run in one instance; each journey starts a new browser and
   pairs it with a fresh link.
 - Every journey works in one project, the scratch repo (`$SCRATCH_REPO`, in the throwaway HOME).
-  The first journey adds it through Add project; later ones reuse it (`add-project` PASS).
+  The first journey adds it on Home (`/`); later ones reuse it (`add-project` PASS).
 - Without `$RUN` the script launches its own instance, runs doctor (stops if it fails) and cleans
   up at exit; `KEEP_RUN=1` keeps it. With `$RUN` it drives that instance and leaves it running.
 - An unknown name exits 2 and lists the journeys.
@@ -144,7 +144,7 @@ ab find role button click --name "New chat"                       # agent-browse
 .agents/skills/verify-pi-canopy/scripts/driver.sh shot "$RUN" my-step   # $RUN/my-step.png
 ```
 
-Handles: use `find role|label …` with the accessible names in the feature files (`Folder path`,
+Handles: use `find role|label …` with the accessible names in the feature files (`Find a project or a folder`,
 `Add project`, `Finish later`, `New chat`, `First message`, `Message text`, `Send`, `Outline`,
 `Thread actions`). New chat is only a composer: it starts the chat in the current project, and
 `First message` becomes the title until the server renames it.

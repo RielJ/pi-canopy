@@ -5,7 +5,7 @@
 #   journey.sh [RUN_DIR] [JOURNEY...]     run journeys; no JOURNEY means `core`
 #
 # Journeys:
-#   core         pair, Add project refuses a plain folder and adds a temp git repo, New chat
+#   core         pair, Home refuses a plain folder and adds a temp git repo, New chat
 #                starts a chat with its first message, send and watch it stream, the outline
 #                (desktop and phone), paste and pick images, the chat list, and a used pair link
 #   fork         W10.4: Fork conversation dialog, Manual draft, Split with AI, side quest, open a
@@ -46,7 +46,7 @@
 #   session      a main session's slash commands: the list, an extension command that asks on a
 #                card, /compact and /model (journeys/session.sh)
 #
-# Every journey works in one project: the scratch repo, added on first run through Add project.
+# Every journey works in one project: the scratch repo, added on first run through Home.
 # A RUN_DIR whose instance already has other projects but not the scratch repo fails add-project.
 #
 # RUN_DIR (from `driver.sh launch`, checked with `driver.sh doctor`) drives that instance and
@@ -320,10 +320,11 @@ return 'ok';")"
 session_paired() { [[ "$(js 'fetch("/api/chats").then(r => r.status)' 2>/dev/null)" == 200 ]]; }
 
 
-# After pairing, the legacy /chats opens the project's All sessions, or Add project when the
+# After pairing, / is Home. The legacy /chats opens the project's All sessions, or Home when the
 # instance has no project yet (FR-P4).
-FOLDER_FIELD='!!document.querySelector("[role=dialog] input[role=combobox]")'
-LANDED="location.pathname.endsWith('/terminal/all') || $FOLDER_FIELD"
+HOME_LABEL="Find a project or a folder"
+FOLDER_FIELD="location.pathname === '/' && all('input[role=combobox]').some((i) => i.getAttribute('aria-label') === '$HOME_LABEL' || i.labels?.[0]?.textContent === '$HOME_LABEL')"
+LANDED="location.pathname.endsWith('/terminal/all') || ($FOLDER_FIELD)"
 
 # ensure_paired: records `pair`. Reuses the session's cookie when an earlier journey paired it.
 ensure_paired() {
@@ -333,7 +334,7 @@ ensure_paired() {
     return
   fi
   "$DRIVER" pair "$RUN" >/dev/null
-  if wait_js "$LANDED" 15 && session_paired; then
+  if wait_jsf "return $LANDED;" 15 && session_paired; then
     record pair PASS "paired from a pair link; GET /api/chats 200"
   else
     record pair FAIL "not paired; at $(js 'location.href' 2>/dev/null)"
@@ -362,25 +363,25 @@ project_id() {
 }
 
 # ensure_project: records `add-project` and sets PROJECT_ID. Reuses the scratch repo's project when
-# this instance has it, else adds the repo in the first-run Add project dialog and leaves the setup
+# this instance has it, else adds the repo on Home and leaves the setup
 # page it opens with Finish later (journeys/setup.sh goes through it).
 ensure_project() {
   PROJECT_ID=""
   ensure_scratch_repo
   ab open "$ORIGIN/chats" >/dev/null
-  wait_js "$LANDED" 15 || true
+  wait_jsf "return $LANDED;" 15 || true
   PROJECT_ID="$(project_id 2>/dev/null)"
   if [[ -n "$PROJECT_ID" ]]; then
     record add-project PASS "project $PROJECT_ID already holds $SCRATCH_REPO"
     return
   fi
-  # All sessions counts as landed before the dialog has rendered over it.
-  if ! wait_js "$FOLDER_FIELD" 10; then
-    record add-project FAIL "no Add project dialog and no project at $SCRATCH_REPO (use a fresh instance); at $(js 'location.href' 2>/dev/null)"
+  ab open "$ORIGIN/" >/dev/null
+  if ! wait_jsf "return $FOLDER_FIELD;" 10; then
+    record add-project FAIL "no folder search on Home and no project at $SCRATCH_REPO (use a fresh instance); at $(js 'location.href' 2>/dev/null)"
     return
   fi
-  ab find label "Folder path" fill "$SCRATCH_REPO" >/dev/null
-  wait_jsf 'return all("[role=dialog] button[type=submit]").some((b) => txt(b) === "Add project" && !b.disabled);' 10 || true
+  ab find role combobox fill "$SCRATCH_REPO" >/dev/null
+  wait_jsf 'return all("button").some((b) => txt(b) === "Add project" && !b.disabled);' 10 || true
   shot add-project
   ab find role button click --name "Add project" >/dev/null
   # Adding opens the project's setup page.
@@ -391,7 +392,7 @@ ensure_project() {
     PROJECT_ID="$(project_id 2>/dev/null)" && [[ -n "$PROJECT_ID" ]]; then
     record add-project PASS "added $SCRATCH_REPO as project $PROJECT_ID; on $(js 'location.pathname')"
   else
-    record add-project FAIL "no project at $SCRATCH_REPO; at $(js 'location.href' 2>/dev/null); dialog: $(jsf 'return txt(document.querySelector("[role=dialog]")).replace(/\s+/g, " ");' 2>/dev/null)"
+    record add-project FAIL "no project at $SCRATCH_REPO; at $(js 'location.href' 2>/dev/null); page: $(jsf 'return txt(document.body).slice(0, 300);' 2>/dev/null)"
   fi
 }
 
@@ -496,8 +497,7 @@ journey_core() {
     record pair SKIP "session already paired by an earlier journey on this run; pairing is proven on a fresh run"
   else
     "$DRIVER" pair "$RUN"
-    # A fresh server has no projects, so the app lands on Add project (FR-P4).
-    if wait_js "$LANDED" 15; then
+    if wait_jsf "return $LANDED;" 15; then
       local status
       status="$(js 'fetch("/api/chats").then(r => r.status)')"
       [[ "$status" == 200 ]] && record pair PASS "landed on $(js 'location.pathname'); GET /api/chats $status" ||
@@ -508,25 +508,26 @@ journey_core() {
   fi
   shot 01-paired
 
-  # 1b. Add project refuses a plain folder: the path of a chat now comes from its project, so this
-  # is where a non-repo path can still be typed. Then the scratch repo becomes the project.
+  # 1b. Home does not add a plain folder: the path of a chat comes from its project, so this is
+  # where a non-repo path can still be typed. Then the scratch repo becomes the project.
   ensure_scratch_repo
-  if wait_js "$FOLDER_FIELD" 10; then
+  ab open "$ORIGIN/" >/dev/null
+  if wait_jsf "return $FOLDER_FIELD;" 10; then
     local plain="$SCRATCH_HOME/verify-not-a-repo"
     # A subfolder: the browser lists folders only, and a folder without one reads as "Empty folder"
     # (offered git init), not as a plain folder.
     mkdir -p "$plain/notes" && echo notes >"$plain/notes/todo.txt"
     plain="$(cd "$plain" && pwd -P)"
-    ab find label "Folder path" fill "$plain" >/dev/null
-    if wait_jsf 'const d = document.querySelector("[role=dialog]");
-return txt(d).includes("Not a git repository.") && all("button[type=submit]", d).some((b) => txt(b) === "Add project" && b.disabled);' 10; then
-      record bad-repo-refused PASS "Add project says Not a git repository. for $plain and keeps Add project disabled"
+    ab find role combobox fill "$plain" >/dev/null
+    if wait_jsf 'const names = all("button").map(txt);
+return txt(document.body).includes("Not a git repository.") && names.includes("Look inside") && !names.includes("Add project");' 10; then
+      record bad-repo-refused PASS "Home says Not a git repository. for $plain and offers Look inside, not Add project"
     else
-      record bad-repo-refused FAIL "plain folder not refused: $(jsf 'return txt(document.querySelector("[role=dialog]")).replace(/\s+/g, " ");' 2>/dev/null)"
+      record bad-repo-refused FAIL "plain folder not refused: $(jsf 'return txt(document.body).slice(0, 300);' 2>/dev/null)"
     fi
     shot 01b-bad-repo
   else
-    record bad-repo-refused SKIP "Add project is not open: this instance already has a project; the refusal is proven on a fresh run"
+    record bad-repo-refused FAIL "no folder search on Home; at $(js 'location.href' 2>/dev/null)"
   fi
   ensure_project
 
@@ -1161,7 +1162,7 @@ return !!r && r.width >= 150 && r.height >= 150 && /Expires in [0-9]:[0-9]{2}/.t
       export AGENT_BROWSER_SESSION="$BROWSER_SESSION-pair-dialog"
       ab open "$link" >/dev/null
       ok=1
-      wait_js "$LANDED" 15 && session_paired && ok=0
+      wait_jsf "return $LANDED;" 15 && session_paired && ok=0
       ab close >/dev/null 2>&1
       exit "$ok"
     ) && record link-pairs PASS "a fresh browser session opened the dialog's link and GET /api/chats is 200" ||
