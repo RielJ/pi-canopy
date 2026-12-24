@@ -75,6 +75,7 @@ export function HomePage() {
     rows[0];
 
   const changeQuery = (text: string) => {
+    folderPanel.setOpen(false);
     setQuery(text);
     setPicked(undefined);
   };
@@ -105,11 +106,11 @@ export function HomePage() {
       if (row.entry.isGit) void adding.add(row.entry, "session");
       return;
     }
-    const { id } = row.kind === "project" ? row.item.project : row.project;
+    const { id, pathMissing } = row.kind === "project" ? row.item.project : row.project;
+    if (pathMissing) return;
     void navigate({ to: "/p/$projectId/terminal/new", params: { projectId: id } });
   };
   const lookInside = (row: Extract<HomeRow, { kind: "folder" }>) => {
-    folderPanel.setOpen(false);
     changeQuery(`${trimSlash(row.entry.path)}/`);
   };
 
@@ -196,7 +197,7 @@ export function HomePage() {
                       onSelect={() => {
                         setPicked(row.key);
                         if (!isPhone) return;
-                        if (row.kind === "folder") folderPanel.setOpen(true);
+                        if (hasSheet(row)) folderPanel.setOpen(true);
                         else openRow(row);
                       }}
                       onDoubleClick={() => openRow(row)}
@@ -224,7 +225,17 @@ export function HomePage() {
                 </p>
               ) : null}
             </Command.List>
-            {isPhone ? null : <div className="flex min-w-0 flex-1">{preview}</div>}
+            {isPhone ? null : (
+              // The list handles Enter and the arrows for everything inside it. The preview's
+              // buttons, answer box and dialogs keep their own keys.
+              <div
+                role="presentation"
+                className="flex min-w-0 flex-1"
+                onKeyDown={(event) => event.stopPropagation()}
+              >
+                {preview}
+              </div>
+            )}
           </div>
         </Command>
         <KeyHints row={current} canClear={typed} />
@@ -233,9 +244,22 @@ export function HomePage() {
         <ResponsivePanel panel={folderPanel} title="Add project" description={current.entry.path}>
           {preview}
         </ResponsivePanel>
+      ) : isPhone && current?.kind === "project" ? (
+        <ResponsivePanel
+          panel={folderPanel}
+          title={current.item.project.pathMissing ? "Folder not found" : "Project"}
+          description={current.item.project.path}
+        >
+          {preview}
+        </ResponsivePanel>
       ) : null}
     </div>
   );
+}
+
+/** On a phone these rows open their preview in a sheet; the others open their page. */
+function hasSheet(row: HomeRow): boolean {
+  return row.kind === "folder" || (row.kind === "project" && row.item.project.pathMissing);
 }
 
 function RowContent({ row, now, home }: { row: HomeRow; now: number; home: string | undefined }) {
@@ -355,7 +379,9 @@ function KeyHints({ row, canClear }: { row: HomeRow | undefined; canClear: boole
     <div className="flex h-11 shrink-0 items-center gap-5 border-t px-4.5 text-xs text-muted-foreground max-md:hidden pointer-coarse:hidden">
       <KeyHint keys="↑↓" does="Move" />
       {enter === undefined ? null : <KeyHint keys="↵" does={enter} />}
-      {row?.kind === "project" ? <KeyHint keys="⌘ ↵" does="New session" /> : null}
+      {row?.kind === "project" && !row.item.project.pathMissing ? (
+        <KeyHint keys="⌘ ↵" does="New session" />
+      ) : null}
       {row?.kind === "folder" && row.entry.isGit ? (
         <KeyHint keys="⌘ ↵" does="Add and start a session" />
       ) : null}

@@ -1,12 +1,14 @@
 import { LAST_PROJECT_KEY } from "@/features/projects/active-project";
+import { PHONE_QUERY } from "@/lib/use-media-query";
 import { sampleData } from "@/mocks/fixtures";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { createSettingsMockState } from "@/mocks/settings-mock";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "../render-app";
 
 // jsdom has no matchMedia; these tests are about the wide page, with the preview beside the list.
-beforeAll(() => {
+beforeEach(() => {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("min-width"),
     media: query,
@@ -14,13 +16,13 @@ beforeAll(() => {
     removeEventListener() {},
   }));
 });
-afterAll(() => vi.unstubAllGlobals());
 
 let stop: (() => void) | undefined;
 afterEach(() => {
   cleanup();
   stop?.();
   localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 async function openHome(api: Parameters<typeof renderApp>[0]["api"] = {}) {
@@ -72,6 +74,54 @@ describe("Home", () => {
       await userEvent.tab();
     }
     expect(add).toHaveFocus();
+  });
+
+  it("locates a project whose folder moved", async () => {
+    localStorage.setItem(LAST_PROJECT_KEY, "p-ship");
+    const settings = createSettingsMockState();
+    const ship = settings.projects.find(({ id }) => id === "p-ship");
+    if (ship === undefined) throw new Error("no Ship");
+    ship.pathMissing = true;
+    settings.folders.delete(ship.path);
+    const { router } = await openHome({ settings });
+    // By keyboard: the list around the preview must not take the button's Enter.
+    (await screen.findByRole("button", { name: "Locate" })).focus();
+    await userEvent.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: `Locate ${ship.name}` });
+    const input = within(dialog).getByRole("combobox", { name: "Folder path" });
+    const use = within(dialog).getByRole("button", { name: "Use this folder" });
+    expect(use).toBeDisabled();
+
+    await userEvent.clear(input);
+    await userEvent.type(input, "acdash");
+    await within(dialog).findByRole("option", { name: /acme-dashboard/ });
+    // Enter picks the folder; Home behind the dialog must not take it.
+    await userEvent.type(input, "{Enter}");
+    await waitFor(() => expect(use).toBeEnabled());
+    expect(router.state.location.pathname).toBe("/");
+    use.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Locate" })).toBeNull());
+    expect(ship.path).toBe("/Users/dev/code/clients/acme-dashboard");
+  });
+
+  it("on a phone, offers Locate when a project with a missing folder is tapped", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === PHONE_QUERY,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const settings = createSettingsMockState();
+    const ship = settings.projects.find(({ id }) => id === "p-ship");
+    if (ship === undefined) throw new Error("no Ship");
+    ship.pathMissing = true;
+    const { router } = await openHome({ settings });
+    await userEvent.click(await screen.findByRole("option", { name: /Folder not found/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Folder not found" });
+    await userEvent.click(within(sheet).getByRole("button", { name: "Locate" }));
+    expect(await screen.findByRole("dialog", { name: `Locate ${ship.name}` })).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/");
   });
 
   it("looks inside a folder that is not a git repository", async () => {

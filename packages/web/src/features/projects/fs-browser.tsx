@@ -88,6 +88,13 @@ const STATUS_HINT: Record<PathStatus, string | null> = {
   unknown: "Outside the browse roots. The server checks this path when you add it.",
 };
 
+const NO_INIT_HINT: Record<PathStatus, string | null> = {
+  ...STATUS_HINT,
+  empty: "Not a git repository.",
+  missing: "This folder does not exist.",
+  unknown: "Outside the browse roots. The server checks this path.",
+};
+
 /**
  * The path field with autocomplete and the folder list under it. Picking a folder opens it;
  * git repositories carry a badge. A name searches every folder under the browse roots; a path filters
@@ -97,12 +104,15 @@ export function FsBrowser({
   query,
   onQueryChange,
   selection,
+  initHint = true,
 }: {
   query: string;
   onQueryChange: (query: string) => void;
   selection: FsSelection;
+  /** False where the caller cannot run git init in an empty or missing folder. */
+  initHint?: boolean;
 }) {
-  const hint = STATUS_HINT[selection.status];
+  const hint = (initHint ? STATUS_HINT : NO_INIT_HINT)[selection.status];
   return (
     <div className="flex flex-col gap-2">
       <Command

@@ -410,6 +410,23 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       { status: 201 },
     ),
 
+    mockContractRoute("locateProject", ({ params, body }) => {
+      const project = findProject(state, params.id);
+      if (project === undefined) return noSuchProject();
+      const path = trimSlash(body.path);
+      const owner = liveProjects(state).find((other) => other !== project && other.path === path);
+      if (owner !== undefined) {
+        const message = `${path} is already project ${owner.name}`;
+        return mockError({ status: 409, code: "conflict", message });
+      }
+      if (state.folders.get(path)?.isGit !== true) {
+        const message = `${path} is not a git repo`;
+        return mockError({ status: 400, code: "repo_invalid", message });
+      }
+      Object.assign(project, projectView(state.folders, { ...project, path }));
+      return { project };
+    }),
+
     mockContractRoute("removeProject", ({ params }) => {
       const project = findProject(state, params.id);
       if (project === undefined) return noSuchProject();

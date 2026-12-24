@@ -31,6 +31,8 @@
 #                header (journeys/graft.sh)
 #   split        the Ready to build card of a split: rename an agent, commit the uncommitted file,
 #                start (journeys/split.sh)
+#   locate       a project whose folder moved is located from Home, and an old session answers
+#                (journeys/locate.sh)
 #   separate     a session starts two sessions: the strip, one merged, one closed, then Close this
 #                session (journeys/separate.sh)
 #   panes        two sessions side by side: split, move, zoom, reload, phone, close
@@ -66,7 +68,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft split separate panes shell pin setup restart session"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft split separate panes shell pin setup restart session locate"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
@@ -94,6 +96,8 @@ source "$HERE/journeys/panes.sh"
 source "$HERE/journeys/shell.sh"
 # shellcheck source=journeys/pin.sh
 source "$HERE/journeys/pin.sh"
+# shellcheck source=journeys/locate.sh
+source "$HERE/journeys/locate.sh"
 
 usage() {
   echo "usage: journey.sh --list | journey.sh [RUN_DIR] [JOURNEY...]   (journeys: $JOURNEYS)" >&2
@@ -119,6 +123,8 @@ if [[ $# -gt 0 && ("$1" == */* || -d "$1") ]]; then
     echo "journey.sh: $RUN has no state.env; pass a RUN_DIR from 'driver.sh launch'" >&2
     exit 2
   }
+  # The browser daemon saves screenshots, and it resolves a relative path against its own folder.
+  RUN="$(cd "$RUN" && pwd)"
 fi
 for name in "$@"; do
   case " $JOURNEYS " in

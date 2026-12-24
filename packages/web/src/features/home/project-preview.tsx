@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { useFolderFacts } from "@/features/projects/fs-browser-queries";
+import { LocateProjectButton } from "@/features/projects/locate-project-dialog";
 import { SessionRowView, ShellRowView } from "@/features/sessions/session-list";
 import { type FoldChoices, sessionGroups } from "@/features/sessions/session-rows";
 import { useTrackerBadgeCount } from "@/features/tracker/tracker-badge";
@@ -41,23 +42,26 @@ export function ProjectPreview({
       drawing={threads === undefined ? undefined : <ProjectDrawing threads={threads} />}
       actions={
         <>
-          <Button asChild>
+          {project.pathMissing ? <LocateProjectButton project={project} /> : null}
+          <Button asChild variant={project.pathMissing ? "outline" : "default"}>
             <Link to="/p/$projectId" params={params}>
               Open
             </Link>
           </Button>
-          <Button asChild variant="outline">
-            <Link to="/p/$projectId/terminal/new" params={params}>
-              New session
-            </Link>
-          </Button>
+          {project.pathMissing ? null : (
+            <Button asChild variant="outline">
+              <Link to="/p/$projectId/terminal/new" params={params}>
+                New session
+              </Link>
+            </Button>
+          )}
         </>
       }
     >
       {project.pathMissing ? (
         <p role="alert" className="text-[13px] text-destructive">
           This folder was moved or deleted, or it is no longer a git repository. Its sessions can
-          still be read.
+          still be read. If it moved, locate it to go on working.
         </p>
       ) : null}
       <Counts item={item} />
