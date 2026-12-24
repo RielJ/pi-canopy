@@ -163,6 +163,8 @@ export interface PiHarnessOptions {
 interface LiveSession {
   /** `file` is empty until the first open returns it. */
   ref: PiSessionRef;
+  /** Where it opens. `ref.cwd` is where it started, and stays: the session's id is made of it. */
+  cwd: string;
   readonly systemPrompt: string;
   tools: readonly CanopyTool[];
   guard: SessionGuard;
@@ -477,6 +479,7 @@ export class PiHarness implements Harness {
     await this.savePrompt(key, request.systemPrompt);
     const live = newLive({
       ref: { key, file: "", cwd: request.cwd },
+      cwd: request.cwd,
       systemPrompt: request.systemPrompt,
       tools: request.tools,
       guard: request.guard,
@@ -532,7 +535,7 @@ export class PiHarness implements Harness {
     return this.sessionLock(ref.key, async () => {
       if (!this.sessions.has(ref.key)) {
         await this.savePrompt(ref.key, systemPrompt);
-        const live = newLive({ ref, systemPrompt, tools, guard, process: placement });
+        const live = newLive({ ref, cwd, systemPrompt, tools, guard, process: placement });
         this.sessions.set(ref.key, live);
       }
       const { entries } = await readSessionFile(file);
@@ -559,7 +562,7 @@ export class PiHarness implements Harness {
     if (path === undefined) return err({ kind: "unknown_entry" });
 
     const key = `pi-${randomUUID()}`;
-    const cwd = request.cwd ?? source.ref.cwd;
+    const cwd = request.cwd ?? source.cwd;
     const systemPrompt = request.systemPrompt ?? source.systemPrompt;
     const tools = request.tools ?? source.tools;
     await this.savePrompt(key, systemPrompt);
@@ -567,6 +570,7 @@ export class PiHarness implements Harness {
     return this.openNew(
       newLive({
         ref: { key, file: "", cwd },
+        cwd,
         systemPrompt,
         tools,
         guard: request.guard,
@@ -605,7 +609,8 @@ export class PiHarness implements Harness {
     const systemPrompt = await this.loadPrompt(ref.key);
     if (systemPrompt === undefined) return err(UNKNOWN_SESSION);
     const { tools, guard, process: placement } = request;
-    const live = newLive({ ref, systemPrompt, tools, guard, process: placement });
+    const cwd = guard.folder;
+    const live = newLive({ ref, cwd, systemPrompt, tools, guard, process: placement });
     // One no host holds stays asleep: the first call that needs a process opens it.
     if ((await this.hosts()).hostFor(ref.key) !== undefined) {
       try {
@@ -934,7 +939,8 @@ export class PiHarness implements Harness {
       const holder = hosts.hostFor(live.ref.key);
       if (holder === undefined) {
         const { entries } = await readSessionFile(live.ref.file);
-        const { cwd, file } = live.ref;
+        const { cwd } = live;
+        const { file } = live.ref;
         const checkTerminalPi = !this.isOwnFile(live.ref);
         await this.open(live, { cwd, file, checkTerminalPi }, entries);
         return;
@@ -984,6 +990,8 @@ export class PiHarness implements Harness {
   /** An open or reopen of the session that runs now sends the old guard, so this waits for it. */
   private replaceGuard(live: LiveSession, guard: SessionGuard): Promise<void> {
     return this.sessionLock(live.ref.key, async () => {
+      // An open session stays in the folder it opened in.
+      if (live.open === undefined) live.cwd = guard.folder;
       if (isDeepStrictEqual(live.guard, guard)) return;
       const previous = live.guard;
       live.guard = guard;
@@ -1009,7 +1017,7 @@ export class PiHarness implements Harness {
   private policyOf(live: LiveSession) {
     return nodePolicy({
       guard: live.guard,
-      cwd: live.ref.cwd,
+      cwd: live.cwd,
       agentDir: this.agentDir,
       homeDir: (this.options.env ?? process.env)["HOME"] ?? homedir(),
       protectedPaths: this.options.protectedPaths ?? [],
@@ -1118,7 +1126,7 @@ export class PiHarness implements Harness {
   private register(live: LiveSession, entries: readonly OrdinalEntry[]): () => void {
     const mapper = new PiEventMapper({
       sessionId: () => encodeSessionId(live.ref),
-      cwd: live.ref.cwd,
+      cwd: live.cwd,
       entries,
       emit: (event) => {
         for (const listener of live.listeners) listener(event);
@@ -1196,7 +1204,7 @@ export class PiHarness implements Harness {
       id: request.toolCallId,
       name: request.toolName,
       args: args.success ? args.data : {},
-      cwd: live.ref.cwd,
+      cwd: live.cwd,
       pending: "running",
     });
     const event = {
@@ -1603,7 +1611,7 @@ export class PiHarness implements Harness {
 }
 
 function newLive(
-  args: Pick<LiveSession, "ref" | "systemPrompt" | "tools" | "guard" | "process">,
+  args: Pick<LiveSession, "ref" | "cwd" | "systemPrompt" | "tools" | "guard" | "process">,
 ): LiveSession {
   return {
     ...args,

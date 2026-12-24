@@ -119,7 +119,10 @@ export interface AttachRequest {
   readonly sessionId: SessionId;
   /** Tool handlers are in-process closures, so a restart passes them again. */
   readonly tools: readonly CanopyTool[];
-  /** Replaces the one the session has. */
+  /**
+   * Replaces the one the session has. The session next opens in its `folder`, which can differ from
+   * the one it started in: a moved project.
+   */
   readonly guard: SessionGuard;
   /** Applies when the session next starts a process; one that runs stays where it is. */
   readonly process: SessionProcess;

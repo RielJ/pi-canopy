@@ -728,7 +728,11 @@ async function sessionManagerFor(
     };
   }
   if (params.file !== undefined) {
-    return { sessionManager: sdk.SessionManager.open(params.file, sessionDir), existing: true };
+    // The file names the folder the session started in, which can have moved since.
+    return {
+      sessionManager: sdk.SessionManager.open(params.file, sessionDir, cwd),
+      existing: true,
+    };
   }
   return { sessionManager: sdk.SessionManager.create(cwd, sessionDir), existing: false };
 }

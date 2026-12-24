@@ -1,5 +1,5 @@
 /** The guard on real pi's own tools: what asks the user, and what ends the wait for an answer. */
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
 import type { ApprovalDecision } from "../../port/capabilities";
@@ -95,6 +95,32 @@ it("writes outside the folder once approved; a denial gives the model the user's
   await decide(harness, { sessionId, callId: again.call.id, decision: { kind: "approve" } });
   await log.waitFor("toolCallEnded", ({ call }) => call.id === again.call.id);
   expect(existsSync(outside)).toBe(true);
+});
+
+it("a session that slept opens in the folder its project moved to, after a restart too", async () => {
+  const { fixture, harness, sessionId, cwd, log, run } = await open();
+  await run(harness, [["write", { path: "one.txt", content: "1" }]]);
+  await log.waitFor("turnEnded");
+  const moveTo = async (on: Harness, from: string, to: string) => {
+    await on.sleep({ sessionId });
+    renameSync(from, to);
+    await on.attach({ sessionId, tools: [], guard: writesIn(to), process: "shared" });
+  };
+  const second = `${cwd}-second`;
+  await moveTo(harness, cwd, second);
+  await run(harness, [["write", { path: "two.txt", content: "2" }]]);
+  await log.waitFor("toolCallEnded", ({ call }) => call.paths.includes("two.txt"));
+  await vi.waitFor(async () => expect((await harness.sleep({ sessionId })).ok).toBe(true));
+  expect(existsSync(join(second, "two.txt"))).toBe(true);
+
+  const after = await fixture.restart();
+  const third = `${cwd}-third`;
+  await moveTo(after, second, third);
+  const afterLog = new EventLog({ harness: after, sessionId });
+  await run(after, [["write", { path: "three.txt", content: "3" }]]);
+  await afterLog.waitFor("turnEnded");
+  expect(existsSync(join(third, "three.txt"))).toBe(true);
+  expect(existsSync(cwd)).toBe(false);
 });
 
 it("stopping the turn ends the wait, and the call does not run", async () => {
