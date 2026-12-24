@@ -28,9 +28,10 @@ import type { Panes } from "./use-panes";
 /**
  * Below lg the window scrolls, so the one pane is as tall as its chat. The library sets its styles
  * on the element; these undo them there, which keeps the chat mounted when a tablet is turned.
+ * Its 0px basis would leave the page one screen tall, and the app header would scroll away with it.
  */
 const GROUP =
-  "max-lg:h-auto! max-lg:flex-1 max-lg:overflow-visible! max-lg:touch-auto! lg:min-h-0 lg:flex-1";
+  "max-lg:h-auto! max-lg:flex-1 max-lg:overflow-visible! max-lg:touch-auto! max-lg:*:data-panel:basis-auto! lg:min-h-0 lg:flex-1";
 const PANEL =
   "flex min-w-0 flex-col max-lg:max-h-none! max-lg:overflow-visible! max-lg:touch-auto! lg:overflow-hidden!";
 const SEPARATOR =
