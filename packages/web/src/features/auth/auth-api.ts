@@ -93,22 +93,28 @@ async function readError(
   return body.success ? body.data : null;
 }
 
-/** Whether this browser can sign in with the PIN: it must run on the machine canopy runs on. */
-export type PinStatus = "set" | "not-set" | "unavailable";
+const PinStatusSchema = z.object({
+  set: z.boolean(),
+  /** Runs canopy's commands on this server's data: `<command> pin` sets the PIN. */
+  command: z.string(),
+});
+export type PinStatus = z.infer<typeof PinStatusSchema>;
 
-/** `GET /api/auth/pin/status`. Any failure is `unavailable`: the pair screen still works. */
-export async function getPinStatus(signal?: AbortSignal): Promise<PinStatus> {
+/**
+ * `GET /api/auth/pin/status`. Null when this browser can't use a PIN, because it is not on the
+ * machine canopy runs on, and on any failure: the pair screen still works.
+ */
+export async function getPinStatus(signal?: AbortSignal): Promise<PinStatus | null> {
   try {
-    const { set } = await requestJson({
+    return await requestJson({
       url: `${AUTH_BASE}/pin/status`,
       method: "GET",
-      schema: z.object({ set: z.boolean() }),
+      schema: PinStatusSchema,
       signal,
     });
-    return set ? "set" : "not-set";
   } catch (error) {
     if (signal?.aborted) throw error;
-    return "unavailable";
+    return null;
   }
 }
 

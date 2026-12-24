@@ -40,11 +40,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   if (session.data === null) {
-    if (pin.data === "set") return <PinScreen />;
+    if (pin.data?.set) return <PinScreen command={pin.data.command} />;
     return (
       <PairDeviceScreen
         signedOut={tailscale.data?.kind === "device-signed-out"}
-        canUsePin={pin.data === "not-set"}
+        pinCommand={pin.data?.command}
       />
     );
   }

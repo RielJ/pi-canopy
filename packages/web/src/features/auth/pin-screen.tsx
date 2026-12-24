@@ -17,7 +17,12 @@ import { pinErrorText } from "./pin-error";
 import { sessionQueryKey } from "./session";
 
 /** Signs in a browser on the machine canopy runs on. Other devices never see it (spec §8). */
-export function PinScreen() {
+export function PinScreen({
+  command,
+}: {
+  /** Runs canopy's commands on this server's data. */
+  command: string;
+}) {
   const queryClient = useQueryClient();
   const [pin, setPin] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -44,7 +49,7 @@ export function PinScreen() {
           </EmptyMedia>
           <EmptyTitle>Enter your PIN</EmptyTitle>
           <EmptyDescription>
-            Forgot it? Run <code>bun canopy pin</code> to choose a new one.
+            Forgot it? Run <code>{command} pin</code> to choose a new one.
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>

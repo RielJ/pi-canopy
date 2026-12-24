@@ -2,7 +2,7 @@
  * Sign in with a PIN on the machine canopy runs on. A better-auth plugin, so the session and its
  * cookie are made the same way a pairing link makes them.
  *
- * - `GET /api/auth/pin/status` says whether a PIN is set.
+ * - `GET /api/auth/pin/status` says whether a PIN is set, and which command sets this server's.
  * - `POST /api/auth/pin/sign-in` checks it and creates an owner session.
  *
  * Neither knows who is calling: better-auth sees a `Request`, not the socket. `createApp` puts
@@ -42,12 +42,21 @@ export const localOnly: MiddlewareHandler<{ Bindings: PeerBindings }> = async (c
   return next();
 };
 
-export function pinSignIn({ pins, log }: { pins: PinStore; log: Logger }) {
+export function pinSignIn({
+  pins,
+  command,
+  log,
+}: {
+  pins: PinStore;
+  /** What runs canopy's commands on this server's data: `<command> pin` sets the PIN. */
+  command: string;
+  log: Logger;
+}) {
   return {
     id: "pi-canopy-pin",
     endpoints: {
       pinStatus: createAuthEndpoint("/pin/status", { method: "GET" }, async (ctx) =>
-        ctx.json({ set: pins.isSet() }),
+        ctx.json({ set: pins.isSet(), command }),
       ),
       signInWithPin: createAuthEndpoint(
         "/pin/sign-in",

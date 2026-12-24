@@ -168,6 +168,8 @@ export interface MockApiOptions
   tailscaleSignIn?: "signs-in" | "device-signed-out" | "refused";
   /** The sign-in PIN; null when none is set. Absent: this browser is not on canopy's machine. */
   pin?: string | null;
+  /** What the sign-in screen tells the user to run. Default `bun canopy`. */
+  canopyCommand?: string;
   /** Valid one-time tokens. Each works once. */
   oneTimeTokens?: string[];
   roots?: RootSummary[];
@@ -808,7 +810,10 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       await wait();
       return state.pin === undefined
         ? HttpResponse.json({ code: "PIN_NOT_LOCAL", message: "Not this machine" }, { status: 403 })
-        : HttpResponse.json({ set: state.pin !== null });
+        : HttpResponse.json({
+            set: state.pin !== null,
+            command: options.canopyCommand ?? "bun canopy",
+          });
     }),
 
     http.post("/api/auth/pin/sign-in", async ({ request }) => {

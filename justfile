@@ -123,6 +123,13 @@ release ref="main":
 canopy:
     scripts/run-release.sh
 
+# `bun canopy` for the dev server's data instead of the released one's: `just dev-canopy pin`,
+# `just dev-canopy pair`. Each copy has its own PIN and devices. The sign-in screen names this
+# recipe (DEV_CANOPY_COMMAND in features/auth/create-auth.ts).
+[positional-arguments]
+dev-canopy *args:
+    @{{dev_env}} bun canopy "$@"
+
 # Talk to the running server from a terminal or a pi agent session: `just cli trees`,
 # `just cli nodes <tree>`, `just cli read <node>`, `just cli send <node> "<text>" [--wait]`.
 # No login; see scripts/canopy-cli.sh. From another directory: `just -f <repo>/justfile cli …`.

@@ -121,6 +121,16 @@ describe("pair flow", () => {
     expect(storedValues().join("|")).not.toContain("246810");
   });
 
+  it("names the dev server's own commands, so the PIN lands in its data", async () => {
+    const page = renderApp({
+      path: "/terminal/all",
+      api: { signedIn: false, pin: null, canopyCommand: "just dev-canopy" },
+    });
+    server = page.server;
+    expect(await screen.findByText("just dev-canopy pin")).toBeInTheDocument();
+    expect(screen.getByText("just dev-canopy pair")).toBeInTheDocument();
+  });
+
   it("says how to set a PIN on canopy's machine, and nowhere else", async () => {
     const here = renderApp({ path: "/terminal/all", api: { signedIn: false, pin: null } });
     server = here.server;

@@ -111,11 +111,18 @@ function authOptions(input: AuthOptionsInput & { readonly pins: PinStore }) {
         policy: input.tailscaleSignIn,
         log: input.log.child({ source: "tailscale-sign-in" }),
       }),
-      pinSignIn({ pins: input.pins, log: input.log.child({ source: "pin-sign-in" }) }),
+      pinSignIn({
+        pins: input.pins,
+        command: input.devCookies === true ? DEV_CANOPY_COMMAND : "bun canopy",
+        log: input.log.child({ source: "pin-sign-in" }),
+      }),
       loopbackCookie(),
     ],
   } satisfies BetterAuthOptions;
 }
+
+/** Runs the `bun canopy` commands on the dev server's data (the `dev-canopy` recipe). */
+const DEV_CANOPY_COMMAND = "just dev-canopy";
 
 export type CanopyAuthOptions = ReturnType<typeof authOptions>;
 export type CanopyAuth = Auth<CanopyAuthOptions>;

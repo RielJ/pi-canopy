@@ -89,6 +89,20 @@ describe("a dev server beside the released one", () => {
       await dev.close();
     }
   });
+
+  it("names the command that sets its own PIN, not the released server's", async () => {
+    const dev = await bootTestServer({ dir: join(dir, "dev"), devCookies: true });
+    try {
+      const res = await dev.app.request(
+        `${TEST_ORIGIN}/api/auth/pin/status`,
+        { headers: HERE },
+        { incoming: { socket: { remoteAddress: "127.0.0.1" } } },
+      );
+      expect(await res.json()).toEqual({ set: false, command: "just dev-canopy" });
+    } finally {
+      await dev.close();
+    }
+  });
 });
 
 describe("PIN sign-in", () => {
@@ -146,7 +160,7 @@ describe("PIN sign-in", () => {
 
   it("tells another device nothing about the PIN", async () => {
     const path = "/api/auth/pin/status";
-    expect(await (await request({ path })).json()).toEqual({ set: true });
+    expect(await (await request({ path })).json()).toEqual({ set: true, command: "bun canopy" });
     const res = await request({ path, remoteAddress: "192.168.1.9" });
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ code: PIN_CODES.notLocal });

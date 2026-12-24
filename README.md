@@ -174,6 +174,7 @@ open the app in it for 30 days, or you revoke its session.
   device.
 - After 5 wrong tries the server makes you wait 30 seconds. Each further wrong try doubles the wait,
   up to 15 minutes. A pairing link still works in the meantime.
+- `just dev` keeps its own data, so it has its own PIN: set it with `just dev-canopy pin`.
 - If you forget the PIN, run `bun canopy pin` again. A new PIN also ends the wait.
 - `bun canopy pin off` removes the PIN. Neither command signs out a browser: to do that,
   [revoke its session](#revoke-a-device).
