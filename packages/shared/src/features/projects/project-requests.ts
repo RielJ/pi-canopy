@@ -107,6 +107,15 @@ export type SearchFsQuery = z.infer<typeof SearchFsQuerySchema>;
 export const SearchFsResponseSchema = z.object({ entries: z.array(FsEntrySchema) });
 export type SearchFsResponse = z.infer<typeof SearchFsResponseSchema>;
 
+/** `GET /fs/recent`: git repos under the browse roots, the newest commit or checkout first. */
+export const RecentReposResponseSchema = z.object({
+  entries: z.array(FsEntrySchema.extend({ changedAt: z.number() })),
+});
+export type RecentReposResponse = z.infer<typeof RecentReposResponseSchema>;
+
+/** `GET /fs/folder?path=`: a folder under the browse roots, or a project's. */
+export const FolderFactsQuerySchema = z.object({ path: AbsolutePathSchema });
+
 /** `POST /fs/git-init`: `git init` a folder under the browse roots, creating it if missing. */
 export const GitInitRequestSchema = z.object({
   requestId: RequestIdSchema,

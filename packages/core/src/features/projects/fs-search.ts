@@ -1,13 +1,16 @@
 /**
- * Folder search for Add project: every folder under the browse roots, ranked by a fuzzy match on its
+ * Folder search for Home and Add project: every folder under the browse roots, ranked by a fuzzy match on its
  * name or path. It walks the disk on each search instead of keeping an index: a home folder with
  * 110 repos takes about 11 ms, because the walk never looks inside a git repo.
  */
-import { readdir } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, relative } from "node:path";
 import type { FsEntry } from "@pi-canopy/shared/projects/project";
-import type { SearchFsResponse } from "@pi-canopy/shared/projects/project-requests";
+import type {
+  RecentReposResponse,
+  SearchFsResponse,
+} from "@pi-canopy/shared/projects/project-requests";
 import fuzzysort from "fuzzysort";
 import { resolvedRoots } from "./fs-browse";
 
@@ -73,6 +76,40 @@ async function foldersUnder(root: string, home: string): Promise<Candidate[]> {
   return found;
 }
 
+async function allFolders(roots: readonly string[], home: string): Promise<Candidate[]> {
+  const real = await resolvedRoots(roots);
+  const walked = await Promise.all(real.map((root) => foldersUnder(root, home)));
+  // One browse root can be inside another.
+  return [...new Map(walked.flat().map((folder) => [folder.path, folder])).values()];
+}
+
+const MAX_RECENT = 12;
+
+/** Git repos under the browse roots, the one with the newest commit or checkout first. */
+export async function recentRepos({
+  roots,
+  home = homedir(),
+}: {
+  roots: readonly string[];
+  home?: string;
+}): Promise<RecentReposResponse> {
+  const repos = (await allFolders(roots, home)).filter((folder) => folder.isGit);
+  const dated = await Promise.all(
+    repos.map(async ({ name, path }) => {
+      // Git appends to this file each time HEAD moves. A worktree's `.git` is a file, so it has none
+      // here and is left out: it is a copy of a repo that is listed already.
+      const log = await stat(join(path, ".git", "logs", "HEAD")).catch(() => undefined);
+      return log === undefined ? undefined : { name, path, isGit: true, changedAt: log.mtimeMs };
+    }),
+  );
+  return {
+    entries: dated
+      .filter((entry) => entry !== undefined)
+      .toSorted((a, b) => b.changedAt - a.changedAt)
+      .slice(0, MAX_RECENT),
+  };
+}
+
 export async function searchFs({
   roots,
   text,
@@ -82,11 +119,7 @@ export async function searchFs({
   text: string;
   home?: string;
 }): Promise<SearchFsResponse> {
-  const real = await resolvedRoots(roots);
-  const walked = await Promise.all(real.map((root) => foldersUnder(root, home)));
-  // One browse root can be inside another.
-  const folders = new Map(walked.flat().map((folder) => [folder.path, folder]));
-  const matches = fuzzysort.go(text, [...folders.values()], {
+  const matches = fuzzysort.go(text, await allFolders(roots, home), {
     keys: ["name", "below"],
     limit: MAX_RESULTS,
     threshold: MIN_SCORE,

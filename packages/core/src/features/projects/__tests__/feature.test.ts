@@ -12,8 +12,10 @@ import {
   SearchFsResponseSchema,
   ListProjectsResponseSchema,
   ProjectResponseSchema,
+  RecentReposResponseSchema,
   StopAllProjectResponseSchema,
 } from "@pi-canopy/shared/projects/project-requests";
+import { FolderFactsSchema } from "@pi-canopy/shared/projects/project";
 import { ProjectsNeedsYouMessageSchema } from "@pi-canopy/shared/sync/sync";
 import { CreateTreeResponseSchema } from "@pi-canopy/shared/tree/tree-routes";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -334,6 +336,61 @@ describe("branches, folders and archives", () => {
       { name: "app", path: repo.path, isGit: true },
     ]);
     expect((await app.call("GET", "/fs/search?text=")).status).toBe(400);
+  });
+
+  it("tells a folder's git state and Pi setup, and lists the repos changed last", async () => {
+    await boot();
+    // The machine's own ignore file may skip `.pi/`.
+    repo.git("config", "core.excludesFile", "/dev/null");
+    await repo.write("AGENTS.md", "# Rules\n");
+    await repo.write(".agents/skills/ship/SKILL.md", "ship\n");
+    await repo.write(".pi/skills/ship/SKILL.md", "the same skill\n");
+    await repo.write(".pi/extensions/hello.ts", "export {};\n");
+    repo.commit("second: with setup");
+    const secret = "hunter2";
+    repo.git("remote", "add", "origin", `https://me:${secret}@github.com/me/app.git`);
+    await repo.write("README.md", "changed\n");
+    await repo.write("new.txt", "new\n");
+
+    const res = await app.call("GET", `/fs/folder?path=${encodeURIComponent(repo.path)}`);
+    expect(JSON.stringify(res.json)).not.toContain(secret);
+    expect(FolderFactsSchema.parse(res.json)).toMatchObject({
+      name: "app",
+      path: repo.path,
+      git: {
+        branch: "main",
+        ahead: null,
+        behind: null,
+        uncommitted: 2,
+        lastCommit: { subject: "second: with setup" },
+        remote: "github.com/me/app",
+        files: 5,
+      },
+      setup: { guide: "AGENTS.md", skills: 1, extensions: 1 },
+    });
+
+    await mkdir(join(work, "plain"));
+    const plain = await app.call(
+      "GET",
+      `/fs/folder?path=${encodeURIComponent(join(work, "plain"))}`,
+    );
+    expect(FolderFactsSchema.parse(plain.json)).toMatchObject({
+      git: null,
+      setup: { guide: null, skills: 0, extensions: 0 },
+    });
+    const recent = RecentReposResponseSchema.parse((await app.call("GET", "/fs/recent")).json);
+    expect(recent.entries.map((entry) => entry.path)).toEqual([repo.path]);
+  });
+
+  it("tells about a project outside the browse roots, and about no other folder there", async () => {
+    await boot();
+    const outside = await createTempRepo(join(dir, "outside"));
+    await outside.write("a.txt", "a\n");
+    outside.commit("one");
+    const facts = () => app.call("GET", `/fs/folder?path=${encodeURIComponent(outside.path)}`);
+    expect((await facts()).status).toBe(403);
+    await added(outside.path);
+    expect((await facts()).status).toBe(200);
   });
 
   it("does not follow a symlink out of the browse roots", async () => {

@@ -11,16 +11,19 @@ import {
   BrowseFsResponseSchema,
   SearchFsQuerySchema,
   SearchFsResponseSchema,
+  FolderFactsQuerySchema,
   GitInitRequestSchema,
   GitInitResponseSchema,
   ListBranchesResponseSchema,
   ListProjectsResponseSchema,
   ProjectResponseSchema,
+  RecentReposResponseSchema,
   StatusQuerySchema,
   StatusViewSchema,
   StopAllProjectResponseSchema,
   UpdateProjectRequestSchema,
 } from "./project-requests";
+import { FolderFactsSchema } from "./project";
 
 /** Projects, the folder browser, status, branches and archived trees. */
 export const projectRoutes = {
@@ -73,6 +76,17 @@ export const projectRoutes = {
     path: "/fs/search",
     query: SearchFsQuerySchema,
     response: SearchFsResponseSchema,
+  },
+  recentRepos: {
+    method: "GET",
+    path: "/fs/recent",
+    response: RecentReposResponseSchema,
+  },
+  folderFacts: {
+    method: "GET",
+    path: "/fs/folder",
+    query: FolderFactsQuerySchema,
+    response: FolderFactsSchema,
   },
   gitInit: {
     method: "POST",

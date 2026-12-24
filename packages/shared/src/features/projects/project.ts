@@ -79,6 +79,39 @@ export const FsEntrySchema = z.object({
 });
 export type FsEntry = z.infer<typeof FsEntrySchema>;
 
+/** What Home shows about one folder. Read from git and file names; nothing in it is run. */
+export const FolderFactsSchema = z.object({
+  name: z.string().min(1),
+  /** Absolute realpath. */
+  path: AbsolutePathSchema,
+  /** The home folder on the server's machine, to show paths as `~/…`. */
+  home: AbsolutePathSchema,
+  /** Null when the folder is not a git repo. */
+  git: z
+    .object({
+      /** Null on a detached HEAD. */
+      branch: z.string().min(1).nullable(),
+      /** Commits not pushed and not pulled; null when the branch follows no remote branch. */
+      ahead: z.int().min(0).nullable(),
+      behind: z.int().min(0).nullable(),
+      /** Changed and new files, without ignored ones. */
+      uncommitted: z.int().min(0),
+      /** Null before the first commit. */
+      lastCommit: z.object({ subject: z.string(), at: z.number() }).nullable(),
+      /** `origin` as `github.com/owner/repo`, never with a user name or token. */
+      remote: z.string().min(1).nullable(),
+      /** Files git tracks. */
+      files: z.int().min(0),
+    })
+    .nullable(),
+  setup: z.object({
+    guide: z.enum(["AGENTS.md", "CLAUDE.md"]).nullable(),
+    skills: z.int().min(0),
+    extensions: z.int().min(0),
+  }),
+});
+export type FolderFacts = z.infer<typeof FolderFactsSchema>;
+
 /** A tree archived read-only. `GET /archive/roots` names them so the web shows them read-only. */
 export const ArchivedRootSchema = z.object({
   rootId: z.string().min(1),

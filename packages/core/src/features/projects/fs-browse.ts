@@ -25,7 +25,7 @@ export function isInside(path: string, root: string): boolean {
   return path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
 }
 
-const realOrUndefined = (path: string): Promise<string | undefined> =>
+export const realOrUndefined = (path: string): Promise<string | undefined> =>
   realpath(path).catch(() => undefined);
 
 const isFolder = (path: string): Promise<boolean> =>

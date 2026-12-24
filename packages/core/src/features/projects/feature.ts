@@ -17,7 +17,8 @@ import { createRequestReplays } from "@/features/trees/create/request-replays";
 import type { TreesFeature } from "@/features/trees/feature";
 import { addProject, repoInvalid } from "./add-project";
 import { browseFs, type FsResult, gitInit } from "./fs-browse";
-import { searchFs } from "./fs-search";
+import { folderFacts } from "./folder-facts";
+import { recentRepos, searchFs } from "./fs-search";
 import { liveThreads } from "./live-work";
 import { needsYouCounts, registerProjectsTopic } from "./needs-you-topic";
 import { listBranches, readRepoState, resolveBaseBranch } from "./project-repo";
@@ -185,6 +186,23 @@ export function createProjectsFeature({
         api,
         contractRoutes.searchFs,
         ({ query }) => searchFs({ roots: browseRoots(), text: query.text }),
+      );
+      registerRoute<typeof contractRoutes.recentRepos, ApiEnv>(
+        api,
+        contractRoutes.recentRepos,
+        () => recentRepos({ roots: browseRoots() }),
+      );
+      registerRoute<typeof contractRoutes.folderFacts, ApiEnv>(
+        api,
+        contractRoutes.folderFacts,
+        async ({ query }) =>
+          folderResult(
+            await folderFacts({
+              roots: browseRoots(),
+              projects: settings.listProjects().map((project) => project.path),
+              path: query.path,
+            }),
+          ),
       );
       registerRoute<typeof contractRoutes.gitInit, ApiEnv>(
         api,

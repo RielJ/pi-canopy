@@ -76,7 +76,11 @@ const SHELL_ROUTE_NAMES = [
   "shellsByDevice",
 ] as const satisfies readonly ContractRouteName[];
 
-const FOLDER_SEARCH_ROUTE_NAMES = ["searchFs"] as const satisfies readonly ContractRouteName[];
+const FOLDER_ROUTE_NAMES = [
+  "folderFacts",
+  "recentRepos",
+  "searchFs",
+] as const satisfies readonly ContractRouteName[];
 
 /** The route names before the table was split by feature, sorted. */
 const ROUTE_NAMES_BEFORE_SPLIT = [
@@ -220,7 +224,7 @@ describe("contractRoutes", () => {
         ...ROUTE_NAMES_BEFORE_SPLIT,
         ...PI_KIT_ROUTE_NAMES,
         ...SHELL_ROUTE_NAMES,
-        ...FOLDER_SEARCH_ROUTE_NAMES,
+        ...FOLDER_ROUTE_NAMES,
       ].sort(),
     );
   });
