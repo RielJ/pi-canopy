@@ -78,6 +78,7 @@ const SHELL_ROUTE_NAMES = [
 
 const FOLDER_ROUTE_NAMES = [
   "folderFacts",
+  "locateProject",
   "recentRepos",
   "searchFs",
 ] as const satisfies readonly ContractRouteName[];

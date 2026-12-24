@@ -94,6 +94,8 @@ export interface WorktreeRecords {
     readonly kind: WorktreeKind;
     readonly reason: string;
   }): void;
+  /** The repo's folder moved. Settled rows follow it too: Reopen makes them active again. */
+  moveRepo(args: { readonly from: string; readonly to: string }): void;
   /** What went wrong when the folder was made ready; null when nothing did. */
   setSetupProblem(args: {
     readonly threadId: ThreadId;
@@ -174,6 +176,9 @@ export function createWorktreeRecords({ store }: { store: Store }): WorktreeReco
         return written;
       });
     },
+
+    moveRepo: ({ from, to }) =>
+      void db.prepare("UPDATE worktrees SET repo_path = ? WHERE repo_path = ?").run(to, from),
 
     touch({ threadId, at }) {
       db.prepare(

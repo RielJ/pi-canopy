@@ -49,6 +49,17 @@ export const UpdateProjectRequestSchema = z
   });
 export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequestSchema>;
 
+/**
+ * `POST /projects/:id/locate`: the project's folder moved to `path`. Its trees, worktrees and shells
+ * follow. 400 `repo_invalid` for a non-repo or another repo, 409 `conflict` while the old folder is
+ * still there or when `path` belongs to another project, 409 `project_busy` with live work.
+ */
+export const LocateProjectRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  path: AbsolutePathSchema,
+});
+export type LocateProjectRequest = z.infer<typeof LocateProjectRequestSchema>;
+
 /** `POST /projects/:id/stop-all` response: thread ids whose run was aborted or build dequeued. */
 export const StopAllProjectResponseSchema = z.object({
   ok: z.literal(true),

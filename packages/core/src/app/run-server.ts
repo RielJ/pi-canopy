@@ -196,6 +196,7 @@ export function composeFeatures({
         projectSetup.closeAgent(projectId);
         shells.closeProject(projectId);
       },
+      onMoved: (projectId) => projectSetup.projectMoved(projectId),
     }),
     projectSetup,
     createHarnessSettingsFeature({ settings, registry }),

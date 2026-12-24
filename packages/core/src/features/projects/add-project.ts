@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { basename, join, resolve, sep } from "node:path";
+import type { ProjectId } from "@pi-canopy/shared/keys";
 import type { Project } from "@pi-canopy/shared/projects/project";
 import type { AddProjectRequest } from "@pi-canopy/shared/projects/project-requests";
 import { z } from "zod";
@@ -17,7 +18,7 @@ const ReplaySchema = z.object({ projectId: z.string().min(1) });
 
 export const repoInvalid = (message: string): ApiRouteError =>
   new ApiRouteError({ status: 400, code: "repo_invalid", message });
-const conflict = (message: string): ApiRouteError =>
+export const conflict = (message: string): ApiRouteError =>
   new ApiRouteError({ status: 409, code: "conflict", message });
 
 /** Folders canopy made for nodes are never projects. `path` is a realpath. */
@@ -28,6 +29,42 @@ async function isCanopyWorktree(path: string, dataDir: string): Promise<boolean>
     isInside(path, join(data, "worktrees")) ||
     isInside(path, join(data, "scratch"))
   );
+}
+
+/** The folder's realpath and its base branch. Throws for one that cannot be a project's. */
+export async function projectFolder({
+  path: wanted,
+  dataDir,
+  baseBranch,
+}: {
+  path: string;
+  dataDir: string;
+  baseBranch?: string | undefined;
+}): Promise<{ readonly path: string; readonly baseBranch: string }> {
+  const path = await realpath(resolve(wanted)).catch(() => undefined);
+  if (path === undefined) throw repoInvalid(`${wanted} does not exist`);
+  if (await isCanopyWorktree(path, dataDir)) throw conflict(`${path} is a canopy worktree`);
+  const branch = await resolveBaseBranch({ path, wanted: baseBranch });
+  if (branch.kind === "invalid") throw repoInvalid(branch.message);
+  return { path, baseBranch: branch.baseBranch };
+}
+
+export function refuseOverlap({
+  settings,
+  path,
+  except,
+}: {
+  settings: Pick<SettingsStore, "listProjects">;
+  path: string;
+  except?: ProjectId;
+}): void {
+  for (const other of settings.listProjects()) {
+    if (other.id === except) continue;
+    if (other.path === path) throw conflict(`${path} is already project ${other.name}`);
+    if (isInside(path, other.path) || isInside(other.path, path)) {
+      throw conflict(`${path} overlaps project ${other.name}`);
+    }
+  }
 }
 
 export async function addProject({
@@ -53,22 +90,17 @@ export async function addProject({
   const replayed = earlier();
   if (replayed !== undefined) return replayed;
 
-  const path = await realpath(resolve(body.path)).catch(() => undefined);
-  if (path === undefined) throw repoInvalid(`${body.path} does not exist`);
-  if (await isCanopyWorktree(path, dataDir)) throw conflict(`${path} is a canopy worktree`);
-  const branch = await resolveBaseBranch({ path, wanted: body.baseBranch });
-  if (branch.kind === "invalid") throw repoInvalid(branch.message);
+  const { path, baseBranch } = await projectFolder({
+    path: body.path,
+    dataDir,
+    baseBranch: body.baseBranch,
+  });
 
   // Synchronous from here on, so two requests at once cannot both pass the checks.
   return settings.transaction(() => {
     const again = earlier();
     if (again !== undefined) return again;
-    for (const other of settings.listProjects()) {
-      if (other.path === path) throw conflict(`${path} is already project ${other.name}`);
-      if (isInside(path, other.path) || isInside(other.path, path)) {
-        throw conflict(`${path} overlaps project ${other.name}`);
-      }
-    }
+    refuseOverlap({ settings, path });
     const at = now();
     const removed = settings.projectAt(path);
     const project =
@@ -79,7 +111,7 @@ export async function addProject({
         id: randomUUID(),
         path,
         name: body.name ?? (basename(path) || path),
-        baseBranch: branch.baseBranch,
+        baseBranch,
         createdAt: at,
         lastUsedAt: at,
       });

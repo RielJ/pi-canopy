@@ -148,8 +148,10 @@ export type NewTree = Pick<TreeRecord, "harness" | "projectId" | "repo" | "title
 /** Fields a tree write may change. `harness` is not one of them. */
 export type TreePatch = Partial<
   Pick<TreeRecord, "title" | "projectId" | "closed" | "buildChoice" | "splitsUnasked"> & {
-    /** Where its worktrees start and land. The folder never changes. */
+    /** Where its worktrees start and land. */
     readonly base: Pick<Repo, "baseBranch" | "baseSha">;
+    /** Its project's folder moved. */
+    readonly repoPath: string;
   }
 >;
 
@@ -590,6 +592,9 @@ export function createThreadRecords({
             patch.splitsUnasked ? 1 : 0,
             id,
           );
+        }
+        if (patch.repoPath !== undefined) {
+          db.prepare("UPDATE trees SET repo_path = ? WHERE id = ?").run(patch.repoPath, id);
         }
         if (patch.base !== undefined) {
           db.prepare("UPDATE trees SET base_branch = ?, base_sha = ? WHERE id = ?").run(

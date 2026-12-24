@@ -12,14 +12,17 @@ import { registerRoute } from "@/app/register-route";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { createSetupRecords } from "@/features/project-setup/setup-records";
 import type { SettingsFeature } from "@/features/settings/feature";
+import { createShellRecords } from "@/features/shells/shell-records";
 import type { TopicRegistry } from "@/features/sync/topics";
 import { createRequestReplays } from "@/features/trees/create/request-replays";
 import type { TreesFeature } from "@/features/trees/feature";
+import { createWorktreeRecords } from "@/features/trees/worktrees/worktree-records";
 import { addProject, repoInvalid } from "./add-project";
 import { browseFs, type FsResult, gitInit } from "./fs-browse";
 import { folderFacts } from "./folder-facts";
 import { recentRepos, searchFs } from "./fs-search";
 import { liveThreads } from "./live-work";
+import { locateProject } from "./locate-project";
 import { needsYouCounts, registerProjectsTopic } from "./needs-you-topic";
 import { listBranches, readRepoState, resolveBaseBranch } from "./project-repo";
 
@@ -37,6 +40,7 @@ export function createProjectsFeature({
   registry,
   topics,
   onRemoved,
+  onMoved,
   now = Date.now,
 }: {
   settings: Pick<SettingsFeature, "settings">;
@@ -46,6 +50,8 @@ export function createProjectsFeature({
   topics?: TopicRegistry;
   /** Runs once the project is off the list. */
   onRemoved?: (projectId: ProjectId) => void;
+  /** Runs once the project has its new folder. */
+  onMoved?: (projectId: ProjectId) => Promise<void>;
   now?: () => number;
 }): ServerFeature {
   return {
@@ -125,6 +131,27 @@ export function createProjectsFeature({
           });
           if (updated === undefined) throw projectNotFound(params.id);
           return respond(updated);
+        },
+      );
+      registerRoute<typeof contractRoutes.locateProject, ApiEnv>(
+        api,
+        contractRoutes.locateProject,
+        async ({ params, body }) => {
+          const project = liveProject(params.id);
+          const located = await locateProject(
+            {
+              settings,
+              trees: trees.parts(),
+              worktrees: createWorktreeRecords({ store }),
+              shells: createShellRecords({ store }),
+              registry,
+              dataDir: paths.dataDir,
+              log,
+            },
+            { project, path: body.path },
+          );
+          if (located.path !== project.path) await onMoved?.(project.id);
+          return respond(located);
         },
       );
       registerRoute<typeof contractRoutes.removeProject, ApiEnv>(

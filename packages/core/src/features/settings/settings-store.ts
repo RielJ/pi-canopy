@@ -22,6 +22,7 @@ import { z } from "zod";
 import type { Store } from "@/features/store/store";
 
 export type ProjectPatch = {
+  readonly path?: string | undefined;
   readonly name?: string | undefined;
   readonly baseBranch?: string | undefined;
   readonly lastUsedAt?: number | undefined;
@@ -143,9 +144,10 @@ export function createSettingsStore({
       const removedAt =
         patch.removedAt === undefined ? (current.removedAt ?? null) : patch.removedAt;
       db.prepare(
-        `UPDATE projects SET name = ?, base_branch = ?, last_used_at = ?, removed_at = ?
+        `UPDATE projects SET path = ?, name = ?, base_branch = ?, last_used_at = ?, removed_at = ?
          WHERE id = ?`,
       ).run(
+        patch.path ?? current.path,
         patch.name ?? current.name,
         patch.baseBranch ?? current.baseBranch,
         patch.lastUsedAt ?? current.lastUsedAt,

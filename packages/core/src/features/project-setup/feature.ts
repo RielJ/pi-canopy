@@ -36,6 +36,8 @@ export interface ProjectSetupFeature extends ServerFeature {
   threadTopics(topics: TopicRegistry): TopicRegistry;
   /** Ends the setup agent of a finished or removed project. Not awaited: a session ends slowly. */
   closeAgent(projectId: ProjectId): void;
+  /** The project's folder moved. */
+  projectMoved(projectId: ProjectId): Promise<void>;
 }
 
 export function createProjectSetupFeature({
@@ -53,6 +55,7 @@ export function createProjectSetupFeature({
   return {
     name: "project-setup",
     closeAgent: (projectId) => open().closeAgent(projectId),
+    projectMoved: (projectId) => open().agents.moved(projectId),
     threadTopics: (topics) =>
       withSetupThreads({
         topics,

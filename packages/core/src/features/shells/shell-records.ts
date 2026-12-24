@@ -47,6 +47,8 @@ export type ShellRecords = {
     threadId: ThreadId | null;
     folder: string;
   }): ShellRecord;
+  /** A project's folder moved: its shells, and where the sleeping ones were in it. */
+  moveFolder(args: { readonly from: string; readonly to: string }): void;
   rename(id: ShellId, title: string | null): void;
   remove(id: ShellId): void;
   /** Undefined for a shell that does not sleep. */
@@ -94,6 +96,14 @@ export function createShellRecords({ store }: { store: Store }): ShellRecords {
           new Date().toISOString(),
         );
       return RowSchema.parse(row);
+    },
+    moveFolder({ from, to }) {
+      for (const table of ["shells", "shell_screens"]) {
+        db.prepare(
+          `UPDATE ${table} SET folder = :to || substr(folder, length(:from) + 1)
+             WHERE folder = :from OR substr(folder, 1, length(:from) + 1) = :from || '/'`,
+        ).run({ from, to });
+      }
     },
     rename: (id, title) =>
       void db.prepare("UPDATE shells SET title = ? WHERE id = ?").run(title, id),

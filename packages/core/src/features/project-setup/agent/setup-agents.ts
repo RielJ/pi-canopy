@@ -175,6 +175,21 @@ export class SetupAgents {
     });
   }
 
+  /** The project's folder moved: the session sleeps, and the next message opens it there. */
+  moved(projectId: ProjectId): Promise<void> {
+    return this.lock(projectId, async () => {
+      const live = await this.attach(projectId);
+      if (live === undefined) return;
+      const { harness, sessionId } = live;
+      await harness.abort({ sessionId });
+      const slept = await harness.sleep({ sessionId });
+      live.stop();
+      this.lives.delete(projectId);
+      // One that will not sleep would go on in the old folder; the next message starts a new one.
+      if (!slept.ok) this.forget(projectId);
+    });
+  }
+
   /** Stops listening. The sessions go on, and the next server attaches to them. */
   detach(): void {
     for (const live of this.lives.values()) live.stop();

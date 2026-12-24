@@ -16,6 +16,7 @@ import {
   GitInitResponseSchema,
   ListBranchesResponseSchema,
   ListProjectsResponseSchema,
+  LocateProjectRequestSchema,
   ProjectResponseSchema,
   RecentReposResponseSchema,
   StatusQuerySchema,
@@ -43,6 +44,13 @@ export const projectRoutes = {
     path: "/projects/:id",
     params: ProjectParamsSchema,
     body: UpdateProjectRequestSchema,
+    response: ProjectResponseSchema,
+  },
+  locateProject: {
+    method: "POST",
+    path: "/projects/:id/locate",
+    params: ProjectParamsSchema,
+    body: LocateProjectRequestSchema,
     response: ProjectResponseSchema,
   },
   removeProject: {

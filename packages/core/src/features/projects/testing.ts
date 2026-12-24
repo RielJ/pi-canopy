@@ -64,6 +64,7 @@ export async function bootProjects({
     registry,
     topics,
     onRemoved: (projectId) => projectSetup.closeAgent(projectId),
+    onMoved: (projectId) => projectSetup.projectMoved(projectId),
     ...(now === undefined ? {} : { now }),
   });
   const server = await bootTestServer({
