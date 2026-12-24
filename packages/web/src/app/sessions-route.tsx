@@ -10,7 +10,7 @@ import { SessionsLayout } from "@/features/sessions/sessions-layout";
 import { ShellIdSchema } from "@pi-canopy/shared/shells/shell";
 import { useNextRows } from "@/features/sync/sync-provider";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { getRouteApi, useMatchRoute, useNavigate, useParams } from "@tanstack/react-router";
+import { getRouteApi, useMatch, useNavigate, useParams } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 const route = getRouteApi("/app/p/$projectId/sessions");
@@ -55,9 +55,12 @@ const NONE: ReadonlySet<string> = new Set();
 /** Terminals: the session list around its home, All sessions, or the panes (PA-1). */
 function Sessions({ projectId }: { projectId: string }) {
   const { rootId, threadId, shellId } = useParams({ strict: false });
-  const matchRoute = useMatchRoute();
-  const isAll = matchRoute({ to: "/p/$projectId/terminal/all" }) !== false;
-  const isNew = matchRoute({ to: "/p/$projectId/terminal/new" }) !== false;
+  // Not `useMatchRoute`: it still answers for the page being left while this one opens, and the
+  // home below would then redirect a new session to the newest one.
+  const isAll =
+    useMatch({ from: "/app/p/$projectId/sessions/terminal/all", shouldThrow: false }) !== undefined;
+  const isNew =
+    useMatch({ from: "/app/p/$projectId/sessions/terminal/new", shouldThrow: false }) !== undefined;
   const content = contentOf({ rootId, threadId, shellId, isNew });
   const panes = usePanes({ projectId, content });
   const { layout } = panes;
