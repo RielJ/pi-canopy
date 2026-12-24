@@ -38,7 +38,7 @@ afterEach(() => {
 
 describe("Graph page", () => {
   it("has one page heading for screen readers (axe page-has-heading-one)", async () => {
-    server = renderApp({ path: "/", api: { signedIn: true } }).server;
+    server = renderApp({ path: "/p/p-canopy", api: { signedIn: true } }).server;
     const heading = await screen.findByRole("heading", { level: 1, name: "Tree" });
     expect(heading.className).toContain("sr-only");
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);

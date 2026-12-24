@@ -17,7 +17,7 @@ import {
 } from "@tanstack/react-router";
 import { AppShell } from "./app-shell";
 import { LayoutPrewarm } from "./layout-prewarm";
-import { ProjectLayout, ProjectRedirect } from "./project-routes";
+import { LegacyRedirect, ProjectLayout } from "./project-routes";
 import { RoutePending } from "./route-pending";
 import { z } from "zod";
 
@@ -144,21 +144,22 @@ function validateChatSearch(search: Record<string, unknown>): ChatSearch {
   return { diff, node, run, peek, changes, turn, commit };
 }
 
+/** Home: every project, what waits for you, and folder search. */
+const homeRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/",
+  component: lazyRouteComponent(() => import("./home-route"), "HomeRoute"),
+});
+
 /**
- * `/` and every pre-LF path (`/chats`, `/r/…`, `/next`, …) open the same page under the last
+ * Every pre-LF path (`/chats`, `/r/…`, `/next`, …) opens the same page under the last
  * project used on this device (FR-P4). The redirect needs the project list, so it runs in a
  * component under the session gate rather than in `beforeLoad`.
  */
-const startRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/",
-  component: ProjectRedirect,
-});
-
 const legacyRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "$",
-  component: ProjectRedirect,
+  component: LegacyRedirect,
 });
 
 /** Every page lives under its project (FR-P4). */
@@ -302,7 +303,7 @@ const setupRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   pairRoute,
   appRoute.addChildren([
-    startRoute,
+    homeRoute,
     legacyRoute,
     projectRoute.addChildren([
       graphRoute,

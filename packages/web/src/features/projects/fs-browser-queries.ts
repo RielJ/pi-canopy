@@ -29,6 +29,29 @@ export function useSearchFs(text: string | null) {
   });
 }
 
+/** Git repos under the browse roots, the newest commit or checkout first. */
+export function useRecentRepos({ enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: ["fs", "recent"],
+    queryFn: ({ signal }) => contractRequest("recentRepos", { signal }),
+    select: (data) => data.entries,
+    enabled,
+    staleTime: 10_000,
+  });
+}
+
+/** A folder's git state and Pi setup; `undefined` asks nothing. */
+export function useFolderFacts(path: string | undefined) {
+  return useQuery({
+    queryKey: ["fs", "folder", path],
+    queryFn: ({ signal }) =>
+      contractRequest("folderFacts", { query: { path: path ?? "" }, signal }),
+    enabled: path !== undefined,
+    retry: false,
+    staleTime: 5_000,
+  });
+}
+
 /** `git init -b main` in an empty or missing folder (F1 step 2). */
 export function useGitInit() {
   const queryClient = useQueryClient();

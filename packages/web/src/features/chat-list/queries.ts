@@ -3,7 +3,13 @@ import { contractRequest } from "@/lib/api/client";
 import type { CreateRootRequest } from "@pi-canopy/shared/tree/tree-requests";
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import { useGraphSubscription } from "@/features/sync/sync-provider";
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { useEffect } from "react";
 import throttle from "throttleit";
 
@@ -104,6 +110,13 @@ const chatRowsQueryKey = ({
   archived: boolean;
 }) => ["tracker", { projectId: projectId ?? null, rootId: rootId ?? null, archived }] as const;
 
+/** A project's open sessions and agents, in the cache its own pages read ({@link useChatRows}). */
+export const openChatRowsQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: chatRowsQueryKey({ projectId, rootId: undefined, archived: false }),
+    queryFn: ({ signal }) => contractRequest("listChats", { query: { projectId }, signal }),
+  });
+
 /**
  * The Chats list: `GET /chats` for one root or every root of the active project (W11.1, FR-P4). The rows are server-computed (short ids,
  * archived ancestors), so the query refetches when the graph topic for the same scope applies a
@@ -111,21 +124,8 @@ const chatRowsQueryKey = ({
  * {@link CHAT_ROWS_REFETCH_MS}.
  */
 export function useChatRows({ rootId, archived }: { rootId?: string; archived: boolean }) {
-  const queryClient = useQueryClient();
   const projectId = useActiveProjectId();
-  const graph = useGraphSubscription(rootId);
-  useEffect(() => {
-    // A streaming run sends a patch per message, and each refetch cancels the one before it.
-    // The first patch of a burst refetches at once and the last one is always followed by one.
-    const refetch = throttle(
-      () => void queryClient.invalidateQueries({ queryKey: ["tracker"] }),
-      CHAT_ROWS_REFETCH_MS,
-    );
-    return graph.store.subscribe((next, prev) => {
-      if (next.nodes === prev.nodes && next.edges === prev.edges) return;
-      refetch();
-    });
-  }, [graph, queryClient]);
+  useFreshChatRows(rootId);
   return useQuery({
     queryKey: chatRowsQueryKey({ projectId, rootId, archived }),
     queryFn: ({ signal }) =>
@@ -139,4 +139,25 @@ export function useChatRows({ rootId, archived }: { rootId?: string; archived: b
       }),
     select: (data) => data.chats,
   });
+}
+
+/**
+ * Refetches the Chats lists when a thread in scope changes: one root, or every root of the active
+ * project (of every project outside `/p/$projectId`).
+ */
+export function useFreshChatRows(rootId?: string): void {
+  const queryClient = useQueryClient();
+  const graph = useGraphSubscription(rootId);
+  useEffect(() => {
+    // A streaming run sends a patch per message, and each refetch cancels the one before it.
+    // The first patch of a burst refetches at once and the last one is always followed by one.
+    const refetch = throttle(
+      () => void queryClient.invalidateQueries({ queryKey: ["tracker"] }),
+      CHAT_ROWS_REFETCH_MS,
+    );
+    return graph.store.subscribe((next, prev) => {
+      if (next.nodes === prev.nodes && next.edges === prev.edges) return;
+      refetch();
+    });
+  }, [graph, queryClient]);
 }

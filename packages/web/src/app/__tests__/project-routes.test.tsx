@@ -1,7 +1,7 @@
 import { LAST_PROJECT_KEY } from "@/features/projects/active-project";
 import { sampleData } from "@/mocks/fixtures";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "../render-app";
@@ -27,15 +27,10 @@ describe("project routes (FR-P4)", () => {
     expect(screen.queryByText("No such project.")).toBeNull();
   });
 
-  it("redirects / to the most recently used project", async () => {
-    const { router } = open("/");
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${MOCK_PROJECT_ID}`));
-  });
-
-  it("redirects / to the last project used on this device", async () => {
+  it("redirects an old path to the last project used on this device", async () => {
     localStorage.setItem(LAST_PROJECT_KEY, "p-ship");
-    const { router } = open("/");
-    await waitFor(() => expect(router.state.location.pathname).toBe("/p/p-ship"));
+    const { router } = open("/chats");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/p/p-ship/terminal/all"));
   });
 
   it("moves a pre-LF path under the start project, keeping its search", async () => {
@@ -72,23 +67,13 @@ describe("project routes (FR-P4)", () => {
     expect(await screen.findByRole("heading", { name: "Project not found" })).toBeTruthy();
   });
 
-  it("offers Add project when there is no project", async () => {
-    open("/", { projects: [] });
-    // Add project opens at once; the modal hides the page behind it.
-    expect(await screen.findByRole("dialog", { name: "Add project" })).toBeTruthy();
-    expect(
-      screen.getByRole("heading", { name: "Add your first project", hidden: true }),
-    ).toBeTruthy();
-  });
-
-  it("opens the setup of the first project once it is added (F29, PS-1)", async () => {
+  it("sends an old path to Home with no project, which adds the first and opens its setup (F29, PS-1)", async () => {
     const { router, mock } = open("/chats", { projects: [] });
-    const dialog = await screen.findByRole("dialog", { name: "Add project" });
-    const input = within(dialog).getByRole("combobox", { name: "Folder path" });
-    await userEvent.clear(input);
+    const input = await screen.findByRole("combobox", { name: "Find a project or a folder" });
+    expect(router.state.location.pathname).toBe("/");
     await userEvent.type(input, "/Users/dev/code/blog");
-    await within(dialog).findByText("Git repository.");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Add project" }));
+    await screen.findByRole("option", { name: /blog/ });
+    await userEvent.click(await screen.findByRole("button", { name: "Add project" }));
 
     await waitFor(() => expect(mock.state.settings.projects).toHaveLength(1));
     const id = mock.state.settings.projects[0]?.id ?? "";

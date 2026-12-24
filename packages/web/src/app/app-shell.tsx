@@ -145,7 +145,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <HeaderSlotProvider>
       <div className="flex min-h-dvh flex-col">
         <header
-          aria-label={SECTION_TITLE[section]}
+          aria-label={projectId === undefined ? "Canopy" : SECTION_TITLE[section]}
           className="sticky top-0 z-10 border-b bg-background pt-[env(safe-area-inset-top)]"
         >
           {IS_DEMO ? <DemoBanner /> : null}
@@ -158,9 +158,16 @@ export function AppShell({ children }: { children: ReactNode }) {
             )}
           >
             <div className="flex h-14 min-w-0 flex-1 items-center gap-2.5">
-              <CanopyMark className="size-6 shrink-0" />
+              <Link
+                to="/"
+                aria-label="All projects"
+                title="All projects"
+                className="relative shrink-0 rounded-md outline-none after:absolute after:-inset-2 focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:after:-inset-2.5"
+              >
+                <CanopyMark className="size-6" />
+              </Link>
               {projectId === undefined ? (
-                <span className="page-title">{SECTION_TITLE[section]}</span>
+                <span className="page-title">Canopy</span>
               ) : (
                 <ProjectMenu projectId={projectId} />
               )}

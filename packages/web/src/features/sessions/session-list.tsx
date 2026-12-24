@@ -165,7 +165,7 @@ function AddMenu({ projectId }: { projectId: string }) {
   );
 }
 
-function ShellRowView({
+export function ShellRowView({
   projectId,
   row,
   isCurrent,
@@ -218,11 +218,12 @@ function Guides({ guides }: { guides: readonly Guide[] }) {
   ));
 }
 
-function SessionRowView({
+export function SessionRowView({
   projectId,
   row,
   isCurrent,
   isShown,
+  time,
   onFold,
 }: {
   projectId: string;
@@ -230,6 +231,8 @@ function SessionRowView({
   isCurrent: boolean;
   /** In a pane, but not the focused one. */
   isShown: boolean;
+  /** Shown on a row with no note. */
+  time?: string;
   onFold: (isOpen: boolean) => void;
 }) {
   const { thread, depth, isOpen, note, tone } = row;
@@ -279,14 +282,14 @@ function SessionRowView({
         {thread.title}
         <span className="sr-only">, {spokenStatus}</span>
       </Link>
-      {note === undefined ? null : (
+      {note === undefined && time === undefined ? null : (
         <span
           className={cn(
             "max-w-1/2 shrink-0 truncate pl-2 text-xs tabular-nums",
-            note.isUrgent ? "font-medium text-status-attention" : "text-muted-foreground",
+            note?.isUrgent === true ? "font-medium text-status-attention" : "text-muted-foreground",
           )}
         >
-          {note.text}
+          {note?.text ?? time}
         </span>
       )}
     </li>

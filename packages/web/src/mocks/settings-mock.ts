@@ -553,6 +553,42 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
         .map((match) => entry(state, match.target)),
     })),
 
+    mockContractRoute("recentRepos", () => ({
+      entries: [...state.folders.keys()]
+        .map((path) => entry(state, path))
+        .filter((folder) => folder.isGit && underRoots(state, folder.path))
+        .map((folder, index) => ({ ...folder, changedAt: Date.now() - index * 3_600_000 })),
+    })),
+
+    mockContractRoute("folderFacts", ({ query }) => {
+      const path = trimSlash(query.path);
+      if (!folderExists(state, path)) {
+        return mockError({ status: 404, code: "not_found", message: `${path} does not exist.` });
+      }
+      const folder = state.folders.get(path);
+      return {
+        name: baseName(path) || path,
+        path,
+        home: "/Users/dev",
+        git:
+          folder?.isGit === true
+            ? {
+                branch: folder.branch ?? null,
+                ahead: 2,
+                behind: 0,
+                uncommitted: 3,
+                lastCommit: {
+                  subject: "Find a folder by name in Add project",
+                  at: Date.now() - 40 * 60_000,
+                },
+                remote: `github.com/dev/${baseName(path)}`,
+                files: 412,
+              }
+            : null,
+        setup: { guide: "AGENTS.md", skills: 3, extensions: 0 },
+      };
+    }),
+
     mockContractRoute("gitInit", ({ body }) => {
       const path = trimSlash(body.path);
       if (!underRoots(state, path)) return outsideRoots(path);

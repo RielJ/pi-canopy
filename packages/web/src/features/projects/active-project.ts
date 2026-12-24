@@ -17,12 +17,12 @@ export function writeLastProjectId(projectId: string): void {
   try {
     localStorage.setItem(LAST_PROJECT_KEY, projectId);
   } catch {
-    // Private mode or a full quota: `/` falls back to the most recently used project.
+    // Private mode or a full quota: the most recently used project stands in.
   }
 }
 
 /**
- * The project `/` opens: the last one used on this device if it still exists, otherwise the one
+ * The project a path without one opens: the last one used on this device if it still exists, otherwise the one
  * used most recently anywhere. Undefined when no project exists. `projects` is sorted newest first.
  */
 export function pickStartProject(

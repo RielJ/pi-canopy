@@ -77,7 +77,10 @@ async function pickerOptions(): Promise<string[]> {
 
 describe("Merged features are put away on the Graph", () => {
   it("leaves a merged feature out of All roots and the root picker", async () => {
-    server = renderApp({ path: "/", api: { signedIn: true, roots: [LIVE, MERGED] } }).server;
+    server = renderApp({
+      path: inProject("/"),
+      api: { signedIn: true, roots: [LIVE, MERGED] },
+    }).server;
     const trigger = await screen.findByRole("combobox", { name: "Root" });
     await waitFor(() => expect(trigger).toHaveTextContent("All roots (1)"));
     const options = await pickerOptions();

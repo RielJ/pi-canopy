@@ -56,10 +56,9 @@ async function currentNavLinks(path: string): Promise<string[]> {
 
 describe("the header nav", () => {
   it.each([
-    ["/", "Tree"],
     ["/p/p-canopy", "Tree"],
     ["/p/p-canopy/chats", "Terminals"],
-    ["/?view=list", "Tree"],
+    ["/p/p-canopy?view=list", "Tree"],
     ["/r/root-canopy?view=graph&focus=t-msw", "Tree"],
     ["/r/root-canopy", "Tree"],
     ["/next", "Your turn"],

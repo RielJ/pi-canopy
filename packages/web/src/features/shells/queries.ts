@@ -1,7 +1,13 @@
 import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import type { Shell, ShellId } from "@pi-canopy/shared/shells/shell";
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
 
 /** A shell's name follows the command it runs, which no event announces. */
@@ -10,13 +16,16 @@ const REFRESH_MS = 4_000;
 const shellsKey = (projectId: string) => ["shells", projectId] as const;
 
 /** The project's shells, oldest first. Asks again on a timer only while there are any. */
-export function useProjectShells(projectId: string) {
-  return useQuery({
+export const projectShellsQuery = (projectId: string) =>
+  queryOptions({
     queryKey: shellsKey(projectId),
     queryFn: async ({ signal }) =>
       (await contractRequest("projectShells", { params: { id: projectId }, signal })).shells,
     refetchInterval: ({ state }) => ((state.data?.length ?? 0) > 0 ? REFRESH_MS : false),
   });
+
+export function useProjectShells(projectId: string) {
+  return useQuery(projectShellsQuery(projectId));
 }
 
 /** Changes the cached list at once; a list already on its way is older, so it is dropped. */
