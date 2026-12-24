@@ -69,6 +69,28 @@ function sessionCookie(res: Response): string {
   return cookie;
 }
 
+describe("a dev server beside the released one", () => {
+  it("has a cookie of its own, so one browser stays signed in to both", async () => {
+    const released = await pair(server);
+    const devDir = join(dir, "dev");
+    const dev = await bootTestServer({ dir: devDir, publicUrl: PUBLIC, devCookies: true });
+    try {
+      const own = await pair(dev);
+      const name = (cookie: string) => cookie.split("=")[0];
+      expect(name(own.cookie)).toMatch(/better-auth\.dev\.session_token$/);
+      expect(name(own.cookie)).not.toBe(name(released.cookie));
+      // The browser sends both cookies to both ports.
+      const headers = { ...HERE, cookie: `${released.cookie}; ${own.cookie}` };
+      for (const app of [server.app, dev.app]) {
+        const res = await app.request(`${TEST_ORIGIN}/api/auth/get-session`, { headers });
+        expect(await res.json()).toMatchObject({ user: { email: "owner@pi-canopy.local" } });
+      }
+    } finally {
+      await dev.close();
+    }
+  });
+});
+
 describe("PIN sign-in", () => {
   it("signs in with a cookie a browser keeps over http, and that cookie opens the API", async () => {
     const res = await signIn(PIN);

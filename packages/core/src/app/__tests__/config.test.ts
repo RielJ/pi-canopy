@@ -36,6 +36,7 @@ describe("network config without publicUrl", () => {
       trustedOrigins: ["http://127.0.0.1:7420", "http://localhost:7420"],
       publicOrigin: null,
       tailscaleSignIn: { kind: "off" },
+      devCookies: false,
     });
     expect(appOrigin({ network })).toBe("http://127.0.0.1:7420");
     expect(appOrigin({ network, port: 50_123 })).toBe("http://127.0.0.1:50123");
@@ -83,6 +84,7 @@ describe("network config with publicUrl", () => {
       trustedOrigins: ["http://127.0.0.1:7420", "http://localhost:7420", "https://box.tail.ts.net"],
       publicOrigin: "https://box.tail.ts.net",
       tailscaleSignIn: { kind: "off" },
+      devCookies: false,
     });
     // The listening port does not move the public origin: the proxy owns it.
     expect(appOrigin({ network, port: 50_123 })).toBe("https://box.tail.ts.net");

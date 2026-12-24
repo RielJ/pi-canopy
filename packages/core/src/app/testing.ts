@@ -18,6 +18,7 @@ export async function bootTestServer({
   tailscaleSignIn,
   tailscale,
   trustedOrigins,
+  devCookies = false,
 }: {
   dir: string;
   features?: readonly ServerFeature[];
@@ -33,12 +34,15 @@ export async function bootTestServer({
   tailscale?: TailscaleLookups;
   /** Extra trusted origins, e.g. {@link TEST_ORIGIN} when the server listens on port 0. */
   trustedOrigins?: readonly string[];
+  /** `$PI_CANOPY_DEV_COOKIES`. */
+  devCookies?: boolean;
 }): Promise<CanopyServer> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   return createServer({
     paths,
     network: networkConfigFor({
       port,
+      devCookies,
       ...(trustedOrigins === undefined ? {} : { trustedOrigins }),
       ...(publicUrl === undefined ? {} : { publicUrl }),
       ...(tailscaleSignIn === undefined ? {} : { tailscaleSignIn }),

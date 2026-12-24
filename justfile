@@ -4,10 +4,11 @@ set shell := ["bash", "-uc"]
 
 # Recipes that run the working tree (server, dev, web, start) use their own data dir and port, so
 # they never share the released server's `~/.local/share/pi-canopy` and 7420 (`just canopy`). An
-# env var you set yourself still wins.
+# env var you set yourself still wins. PI_CANOPY_DEV_COOKIES gives them their own session cookie:
+# browsers share cookies between the ports of 127.0.0.1, so signing in to one signed out the other.
 dev_data_dir := env_var_or_default("PI_CANOPY_DATA_DIR", justfile_directory() / ".pi" / "dev-data")
 dev_port := env_var_or_default("PI_CANOPY_PORT", "7421")
-dev_env := "PI_CANOPY_DATA_DIR='" + dev_data_dir + "' PI_CANOPY_PORT='" + dev_port + "'"
+dev_env := "PI_CANOPY_DATA_DIR='" + dev_data_dir + "' PI_CANOPY_PORT='" + dev_port + "' PI_CANOPY_DEV_COOKIES=1"
 
 # List recipes.
 default:

@@ -27,6 +27,12 @@ import { tailscaleSignIn } from "./tailscale/tailscale-plugin";
 /** better-auth routes live under this path; `/api/*` session checks skip it. */
 export const AUTH_BASE_PATH = "/api/auth";
 
+/**
+ * The session cookie's prefix on a dev server (`NetworkConfig.devCookies`). It must start with
+ * `better-auth.`: the preview proxy keeps every such cookie from the apps it shows.
+ */
+const DEV_COOKIE_PREFIX = "better-auth.dev";
+
 /** A device session after pairing: 30 days, refreshed when older than 1 day (better-auth's rolling refresh). */
 export const SESSION_EXPIRES_IN_SECONDS = 30 * 24 * 60 * 60;
 export const SESSION_UPDATE_AGE_SECONDS = 24 * 60 * 60;
@@ -39,6 +45,8 @@ type AuthOptionsInput = {
   /** Origins the web app is served from; better-auth rejects cross-origin state-changing requests from others. */
   readonly trustedOrigins: readonly string[];
   readonly log: Logger;
+  /** See `NetworkConfig.devCookies`. */
+  readonly devCookies?: boolean;
   /** Sign in with Tailscale (`config.json` `tailscaleSignIn`); absent means off. */
   readonly tailscaleSignIn?: TailscaleSignInPolicy | undefined;
 };
@@ -80,6 +88,7 @@ function authOptions(input: AuthOptionsInput & { readonly pins: PinStore }) {
     // off.
     rateLimit: { enabled: false },
     advanced: {
+      ...(input.devCookies === true ? { cookiePrefix: DEV_COOKIE_PREFIX } : {}),
       defaultCookieAttributes: { httpOnly: true, sameSite: "strict" },
     },
     logger: {

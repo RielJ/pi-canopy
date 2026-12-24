@@ -110,6 +110,7 @@ export async function createServer(input: CreateServerInput): Promise<CanopyServ
     secret,
     baseURL: origin,
     trustedOrigins: network.trustedOrigins,
+    devCookies: network.devCookies,
     log: log.child({ feature: "auth" }),
     tailscaleSignIn: await resolveTailscaleSignInPolicy({
       config: network.tailscaleSignIn,

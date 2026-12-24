@@ -334,7 +334,9 @@ Background builds stop after a rollback, so a refresh does not undo it. Run `jus
 ### Dev and test servers
 
 `just server`, `just dev`, `just web` and `just start` run the working tree against
-`<repo>/.pi/dev-data` on port 7421, so they never share the release's data or port. Set
+`<repo>/.pi/dev-data` on port 7421, so they never share the release's data or port. The Vite page is
+on port 5173. You can run `just dev` and `just canopy` at the same time and stay signed in to both:
+the dev server has its own session cookie. Set
 `PI_CANOPY_DATA_DIR` or `PI_CANOPY_PORT` to override. The dev data dir starts empty: pair the
 browser again and add your projects once. Both servers read the same `~/.config/pi-canopy`
 (`config.json`, project settings, the auth secret). A `publicUrl` applies to the dev server too, so

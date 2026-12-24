@@ -104,6 +104,11 @@ export type NetworkConfig = {
    */
   readonly publicOrigin: string | null;
   readonly tailscaleSignIn: TailscaleSignInConfig;
+  /**
+   * `$PI_CANOPY_DEV_COOKIES=1`: a session cookie of its own, so a dev server and the released one
+   * can be signed in to at once. A browser shares cookies between the ports of one host.
+   */
+  readonly devCookies: boolean;
   /** `config.json` `previewPorts`, inclusive. Absent: the previews feature's default. */
   readonly previewPorts?: PreviewPorts;
 };
@@ -220,6 +225,7 @@ export function networkConfigFor({
   trustedOrigins = [],
   publicUrl,
   tailscaleSignIn = false,
+  devCookies = false,
   previewPorts,
 }: {
   bind?: string;
@@ -230,6 +236,8 @@ export function networkConfigFor({
   publicUrl?: string;
   /** See {@link TailscaleSignInConfig}. Throws {@link ServerConfigError} without `publicUrl` or with a non-loopback `bind`. */
   tailscaleSignIn?: z.infer<typeof TailscaleSignInFileSchema>;
+  /** See {@link NetworkConfig.devCookies}. */
+  devCookies?: boolean;
   previewPorts?: PreviewPorts;
 }): NetworkConfig {
   const hosts = [...new Set([...LOOPBACK_HOSTS, bind, ...allowedHosts])];
@@ -244,6 +252,7 @@ export function networkConfigFor({
       ...new Set([...served, ...trustedOrigins, ...(pub === null ? [] : [pub.origin])]),
     ],
     publicOrigin: pub?.origin ?? null,
+    devCookies,
     tailscaleSignIn: tailscaleSignInFor({ setting: tailscaleSignIn, bind, publicHost: pub?.host }),
     ...(previewPorts === undefined ? {} : { previewPorts }),
   };
@@ -330,6 +339,7 @@ export async function loadNetworkConfig({
     );
   }
   return networkConfigFor({
+    devCookies: env["PI_CANOPY_DEV_COOKIES"] === "1",
     ...(file.bind === undefined ? {} : { bind: file.bind }),
     ...(port === undefined ? {} : { port }),
     ...(file.allowedHosts === undefined ? {} : { allowedHosts: file.allowedHosts }),
