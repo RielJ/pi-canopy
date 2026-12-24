@@ -163,15 +163,12 @@ export function ThreadStatusChip({
   sleep,
   label,
   className,
-  labelClassName,
   children,
 }: {
   status: ThreadStatus;
   sleep?: SessionSleepState | undefined;
   label?: string;
   className?: string;
-  /** On the text alone, e.g. the chat header hides it on phones and keeps the dot. */
-  labelClassName?: string;
   /** After the text, e.g. the header's jump arrow. */
   children?: ReactNode;
 }) {
@@ -190,7 +187,7 @@ export function ThreadStatusChip({
       className={cn(chipVariants({ tone }), className)}
     >
       {resting ? <SleepGlyph /> : <StatusGlyph tone={tone} />}
-      {labelClassName === undefined ? text : <span className={labelClassName}>{text}</span>}
+      {text}
       {asleep && !resting ? (
         <span className="inline-flex text-muted-foreground" title="Asleep. A message wakes it.">
           <SleepGlyph />

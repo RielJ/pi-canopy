@@ -841,6 +841,31 @@ journey_lineage() {
   fi
   shot 02-breadcrumbs
 
+  # On a phone the header leads back to the list and to the agents next to this one (PA-7).
+  if need breadcrumbs phone-neighbours; then
+    local here there top
+    here="$(js 'location.pathname')"
+    ab set viewport 390 500 >/dev/null
+    wait_js '!!document.querySelector("nav[aria-label=\"Agents in this session\"] a")' 10 || true
+    shot 02b-phone-neighbours
+    click_el 'return document.querySelector("nav[aria-label=\"Agents in this session\"] a");' || true
+    wait_js "location.pathname !== '$here' && location.pathname.includes('/t/')" 10 || true
+    there="$(js 'location.pathname')"
+    # The app header stays on top of a chat longer than the screen.
+    ab open "$ORIGIN$ROOT_PATH" >/dev/null
+    wait_js 'document.documentElement.scrollHeight > innerHeight + 100' 10 || true
+    top="$(js '(scrollTo(0, document.documentElement.scrollHeight), scrollY > 60 ? document.querySelector("header").getBoundingClientRect().top : "the chat is too short to scroll")')"
+    click_el 'return all("[data-top-bar] a").find((a) => txt(a) === "Sessions");' || true
+    if [[ "$there" != "$here" && "$top" == 0 ]] && wait_js 'location.pathname.endsWith("/terminal")' 10; then
+      record phone-neighbours PASS "$here stepped to $there; the header stays on top; Sessions opens the list"
+    else
+      record phone-neighbours FAIL "$here -> $there; header top: $top; at $(js 'location.pathname')"
+    fi
+    ab set viewport 1280 900 >/dev/null
+    ab open "$ORIGIN$here" >/dev/null
+    wait_js '!!document.querySelector("nav[aria-label=\"Thread path\"]")' 10 || true
+  fi
+
   # 3. Thread actions -> Lineage & graph: path, waits on Faux part 1 and 3.
   if need breadcrumbs lineage-panel; then
     menu_item "Lineage & graph"

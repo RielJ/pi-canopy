@@ -34,9 +34,7 @@ type Shown = {
 
 /**
  * The header's status chip. Needs you, Failed and the running statuses are buttons that scroll to
- * what the status is about: the open question, the error, the live step (the transcript's end). On
- * phones those show only the dot and the arrow, so the title keeps the room; the button's name
- * still says the status.
+ * what the status is about: the open question, the error, the live step (the transcript's end).
  */
 export function StatusJump({ status, sleep }: Shown) {
   const nav = useTranscriptNav();
@@ -57,12 +55,7 @@ function StatusJumpIn({ status, sleep, nav }: Shown & { readonly nav: Transcript
       title={jump.label}
       onClick={() => (row === undefined ? nav.scrollToLatest() : nav.scrollToRow(row))}
     >
-      <ThreadStatusChip
-        status={status}
-        sleep={sleep}
-        className="hover:brightness-125"
-        labelClassName="max-sm:sr-only"
-      >
+      <ThreadStatusChip status={status} sleep={sleep} className="hover:brightness-125">
         <ArrowDownIcon aria-hidden className="size-3" />
       </ThreadStatusChip>
       <span className="sr-only">: {jump.label}</span>

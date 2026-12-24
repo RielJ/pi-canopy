@@ -1,4 +1,6 @@
 import { usePanelState } from "@/components/ui/responsive-panel";
+import { AgentNeighbours } from "@/features/sessions/agent-neighbours";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { HeaderTagRow, TagPanel } from "@/features/tags/header-tags";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import { useRoots } from "@/features/threads/queries";
@@ -10,7 +12,8 @@ import { cn } from "@/lib/utils";
 import { Link, useCanGoBack, useRouter } from "@tanstack/react-router";
 import { ChevronLeftIcon } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
-import { backTarget } from "./back-target";
+import { ONE_COLUMN_QUERY } from "../page-frame";
+import { backTarget, SESSIONS_BACK } from "./back-target";
 import { StatusJump, WaitingBar } from "./status-jump";
 import { ArchivedTreeBar } from "./archived-tree-bar";
 import { type ThreadFacts, useThreadFacts } from "./thread-facts";
@@ -33,6 +36,9 @@ const TOP_BAR = { [TOP_BAR_ATTRIBUTE]: "" };
  * (W11.4). The title comes from the thread's own header (`thread.header`). The status and mode
  * come from the root's graph topic, the live values the graph and the fork card show; the
  * header's are only the fallback until the graph lists the thread.
+ *
+ * Where the session list has no column of its own (below lg), the first row is `‹ Sessions` and
+ * the status, the title gets a row to itself, and the agents next to this one follow (PA-7).
  */
 export function ChatTopBar({
   threadId,
@@ -57,6 +63,7 @@ export function ChatTopBar({
   const chip = useModeChip(live, thread);
   const baseShortSha = useBaseShortSha(live, thread);
   const tagPanel = usePanelState();
+  const isOneColumn = useMediaQuery(ONE_COLUMN_QUERY);
   // The closed tree's outcome, on its root HEAD.
   const closedRoot =
     thread?.closed !== undefined && thread.id === thread.closed.rootId ? thread.closed : undefined;
@@ -78,10 +85,10 @@ export function ChatTopBar({
             sits under the title column. */}
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 border-b py-1.5">
           <div className="flex items-center gap-1">
-            <BackButton path={path} />
+            {isOneColumn ? <SessionsLink /> : <BackButton path={path} />}
             {leading}
           </div>
-          <div className="flex min-w-0 flex-col">
+          <div className={cn("flex min-w-0 flex-col", isOneColumn && "order-1 col-span-full")}>
             {path.length > 1 ? (
               <ThreadCrumbs path={path} />
             ) : baseShortSha === undefined ? null : (
@@ -100,7 +107,12 @@ export function ChatTopBar({
               />
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-1.5",
+              isOneColumn && "col-start-2 col-end-4 justify-self-end",
+            )}
+          >
             {thread === undefined ? null : (
               <>
                 <TagPanel {...tags} panel={tagPanel} />
@@ -113,12 +125,22 @@ export function ChatTopBar({
             )}
             {trailing}
           </div>
-          <div className="col-start-2 col-end-4 flex min-w-0 flex-col empty:hidden">
+          <div
+            className={cn(
+              "flex min-w-0 flex-col empty:hidden",
+              isOneColumn ? "order-2 col-span-full" : "col-start-2 col-end-4",
+            )}
+          >
             <BuildLines threadId={threadId} live={live} />
             <HeaderTagRow {...tags} panel={tagPanel} />
           </div>
         </div>
       </div>
+      {isOneColumn ? (
+        <div className="mx-auto w-full max-w-3xl px-4">
+          <AgentNeighbours threadId={threadId} />
+        </div>
+      ) : null}
       {thread?.archivedAncestor === undefined ||
       // A closed tree's root unarchives only through Reopen, on the composer's banner.
       thread.archivedAncestor.id === thread.closed?.rootId ? (
@@ -154,6 +176,23 @@ function BuildLines({ threadId, live }: { threadId: string; live: TreeNode | und
       {live.gate === undefined ? null : <GateLine threadId={threadId} gate={live.gate} />}
       {live.chain === undefined ? null : <ChainLine chain={live.chain} />}
     </>
+  );
+}
+
+/** The way back to the list where the list is a page of its own. */
+function SessionsLink() {
+  return (
+    <Button
+      asChild
+      variant="ghost"
+      size="sm"
+      className="-ml-2 gap-1 pr-2.5 pl-1 text-primary hover:text-primary pointer-coarse:h-11"
+    >
+      <Link from="/p/$projectId" to={SESSIONS_BACK.to}>
+        <ChevronLeftIcon aria-hidden className="size-5" />
+        Sessions
+      </Link>
+    </Button>
   );
 }
 

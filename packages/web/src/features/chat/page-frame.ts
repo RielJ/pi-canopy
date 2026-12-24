@@ -15,4 +15,6 @@ export const FRAME_HEIGHT =
 
 /** Media queries for the chat page's columns (Tailwind `lg` and `xl`). */
 export const LEFT_COLUMN_QUERY = "(min-width: 1024px)";
+/** Below the left column: the session list and the page take turns on screen. */
+export const ONE_COLUMN_QUERY = "(max-width: 1023px)";
 export const RIGHT_COLUMN_QUERY = "(min-width: 1280px)";

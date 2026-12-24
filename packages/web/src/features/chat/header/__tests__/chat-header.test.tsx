@@ -5,12 +5,13 @@ import { defaultRunSettingsView } from "@pi-canopy/shared/settings/run-settings"
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 let server: SetupServer | undefined;
 afterEach(() => {
   server?.close();
   server = undefined;
+  vi.unstubAllGlobals();
 });
 
 const ROOT = "root-1";
@@ -93,5 +94,30 @@ describe("a thread in an archived tree (spec §3)", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Audit deps/ }));
     expect(await screen.findByRole("menuitem", { name: "Unarchive" })).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "This tree is archived" })).toBeNull();
+  });
+});
+
+describe("where the session list has no column (PA-7)", () => {
+  function onPhone() {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.startsWith("(max-width"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+  }
+
+  it("goes back to the list and steps to the agents next to this one", async () => {
+    onPhone();
+    openBranch(thread(QUEST, { status: { kind: "building" } }));
+    const nav = await screen.findByRole("navigation", { name: "Agents in this session" });
+    expect(within(nav).queryByRole("link", { name: /^Next/ })).toBeNull();
+    const bar = nav.closest<HTMLElement>("[data-top-bar]")!;
+    expect(within(bar).getByRole("link", { name: "Sessions" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/\/terminal$/),
+    );
+    await userEvent.click(within(nav).getByRole("link", { name: "Previous: Web shell, Idle" }));
+    expect(await screen.findByRole("link", { name: /^Next: Audit deps, / })).toBeInTheDocument();
   });
 });

@@ -1,7 +1,13 @@
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import { describe, expect, it } from "vitest";
 import { type Shell, ShellSchema } from "@pi-canopy/shared/shells/shell";
-import { sessionGroups, type FoldChoices, type ListRow, type SessionGroup } from "../session-rows";
+import {
+  neighboursOf,
+  sessionGroups,
+  type FoldChoices,
+  type ListRow,
+  type SessionGroup,
+} from "../session-rows";
 
 const thread = (id: string, overrides: Partial<ChatRow> = {}): ChatRow => ({
   id,
@@ -157,5 +163,25 @@ describe("sessionGroups", () => {
       thread("under-old", { rootId: "old", archivedAncestor: { id: "old", title: "old" } }),
     ];
     expect(drawn(groups(threads, { currentId: "web" }))).toEqual([["web", "└ orphan"]]);
+  });
+});
+
+describe("neighboursOf", () => {
+  const around = (threads: readonly ChatRow[], id: string) => {
+    const found = neighboursOf(threads, id);
+    return found && [found.previous?.thread.id, found.next?.thread.id];
+  };
+
+  it("steps through a session in the order the list shows it", () => {
+    expect(around(PROJECT, "web")).toEqual([undefined, "a-router"]);
+    expect(around(PROJECT, "a-router")).toEqual(["web", "a1-cookies"]);
+    expect(around(PROJECT, "a1-cookies")).toEqual(["a-router", "b-mock"]);
+    expect(around(PROJECT, "c-list")).toEqual(["b-mock", undefined]);
+  });
+
+  it("has none for a session without agents, or a thread that is not open", () => {
+    expect(around(PROJECT, "quick")).toBeUndefined();
+    expect(around(PROJECT, "gone")).toBeUndefined();
+    expect(around([session("web"), thread("old", { archived: true })], "old")).toBeUndefined();
   });
 });

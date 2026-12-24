@@ -87,6 +87,31 @@ export function isInOpenSession(
   return thread.closed === undefined && !thread.archived && thread.archivedAncestor === undefined;
 }
 
+export interface Neighbours {
+  readonly previous: SessionRow | undefined;
+  readonly next: SessionRow | undefined;
+}
+
+/**
+ * The rows above and below `threadId` in its session, as the list shows them with nothing folded:
+ * the session itself is above its first agent. Undefined for a session with no agents, and for a
+ * thread that is in no open session.
+ */
+export function neighboursOf(
+  threads: readonly ChatRow[],
+  threadId: string,
+): Neighbours | undefined {
+  const own = threads.find((thread) => thread.id === threadId);
+  if (own === undefined) return undefined;
+  const inSession = threads.filter((thread) => thread.rootId === own.rootId);
+  const rows = sessionGroups(inSession, { currentId: threadId, folds: new Map() }).flatMap(
+    (group) => group.rows.flatMap((row) => (row.kind === "thread" ? row : [])),
+  );
+  const index = rows.findIndex((row) => row.thread.id === threadId);
+  if (index === -1 || rows.length < 2) return undefined;
+  return { previous: index === 0 ? undefined : rows[index - 1], next: rows[index + 1] };
+}
+
 /**
  * The open sessions of a project with their agents nested below them (SE-3). `threads` are the
  * open rows of `GET /chats`. A session opens when it holds `currentId`, an agent always, unless the
