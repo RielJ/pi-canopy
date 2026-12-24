@@ -118,7 +118,7 @@ function Counts({ item }: { item: HomeProject }) {
   if (item.threads === undefined) return null;
   return (
     <p className="flex flex-wrap gap-x-4 gap-y-1">
-      <Count icon={CanopyIcon} text={plural(trees, "tree")} />
+      {trees === 0 ? null : <Count icon={CanopyIcon} text={plural(trees, "tree")} />}
       <Count icon={SquareTerminalIcon} text={plural(terminals, "terminal")} />
       {tasks === 0 ? null : <Count icon={SeedIcon} text={`${plural(tasks, "task")} ready`} />}
     </p>

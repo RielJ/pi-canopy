@@ -54,9 +54,13 @@ export function lastActiveAt({ project, threads = [] }: HomeProject): number {
 /** Groups that wait for the user's answer. Ready and failed work stays on the project's own page. */
 const WAITS_FOR_YOU: ReadonlySet<NextRow["group"]> = new Set(["needs-you", "plan"]);
 
+/** Every finished turn waits for you, so a busy day would push the projects off the screen. */
+const MAX_WAITING = 3;
+
 /**
- * The list on Home. Nothing typed: the sessions that wait for you, then the projects. With text:
- * the projects and waiting sessions that match it, then folders on disk that are not projects yet.
+ * The list on Home. Nothing typed: the newest sessions that wait for you, then the projects. With
+ * text: every project and waiting session that matches it, then folders on disk that are not
+ * projects yet.
  */
 export function homeSections({
   text,
@@ -91,7 +95,13 @@ export function homeSections({
   const typed = text.trim();
   if (typed === "") {
     return withRows([
-      { label: "Your turn", rows: waiting },
+      {
+        label:
+          waiting.length > MAX_WAITING
+            ? `Your turn: ${MAX_WAITING} newest of ${waiting.length}`
+            : "Your turn",
+        rows: waiting.slice(0, MAX_WAITING),
+      },
       { label: "Recent", rows: projectRows },
     ]);
   }
