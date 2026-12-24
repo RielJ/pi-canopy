@@ -8,7 +8,7 @@ export type TreeEdge = Pick<WireEdge, "id" | "kind" | "source" | "target">;
  * (thread-structure FR-G1).
  *
  * - A node that waits on exactly one node, and that node is its sibling (same fork parent),
- *   hangs under it, so a chain of "waits on" reads top to bottom and the path back to the HEAD
+ *   hangs under it, so a chain of "waits on" reads left to right and the path back to the HEAD
  *   still runs through the shared parent.
  * - A node that waits on several siblings stays beside them with no edge between them; its
  *   status chip counts the wait instead ("Waiting n/m").

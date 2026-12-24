@@ -341,20 +341,18 @@ describe("GraphCanvas", () => {
     await user.tab();
     expect(card(/^Head Root/)).toHaveFocus();
     // Beta waits on Alpha, so the tree is Root → Alpha → (Gamma, Beta).
-    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{ArrowRight}");
     await waitFor(() => expect(card(/^Thread Alpha/)).toHaveFocus());
-    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{ArrowRight}");
     await waitFor(() =>
       expect(document.activeElement?.getAttribute("aria-label")).toMatch(
         /^(Thread Gamma|Draft Beta)/,
       ),
     );
-    // Gamma and Beta share a row in either order; step sideways to Gamma if needed.
-    expect(yOf(/^Thread Gamma/)).toBe(yOf(/^Draft Beta/));
+    // Gamma and Beta share a column in either order; step up or down to Gamma if needed.
+    expect(xOf(/^Thread Gamma/)).toBe(xOf(/^Draft Beta/));
     if (card(/^Draft Beta/) === document.activeElement) {
-      await user.keyboard(
-        xOf(/^Thread Gamma/) < xOf(/^Draft Beta/) ? "{ArrowLeft}" : "{ArrowRight}",
-      );
+      await user.keyboard(yOf(/^Thread Gamma/) < yOf(/^Draft Beta/) ? "{ArrowUp}" : "{ArrowDown}");
     }
     await waitFor(() => expect(card(/^Thread Gamma/)).toHaveFocus());
     expect(card(/^Thread Gamma/)).toHaveAttribute("tabindex", "0");

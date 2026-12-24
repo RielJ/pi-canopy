@@ -7,20 +7,24 @@ export const CARD_WIDTH = 260;
 export const CARD_HEIGHT = 96;
 /** Horizontal gap between two roots laid out side by side. */
 export const ROOT_GAP = 160;
-/** Vertical gap between a parent's row and its children's row. */
-export const ROW_GAP = 72;
+/** Horizontal gap between a parent's column and its children's column. */
+export const COLUMN_GAP = 48;
+/** Vertical gap between two cards in one column. */
+export const ROW_GAP = 20;
 
 /**
- * ELK mrtree settings: a tree, each parent centred over its children, children in the order they
- * were created (thread-structure FR-G3). mrtree ties its row gap to `nodeNode`, so layout keeps
- * its x and sets each row's y from tree depth with `ROW_GAP`. Edges are drawn by the canvas as
- * curves from the parent's bottom centre to the child's top centre, so ELK routes none.
+ * ELK mrtree settings: a tree read left to right, each parent centred beside its children, children
+ * in the order they were created (thread-structure FR-G3). mrtree ties its column gap to
+ * `nodeNode`, so layout keeps its y and sets each column's x from tree depth with `COLUMN_GAP`.
+ * For the same reason ELK must not pack separate trees beside each other: their columns would then
+ * land on top of one another. The canvas draws the edges, so ELK routes none.
  */
 export const LAYOUT_OPTIONS: LayoutOptions = {
   "elk.algorithm": "mrtree",
-  "elk.direction": "DOWN",
-  "elk.spacing.nodeNode": "40",
+  "elk.direction": "RIGHT",
+  "elk.spacing.nodeNode": String(ROW_GAP),
   "elk.mrtree.weighting": "MODEL_ORDER",
+  "elk.separateConnectedComponents": "false",
 };
 
 export interface Point {
@@ -61,7 +65,7 @@ export type LayoutEdge = Pick<WireEdge, "id" | "kind" | "source" | "target">;
 
 /**
  * Lay out every root as its own ELK tree, then place the roots side by side in the order they
- * first appear in `nodes`. The tree is `treeEdges`: a node that waits on another hangs under
+ * first appear in `nodes`, with their first cards (the heads) on one line. The tree is `treeEdges`: a node that waits on another hangs under
  * it, any other node under its fork parent (thread-structure FR-G1). Edges that cross roots
  * take no part. A node whose parent is not shown starts a tree of its own.
  */
@@ -112,25 +116,29 @@ export async function layoutGraph({
   const depthOf = depths(parentOf);
   const positions = new Map<string, Point>();
   let offsetX = 0;
+  let top = Infinity;
   for (const root of laidOut) {
     const children = root.children ?? [];
-    const left = Math.min(...children.map((child) => child.x ?? 0));
+    const headY = children.find((child) => depthOf(child.id) === 0)?.y ?? 0;
     let right = 0;
     for (const child of children) {
-      const x = (child.x ?? 0) - left;
+      const x = depthOf(child.id) * (CARD_WIDTH + COLUMN_GAP);
+      const y = (child.y ?? 0) - headY;
       right = Math.max(right, x + CARD_WIDTH);
-      const y = depthOf(child.id) * (CARD_HEIGHT + ROW_GAP);
+      top = Math.min(top, y);
       positions.set(child.id, { x: offsetX + x, y });
     }
     offsetX += right + ROOT_GAP;
   }
+  // The highest card sits at y 0.
+  for (const [id, point] of positions) positions.set(id, { x: point.x, y: point.y - top });
   measureFirstLayout(started);
   return { positions, tree, ms: performance.now() - started };
 }
 
 /**
- * Each node's depth below the top of its tree, memoised. A cycle in bad data must not hang the
- * page, so a node seen again while its depth is being worked out counts as a top.
+ * Each node's depth from the first card of its tree, memoised. A cycle in bad data must not hang the
+ * page, so a node seen again while its depth is being worked out counts as a first card.
  */
 function depths(parentOf: ReadonlyMap<string, string>): (id: string) => number {
   const memo = new Map<string, number>();

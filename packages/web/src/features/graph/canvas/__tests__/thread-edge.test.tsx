@@ -37,12 +37,12 @@ function renderEdge(overrides: { head?: Partial<TreeNode>; child?: Partial<TreeN
           id="e"
           source="head"
           target="c"
-          sourceX={130}
-          sourceY={96}
-          targetX={430}
-          targetY={168}
-          sourcePosition={Position.Bottom}
-          targetPosition={Position.Top}
+          sourceX={263}
+          sourceY={48}
+          targetX={305}
+          targetY={164}
+          sourcePosition={Position.Right}
+          targetPosition={Position.Left}
           animated={false}
           selected={false}
           deletable={false}
@@ -56,12 +56,12 @@ function renderEdge(overrides: { head?: Partial<TreeNode>; child?: Partial<TreeN
 }
 
 describe("ThreadEdge", () => {
-  it("runs down from the parent, along the bar halfway between rows, then down to the child (FR-G3)", () => {
+  it("runs right from the parent, along the bar halfway between columns, then right to the child (FR-G3)", () => {
     const { edge } = renderEdge();
-    // Parent bottom centre (130,96), bar at y 132; the line ends flush on the card's top border,
-    // 3 below the handle (171).
+    // The parent's right border (260) to the child's left border (308), each 3 inside its handle;
+    // the bar is at x 284.
     expect(edge()?.getAttribute("d")).toBe(
-      "M130,96 V122 Q130,132 140,132 H420 Q430,132 430,142 V171",
+      "M260,48 H274 Q284,48 284,58 V154 Q284,164 294,164 H308",
     );
   });
 
@@ -87,10 +87,10 @@ describe("ThreadEdge", () => {
   ])("tints the end of the line for the child's status %j", (status, tone) => {
     const { container, edge } = renderEdge({ child: { status } });
     expect(container.querySelector(".thread-edge-tint")).toHaveAttribute("data-tone", tone);
-    // The stroke is a gradient over the drop's last 24 units, ending on the card's border.
+    // The stroke is a gradient over the line's last 24 units, ending on the card's border.
     const gradient = container.querySelector("linearGradient");
     expect(edge()?.style.stroke).toContain(`#${gradient?.id}`);
-    expect([gradient?.getAttribute("y1"), gradient?.getAttribute("y2")]).toEqual(["147", "171"]);
+    expect([gradient?.getAttribute("x1"), gradient?.getAttribute("x2")]).toEqual(["284", "308"]);
     expect(container.querySelector(".thread-edge-dot, .thread-edge-ring")).toBeNull();
   });
 
@@ -120,20 +120,20 @@ describe("ThreadEdge", () => {
 });
 
 describe("busPath", () => {
-  it("drops straight down to a child right under its parent", () => {
-    expect(busPath({ x: 100, y: 0 }, { x: 100, y: 80 }, 40)).toBe("M100,0 V80");
+  it("runs straight to a child level with its parent", () => {
+    expect(busPath({ x: 0, y: 100 }, { x: 80, y: 100 }, 40)).toBe("M0,100 H80");
   });
 
-  it("turns left for a child to the left, with corners no wider than half the offset", () => {
-    expect(busPath({ x: 100, y: 0 }, { x: 94, y: 80 }, 40)).toBe(
-      "M100,0 V37 Q100,40 97,40 H97 Q94,40 94,43 V80",
+  it("turns up for a child above, with corners no wider than half the offset", () => {
+    expect(busPath({ x: 0, y: 100 }, { x: 80, y: 94 }, 40)).toBe(
+      "M0,100 H37 Q40,100 40,97 V97 Q40,94 43,94 H80",
     );
   });
 
   it("puts every sibling on the same trunk and bar", () => {
-    const parent = { x: 300, y: 96 };
-    const [left, right] = [100, 500].map((x) => busPath(parent, { x, y: 161 }, 132));
-    expect(left?.startsWith("M300,96 V122 Q300,132 ")).toBe(true);
-    expect(right?.startsWith("M300,96 V122 Q300,132 ")).toBe(true);
+    const parent = { x: 260, y: 300 };
+    const [above, below] = [100, 500].map((y) => busPath(parent, { x: 308, y }, 284));
+    expect(above?.startsWith("M260,300 H274 Q284,300 ")).toBe(true);
+    expect(below?.startsWith("M260,300 H274 Q284,300 ")).toBe(true);
   });
 });

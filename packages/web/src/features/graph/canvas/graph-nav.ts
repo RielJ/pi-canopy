@@ -89,17 +89,16 @@ export const FOCUS_ZOOM = { min: READABLE_ZOOM, max: 1, padding: "8%" } as const
 /** Screen pixels kept between the graph's edge and the canvas's edge by the opening camera. */
 const EDGE_INSET = 24;
 
-/** Screen pixels between the canvas top and the head's top edge when the graph opens zoomed in. */
-export const TOP_INSET = 48;
+/** Screen pixels between the canvas top and the head when the graph opens zoomed in. */
+export const HEAD_INSET = 48;
 
 /**
  * The opening camera, as a React Flow viewport (`translate(x, y) scale(zoom)`). A graph that fits
- * at a readable zoom is fitted whole. A wider or taller one opens at {@link READABLE_ZOOM} on its
- * head (the top card; the leftmost one when several roots share the top row): the head's top edge
- * {@link TOP_INSET} below the canvas top, even when the graph's height would fit (centring it left
- * ~300 px of empty canvas above the head at 1780×1000). Horizontally the head's lineage is centred,
- * and the camera stops at the graph's left and right edges, so it never shows empty canvas beside
- * the graph while the far side is cut off. Null until the canvas has a size, or with no cards.
+ * at a readable zoom is fitted whole. A larger one opens at {@link READABLE_ZOOM} on its head, the
+ * leftmost card: a direction the graph fits in is centred, a graph that is too wide starts
+ * {@link HEAD_INSET} from the canvas's left edge, and one that is too tall is centred on the head,
+ * stopping at the graph's top and bottom edges so it never shows empty canvas on one side while the
+ * other is cut off. Null until the canvas has a size, or with no cards.
  */
 export function initialViewport({
   positions,
@@ -121,7 +120,7 @@ export function initialViewport({
     top = Math.min(top, point.y);
     right = Math.max(right, point.x + CARD_WIDTH);
     bottom = Math.max(bottom, point.y + CARD_HEIGHT);
-    if (head === undefined || point.y < head.y || (point.y === head.y && point.x < head.x)) {
+    if (head === undefined || point.x < head.x || (point.x === head.x && point.y < head.y)) {
       head = point;
     }
   }
@@ -131,17 +130,18 @@ export function initialViewport({
   if (fit.zoom >= READABLE_ZOOM) return fit;
 
   const zoom = READABLE_ZOOM;
-  /** Centre the graph's width when it fits; else centre the head, within the left and right edges. */
-  const span = (right - left) * zoom;
-  const headCentre = width / 2 - (head.x + CARD_WIDTH / 2) * zoom;
-  const minX = width - EDGE_INSET - right * zoom;
-  const maxX = EDGE_INSET - left * zoom;
-  const fitsWide = span + 2 * EDGE_INSET <= width;
-  const baseX = fitsWide
-    ? (width - span) / 2 - left * zoom
-    : Math.min(maxX, Math.max(minX, headCentre));
-  // The head is the top card (`head.y === top`), so pinning it leaves no empty canvas above.
-  const baseY = TOP_INSET - head.y * zoom;
+  const spanX = (right - left) * zoom;
+  const spanY = (bottom - top) * zoom;
+  const fitsWide = spanX + 2 * EDGE_INSET <= width;
+  const fitsTall = spanY + 2 * EDGE_INSET <= height;
+  // The head is the leftmost card (`head.x === left`), so pinning it leaves no empty canvas before it.
+  const baseX = (fitsWide ? (width - spanX) / 2 : HEAD_INSET) - left * zoom;
+  const headCentre = height / 2 - (head.y + CARD_HEIGHT / 2) * zoom;
+  const minY = height - EDGE_INSET - bottom * zoom;
+  const maxY = EDGE_INSET - top * zoom;
+  const baseY = fitsTall
+    ? (height - spanY) / 2 - top * zoom
+    : Math.min(maxY, Math.max(minY, headCentre));
 
   /** Each card's screen span on both axes under the base camera. */
   const cards = [...positions.values()].map((point) => ({
@@ -151,30 +151,32 @@ export function initialViewport({
   const headX = { start: baseX + head.x * zoom, end: baseX + (head.x + CARD_WIDTH) * zoom };
   const headY = { start: baseY + head.y * zoom, end: baseY + (head.y + CARD_HEIGHT) * zoom };
 
-  // Sideways: only cards in the rows on screen count. The camera may pass the graph's edge by at
-  // most one card's width, and only when that clears a cut card: rows on different column grids
-  // can leave no clean position inside the edges (the mock's All roots at 1440).
-  const slack = CARD_WIDTH * zoom;
+  // Up and down: only cards in the columns on screen count. The camera moves by at most one
+  // card's height, past the graph's edge if need be: rows sit so close that some canvases have no
+  // clean position, and a longer move would leave the head to find one.
+  const nudge = CARD_HEIGHT * zoom;
+  const dy = fitsTall
+    ? 0
+    : snapShift({
+        spans: cards.filter((card) => overlaps(card.x, width)).map((card) => card.y),
+        size: height,
+        keep: headY,
+        min: -nudge,
+        max: nudge,
+      });
+  // Sideways: only cards in the rows now on screen count. The head may move to the canvas's left
+  // edge or one more HEAD_INSET in, so the camera still opens on it.
   const dx = fitsWide
     ? 0
     : snapShift({
-        spans: cards.filter((card) => overlaps(card.y, height)).map((card) => card.x),
+        spans: cards
+          .filter((card) => overlaps({ start: card.y.start + dy, end: card.y.end + dy }, height))
+          .map((card) => card.x),
         size: width,
         keep: headX,
-        min: Math.min(0, minX - baseX) - slack,
-        max: Math.max(0, maxX - baseX) + slack,
+        min: -HEAD_INSET,
+        max: HEAD_INSET,
       });
-  // Down: only cards in the columns now on screen count. The head may rise to the canvas top or
-  // drop one more TOP_INSET, so the camera still opens on it.
-  const dy = snapShift({
-    spans: cards
-      .filter((card) => overlaps({ start: card.x.start + dx, end: card.x.end + dx }, width))
-      .map((card) => card.y),
-    size: height,
-    keep: headY,
-    min: -TOP_INSET,
-    max: TOP_INSET,
-  });
   return { x: baseX + dx, y: baseY + dy, zoom };
 }
 
