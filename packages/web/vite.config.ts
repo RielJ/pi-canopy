@@ -108,6 +108,8 @@ export default defineConfig({
   },
   server: {
     host: "127.0.0.1",
+    // Next to the servers (7420 released, 7421 dev). Not Vite's 5173: other projects use it.
+    port: 7422,
     // The server trusts only its own origin (better-auth and the WS upgrade check `Origin`).
     // The browser sends the Vite origin, so the dev proxy presents the server's. Dev only.
     proxy: {

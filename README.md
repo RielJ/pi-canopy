@@ -86,7 +86,7 @@ To run pi-canopy from the working tree:
 
 3. Open the pairing link that the server prints at startup. The link pairs your browser and expires
    after one use.
-4. Open `http://127.0.0.1:5173`, add a project (any git repo on this machine), and start a chat.
+4. Open `http://127.0.0.1:7422`, add a project (any git repo on this machine), and start a chat.
 
 To try the UI without a server, run `just mock`. It serves the web app against mock data.
 
@@ -271,7 +271,7 @@ too. If a value is invalid, the server refuses to start and names the key.
 | `publicUrl`       | unset         | The origin that `tailscale serve` or another reverse proxy exposes the server at, such as `https://box.tailnet.ts.net`. It must be an `http` or `https` origin with no path. Pairing links use it, its hostname is an allowed host, and its origin is trusted. With `https`, the session cookie is `Secure`. |
 | `allowedHosts`    | `[]`          | Extra `Host` header names the server answers to, such as a MagicDNS name. `127.0.0.1`, `localhost`, and `bind` are always allowed.                                                                                                                                                                           |
 | `tailscaleSignIn` | `false`       | `true` signs in devices of this machine's Tailscale login that open `publicUrl` through `tailscale serve`; `{ "logins": [...] }` names the allowed logins. Needs `publicUrl` and a loopback `bind`. See [Sign in with Tailscale](#sign-in-with-tailscale-instead-of-a-pairing-link).                         |
-| `trustedOrigins`  | `[]`          | Extra origins that may sign in and open the sync socket, for example the Vite dev server `http://127.0.0.1:5173`. The server always trusts `http://<host>:<port>` for every allowed host.                                                                                                                    |
+| `trustedOrigins`  | `[]`          | Extra origins that may sign in and open the sync socket, for example the Vite dev server `http://127.0.0.1:7422`. The server always trusts `http://<host>:<port>` for every allowed host.                                                                                                                    |
 
 The app writes the `settings` key of the same file from **Settings**.
 
@@ -335,7 +335,7 @@ Background builds stop after a rollback, so a refresh does not undo it. Run `jus
 
 `just server`, `just dev`, `just web` and `just start` run the working tree against
 `<repo>/.pi/dev-data` on port 7421, so they never share the release's data or port. The Vite page is
-on port 5173. You can run `just dev` and `just canopy` at the same time and stay signed in to both:
+on port 7422. You can run `just dev` and `just canopy` at the same time and stay signed in to both:
 the dev server has its own session cookie. Set
 `PI_CANOPY_DATA_DIR` or `PI_CANOPY_PORT` to override. The dev data dir starts empty: pair the
 browser again and add your projects once. Both servers read the same `~/.config/pi-canopy`

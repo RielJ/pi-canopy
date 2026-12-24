@@ -149,7 +149,7 @@ const NetworkFileSchema = z.looseObject({
   port: z.int().min(0).max(65_535).optional(),
   /** Extra Host names, e.g. a Tailscale MagicDNS name. */
   allowedHosts: z.array(z.string().min(1)).optional(),
-  /** Extra origins, e.g. the Vite dev server `http://127.0.0.1:5173`. */
+  /** Extra origins, e.g. the Vite dev server `http://127.0.0.1:7422`. */
   trustedOrigins: z.array(z.url()).optional(),
   /**
    * The origin a reverse proxy such as `tailscale serve` exposes this server at. Checked by

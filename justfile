@@ -27,7 +27,7 @@ dev: server web
 server:
     {{dev_env}} scripts/watch-server.sh
 
-# Web dev server only, on 127.0.0.1:5173, proxying to the dev server on 7421. Needs `just server`
+# Web dev server only, on 127.0.0.1:7422, proxying to the dev server on 7421. Needs `just server`
 # for live data.
 web:
     PI_CANOPY_PORT='{{dev_port}}' bun run --cwd packages/web dev
