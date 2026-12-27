@@ -61,6 +61,11 @@ export const FeatureViewSchema = z.object({
   /** The branch Merge into base targets, e.g. `main`. Absent: none other than `branch` is known. */
   base: z.string().min(1).optional(),
   mergeState: FeatureMergeStateSchema,
+  /**
+   * `mergeState: none` only: the branch still stands where it was cut, so it has no commits of its
+   * own. Says nothing about uncommitted changes in its worktree.
+   */
+  isEmpty: z.literal(true).optional(),
   /** `mergeState: conflict` only: the conflicting repo-relative files. */
   conflictFiles: z.array(z.string()).optional(),
   /** The Clean up offer. Absent: not offered yet. */

@@ -199,8 +199,10 @@ describe("HEAD-led feature root bar (thread-structure FR-L4)", () => {
   function openHeadLed({
     doneSummary,
     progress,
+    isEmpty,
     proposing = false,
   }: {
+    isEmpty?: true;
     doneSummary?: string;
     progress?: { done: number; total: number; needsYou: number };
     /** The HEAD has a proposal waiting on Launch or Discard. */
@@ -218,6 +220,7 @@ describe("HEAD-led feature root bar (thread-structure FR-L4)", () => {
       lead: "head",
       ...(doneSummary === undefined ? {} : { doneSummary }),
       ...(progress === undefined ? {} : { progress }),
+      ...(isEmpty === undefined ? {} : { isEmpty }),
     };
     const app = renderApp({ path: headPath(MOCK_FEATURE_ROOT_IDS.ready), api });
     server = app.server;
@@ -271,6 +274,23 @@ describe("HEAD-led feature root bar (thread-structure FR-L4)", () => {
       ),
     ).toBeInTheDocument();
     expect(bar.queryByRole("button", { name: "Graft into main" })).not.toBeInTheDocument();
+  });
+
+  it("says a branch has no commits instead of not merged", async () => {
+    openHeadLed({ isEmpty: true, progress: { done: 0, total: 1, needsYou: 0 } });
+    const bar = await strip();
+    expect(
+      await bar.findByText(
+        "No commits on this branch yet. Merge waits until every node is completed: 0 of 1 node completed.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the HEAD's summary when a finished feature has no commits", async () => {
+    openHeadLed({ isEmpty: true, doneSummary: SUMMARY });
+    const bar = await strip();
+    expect(await bar.findByText("This branch has no commits yet.")).toBeInTheDocument();
+    expect(bar.getByText("The HEAD marked the feature done.")).toBeInTheDocument();
   });
 
   it("shows the HEAD's summary next to Graft into main once it is done", async () => {
