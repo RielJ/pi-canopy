@@ -54,12 +54,12 @@ function signalTone(status: ThreadStatus | undefined): SignalTone {
 }
 
 /**
- * React Flow centres its 6px handles on the card's borders, so `sourceX` sits 3 flow units right of
- * the parent and `targetX` 3 left of the child. The line runs from border to border.
+ * React Flow centres its 6px target handle on the card's top border, so `targetY` sits 3 flow
+ * units above the card. The line ends on the border itself.
  */
 const HANDLE_OFFSET = 3;
 
-/** How far before the card the line starts taking the child's colour, in flow units. */
+/** How far above the card the line starts taking the child's colour, in flow units. */
 const TINT = 24;
 
 /** A gradient id that is safe in `url(#…)` whatever characters the edge id holds. */
@@ -71,35 +71,35 @@ const CORNER = 10;
 const round = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * An org-chart path (FR-G3): a trunk right from the parent's middle to the bar halfway between the
- * columns, along the bar, then on to the child's middle. Every child of one parent sits in the
- * next column, so siblings share the trunk and the bar and a tall fan reads as one column.
+ * An org-chart path (FR-G3): a trunk down from the parent's bottom centre to the bar halfway
+ * between the rows, along the bar, then a drop to the child. Every child of one parent sits in
+ * the next row, so siblings share the trunk and the bar and a wide fan reads as one row.
  */
 export function busPath(
   source: { x: number; y: number },
   target: { x: number; y: number },
   bus: number,
 ): string {
-  const [sx, sy, tx, ty, bx] = [source.x, source.y, target.x, target.y, bus].map(round) as [
+  const [sx, sy, tx, ty, by] = [source.x, source.y, target.x, target.y, bus].map(round) as [
     number,
     number,
     number,
     number,
     number,
   ];
-  const dy = ty - sy;
-  if (Math.abs(dy) < 0.5) return `M${sx},${sy} H${tx}`;
-  const side = Math.sign(dy);
-  const r = round(Math.min(CORNER, Math.abs(dy) / 2, bx - sx, tx - bx));
+  const dx = tx - sx;
+  if (Math.abs(dx) < 0.5) return `M${sx},${sy} V${ty}`;
+  const side = Math.sign(dx);
+  const r = round(Math.min(CORNER, Math.abs(dx) / 2, by - sy, ty - by));
   return (
-    `M${sx},${sy} H${round(bx - r)} Q${bx},${sy} ${bx},${round(sy + side * r)} ` +
-    `V${round(ty - side * r)} Q${bx},${ty} ${round(bx + r)},${ty} H${tx}`
+    `M${sx},${sy} V${round(by - r)} Q${sx},${by} ${round(sx + side * r)},${by} ` +
+    `H${round(tx - side * r)} Q${tx},${by} ${tx},${round(by + r)} V${ty}`
   );
 }
 
 /**
  * A parent edge (FR-G3, FR-G7 to FR-G9): one grey org-chart line for every edge. Over its last
- * few units the line fades into the child's status colour and meets the card's left border flush,
+ * few units the drop fades into the child's status colour and meets the card's top border flush,
  * so the edge arrives in the card's colour with no mark of its own. On hover the lineage's lines
  * get brighter, draw above their siblings, and a flow runs along them; the width never changes
  * and no edge dims for a hover.
@@ -120,14 +120,13 @@ export function ThreadEdge({
     edgeMatchesFilter(s.nodes, { source, target }, filter),
   );
   const emphasis = useEdgeEmphasis(view, source, target, matched);
-  const start = { x: sourceX - HANDLE_OFFSET, y: sourceY };
-  const end = { x: targetX + HANDLE_OFFSET, y: targetY };
-  const bus = start.x + (end.x - start.x) / 2;
-  const path = busPath(start, end, bus);
+  const end = { x: targetX, y: targetY + HANDLE_OFFSET };
+  const bus = sourceY + (targetY - sourceY) / 2;
+  const path = busPath({ x: sourceX, y: sourceY }, end, bus);
   const lit = emphasis === "lit";
   const dim = emphasis === "dim";
   const gradient = tintId(id);
-  const from = round(end.x - Math.min(TINT, end.x - bus));
+  const from = round(end.y - Math.min(TINT, end.y - bus));
   return (
     <g
       className={cn(
@@ -142,8 +141,8 @@ export function ThreadEdge({
         <linearGradient
           id={gradient}
           gradientUnits="userSpaceOnUse"
-          x1={from}
-          y1={round(end.y)}
+          x1={round(end.x)}
+          y1={from}
           x2={round(end.x)}
           y2={round(end.y)}
         >

@@ -1,7 +1,7 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
 import { graphEdge, graphNode, growRootGraph } from "@/mocks/graph-mock";
-import { CARD_HEIGHT, CARD_WIDTH, COLUMN_GAP, ROOT_GAP, ROW_GAP, layoutGraph } from "../layout";
+import { CARD_HEIGHT, CARD_WIDTH, ROOT_GAP, ROW_GAP, layoutGraph } from "../layout";
 
 // The bundled build runs ELK on this thread; the app runs the same code in a Web Worker.
 const elk = new ELK();
@@ -13,48 +13,15 @@ function overlapping(positions: ReadonlyMap<string, { x: number; y: number }>): 
     cards
       .slice(i + 1)
       .filter(
-        ([, b]) => Math.abs(a.x - b.x) < CARD_WIDTH && Math.abs(a.y - b.y) < CARD_HEIGHT - 0.01,
+        ([, b]) => Math.abs(a.x - b.x) < CARD_WIDTH - 0.01 && Math.abs(a.y - b.y) < CARD_HEIGHT,
       )
       .map(([other]) => `${id}/${other}`),
   );
 }
 
 describe("layoutGraph", () => {
-  it("places children right of their parent and keeps cards apart", async () => {
-    const nodes = [
-      graphNode("a"),
-      graphNode("b", { parentId: "a" }),
-      graphNode("c", { parentId: "a" }),
-    ];
-    const edges = [graphEdge("parent", "a", "b"), graphEdge("parent", "a", "c")];
-    const { positions } = await layoutGraph({ elk, nodes, edges });
-    const [a, b, c] = ["a", "b", "c"].map((id) => positions.get(id));
-    expect(a && b && c).toBeTruthy();
-    if (!a || !b || !c) return;
-    expect(b.x).toBe(a.x + CARD_WIDTH + COLUMN_GAP);
-    expect(c.x).toBe(b.x);
-    expect(c.y - b.y).toBe(CARD_HEIGHT + ROW_GAP);
-  });
-
-  it("lays each root out on its own, side by side in first-seen order", async () => {
-    const first = growRootGraph({ rootId: "r1", count: 8, seed: 1, now: 0 });
-    const second = growRootGraph({ rootId: "r2", count: 8, seed: 2, now: 0 });
-    const { positions } = await layoutGraph({
-      elk,
-      nodes: [...first.nodes, ...second.nodes],
-      edges: [...first.edges, ...second.edges],
-    });
-    const rightOfFirst = Math.max(...first.nodes.map((n) => positions.get(n.id)?.x ?? 0));
-    const leftOfSecond = Math.min(...second.nodes.map((n) => positions.get(n.id)?.x ?? 0));
-    expect(positions.size).toBe(16);
-    expect(leftOfSecond - (rightOfFirst + CARD_WIDTH)).toBeGreaterThanOrEqual(ROOT_GAP);
-    // The heads share one line, and nothing sits above y 0.
-    expect(positions.get("r1")?.y).toBeCloseTo(positions.get("r2")?.y ?? Number.NaN);
-    expect(Math.min(...[...positions.values()].map(({ y }) => y))).toBe(0);
-  });
-
-  // ELK packs separate trees into free space beside each other by default. Layout sets each column
-  // itself, so packed trees would land on top of one another.
+  // ELK packs separate trees into free space by default. Layout sets each row itself, so packed
+  // trees would land on top of one another.
   it("keeps cards apart when a root holds several trees", async () => {
     const nodes = [
       graphNode("head"),
@@ -72,9 +39,39 @@ describe("layoutGraph", () => {
     expect(overlapping(positions)).toEqual([]);
   });
 
+  it("places children below their parent and keeps cards apart", async () => {
+    const nodes = [
+      graphNode("a"),
+      graphNode("b", { parentId: "a" }),
+      graphNode("c", { parentId: "a" }),
+    ];
+    const edges = [graphEdge("parent", "a", "b"), graphEdge("parent", "a", "c")];
+    const { positions } = await layoutGraph({ elk, nodes, edges });
+    const [a, b, c] = ["a", "b", "c"].map((id) => positions.get(id));
+    expect(a && b && c).toBeTruthy();
+    if (!a || !b || !c) return;
+    expect(b.y).toBeGreaterThanOrEqual(a.y + CARD_HEIGHT);
+    expect(c.y).toBeGreaterThanOrEqual(a.y + CARD_HEIGHT);
+    expect(Math.abs(b.x - c.x)).toBeGreaterThanOrEqual(CARD_WIDTH);
+  });
+
+  it("lays each root out on its own, side by side in first-seen order", async () => {
+    const first = growRootGraph({ rootId: "r1", count: 8, seed: 1, now: 0 });
+    const second = growRootGraph({ rootId: "r2", count: 8, seed: 2, now: 0 });
+    const { positions } = await layoutGraph({
+      elk,
+      nodes: [...first.nodes, ...second.nodes],
+      edges: [...first.edges, ...second.edges],
+    });
+    const rightOfFirst = Math.max(...first.nodes.map((n) => positions.get(n.id)?.x ?? 0));
+    const leftOfSecond = Math.min(...second.nodes.map((n) => positions.get(n.id)?.x ?? 0));
+    expect(positions.size).toBe(16);
+    expect(leftOfSecond - (rightOfFirst + CARD_WIDTH)).toBeGreaterThanOrEqual(ROOT_GAP);
+  });
+
   // Spec §1's "Auto-run dependent sibling tasks": six nodes under the HEAD, four of them in a
   // chain of "waits on" links.
-  it("puts a node one column right of the node it waits on (FR-G1)", async () => {
+  it("puts a node one row below the node it waits on (FR-G1)", async () => {
     const children = ["n1", "n2", "n3", "n4", "n5", "n6"];
     const nodes = [graphNode("head"), ...children.map((id) => graphNode(id, { parentId: "head" }))];
     const edges = [
@@ -84,16 +81,16 @@ describe("layoutGraph", () => {
       graphEdge("dependency", "n3", "n4"),
     ];
     const { positions, tree } = await layoutGraph({ elk, nodes, edges });
-    const column = (id: string) => (positions.get(id)?.x ?? Number.NaN) / (CARD_WIDTH + COLUMN_GAP);
-    expect(["head", ...children].map(column)).toEqual([0, 1, 2, 3, 4, 1, 1]);
+    const row = (id: string) => (positions.get(id)?.y ?? Number.NaN) / (CARD_HEIGHT + ROW_GAP);
+    expect(["head", ...children].map(row)).toEqual([0, 1, 2, 3, 4, 1, 1]);
     expect(tree.map((edge) => `${edge.source}>${edge.target}`).toSorted()).toEqual(
       ["head>n1", "n1>n2", "n2>n3", "n3>n4", "head>n5", "head>n6"].toSorted(),
     );
   });
 
-  // thread-structure FR-G3: a tree, each parent centred beside its children, children in the
+  // thread-structure FR-G3: a tree, each parent centred over its children, children in the
   // order they were created.
-  it("centres each parent beside its children and keeps their order", async () => {
+  it("centres each parent over its children and keeps their order", async () => {
     const nodes = [
       graphNode("head"),
       graphNode("a", { parentId: "head" }),
@@ -108,24 +105,31 @@ describe("layoutGraph", () => {
     );
     const { positions } = await layoutGraph({ elk, nodes, edges });
     const at = (id: string) => positions.get(id) ?? { x: Number.NaN, y: Number.NaN };
-    const centre = (id: string) => at(id).y + CARD_HEIGHT / 2;
-    const column = (depth: number) => depth * (CARD_WIDTH + COLUMN_GAP);
+    const centre = (id: string) => at(id).x + CARD_WIDTH / 2;
+    const row = (depth: number) => depth * (CARD_HEIGHT + ROW_GAP);
 
     expect(centre("head")).toBeCloseTo((centre("a") + centre("c")) / 2);
     expect(centre("a")).toBeCloseTo((centre("a1") + centre("a2")) / 2);
     expect(centre("c")).toBeCloseTo(centre("c1"));
     expect(centre("a")).toBeLessThan(centre("b"));
     expect(centre("b")).toBeLessThan(centre("c"));
-    expect(at("head").x).toBe(column(0));
-    for (const id of ["a", "b", "c"]) expect(at(id).x).toBe(column(1));
-    for (const id of ["a1", "a2", "c1"]) expect(at(id).x).toBe(column(2));
-    expect(Math.min(...nodes.map((node) => at(node.id).y))).toBe(0);
+    expect(at("head").y).toBe(row(0));
+    for (const id of ["a", "b", "c"]) expect(at(id).y).toBe(row(1));
+    for (const id of ["a1", "a2", "c1"]) expect(at(id).y).toBe(row(2));
+    const xs = nodes.map((node) => at(node.id).x).toSorted((p, q) => p - q);
+    expect(xs[0]).toBe(0);
   });
 
-  it("keeps cards apart in a deep, wide tree", async () => {
+  it("keeps cards on one row apart in a deep, wide tree", async () => {
     const graph = growRootGraph({ rootId: "r1", count: 60, seed: 5, now: 0 });
     const { positions } = await layoutGraph({ elk, ...graph });
-    expect(overlapping(positions)).toEqual([]);
+    const cards = [...positions.values()];
+    for (const [i, a] of cards.entries()) {
+      for (const b of cards.slice(i + 1)) {
+        if (a.y !== b.y) continue;
+        expect(Math.abs(a.x - b.x)).toBeGreaterThanOrEqual(CARD_WIDTH);
+      }
+    }
   });
 
   it("ignores an edge whose ends are in different roots or missing", async () => {

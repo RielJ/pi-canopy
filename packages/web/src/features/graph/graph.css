@@ -85,7 +85,7 @@
 }
 
 /* FR-G9: the line is grey (--tint-from) until its last few units, where it fades into the child's
-   status colour (--tint-to) and meets the card's left border in that colour. The stops read these
+   status colour (--tint-to) and meets the card's top border in that colour. The stops read these
    from the edge's <g>. Not started fades into the dashed outline's grey; dropped stays grey. */
 .thread-graph .thread-edge-tint {
   --tint-from: var(--graph-edge);

@@ -75,7 +75,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
     <>
       <Handle
         type="target"
-        position={Position.Left}
+        position={Position.Top}
         isConnectable={false}
         className={HANDLE_CLASS}
       />
@@ -107,7 +107,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
       </NodeMenu>
       <Handle
         type="source"
-        position={Position.Right}
+        position={Position.Bottom}
         isConnectable={false}
         className={HANDLE_CLASS}
       />
