@@ -157,7 +157,10 @@ export interface NodeSessions {
   whileWaking<T>(threadId: ThreadId, work: () => Promise<T>): Promise<T>;
   /** Gives the session the node has its settings now, not at its next turn. */
   applySettings(threadId: ThreadId): Promise<Result<void, SessionFailure>>;
-  /** Stops the node's running turn; does nothing for a node without a session. */
+  /**
+   * Stops the node's running turn, and one that was cut off and is about to go on. Does nothing for
+   * a node without a session.
+   */
   stopRun(threadId: ThreadId): Promise<void>;
   /**
    * Hands the answer to the call the harness holds. False when nothing waits for it any more: the
@@ -214,6 +217,7 @@ export function createNodeSessions({
   toolsFor,
   log,
   onEvent,
+  aroundStop = (_threadId, abort) => abort(),
 }: {
   records: ThreadRecords;
   registry: HarnessRegistry;
@@ -225,6 +229,8 @@ export function createNodeSessions({
   log: Logger;
   /** Every event of a session this module started or attached. */
   onEvent?: (threadId: ThreadId, event: Parameters<HarnessEventListener>[0]) => void;
+  /** Runs each `stopRun`; `abort` ends the turn the harness runs. */
+  aroundStop?: (threadId: ThreadId, abort: () => Promise<void>) => Promise<void>;
 }): NodeSessions {
   const pending = new Map<ThreadId, Promise<Result<NodeSession, SessionFailure>>>();
   const watched = new Map<
@@ -706,9 +712,12 @@ export function createNodeSessions({
       const thread = records.getThread(threadId);
       const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
       if (tree === undefined || thread === undefined || thread.sessionId === null) return;
+      const { sessionId } = thread;
       const harness = harnessOf(tree.harness);
-      // A session the harness does not know runs nothing.
-      if (harness.ok) await harness.value.abort({ sessionId: thread.sessionId });
+      await aroundStop(threadId, async () => {
+        // A session the harness does not know runs nothing.
+        if (harness.ok) await harness.value.abort({ sessionId });
+      });
     },
 
     async answerHeld({ threadId, sessionId, held }) {

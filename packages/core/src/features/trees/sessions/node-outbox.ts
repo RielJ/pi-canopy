@@ -80,6 +80,13 @@ export interface NodeOutbox {
    * so it cannot land in a session the node is moving out of.
    */
   deliver(threadId: ThreadId, message: NodeMessage): Promise<Result<Delivered, SessionFailure>>;
+  /**
+   * Takes back the message that lets the node's cut turn go on. False when none waits. One that is on
+   * its way is not sent, or the turn it starts is aborted at once.
+   */
+  cancelResume(threadId: ThreadId): boolean;
+  /** Whether a resume that was taken back is still on its way: what its turn does is no news. */
+  isCancelling(threadId: ThreadId): boolean;
   /** Whether a message to the node has not reached its session yet. */
   isPending(threadId: ThreadId): boolean;
   /**
@@ -121,10 +128,17 @@ export function createNodeOutbox({
   const chains = new Map<TreeId, Promise<void>>();
   /** Nodes a `deliver` is on its way to. `between` allows one per tree at a time. */
   const delivering = new Set<ThreadId>();
+  /** Nodes a resume is on its way to, and those whose resume was taken back meanwhile. */
+  const resuming = new Set<ThreadId>();
+  const cancelled = new Set<ThreadId>();
   let stopped = false;
 
   const isDropped = (threadId: ThreadId): boolean =>
     (records.getThread(threadId)?.lifecycle ?? "dropped") === "dropped";
+
+  /** The message on its way to the node must not run there any more. */
+  const isUnwanted = (threadId: ThreadId): boolean =>
+    isDropped(threadId) || cancelled.has(threadId);
 
   const discard = (row: OutboxRow): void => {
     db.prepare("DELETE FROM node_outbox WHERE key = ?").run(row.key);
@@ -194,7 +208,7 @@ export function createNodeOutbox({
     const settled = (): void => {
       if (stored !== undefined) discard(stored);
     };
-    if (isDropped(threadId)) {
+    if (isUnwanted(threadId)) {
       settled();
       return ok("dropped");
     }
@@ -202,8 +216,8 @@ export function createNodeOutbox({
     if (!session.ok) return session;
     const changed = await readsRiderFor(threadId);
     await beforeDelivery(threadId, message.requestId);
-    // `remove_node` can run while the session starts.
-    if (isDropped(threadId)) {
+    // `remove_node`, or the user's Stop of a resume, can run while the session starts.
+    if (isUnwanted(threadId)) {
       settled();
       return ok("dropped");
     }
@@ -254,12 +268,12 @@ export function createNodeOutbox({
         patch: { messageCount: thread.messageCount + 1, lastActivityAt: now() },
       });
     });
-    // Removed while the message was on its way: that stop came too early to reach this turn.
-    if (isDropped(threadId)) await harness.abort({ sessionId });
+    // Stopped while the message was on its way: that stop came too early to reach this turn.
+    if (isUnwanted(threadId)) await harness.abort({ sessionId });
     return ok(kind === "duplicate" || kind === "handled" ? kind : "delivered");
   }
 
-  const send = (row: OutboxRow): Promise<Result<Delivered, SessionFailure>> =>
+  const sendStored = (row: OutboxRow): Promise<Result<Delivered, SessionFailure>> =>
     handOver(
       row.thread_id,
       {
@@ -269,6 +283,28 @@ export function createNodeOutbox({
       },
       row,
     );
+
+  async function send(row: OutboxRow): Promise<Result<Delivered, SessionFailure>> {
+    if (!row.key.startsWith(RESUME_PREFIX)) return sendStored(row);
+    const { key, thread_id: threadId } = row;
+    // `deliver` read its rows before it sent the first: this one can be taken back since.
+    if (db.prepare("SELECT 1 FROM node_outbox WHERE key = ?").get(key) === undefined) {
+      return ok("dropped");
+    }
+    resuming.add(threadId);
+    try {
+      const result = await sendStored(row);
+      // Nobody waits for it, so nobody is told that it did not arrive.
+      return !result.ok && cancelled.has(threadId) ? ok("dropped") : result;
+    } catch (error) {
+      if (!cancelled.has(threadId)) throw error;
+      log.warn({ err: error, threadId }, "stopping a resumed turn failed");
+      return ok("dropped");
+    } finally {
+      resuming.delete(threadId);
+      cancelled.delete(threadId);
+    }
+  }
 
   async function deliver(
     threadId: ThreadId,
@@ -339,6 +375,15 @@ export function createNodeOutbox({
     post,
     postRider: (rider) => post({ ...rider, key: `${RIDER_PREFIX}${rider.key}` }),
     deliver,
+    cancelResume(threadId) {
+      const { changes } = db
+        .prepare("DELETE FROM node_outbox WHERE thread_id = ? AND substr(key, 1, ?) = ?")
+        .run(threadId, RESUME_PREFIX.length, RESUME_PREFIX);
+      if (Number(changes) === 0) return false;
+      if (resuming.has(threadId)) cancelled.add(threadId);
+      return true;
+    },
+    isCancelling: (threadId) => cancelled.has(threadId),
     isPending: (threadId) =>
       delivering.has(threadId) ||
       db

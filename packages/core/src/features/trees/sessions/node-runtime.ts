@@ -142,11 +142,22 @@ export function createNodeRuntime({
         const isPlain = name === "propose_children" && !capabilities.agentProfiles.on;
         return calls.bind({ tool: isPlain ? proposeWithoutProfiles : tools[name], threadId });
       }),
-    onEvent(threadId, event) {
+    aroundStop: (threadId, abort) => cutTurns.stop(threadId, abort),
+    onEvent(threadId, heard) {
       // The last events of a deleted node: there is nothing left to write them to.
       const thread = records.getThread(threadId);
       if (thread === undefined) return;
       sleep.touch(threadId);
+      // The process can stop while the user's Stop is on its way to it: the turn ended by the Stop.
+      const event: typeof heard =
+        heard.type === "turnEnded" &&
+        heard.outcome.kind === "failed" &&
+        heard.outcome.cut !== undefined &&
+        notes.count(threadId, "aborted") > 0
+          ? { ...heard, outcome: { kind: "aborted" } }
+          : heard;
+      // The turn of a resume the user stopped: it stays on record as stopped until it is aborted.
+      const isCancelled = outbox.isCancelling(threadId);
       if (event.type === "turnStarted") onTurnStarted?.(thread.treeId);
       if (event.type === "userMessage" && event.requestId !== undefined) {
         sent.claim({ threadId, requestId: event.requestId, entry: event.entry });
@@ -163,15 +174,15 @@ export function createNodeRuntime({
         event.outcome.cut === "process";
       // Not for an archived node: Your turn does not show it, and a record change makes the cleanup
       // remove its folder right when archiving stops its turn, before the user can unarchive it.
-      if (lastTurn !== thread.lastTurn && !thread.archived) {
+      if (lastTurn !== thread.lastTurn && !thread.archived && !isCancelled) {
         // Together: nobody is told of a failed turn that goes on.
         records.batch(() => {
           records.updateThread({ id: threadId, patch: { lastTurn } });
           if (isCut) cutTurns.cutOff(threadId);
         });
       }
-      if (event.type === "turnStarted") notes.setAborted(threadId, false);
-      if (event.type === "turnEnded") {
+      if (event.type === "turnStarted" && !isCancelled) notes.setAborted(threadId, false);
+      if (event.type === "turnEnded" && !isCancelled) {
         // Close stops the turns of a tree it already marked closed. That is not the user's Stop, so
         // after Reopen the node is reminded like any other (F93).
         const isClosed = records.getTree(thread.treeId)?.closed !== null;
@@ -217,7 +228,17 @@ export function createNodeRuntime({
     log,
     now,
   });
-  const cutTurns = createCutTurns({ records, outbox, sessions, notes, waits, editing, log, now });
+  const cutTurns = createCutTurns({
+    records,
+    outbox,
+    sessions,
+    notes,
+    waits,
+    editing,
+    wentQuiet: (threadId) => scheduler.wentQuiet(threadId),
+    log,
+    now,
+  });
   const asks = createAsks({
     records,
     store: askStore,

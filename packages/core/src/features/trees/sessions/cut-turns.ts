@@ -5,6 +5,8 @@
  *
  * A turn that itself makes the process stop must not run forever. A resumed turn that is cut off
  * again is resumed only when it finished a tool call, and at most `MAX_RESUMES` times in a row.
+ *
+ * The user's Stop wins over all of this (`stop`): a node whose stop is on record is never resumed.
  */
 import { randomUUID } from "node:crypto";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
@@ -27,7 +29,13 @@ export interface CutTurns {
   cutOff(threadId: ThreadId): void;
   /** Does the same for the tree's turns that stopped while no server ran. Never rejects. */
   recover(treeId: TreeId): Promise<void>;
+  /** Stops the node's turn with `abort`, and also when that turn was cut off and is to go on. */
+  stop(threadId: ThreadId, abort: () => Promise<void>): Promise<void>;
 }
+
+/** The last turn did not end, as far as the records say. */
+const isUnended = (turn: LastTurn | null): turn is LastTurn =>
+  turn?.state.kind === "started" || turn?.state.kind === "running";
 
 /** Whether the server saw the turn start and not end. A turn from before `startedAt` never counts. */
 const isOpenTurn = ({ state }: LastTurn): boolean =>
@@ -47,15 +55,18 @@ export function createCutTurns({
   notes,
   waits,
   editing,
+  wentQuiet,
   log,
   now,
 }: {
   records: ThreadRecords;
-  outbox: Pick<NodeOutbox, "isPending" | "post">;
+  outbox: Pick<NodeOutbox, "cancelResume" | "isPending" | "post">;
   sessions: Pick<NodeSessions, "ensureSession" | "isHeld">;
-  notes: Pick<ChildNotes, "count" | "send">;
+  notes: Pick<ChildNotes, "count" | "send" | "setAborted">;
   waits: Pick<NodeWaits, "isParked">;
   editing: Pick<Editing, "isPending">;
+  /** A turn ended without an event of the harness. */
+  wentQuiet: (threadId: ThreadId) => void;
   log: Logger;
   now: () => number;
 }): CutTurns {
@@ -67,6 +78,7 @@ export function createCutTurns({
     if (thread.lifecycle === "draft" || thread.lifecycle === "dropped") return undefined;
     if (thread.archived || thread.sessionId === null) return undefined;
     if (records.getTree(thread.treeId)?.closed !== null) return undefined;
+    if (notes.count(threadId, "aborted") > 0) return undefined;
     if (outbox.isPending(threadId) || waits.isParked(threadId)) return undefined;
     // Its move needs a quiet node, and tells it to go on in the new folder.
     if (editing.isPending(threadId)) return undefined;
@@ -163,8 +175,43 @@ export function createCutTurns({
     records.updateThread({ id: threadId, patch: { lastTurn: { by: before.by, state } } });
   }
 
+  function endAsAborted({ id, archived, lastTurn }: ThreadRecord): void {
+    // Not for an archived node, like at any turn end (`node-runtime.ts`). Its note keeps it stopped.
+    if (archived || !isUnended(lastTurn)) return;
+    const { by } = lastTurn;
+    records.updateThread({ id, patch: { lastTurn: { by, state: { kind: "aborted" } } } });
+  }
+
+  /** Before the abort: from here on nothing resumes the node. True when a resume was taken back. */
+  function takeBack(threadId: ThreadId): boolean {
+    return records.batch(() => {
+      const isTakenBack = outbox.cancelResume(threadId);
+      const thread = records.getThread(threadId);
+      if (thread === undefined || (!isTakenBack && !isUnended(thread.lastTurn))) return false;
+      // The stop of a closed tree is not the user's Stop of the node (F93).
+      if (records.getTree(thread.treeId)?.closed === null) notes.setAborted(threadId, true);
+      if (isTakenBack) endAsAborted(thread);
+      return isTakenBack;
+    });
+  }
+
+  /** After the abort: a turn that ran has ended by now. True when one was open that did not run. */
+  function endUnheard(threadId: ThreadId): boolean {
+    const thread = records.getThread(threadId);
+    if (thread === undefined || thread.archived || !isUnended(thread.lastTurn)) return false;
+    // A new turn takes the note away.
+    if (notes.count(threadId, "aborted") === 0) return false;
+    endAsAborted(thread);
+    return true;
+  }
+
   return {
     cutOff,
+    async stop(threadId, abort) {
+      const isTakenBack = takeBack(threadId);
+      await abort();
+      if (endUnheard(threadId) || isTakenBack) wentQuiet(threadId);
+    },
     async recover(treeId) {
       for (const { id } of records.listThreads({ treeId })) {
         try {
