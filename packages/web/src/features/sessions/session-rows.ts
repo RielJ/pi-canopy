@@ -47,6 +47,19 @@ export type ListRow = SessionRow | ShellRow;
 export interface SessionGroup {
   readonly id: string;
   readonly rows: readonly ListRow[];
+  /** Pixels per level (`indentOf`). */
+  readonly indent: number;
+}
+
+const MAX_INDENT = 20;
+const MIN_INDENT = 8;
+/** What all levels together may take from the titles, until each is at `MIN_INDENT`. */
+const INDENT_ROOM = 120;
+
+/** Work that follows work goes many levels deep, and a full step per level leaves no title. */
+function indentOf(rows: readonly ListRow[]): number {
+  const deepest = rows.reduce((depth, row) => Math.max(depth, row.depth), 1);
+  return Math.max(MIN_INDENT, Math.min(MAX_INDENT, Math.floor(INDENT_ROOM / deepest)));
 }
 
 function holdsText(counts: Readonly<Record<"agents" | "shells" | "sessions", number>>): string {
@@ -293,15 +306,16 @@ export function sessionGroups(
   const sessions = tops
     .map((root) => ({ root, at: newest(root) }))
     .toSorted((a, b) => b.at - a.at)
-    .map(({ root }) => ({
-      id: root.id,
-      rows: visit(root, { depth: 0, guides: [], isLast: true }),
-    }));
+    .map(({ root }): SessionGroup => {
+      const rows = visit(root, { depth: 0, guides: [], isLast: true });
+      return { id: root.id, rows, indent: indentOf(rows) };
+    });
   const alone = shells
     .filter(({ id, threadId }) => (threadId === null || !allOpenIds.has(threadId)) && isListed(id))
     .map((shell): SessionGroup => ({
       id: shell.id,
       rows: [{ kind: "shell", shell, depth: 0, guides: [], isLast: true }],
+      indent: MAX_INDENT,
     }));
   return [...sessions, ...alone];
 }

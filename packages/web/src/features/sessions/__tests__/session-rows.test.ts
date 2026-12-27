@@ -95,6 +95,23 @@ describe("sessionGroups", () => {
     ]);
   });
 
+  it("indents a deep session in smaller steps, so its deepest titles keep their room", () => {
+    const chain = (length: number) =>
+      groups(
+        [
+          session("web", { number: 1 }),
+          ...Array.from({ length }, (_, index) =>
+            thread(`n${index + 2}`, {
+              number: index + 2,
+              ...(index === 0 ? {} : { continues: [`n${index + 1}`] }),
+            }),
+          ),
+        ],
+        { currentId: "web" },
+      )[0]?.indent;
+    expect([1, 6, 8, 12, 30].map(chain)).toEqual([20, 20, 15, 10, 8]);
+  });
+
   it("keeps a node at its parent when the one it continues is put away", () => {
     const list = groups(
       [

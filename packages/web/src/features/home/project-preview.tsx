@@ -76,6 +76,7 @@ export function ProjectPreview({
                       key={row.shell.id}
                       projectId={project.id}
                       row={row}
+                      indent={group.indent}
                       isCurrent={false}
                       isShown={false}
                     />
@@ -84,6 +85,7 @@ export function ProjectPreview({
                       key={row.thread.id}
                       projectId={project.id}
                       row={row}
+                      indent={group.indent}
                       isCurrent={false}
                       isShown={false}
                       time={
