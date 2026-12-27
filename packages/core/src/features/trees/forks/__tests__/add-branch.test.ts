@@ -5,7 +5,7 @@ import {
 } from "@pi-canopy/shared/threads/thread-requests";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScriptedTurn } from "@/features/harness/port/contract-fixture";
-import { WAVE_CAP } from "../../children/start-ready";
+import { DEFAULT_BUILD_CAP } from "@pi-canopy/shared/settings/project-settings";
 import { createRequestReplays } from "../../create/request-replays";
 import type { ThreadRecord } from "../../records/thread-records";
 import {
@@ -21,7 +21,7 @@ const HELD: ScriptedTurn = { steps: [{ kind: "hold" }], usage: null };
 let fx: NodeFixture;
 beforeEach(async () => {
   fx = await createNodeFixture();
-  fx.fake.script(Array.from({ length: WAVE_CAP + 2 }, () => HELD));
+  fx.fake.script(Array.from({ length: DEFAULT_BUILD_CAP + 2 }, () => HELD));
 });
 afterEach(() => fx.close());
 
@@ -82,7 +82,7 @@ describe("add a branch", () => {
   it("starts a branch once what it depends on is done, and no more than the wave holds", () => {
     const first = add("first");
     const after = add("after", { dependsOn: [first] });
-    for (let n = 1; n < WAVE_CAP; n += 1) add(`n${n}`);
+    for (let n = 1; n < DEFAULT_BUILD_CAP; n += 1) add(`n${n}`);
     const over = add("over");
     expect(thread(after).lifecycle).toBe("draft");
     expect(thread(over).lifecycle).toBe("draft");

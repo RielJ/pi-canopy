@@ -232,7 +232,7 @@ describe("SettingsPage", () => {
   it("edits and saves the Global tab", async () => {
     const { state } = renderPage({ tab: "global" });
     const cap = await screen.findByLabelText("Default build limit");
-    expect(cap).toHaveValue("2");
+    expect(cap).toHaveValue("6");
     await userEvent.clear(cap);
     await userEvent.type(cap, "4");
     await userEvent.type(screen.getByLabelText("Browse roots"), "/Users/dev/code");

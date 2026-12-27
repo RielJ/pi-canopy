@@ -29,10 +29,13 @@ export async function createNodeFixture(
   {
     headMode,
     skillsAt,
+    limitOf,
     asksSplits = false,
   }: {
     headMode?: "discuss" | "build";
     skillsAt?: SkillsAt;
+    /** Absent: the default build limit. */
+    limitOf?: () => number;
     /** The head's splits wait for the user, as in the app. Off: `propose_children` adds at once. */
     asksSplits?: boolean;
   } = {},
@@ -53,6 +56,7 @@ export async function createNodeFixture(
       log,
       now: () => fx.clock.now,
       skillsAt,
+      limitOf,
     });
     runtimes.push(nodes);
     return {

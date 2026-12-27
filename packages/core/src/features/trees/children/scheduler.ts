@@ -21,6 +21,8 @@ export interface ChildScheduler {
   startReady(treeId: TreeId): ThreadId[];
   /** Advances the tree without waiting for it. */
   kick(treeId: TreeId): void;
+  /** Advances every open tree: a build limit may have been raised. */
+  kickAll(): void;
   /** Runs `work` while the node is not being settled: its work must not land twice at once. */
   alone<T>(threadId: ThreadId, work: () => Promise<T>): Promise<T>;
   /** The node's turn or background work ended: it may be done now, or need a reminder. */
@@ -44,7 +46,7 @@ export function createChildScheduler(
     readonly asks: Pick<Asks, "chaseWhenQuiet" | "owesAnswer">;
   },
 ): ChildScheduler {
-  const { records, outbox, sessions, editing, owns, asks, waits, log } = deps;
+  const { records, outbox, sessions, editing, limitOf, owns, asks, waits, log } = deps;
   let unsubscribe: (() => void) | undefined;
   let stopped = false;
   const running = new Set<Promise<void>>();
@@ -108,7 +110,7 @@ export function createChildScheduler(
 
   function kick(treeId: TreeId): void {
     if (stopped) return;
-    records.batch(() => startReady({ records, outbox, waits, editing, treeId }));
+    records.batch(() => startReady({ records, outbox, waits, editing, limitOf, treeId }));
     inBackground(async () => {
       await outbox.flush(treeId);
       for (const { id } of startedIn(treeId)) await settle(id);
@@ -136,8 +138,11 @@ export function createChildScheduler(
   }
 
   return {
-    startReady: (treeId) => startReady({ records, outbox, waits, editing, treeId }),
+    startReady: (treeId) => startReady({ records, outbox, waits, editing, limitOf, treeId }),
     kick,
+    kickAll() {
+      for (const tree of records.listTrees()) if (tree.closed === null) kick(tree.id);
+    },
     alone,
     wentQuiet: (threadId) => inBackground(() => settle(threadId)),
     start() {

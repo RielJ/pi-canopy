@@ -29,11 +29,14 @@ const checksUnavailable = (message: string): ApiRouteError =>
 export function createSettingsFeature({
   defaultHarness,
   piCheckBin = findPiCheckBin,
+  onSaved = () => {},
 }: {
   /** The harness of settings nobody has saved yet. */
   defaultHarness: HarnessId;
   /** Asked on every request, so installing pi-check needs no restart. */
   piCheckBin?: () => string | undefined;
+  /** Runs after project or global settings were saved. */
+  onSaved?: () => void;
 }): SettingsFeature {
   let opened: SettingsStore | undefined;
   return {
@@ -79,6 +82,7 @@ export function createSettingsFeature({
           }
           const saved = settings.putProjectSettings({ id: params.id, settings: body.settings });
           if (saved === undefined) throw projectNotFound(params.id);
+          onSaved();
           return { settings: saved };
         },
       );
@@ -90,7 +94,11 @@ export function createSettingsFeature({
       registerRoute<typeof contractRoutes.putGlobalSettings, ApiEnv>(
         api,
         contractRoutes.putGlobalSettings,
-        ({ body }) => ({ settings: settings.putGlobalSettings(body.settings) }),
+        ({ body }) => {
+          const saved = settings.putGlobalSettings(body.settings);
+          onSaved();
+          return { settings: saved };
+        },
       );
       registerRoute<typeof contractRoutes.getProjectChecks, ApiEnv>(
         api,

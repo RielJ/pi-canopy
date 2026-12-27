@@ -22,7 +22,7 @@ import type { NodeSessions } from "../sessions/node-sessions";
 import type { Worktrees } from "../worktrees/worktrees";
 import type { ChildNotes } from "./child-notes";
 import { isAwaited, isOpen } from "./child-state";
-import { type PendingMoves, startReady } from "./start-ready";
+import { type ChildLimitOf, type PendingMoves, startReady } from "./start-ready";
 
 /** Conflict notes one child gets before its parent is told instead. */
 export const MAX_CONFLICT_NOTES = 3;
@@ -35,6 +35,7 @@ export type SettleDeps = {
   readonly notes: ChildNotes;
   readonly waits: Pick<NodeWaits, "isParked">;
   readonly editing: PendingMoves;
+  readonly limitOf: ChildLimitOf;
   readonly worktrees: Pick<Worktrees, "markLanded">;
   readonly log: Logger;
 };
@@ -120,8 +121,12 @@ export function applyLanding(
     notes,
     waits,
     editing,
+    limitOf,
     worktrees,
-  }: Pick<SettleDeps, "records" | "outbox" | "notes" | "waits" | "editing" | "worktrees">,
+  }: Pick<
+    SettleDeps,
+    "records" | "outbox" | "notes" | "waits" | "editing" | "limitOf" | "worktrees"
+  >,
   child: Child,
   landed: ChildLandResult,
 ): Settled {
@@ -151,7 +156,7 @@ export function applyLanding(
     }
   }
   records.updateThread({ id: threadId, patch: { lifecycle: "completed" } });
-  startReady({ records, outbox, waits, editing, treeId: child.treeId });
+  startReady({ records, outbox, waits, editing, limitOf, treeId: child.treeId });
   return "done";
 }
 

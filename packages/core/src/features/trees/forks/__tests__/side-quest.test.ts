@@ -3,7 +3,7 @@ import { SideQuestRequestSchema } from "@pi-canopy/shared/threads/thread-request
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import { FakeHarness } from "@/features/harness/fake/fake-harness";
-import { WAVE_CAP } from "../../children/start-ready";
+import { DEFAULT_BUILD_CAP } from "@pi-canopy/shared/settings/project-settings";
 import { createRequestReplays } from "../../create/request-replays";
 import { checkComplete } from "../../finish/complete-node";
 import { turnResult } from "../../read-model/users-move";
@@ -147,7 +147,7 @@ describe("side quest", () => {
     const before = parentState();
     expect(before).toEqual({ complete: "ok", turn: { kind: "finished" } });
 
-    const ids = Array.from({ length: WAVE_CAP }, (_, n) =>
+    const ids = Array.from({ length: DEFAULT_BUILD_CAP }, (_, n) =>
       spinOff({ requestId: `q${n}` }, parent.id),
     );
     for (const id of ids) await briefOf(id, "Goal: Fix the flake.");

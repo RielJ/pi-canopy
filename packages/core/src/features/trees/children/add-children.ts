@@ -6,7 +6,6 @@ import type { ThreadRecords } from "../records/thread-records";
 import type { ThreadRole } from "../roles/roles";
 import type { ProposedChild } from "./child-args";
 import type { ChildScheduler } from "./scheduler";
-import { WAVE_CAP } from "./start-ready";
 import { type Found, readSubtree, type Subtree } from "./subtree";
 
 const roleOf = (child: ProposedChild): ThreadRole => (child.lead === true ? "lead" : child.mode);
@@ -140,7 +139,7 @@ export function addChildren({
       ? "started"
       : after.ok && waits.length > 0
         ? `waits on ${after.value.titles(waits)}`
-        : `queued: ${WAVE_CAP} children already run`;
+        : "queued: the project's build limit is reached";
     const model = child.model === undefined ? undefined : record?.runSettings.model;
     const runsWith = model === undefined ? "" : ` (${model.provider}/${model.id})`;
     return `- ${id} "${child.title}"${runsWith}: ${state}`;

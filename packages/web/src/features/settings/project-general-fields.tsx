@@ -120,7 +120,8 @@ export function ProjectGeneralFields({
           className="max-w-28 text-base tabular-nums md:text-sm"
         />
         <FieldDescription>
-          Builds that run at once in this project. Empty uses the default ({buildCap}).
+          Agents each tree in this project runs at once. The rest wait. Empty uses the default (
+          {buildCap}).
         </FieldDescription>
         <FieldError>{errors.buildLimit}</FieldError>
       </Field>

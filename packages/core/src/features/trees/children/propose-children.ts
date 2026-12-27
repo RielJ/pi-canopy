@@ -10,7 +10,6 @@ import { addChildren, checkChildren } from "./add-children";
 import { ProposeChildrenArgsSchema, ProposeProfiledChildrenArgsSchema } from "./child-args";
 import type { ChildSettings } from "./child-settings";
 import type { ChildScheduler } from "./scheduler";
-import { WAVE_CAP } from "./start-ready";
 
 export function createProposeChildrenTool({
   records,
@@ -30,8 +29,8 @@ export function createProposeChildrenTool({
     name: "propose_children",
     description:
       "Split your work into child nodes below you. Each child gets its brief as its first " +
-      "message and starts as soon as the children it depends on are done, at most " +
-      `${WAVE_CAP} at a time in this tree. When you are the HEAD, the user reviews the split ` +
+      "message and starts as soon as the children it depends on are done, up to " +
+      "the project's build limit at a time. When you are the HEAD, the user reviews the split " +
       "first and can change it. Children report back when done; end your turn after this call to " +
       "wait for them.",
     args: hasProfiles ? ProposeProfiledChildrenArgsSchema : ProposeChildrenArgsSchema,

@@ -46,7 +46,7 @@ import { createSyncFeature } from "@/features/sync/feature";
 import { createTasksFeature, type TasksFeature } from "@/features/tasks/feature";
 import { createTopicRegistry } from "@/features/sync/topics";
 import { createReleaseTab } from "@/features/harness/pi/hosts/release-tab";
-import { createTreesFeature } from "@/features/trees/feature";
+import { createTreesFeature, type TreesFeature } from "@/features/trees/feature";
 import { CANOPY_TOOL_NAMES } from "@/features/trees/tools/tool-list";
 import { createUpdateFeature } from "@/features/update/feature";
 import { updateAvailability } from "@/features/update/update-service";
@@ -86,7 +86,11 @@ export function composeFeatures({
   /** The restart a request, SIGUSR2 or a built update fires; `runServer` ties it to its shutdown. */
   restart: RestartTrigger;
 }): readonly ServerFeature[] {
-  const settings = createSettingsFeature({ defaultHarness: "pi" });
+  const settings = createSettingsFeature({
+    defaultHarness: "pi",
+    // A raised build limit starts the agents that wait for it.
+    onSaved: () => trees.parts().nodes.scheduler.kickAll(),
+  });
   const pi = new PiHarness({
     dataDir: join(paths.dataDir, "pi"),
     logsDir: paths.logsDir,
@@ -106,7 +110,7 @@ export function composeFeatures({
     return project === undefined || project.removedAt !== undefined ? undefined : project.path;
   };
   const projectSetup = createProjectSetupFeature({ settings, registry });
-  const trees = createTreesFeature({
+  const trees: TreesFeature = createTreesFeature({
     registry,
     harness: "pi",
     // The trees own the `thread` topic; a setup agent's id on it goes to project setup.

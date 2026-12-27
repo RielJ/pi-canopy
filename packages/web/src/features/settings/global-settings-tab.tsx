@@ -191,7 +191,7 @@ function GlobalGeneralForm({ settings }: { settings: GlobalSettingsView }) {
             className="max-w-28 text-base tabular-nums md:text-sm"
           />
           <FieldDescription>
-            Builds a project runs at once when it sets no build limit of its own.
+            Agents each tree runs at once when its project sets no limit of its own. The rest wait.
           </FieldDescription>
           <FieldError>{errors.buildCap}</FieldError>
         </Field>

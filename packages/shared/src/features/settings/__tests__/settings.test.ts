@@ -30,7 +30,7 @@ describe("GlobalSettingsViewSchema", () => {
   it("fills the defaults, skills and extensions included, from the pi variant alone", () => {
     expect(GlobalSettingsViewSchema.parse({ harness: "pi" })).toEqual({
       harness: "pi",
-      buildCap: 2,
+      buildCap: 6,
       defaultMode: "discuss",
       skills: {},
       extensions: {},

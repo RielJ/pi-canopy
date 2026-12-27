@@ -7,6 +7,7 @@
 import type { HarnessId } from "@pi-canopy/shared/harness";
 import type { CheckCommands, WorktreeSetup } from "@pi-canopy/shared/project-setup/project-setup";
 import { contractRoutes } from "@pi-canopy/shared/routes";
+import { DEFAULT_BUILD_CAP } from "@pi-canopy/shared/settings/project-settings";
 import { ApiRouteError } from "@/app/errors";
 import type { ApiEnv, ServerFeature } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
@@ -93,6 +94,8 @@ export interface TreesFeature extends ServerFeature {
 export type ProjectSetup = {
   readonly checks: CheckCommands;
   readonly worktree: WorktreeSetup;
+  /** Agents of one tree that run at once. */
+  readonly buildLimit: number;
 };
 
 export function createTreesFeature({
@@ -173,6 +176,7 @@ export function createTreesFeature({
         registry,
         worktrees: lifecycle.worktrees,
         checksOf: (repoPath) => projectSetup?.(repoPath)?.checks,
+        limitOf: (repoPath) => projectSetup?.(repoPath)?.buildLimit ?? DEFAULT_BUILD_CAP,
         dataDir: paths.dataDir,
         log,
         now,

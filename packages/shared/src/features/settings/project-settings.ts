@@ -5,8 +5,8 @@ import { AbsolutePathSchema, BranchNameSchema, ProjectNameSchema } from "../proj
 import { ModelRefSchema, type ModelRef } from "../threads/thread-requests";
 import { ThreadModeSchema } from "../threads/thread-fields";
 
-/** Builds a project runs at once when neither it nor the global settings set a limit. */
-export const DEFAULT_BUILD_CAP = 2;
+/** Agents one tree runs at once when neither its project nor the global settings set a limit. */
+export const DEFAULT_BUILD_CAP = 6;
 /** Waves a driver launches before auto-wake stops. */
 export const DEFAULT_DRIVER_WAVE_CAP = 5;
 /** The most `run` commands a project saves. */
@@ -52,7 +52,7 @@ export type RunCommand = z.infer<typeof RunCommandSchema>;
 
 /** The fields every harness shares in the global settings. */
 const GlobalSettingsBaseSchema = z.object({
-  /** Builds a project runs at once when it sets no `buildLimit`. Not a cap across projects. */
+  /** Agents each tree runs at once when its project sets no `buildLimit`. Not a cap across trees. */
   buildCap: z.int().min(1).default(DEFAULT_BUILD_CAP),
   /** Absent: the harness's own default model. */
   defaultModel: ModelRefSchema.optional(),
@@ -81,7 +81,7 @@ const ProjectSettingsBaseSchema = z.object({
   baseBranch: BranchNameSchema,
   defaultModel: ModelRefSchema.optional(),
   defaultMode: ThreadModeSchema.optional(),
-  /** Builds this project runs at once. Absent: the global `buildCap`. */
+  /** Agents each tree of this project runs at once. Absent: the global `buildCap`. */
   buildLimit: z.int().min(1).optional(),
   driverWaveCap: z.int().min(1).default(DEFAULT_DRIVER_WAVE_CAP),
   /** Commands `run` starts without asking, saved from an approval card ("Always allow"). */

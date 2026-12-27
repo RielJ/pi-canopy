@@ -6,6 +6,7 @@ import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { CheckCommands } from "@pi-canopy/shared/project-setup/project-setup";
+import { DEFAULT_BUILD_CAP } from "@pi-canopy/shared/settings/project-settings";
 import type { Store } from "@/features/store/store";
 import { createFileTaskTool } from "@/features/tasks/file-task-tool";
 import type { TaskService } from "@/features/tasks/task-service";
@@ -28,6 +29,7 @@ import { createProposeChildrenTool } from "../children/propose-children";
 import { createNodeRemoval } from "../children/remove-node";
 import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
+import type { ChildLimitOf } from "../children/start-ready";
 import { createEditing, type Editing } from "../editing/start-editing";
 import { type ChildLanding, createChildLanding } from "../landing/land-child";
 import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
@@ -59,6 +61,7 @@ export interface NodeRuntime {
   /** What canopy told each child; cleared when its work changes. */
   readonly notes: ChildNotes;
   readonly editing: Editing;
+  readonly limitOf: ChildLimitOf;
   readonly landing: ChildLanding;
   readonly owns: OwnsCheck;
   /** The files each node read, and which changed since. */
@@ -83,6 +86,7 @@ export function createNodeRuntime({
   registry,
   worktrees,
   checksOf,
+  limitOf = () => DEFAULT_BUILD_CAP,
   dataDir,
   log,
   now = Date.now,
@@ -97,6 +101,8 @@ export function createNodeRuntime({
   worktrees: Worktrees;
   /** The check commands of the project at `repoPath`. */
   checksOf?: ((repoPath: string) => CheckCommands | undefined) | undefined;
+  /** The build limit of the project at `repoPath`. Asked at every start. */
+  limitOf?: ChildLimitOf | undefined;
   /** Snapshots go under `<dataDir>/snapshots`. */
   dataDir: string;
   log: Logger;
@@ -209,6 +215,7 @@ export function createNodeRuntime({
   const landing = createChildLanding({ records, worktrees, folders, reads, snapshots });
   const scheduler = createChildScheduler({
     editing,
+    limitOf,
     owns,
     asks,
     records,
@@ -288,6 +295,7 @@ export function createNodeRuntime({
     scheduler,
     notes,
     editing,
+    limitOf,
     landing,
     owns,
     reads,

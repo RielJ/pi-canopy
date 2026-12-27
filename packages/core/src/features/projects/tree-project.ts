@@ -13,11 +13,11 @@ import type { ProjectSetup } from "@/features/trees/feature";
 const isLive = (project: Project | undefined): project is Project =>
   project !== undefined && project.removedAt === undefined;
 
-/** The checks and the worktree setup of the project at a tree's repo path. */
+/** The checks, the worktree setup and the build limit of the project at a tree's repo path. */
 export function createProjectSetupReader({
   settings: settingsOf,
 }: {
-  settings: () => Pick<SettingsStore, "projectAt" | "projectSettings">;
+  settings: () => Pick<SettingsStore, "globalSettings" | "projectAt" | "projectSettings">;
 }): (repoPath: string) => ProjectSetup | undefined {
   return (repoPath) => {
     const settings = settingsOf();
@@ -25,7 +25,11 @@ export function createProjectSetupReader({
     const own = project === undefined ? undefined : settings.projectSettings(project.id);
     return own === undefined
       ? undefined
-      : { checks: own.checkCommands, worktree: own.worktreeSetup };
+      : {
+          checks: own.checkCommands,
+          worktree: own.worktreeSetup,
+          buildLimit: own.buildLimit ?? settings.globalSettings().buildCap,
+        };
   };
 }
 

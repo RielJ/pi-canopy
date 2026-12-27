@@ -4,7 +4,7 @@ import type { CardAnswer } from "@pi-canopy/shared/cards/cards";
 import type { JsonObject } from "@pi-canopy/shared/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScriptedTurn } from "@/features/harness/port/contract-fixture";
-import { WAVE_CAP } from "../../children/start-ready";
+import { DEFAULT_BUILD_CAP } from "@pi-canopy/shared/settings/project-settings";
 import { createReadModel } from "../../read-model/read-model";
 import type { ThreadRecord } from "../../records/thread-records";
 import {
@@ -211,9 +211,9 @@ describe("a parked child", () => {
   });
 
   it("leaves its place in a full wave, and runs again although the wave is full", async () => {
-    fx.fake.script(Array.from({ length: WAVE_CAP + 2 }, () => HELD));
-    await propose(WAVE_CAP + 2, "discuss");
-    const next = `n${WAVE_CAP}`;
+    fx.fake.script(Array.from({ length: DEFAULT_BUILD_CAP + 2 }, () => HELD));
+    await propose(DEFAULT_BUILD_CAP + 2, "discuss");
+    const next = `n${DEFAULT_BUILD_CAP}`;
     const { id } = child("n0");
     await eventually(() => expect(messagesTo(fx, child("n5").id)).toHaveLength(1));
     expect(child(next).lifecycle).toBe("draft");
@@ -221,11 +221,11 @@ describe("a parked child", () => {
     await call("ask_user", { question: "What name?" }, id);
     fx.fake.release({ sessionId: child("n0").sessionId ?? fail() });
     await eventually(() => expect(messagesTo(fx, child(next).id)).toEqual([`Do ${next}.`]));
-    expect(child(`n${WAVE_CAP + 1}`).lifecycle).toBe("draft");
+    expect(child(`n${DEFAULT_BUILD_CAP + 1}`).lifecycle).toBe("draft");
 
     await answer(cardId(id), text("Ann"));
     await eventually(() => expect(last(id)).toContain("Ann"));
-    expect(child(`n${WAVE_CAP + 1}`).lifecycle).toBe("draft");
+    expect(child(`n${DEFAULT_BUILD_CAP + 1}`).lifecycle).toBe("draft");
   });
 
   it("shows needs_you once its turn ended", async () => {

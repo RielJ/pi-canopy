@@ -159,7 +159,7 @@ describe("global settings", () => {
     await boot();
     expect(await readGlobal()).toEqual({
       harness: "pi",
-      buildCap: 2,
+      buildCap: 6,
       defaultMode: "discuss",
       skills: {},
       extensions: {},

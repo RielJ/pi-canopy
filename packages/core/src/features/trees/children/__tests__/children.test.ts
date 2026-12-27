@@ -1,5 +1,6 @@
 /** A lead adds, edits and removes children, and canopy starts them in waves on the fake harness. */
 import type { JsonObject } from "@pi-canopy/shared/json";
+import { DEFAULT_BUILD_CAP } from "@pi-canopy/shared/settings/project-settings";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScriptedTurn } from "@/features/harness/port/contract-fixture";
 import type { RecordChange, ThreadRecord } from "../../records/thread-records";
@@ -9,15 +10,16 @@ import {
   messagesTo,
   type NodeFixture,
 } from "../../sessions/__tests__/node-testing";
-import { WAVE_CAP } from "../start-ready";
 
 /** A turn that runs until the test releases or aborts it. */
 const HELD: ScriptedTurn = { steps: [{ kind: "hold" }], usage: null };
 
 let fx: NodeFixture;
 let calls = 0;
+let limit = DEFAULT_BUILD_CAP;
 beforeEach(async () => {
-  fx = await createNodeFixture();
+  limit = DEFAULT_BUILD_CAP;
+  fx = await createNodeFixture(undefined, { limitOf: () => limit });
   calls = 0;
 });
 afterEach(() => fx.close());
@@ -103,15 +105,26 @@ describe("propose_children", () => {
     }
   });
 
-  it("starts at most the wave cap, and the next when one is done", async () => {
-    fx.fake.script(Array.from({ length: WAVE_CAP + 1 }, () => HELD));
-    const titles = Array.from({ length: WAVE_CAP + 2 }, (_, index) => `n${index}`);
+  it("starts at most the build limit, and the next when one is done", async () => {
+    fx.fake.script(Array.from({ length: DEFAULT_BUILD_CAP + 1 }, () => HELD));
+    const titles = Array.from({ length: DEFAULT_BUILD_CAP + 2 }, (_, index) => `n${index}`);
     const result = await call("propose_children", { children: titles.map((title) => talk(title)) });
-    expect(result.text).toContain(`"n6": queued: ${WAVE_CAP} children already run`);
+    expect(result.text).toContain('"n6": queued: the project\'s build limit is reached');
     expect(states("n5", "n6", "n7")).toEqual(["active", "draft", "draft"]);
     finish("n0");
     expect(states("n6", "n7")).toEqual(["active", "draft"]);
     await started("n6");
+  });
+
+  it("starts the waiting children when the build limit is raised", async () => {
+    limit = 1;
+    fx.fake.script([HELD, HELD, HELD]);
+    await call("propose_children", { children: [talk("a"), talk("b"), talk("c")] });
+    expect(states("a", "b", "c")).toEqual(["active", "draft", "draft"]);
+    limit = 3;
+    fx.nodes.scheduler.kickAll();
+    expect(states("a", "b", "c")).toEqual(["active", "active", "active"]);
+    await started("c");
   });
 
   it("starts a dependent when its sibling is done, and nothing behind it", async () => {
