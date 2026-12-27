@@ -51,6 +51,7 @@
 #                card, /compact and /model (journeys/session.sh)
 #   scroll       the mouse wheel moves a transcript up and it stays there: finished, opening, a card
 #                open, streaming, two panes; it opens at and follows its end (journeys/scroll.sh)
+#   files        an open Files tab and diff follow edits made outside a turn (journeys/files.sh)
 #
 # Every journey works in one project: the scratch repo, added on first run through Home.
 # A RUN_DIR whose instance already has other projects but not the scratch repo fails add-project.
@@ -72,7 +73,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft split separate panes shell pin setup restart session locate always-allow scroll"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft split separate panes shell pin setup restart session locate always-allow scroll files"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
@@ -106,6 +107,8 @@ source "$HERE/journeys/locate.sh"
 source "$HERE/journeys/always-allow.sh"
 # shellcheck source=journeys/scroll.sh
 source "$HERE/journeys/scroll.sh"
+# shellcheck source=journeys/files.sh
+source "$HERE/journeys/files.sh"
 
 usage() {
   echo "usage: journey.sh --list | journey.sh [RUN_DIR] [JOURNEY...]   (journeys: $JOURNEYS)" >&2
