@@ -18,15 +18,21 @@
  *   own, and not while the server that made it still runs: its thread may be about to be written;
  * - anything else is removed with `git worktree remove` (CL-1). The branch stays.
  *
+ * A head that worked in the user's project folder has a folder for temporary files there. That goes
+ * too once the head is settled or its tree is closed, with the same wait for a turn, background work
+ * or a shell. Nothing else in the project folder is touched.
+ *
  * It runs when a thread record changes, after a landing (`settle`), and from `sweep` at startup
  * (CL-5). A node that waits is checked again every `retryMs`, because the end of a background run
  * changes no record.
  */
 import { stat } from "node:fs/promises";
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import { entryAt, workFolderPath } from "@pi-canopy/host/protocol/work-folders";
 import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import { projectScratchOf, removeProjectScratch } from "./scratch-folder";
 import {
   commitsOnNoBranch,
   commitsSince,
@@ -41,16 +47,17 @@ import type { WorktreeKind, WorktreeRecord, WorktreeRecords } from "./worktree-r
 
 export type CleanupOutcome = {
   readonly threadId: ThreadId;
-  readonly kind: WorktreeKind;
+  /** `projectScratch`: a head's temporary files in the project folder. */
+  readonly kind: WorktreeKind | "projectScratch";
   readonly outcome: "removed" | "kept" | "waiting" | "skipped" | "failed";
   /** Why a folder was kept, is waiting, or failed; where the work of a removed one is. */
   readonly reason?: string;
 };
 
 export interface WorktreeCleanup {
-  /** Applies the rules to every active worktree of one thread. */
+  /** Applies the rules to every active worktree of one thread, and to its project scratch. */
   settle(threadId: ThreadId): Promise<CleanupOutcome[]>;
-  /** The startup sweep: every active worktree whose thread is settled or gone (CL-5). */
+  /** The startup sweep: `settle` for every thread that can have something to remove (CL-5). */
   sweep(): Promise<CleanupOutcome[]>;
   /**
    * Runs `work` while none of the threads is being checked. For work that makes a settled thread
@@ -219,6 +226,36 @@ export function createWorktreeCleanup({
       : { ...outcome, reason: `its uncommitted files are on ${branch}, in ${shelved.wip}` };
   }
 
+  const isDone = (threadId: ThreadId): boolean => {
+    const thread = records.getThread(threadId);
+    if (thread === undefined) return false;
+    return isSettled(thread) || (records.getTree(thread.treeId)?.closed ?? null) !== null;
+  };
+
+  /** Undefined: there is nothing to remove. */
+  async function evaluateProjectScratch(threadId: ThreadId): Promise<CleanupOutcome | undefined> {
+    const kind = "projectScratch";
+    const place = projectScratchOf(records, threadId);
+    if (place === undefined || !isDone(threadId)) return undefined;
+    if ((await entryAt(workFolderPath({ ...place, area: "tmp" }))) !== "folder") return undefined;
+    const thread = records.getThread(threadId);
+    const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
+    const work = await workOf(thread, tree?.harness ?? "");
+    if (work === "unknown") {
+      const reason = "its harness is not loaded, so it may still run";
+      return { threadId, kind, outcome: "skipped", reason };
+    }
+    if (work === "busy") {
+      return { threadId, kind, outcome: "waiting", reason: "the node is still running" };
+    }
+    if (shells?.isOpenIn(place.checkout) === true) {
+      return { threadId, kind, outcome: "waiting", reason: "a shell is open in it" };
+    }
+    // Reopened while the harness was asked.
+    if (!isDone(threadId)) return undefined;
+    return (await removeProjectScratch(place)) ? { threadId, kind, outcome: "removed" } : undefined;
+  }
+
   function keep({ threadId, kind, path }: WorktreeRecord, reason: string): CleanupOutcome {
     worktrees.markKept({ threadId, kind, reason });
     log.info({ threadId, kind, path, reason }, "worktree kept");
@@ -278,6 +315,14 @@ export function createWorktreeCleanup({
           outcomes.push({ threadId, kind: record.kind, outcome: "failed", reason });
         }
       }
+      try {
+        const outcome = await evaluateProjectScratch(threadId);
+        if (outcome !== undefined) outcomes.push(outcome);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        log.warn({ err, threadId }, "removing a project scratch folder failed");
+        outcomes.push({ threadId, kind: "projectScratch", outcome: "failed", reason });
+      }
       if (outcomes.some((outcome) => outcome.outcome === "waiting")) {
         waiting.add(threadId);
         scheduleRetry();
@@ -297,12 +342,21 @@ export function createWorktreeCleanup({
     start() {
       if (unsubscribe !== undefined || stopped) return;
       unsubscribe = records.onChange((change) => {
-        if (change.kind !== "thread") return;
-        if (worktrees.list({ threadId: change.id }).length > 0) void settle(change.id);
+        // A tree has the id of its head, and closing it changes only the tree.
+        const hasWorktree =
+          change.kind === "thread" && worktrees.list({ threadId: change.id }).length > 0;
+        const isDoneHead = records.getThread(change.id)?.parentId === null && isDone(change.id);
+        if (hasWorktree || isDoneHead) void settle(change.id);
       });
     },
     async sweep() {
-      const threadIds = [...new Set(worktrees.list().map((record) => record.threadId))];
+      const heads = records
+        .listThreads({ archived: true })
+        .filter((each) => each.parentId === null);
+      const threadIds = new Set([
+        ...worktrees.list().map((record) => record.threadId),
+        ...heads.map(({ id }) => id).filter(isDone),
+      ]);
       const outcomes: CleanupOutcome[] = [];
       for (const threadId of threadIds) outcomes.push(...(await settle(threadId)));
       return outcomes;

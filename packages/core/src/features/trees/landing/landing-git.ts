@@ -16,6 +16,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describeFailure, runGit } from "@/lib/git/run-git";
 import type { KeyedLock } from "@/lib/keyed-lock";
+import { repairScratch } from "../worktrees/work-folder-files";
 import { commitOf, registeredWorktrees } from "../worktrees/worktree-git";
 
 /** The branch a child lands on. */
@@ -101,6 +102,7 @@ async function hasMarkers(path: string): Promise<boolean> {
 }
 
 async function commitAll(worktree: string, message: string): Promise<Conflict | undefined> {
+  await repairScratch(worktree);
   const marked: string[] = [];
   for (const file of await unmergedFiles(worktree)) {
     if (await hasMarkers(join(worktree, file))) marked.push(file);

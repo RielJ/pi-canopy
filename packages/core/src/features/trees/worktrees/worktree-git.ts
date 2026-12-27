@@ -4,8 +4,10 @@
  */
 import { lstat, mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { CANOPY_FOLDER } from "@pi-canopy/host/protocol/work-folders";
 import { isSecretPath } from "@/features/files/secret-files";
 import { describeFailure, runGit } from "@/lib/git/run-git";
+import { makeDeletable, ownArea, repairScratch } from "./work-folder-files";
 
 export type GitStep<T = Record<never, never>> =
   ({ readonly kind: "ok" } & T) | { readonly kind: "failed"; readonly message: string };
@@ -136,22 +138,31 @@ async function isSameFile(a: string, b: string): Promise<boolean> {
 /**
  * Ignored secret files (`.env`, keys) that would be lost with the folder: git deletes ignored files
  * without a word, even without `--force`. One the checkout has an identical copy of is not listed,
- * nor is one inside a folder that is ignored as a whole, such as `node_modules`.
+ * nor is one inside a folder that is ignored as a whole, such as `node_modules`. Of `.canopy`, only
+ * the node's temporary files are left out.
  */
 export async function unsavedSecrets(input: {
   readonly repoPath: string;
   readonly path: string;
 }): Promise<GitStep<{ readonly files: readonly string[] }>> {
   const { repoPath, path } = input;
-  const args = ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"];
-  const listed = await runGit({ cwd: path, args });
-  if (listed.kind !== "ok") return { kind: "failed", message: describeFailure(args, listed) };
-  const files: string[] = [];
-  for (const file of listed.stdout.split("\0")) {
-    if (file === "" || file.endsWith("/") || !isSecretPath(file)) continue;
-    if (!(await isSameFile(join(path, file), join(repoPath, file)))) files.push(file);
+  const ignored = ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"];
+  const hasScratch = (await ownArea({ checkout: path, area: "tmp" })) !== undefined;
+  const files = new Set<string>();
+  for (const args of [
+    [...ignored, "--directory"],
+    // `--directory` can name `.canopy/` alone, with a secret file inside.
+    [...ignored, "--", CANOPY_FOLDER, ...(hasScratch ? [`:(exclude)${CANOPY_FOLDER}/tmp`] : [])],
+  ]) {
+    const listed = await runGit({ cwd: path, args });
+    if (listed.kind !== "ok") return { kind: "failed", message: describeFailure(args, listed) };
+    for (const file of listed.stdout.split("\0")) {
+      if (file === "" || file.endsWith("/") || !isSecretPath(file)) continue;
+      if (hasScratch && file.startsWith(`${CANOPY_FOLDER}/tmp/`)) continue;
+      if (!(await isSameFile(join(path, file), join(repoPath, file)))) files.add(file);
+    }
   }
-  return { kind: "ok", files };
+  return { kind: "ok", files: [...files] };
 }
 
 /**
@@ -175,6 +186,10 @@ export async function removeWorktree(input: {
         message: `${path} has ignored files that are nowhere else (${secrets.files.join(", ")}); kept.`,
       };
     }
+    await repairScratch(path);
+    const scratch = await ownArea({ checkout: path, area: "tmp" });
+    // Git stops halfway at a folder it may not write to.
+    if (scratch !== undefined) await makeDeletable(scratch);
     const args = ["worktree", "remove", ...(force ? ["--force"] : []), path];
     const removed = await runGit({ cwd: repoPath, args });
     if (removed.kind !== "ok") return { kind: "failed", message: describeFailure(args, removed) };
@@ -190,6 +205,7 @@ export async function removeWorktree(input: {
 export async function uncommittedFiles(
   path: string,
 ): Promise<GitStep<{ readonly files: readonly string[] }>> {
+  await repairScratch(path);
   const args = ["status", "--porcelain", "--untracked-files=all"];
   const status = await runGit({ cwd: path, args });
   if (status.kind !== "ok") return { kind: "failed", message: describeFailure(args, status) };
@@ -241,6 +257,7 @@ export async function editedSince(input: {
   readonly path: string;
   readonly since: number;
 }): Promise<GitStep<{ readonly files: readonly string[] }>> {
+  await repairScratch(input.path);
   const args = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
   const listed = await runGit({ cwd: input.path, args });
   if (listed.kind !== "ok") return { kind: "failed", message: describeFailure(args, listed) };

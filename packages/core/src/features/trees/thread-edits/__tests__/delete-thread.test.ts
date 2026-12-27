@@ -2,6 +2,7 @@
 import { existsSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { ensureWorkFolder } from "@pi-canopy/host/protocol/work-folders";
 import { afterEach, expect, it } from "vitest";
 import { runGit } from "@/lib/git/run-git";
 import {
@@ -12,6 +13,7 @@ import {
   type RouteFixture,
   turn,
 } from "../../__tests__/route-testing";
+import { shortThreadId } from "../../worktrees/worktrees";
 
 let fx: RouteFixture;
 afterEach(() => fx.close());
@@ -91,6 +93,17 @@ it("deletes the tree with its head", async () => {
   expect(fx.records.listThreads({ archived: true })).toEqual([]);
   expect(existsSync(path)).toBe(false);
   expect(await git(fx.repo.path, "show", `${branch}:a.txt`)).toBe("a");
+});
+
+it("deletes the head's temporary files in the project folder", async () => {
+  fx = await createRouteFixture();
+  const scratch = await ensureWorkFolder(
+    { checkout: fx.repo.path, area: "tmp", name: shortThreadId(fx.headId) },
+    { create: true },
+  );
+  if (scratch.kind !== "ready") throw new Error("no scratch folder");
+  expect((await remove(fx.headId, "Port it")).status).toBe(200);
+  expect(existsSync(scratch.path)).toBe(false);
 });
 
 it("starts the sibling that waited for the node", async () => {
