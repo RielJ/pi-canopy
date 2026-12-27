@@ -108,6 +108,8 @@ const NO_SETTINGS_PANEL: CapabilityOff = {
   reason: "The fake harness has no settings panel.",
 };
 
+type ApprovalStep = Extract<ScriptedStep, { kind: "requireApproval" }>;
+
 const UNSCRIPTED_TURN: ScriptedTurn = {
   steps: [{ kind: "text", text: "(no scripted turn)" }],
   usage: null,
@@ -791,7 +793,7 @@ export class FakeHarness implements Harness {
       }
     };
 
-    let approvalNext = false;
+    let approvalNext: ApprovalStep | undefined;
     let calls = 0;
     for (const step of scripted.steps) {
       await Promise.resolve();
@@ -809,7 +811,11 @@ export class FakeHarness implements Harness {
       approvalNext =
         step.kind === "requireApproval"
           ? this.isOn("toolApprovals")
-          : approvalNext && step.kind !== "toolCall";
+            ? step
+            : undefined
+          : step.kind === "toolCall"
+            ? undefined
+            : approvalNext;
       if (!done) break;
     }
     await Promise.resolve();
@@ -839,7 +845,7 @@ export class FakeHarness implements Harness {
     readonly turn: RunningTurn;
     readonly step: ScriptedStep;
     readonly writer: ReplyWriter;
-    readonly approvalNext: boolean;
+    readonly approvalNext: ApprovalStep | undefined;
     readonly callNumber: number;
   }): Promise<boolean> {
     const { live, turn, step, writer } = args;
@@ -964,7 +970,7 @@ export class FakeHarness implements Harness {
     readonly turn: RunningTurn;
     readonly step: Extract<ScriptedStep, { kind: "toolCall" }>;
     readonly writer: ReplyWriter;
-    readonly approvalNext: boolean;
+    readonly approvalNext: ApprovalStep | undefined;
     readonly callNumber: number;
   }): Promise<boolean> {
     const { live, turn, step, writer } = args;
@@ -997,7 +1003,14 @@ export class FakeHarness implements Harness {
         callId: base.id,
         resume,
       }));
-      this.emit(live, { type: "approvalRequested", sessionId, turnId, call: base });
+      const { readFolders } = args.approvalNext;
+      this.emit(live, {
+        type: "approvalRequested",
+        sessionId,
+        turnId,
+        call: base,
+        ...(readFolders === undefined ? {} : { readFolders }),
+      });
       const decision = await decided;
       if (decision === null) {
         write({ ...base, status: "unanswered" }, at);

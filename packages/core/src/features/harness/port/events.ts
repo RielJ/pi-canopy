@@ -121,6 +121,8 @@ export type HarnessEvent =
       readonly call: ToolCallView;
       /** Why the harness asks, for the user. */
       readonly reason?: string;
+      /** Only when all it asks for is reading outside the session's folder: what it would read. */
+      readonly readFolders?: readonly string[];
     }
   | {
       /** Only with `nativeAsks`: the harness's own ask, resumed by `answerAsk`. */

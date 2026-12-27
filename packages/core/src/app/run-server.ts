@@ -23,6 +23,7 @@ import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createHarnessSettingsFeature } from "@/features/harness/settings/feature";
 import { createPreviewsFeature } from "@/features/previews/feature";
 import { createProjectSetupFeature } from "@/features/project-setup/feature";
+import { createAllowedReads } from "@/features/projects/allowed-reads";
 import { createProjectsFeature } from "@/features/projects/feature";
 import { liveThreads } from "@/features/projects/live-work";
 import {
@@ -117,6 +118,7 @@ export function composeFeatures({
     topics: projectSetup.threadTopics(topics),
     resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
     projectSetup: createProjectSetupReader({ settings: () => settings.settings() }),
+    allowedReads: createAllowedReads({ settings: () => settings.settings() }),
     tasks: () => tasks.service(),
     releaseTab: createReleaseTab({ hosts: () => pi.hosts() }),
     shells: {

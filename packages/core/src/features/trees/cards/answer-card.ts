@@ -25,6 +25,7 @@ import type { ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { HeldAnswer, NodeSessions } from "../sessions/node-sessions";
 import type { CardDelivery, CardPurpose, CardStore, StoredCard } from "./card-store";
+import type { AllowedReads } from "./harness-cards";
 
 export interface CardAnswers {
   /**
@@ -66,7 +67,11 @@ export function misfit(card: AnswerableCard, answer: CardAnswer): string | undef
   if (answer.kind === "reject") return undefined;
   if (card.kind === "approval") {
     if (answer.kind !== "approval") return "An approval card takes an approval.";
-    const { grant, note } = answer;
+    const { grant, note, always } = answer;
+    if (always === true && !answer.approve) return "A denial cannot allow a folder.";
+    if (always === true && card.readFolders === undefined) {
+      return "This card has nothing to always allow.";
+    }
     if (note !== undefined && answer.approve) return "Only a denial carries a reason.";
     if (grant === undefined) return undefined;
     if (!answer.approve) return "A denial cannot carry a grant.";
@@ -171,15 +176,17 @@ export function createCardAnswers({
   sessions,
   removal,
   buildChoices,
+  allowedReads,
   advance,
   log,
 }: {
-  records: Pick<ThreadRecords, "batch" | "getThread" | "getTree">;
+  records: Pick<ThreadRecords, "batch" | "getThread" | "getTree" | "listTrees">;
   cards: CardStore;
   outbox: Pick<NodeOutbox, "post">;
   sessions: Pick<NodeSessions, "answerHeld">;
   removal: Pick<NodeRemoval, "answered">;
   buildChoices: Pick<BuildChoices, "answered" | "checkout" | "prepare">;
+  allowedReads: AllowedReads;
   /** The node waits for one thing less. */
   advance: (node: { readonly threadId: ThreadId; readonly treeId: TreeId }) => void;
   log: Logger;
@@ -319,6 +326,15 @@ export function createCardAnswers({
     const problem = misfit(found.card, answer);
     if (problem !== undefined) throw badRequest(problem);
     const { threadId, treeId } = found;
+    const repoPath = records.getTree(treeId)?.repo.path;
+    const readFolders = found.card.kind === "approval" ? found.card.readFolders : undefined;
+    const always = answer.kind === "approval" && answer.always === true;
+    if (always && repoPath !== undefined && readFolders !== undefined) {
+      // Before the call runs: the agent's next read can come right after it.
+      if (!allowedReads.allow(repoPath, readFolders)) {
+        throw conflict("This project cannot save more allowed folders. Remove some in Settings.");
+      }
+    }
     const build = await buildChoices.prepare({ threadId, answer });
     const delivery = await handOver(found, answer);
     // The node can be removed while the harness takes the answer.
@@ -333,10 +349,33 @@ export function createCardAnswers({
     } catch (err) {
       log.warn({ err, threadId, cardId }, "an answer's effect after its commit failed");
     }
+    if (always && repoPath !== undefined) await approveAllowed(repoPath);
     return { answer, delivery };
   }
 
-  return {
+  /** The project's other cards that ask for what it allows now: agents often read several at once. */
+  async function approveAllowed(repoPath: string): Promise<void> {
+    const waiting = records
+      .listTrees()
+      .filter((tree) => tree.closed === null && tree.repo.path === repoPath)
+      .flatMap((tree) => cards.list({ treeId: tree.id }))
+      .filter(
+        ({ card, state }) =>
+          state.kind === "open" &&
+          card.kind === "approval" &&
+          card.readFolders !== undefined &&
+          allowedReads.covers(repoPath, card.readFolders),
+      );
+    for (const { card, threadId } of waiting) {
+      try {
+        await answers.answer({ cardId: card.id, answer: { kind: "approval", approve: true } });
+      } catch (err) {
+        log.warn({ err, threadId, cardId: card.id }, "an allowed read was not approved");
+      }
+    }
+  }
+
+  const answers: CardAnswers = {
     async answer({ cardId, answer, from }) {
       const before = answering.get(cardId) ?? Promise.resolve();
       const mine = before.catch(() => undefined).then(() => answerOnce(cardId, answer, from));
@@ -392,4 +431,5 @@ export function createCardAnswers({
       }
     },
   };
+  return answers;
 }

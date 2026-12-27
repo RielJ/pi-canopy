@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -95,6 +95,32 @@ describe("checkToolCall", () => {
       "allowed",
     );
     expect((await check("read", { path: join(outside, "x") }, readable)).kind).toBe("ask");
+  });
+
+  it("names the folders a read outside needs, and none for a write", async () => {
+    const real = (path: string) => realpathSync(path);
+    const files = [
+      { path: join(outside, "a.md") },
+      { path: join(outside, "b.md") },
+      { path: docs },
+    ];
+    expect(await check("read_ranges", { files })).toMatchObject({
+      kind: "ask",
+      readFolders: [real(outside), real(docs)],
+    });
+    expect(await check("write", { path: join(outside, "a.md") })).not.toHaveProperty("readFolders");
+  });
+
+  it("never offers the home folder: a file in it stands alone", async () => {
+    const home = realpathSync(homedir());
+    expect(await check("read", { path: "~/canopy-no-such-file" })).toMatchObject({
+      readFolders: [join(home, "canopy-no-such-file")],
+    });
+    for (const path of ["~", "/"]) {
+      const asked = await check("ls", { path }, { readTools: ["ls"] });
+      expect(asked.kind).toBe("ask");
+      expect(asked).not.toHaveProperty("readFolders");
+    }
   });
 
   it("resolves @ and file:// paths the way pi does", async () => {

@@ -120,6 +120,19 @@ describe("a tool call waiting for approval", () => {
     );
   });
 
+  it("Always allow on a read outside the worktree names the folder it saves", async () => {
+    const read = { ...PUSH, tool: "read", grants: [], readFolders: ["/work/docs"] };
+    const app = open([read]);
+    const pending = within(await screen.findByRole("region", { name: /Allow read\?/ }));
+    expect(pending.getByText(/in this project read \/work\/docs without asking/)).toBeVisible();
+    await userEvent.click(pending.getByRole("button", { name: "Always allow" }));
+    await waitFor(() =>
+      expect(app.mock.state.approvalCalls).toEqual([
+        expect.objectContaining({ cardId: "7", approve: true, allowAlways: true }),
+      ]),
+    );
+  });
+
   it("offers no grant for a one-off tool such as merge_feature", async () => {
     open([{ ...PUSH, tool: "merge_feature", grants: [] }]);
     const pending = within(await screen.findByRole("region", { name: /Allow merge_feature\?/ }));

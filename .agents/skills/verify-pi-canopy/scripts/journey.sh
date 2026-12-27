@@ -33,6 +33,8 @@
 #                start (journeys/split.sh)
 #   locate       a project whose folder moved is located from Home, and an old session answers
 #                (journeys/locate.sh)
+#   always-allow a read outside the worktree asks once, then its folder is allowed
+#                (journeys/always-allow.sh)
 #   separate     a session starts two sessions: the strip, one merged, one closed, then Close this
 #                session (journeys/separate.sh)
 #   panes        two sessions side by side: split, move, zoom, reload, phone, close
@@ -68,7 +70,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft split separate panes shell pin setup restart session locate"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft split separate panes shell pin setup restart session locate always-allow"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
@@ -98,6 +100,8 @@ source "$HERE/journeys/shell.sh"
 source "$HERE/journeys/pin.sh"
 # shellcheck source=journeys/locate.sh
 source "$HERE/journeys/locate.sh"
+# shellcheck source=journeys/always-allow.sh
+source "$HERE/journeys/always-allow.sh"
 
 usage() {
   echo "usage: journey.sh --list | journey.sh [RUN_DIR] [JOURNEY...]   (journeys: $JOURNEYS)" >&2

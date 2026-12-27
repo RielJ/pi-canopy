@@ -29,7 +29,7 @@ export type ScriptedStep =
   /** With `nativeAsks`: the harness's own ask, resumed by `answerAsk`. Skipped without it. */
   | { readonly kind: "ask"; readonly question: string; readonly options: readonly string[] }
   /** With `toolApprovals`: the next tool call is held until approved or denied. */
-  | { readonly kind: "requireApproval" }
+  | { readonly kind: "requireApproval"; readonly readFolders?: readonly string[] }
   /** With `backgroundWork`: a run that stays busy until `ContractFixture.finishBackground`. */
   | {
       readonly kind: "background";

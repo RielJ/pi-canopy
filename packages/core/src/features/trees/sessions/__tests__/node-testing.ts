@@ -9,6 +9,7 @@ import {
   createWorktreeFixture,
   type WorktreeFixture,
 } from "../../worktrees/__tests__/worktree-testing";
+import type { AllowedReads } from "../../cards/harness-cards";
 import type { SkillsAt } from "../../children/child-settings";
 import { createNodeRuntime, type NodeRuntime } from "../node-runtime";
 
@@ -30,12 +31,15 @@ export async function createNodeFixture(
     headMode,
     skillsAt,
     limitOf,
+    allowedReads,
     asksSplits = false,
   }: {
     headMode?: "discuss" | "build";
     skillsAt?: SkillsAt;
     /** Absent: the default build limit. */
     limitOf?: () => number;
+    /** Absent: every read outside a worktree asks. */
+    allowedReads?: AllowedReads;
     /** The head's splits wait for the user, as in the app. Off: `propose_children` adds at once. */
     asksSplits?: boolean;
   } = {},
@@ -57,6 +61,7 @@ export async function createNodeFixture(
       now: () => fx.clock.now,
       skillsAt,
       limitOf,
+      allowedReads,
     });
     runtimes.push(nodes);
     return {

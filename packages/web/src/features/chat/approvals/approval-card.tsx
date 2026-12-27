@@ -11,7 +11,7 @@ import { useId } from "react";
 
 /**
  * One button's answer: deny, approve once, approve with a tree-wide grant, or approve and save the
- * `run` command to the project's allowlist.
+ * `run` command or the folders it reads to the project's allowlist.
  */
 type Decision =
   | { approve: false }
@@ -31,7 +31,7 @@ function useDecideApproval(threadId: string, cardId: string) {
         params: { id: threadId },
         body: { cardId, ...decision },
       }),
-    // A saved command shows in the project's settings, whichever project the thread is in.
+    // What was saved shows in the project's settings, whichever project the thread is in.
     onSuccess: (_, decision) =>
       "allowAlways" in decision
         ? queryClient.invalidateQueries({
@@ -56,6 +56,16 @@ export const GRANTS: readonly { grant: ApprovalGrant; label: string; title: stri
   { grant: "15m", label: "Allow 15 min", title: "for the next 15 minutes" },
   { grant: "untilDone", label: "Allow until done", title: "until this tree is done" },
 ];
+
+/** What "Always allow" saves for the card, or undefined when it cannot be always allowed. */
+export function alwaysAllows(card: Pick<ApprovalCardView, "argv" | "readFolders">) {
+  if (card.readFolders !== undefined) {
+    return `Always allow lets agents in this project read ${card.readFolders.join(", ")} without asking.`;
+  }
+  return card.argv === undefined
+    ? undefined
+    : `Always allow lets agents in this project run "${card.argv.join(" ")}" without asking.`;
+}
 
 /** A tool call's heading (why it waits) and what it would run or write. */
 export function ToolSummary({
@@ -85,9 +95,9 @@ export function ToolSummary({
 /**
  * One tool call waiting for the user's approval: why it waits, what it would run or write, and
  * Approve or Deny. For `write`, `edit`, `bash` and `run`, two more buttons approve every call of
- * that tool in the tree, for 15 minutes or until the tree is done. A `run` call also offers
- * Always allow, which saves its command to the project's allowlist. A denied call tells the agent
- * to go another way.
+ * that tool in the tree, for 15 minutes or until the tree is done. A `run` call and a read outside
+ * the worktree also offer Always allow, which saves the command or the folder to the project's
+ * allowlist. A denied call tells the agent to go another way.
  */
 export function ApprovalCard({
   threadId,
@@ -106,6 +116,7 @@ export function ApprovalCard({
     onDecided?.(decision.approve);
     decide.mutate(decision);
   };
+  const always = alwaysAllows(approval);
   const busy = decide.isPending || decide.isSuccess;
   /** Whether `decision` is the answer in flight, for its button's spinner. */
   const sending = (decision: Decision): boolean =>
@@ -145,13 +156,12 @@ export function ApprovalCard({
             </Button>
           ),
         )}
-        {approval.argv === undefined ? null : (
+        {always === undefined ? null : (
           <Button
             type="button"
             size="sm"
             variant="secondary"
             disabled={busy}
-            title={`Approve, and run "${approval.argv.join(" ")}" in this project without asking from now on. Remove it in Settings.`}
             className="h-9 pointer-coarse:h-11"
             onClick={() => send(ALWAYS)}
           >
@@ -171,6 +181,11 @@ export function ApprovalCard({
           Deny
         </Button>
       </div>
+      {always === undefined ? null : (
+        <p className="pl-5.5 text-xs text-muted-foreground wrap-anywhere">
+          {always} Remove it in Settings.
+        </p>
+      )}
       {decide.isError ? (
         <p role="alert" className="pl-5.5 text-xs text-destructive wrap-anywhere">
           {`Couldn't send your answer. ${errorMessage(decide.error)}`}

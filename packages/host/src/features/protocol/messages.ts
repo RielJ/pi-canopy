@@ -510,6 +510,8 @@ export const HostToServer = {
         toolCallId: z.string().min(1),
         /** Why the guard asks, for the user. */
         reason: z.string(),
+        /** Only for a read outside the worktree: the folders the user can allow for good. */
+        readFolders: z.array(z.string().min(1)).optional(),
         input: z.unknown(),
       }),
       /**

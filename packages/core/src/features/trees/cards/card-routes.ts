@@ -4,7 +4,7 @@ import type { Hono } from "hono";
 import type { ApiEnv } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
 import type { Asks } from "../asks/asks";
-import { badRequest, type CardAnswers } from "./answer-card";
+import type { CardAnswers } from "./answer-card";
 
 export function registerCardRoutes({
   api,
@@ -31,13 +31,13 @@ export function registerCardRoutes({
     contractRoutes.decideApproval,
     async ({ params, body }) => {
       const { cardId, approve, grant, allowAlways, note } = body;
-      if (allowAlways === true) throw badRequest("This card cannot save the command.");
       await answers.answer({
         cardId,
         answer: {
           kind: "approval",
           approve,
           ...(grant === undefined ? {} : { grant }),
+          ...(allowAlways === true ? { always: true } : {}),
           ...(note === undefined ? {} : { note }),
         },
         from: params.id,

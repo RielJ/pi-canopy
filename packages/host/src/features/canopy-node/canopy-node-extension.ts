@@ -129,6 +129,7 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
         toolName: event.toolName,
         toolCallId: event.toolCallId,
         reason: decision.reason,
+        ...(decision.readFolders === undefined ? {} : { readFolders: [...decision.readFolders] }),
         input: event.input,
       },
       ctx,

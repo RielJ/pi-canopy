@@ -66,6 +66,18 @@ describe("SettingsPage", () => {
     await waitFor(() => expect(allowed.queryByText("pnpm lint")).not.toBeInTheDocument());
   });
 
+  it("lists the allowed folders and removes one", async () => {
+    const { state } = renderPage();
+    const shop = state.projectSettings.get("p-ship");
+    if (shop === undefined) throw new Error("no p-ship settings");
+    state.projectSettings.set("p-ship", { ...shop, readFolders: ["/work/docs", "/work/api"] });
+    const allowed = within(await screen.findByRole("region", { name: "Allowed folders" }));
+    await userEvent.click(await allowed.findByRole("button", { name: "Remove /work/docs" }));
+    await waitFor(() =>
+      expect(state.projectSettings.get("p-ship")?.readFolders).toEqual(["/work/api"]),
+    );
+  });
+
   it("adds a preview command and removes it", async () => {
     const { state } = renderPage();
     const previews = within(await screen.findByRole("region", { name: "Previews" }));

@@ -19,7 +19,7 @@ import { createBuildChoices } from "../build-choice/propose-build";
 import { createProposeCompleteTool } from "../build-choice/propose-complete";
 import { createAskUserTools } from "../cards/ask-user";
 import { createCardStore } from "../cards/card-store";
-import { createHarnessCards } from "../cards/harness-cards";
+import { type AllowedReads, createHarnessCards, NO_ALLOWED_READS } from "../cards/harness-cards";
 import { createNodeWaits, type NodeWaits } from "../cards/node-waits";
 import { type ChildNotes, createChildNotes } from "../children/child-notes";
 import { createEditTools } from "../children/edit-tools";
@@ -87,6 +87,7 @@ export function createNodeRuntime({
   worktrees,
   checksOf,
   limitOf = () => DEFAULT_BUILD_CAP,
+  allowedReads = NO_ALLOWED_READS,
   dataDir,
   log,
   now = Date.now,
@@ -103,6 +104,8 @@ export function createNodeRuntime({
   checksOf?: ((repoPath: string) => CheckCommands | undefined) | undefined;
   /** The build limit of the project at `repoPath`. Asked at every start. */
   limitOf?: ChildLimitOf | undefined;
+  /** Absent: every read outside a worktree asks, and nothing can be allowed for good. */
+  allowedReads?: AllowedReads | undefined;
   /** Snapshots go under `<dataDir>/snapshots`. */
   dataDir: string;
   log: Logger;
@@ -257,6 +260,7 @@ export function createNodeRuntime({
     sessions,
     removal,
     buildChoices,
+    allowedReads,
     advance,
     log,
   });
@@ -267,6 +271,10 @@ export function createNodeRuntime({
       const treeId = records.getThread(threadId)?.treeId;
       if (treeId !== undefined) kick(treeId);
     },
+    records,
+    sessions,
+    allowedReads,
+    log,
   });
   const proposing = { records, scheduler, settings: childSettings, buildChoices };
   const proposeWithoutProfiles = createProposeChildrenTool({ ...proposing, hasProfiles: false });

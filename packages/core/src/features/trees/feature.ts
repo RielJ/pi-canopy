@@ -15,6 +15,7 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry } from "@/features/sync/topics";
 import type { TaskService } from "@/features/tasks/task-service";
 import { registerCardRoutes } from "./cards/card-routes";
+import type { AllowedReads } from "./cards/harness-cards";
 import type { SkillsAt } from "./children/child-settings";
 import { registerChangesRoutes } from "./changes/changes-routes";
 import { createAckOnce } from "./create/ack-once";
@@ -107,6 +108,7 @@ export function createTreesFeature({
   retryMs,
   resolveProject,
   projectSetup,
+  allowedReads,
   tasks,
   releaseTab = async () => {},
   skillsAt,
@@ -126,6 +128,8 @@ export function createTreesFeature({
   resolveProject?: ResolveTreeProject;
   /** The checks and the worktree setup of the project at `repoPath`. */
   projectSetup?: (repoPath: string) => ProjectSetup | undefined;
+  /** What "Always allow" on a read outside the worktree saves to. */
+  allowedReads?: AllowedReads;
   /**
    * The task service, for `file_task`, trees that start on a task, and tasks that follow their
    * thread. Called once this feature's routes run, so list the tasks feature before it.
@@ -177,6 +181,7 @@ export function createTreesFeature({
         worktrees: lifecycle.worktrees,
         checksOf: (repoPath) => projectSetup?.(repoPath)?.checks,
         limitOf: (repoPath) => projectSetup?.(repoPath)?.buildLimit ?? DEFAULT_BUILD_CAP,
+        allowedReads,
         dataDir: paths.dataDir,
         log,
         now,

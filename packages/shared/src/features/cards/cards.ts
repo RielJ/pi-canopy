@@ -41,6 +41,8 @@ export const ApprovalCardSchema = z.object({
   detail: z.string(),
   /** A `run` call's argv, so the user can save it to the project's allowlist. */
   argv: z.array(z.string()).optional(),
+  /** Only on a read outside the worktree: the folders "Always allow" saves to the project. */
+  readFolders: z.array(z.string().min(1)).optional(),
   /** The grants the user may pick on approve; empty for a one-off step. */
   grants: z.array(GrantSchema),
 });
@@ -199,6 +201,8 @@ export const CardAnswerSchema = z.discriminatedUnion("kind", [
     approve: z.boolean(),
     /** Only on an approval. */
     grant: GrantSchema.optional(),
+    /** Only on an approval of a card with `readFolders`: the project allows them from now on. */
+    always: z.boolean().optional(),
     /** Only on a denial: why, for the agent (pi-kit NY-2). */
     note: DenyNoteSchema.optional(),
   }),

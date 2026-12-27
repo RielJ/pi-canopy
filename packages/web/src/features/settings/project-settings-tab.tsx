@@ -9,7 +9,7 @@ import {
   type ProjectSettingsView,
 } from "@pi-canopy/shared/settings/project-settings";
 import { useState, type ReactNode } from "react";
-import { AllowedCommandsSection } from "./allowed-commands-section";
+import { AllowedCommandsSection, AllowedFoldersSection } from "./allowed-commands-section";
 import { ConfigEditor } from "./config-editor";
 import { RestartBanner } from "./installs/restart/restart-banner";
 import { applyDraft, draftFromSettings, type GeneralDraft } from "./project-general";
@@ -29,7 +29,7 @@ import { SkillsSection } from "./switches/skills-section";
 
 /**
  * The Project tab (FR-U3): General, what project setup saved (PS-6), Skills, Extensions, Allowed
- * commands, Project config and the danger zone.
+ * commands and folders, Project config and the danger zone.
  */
 export function ProjectSettingsTab({
   projectId,
@@ -65,6 +65,7 @@ export function ProjectSettingsTab({
     skills,
     extensions,
     runCommands: _runCommands,
+    readFolders: _readFolders,
     previews: _previews,
     harness: _harness,
     checkCommands: _checkCommands,
@@ -110,6 +111,7 @@ export function ProjectSettingsTab({
         error={setSwitch.error}
       />
       <AllowedCommandsSection projectId={projectId} settings={current} />
+      <AllowedFoldersSection projectId={projectId} settings={current} />
       <PreviewsSection projectId={projectId} settings={current} />
       <CheckCommandsSection projectId={projectId} checks={current.checkCommands} />
       <WorktreeSetupSection projectId={projectId} worktree={current.worktreeSetup} />

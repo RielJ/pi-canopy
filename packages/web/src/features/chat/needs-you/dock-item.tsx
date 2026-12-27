@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { OptionToggles } from "../decisions/select-answer";
 import { clockTime } from "@/lib/clock-time";
-import { GRANTS, ToolSummary } from "../approvals/approval-card";
+import { alwaysAllows, GRANTS, ToolSummary } from "../approvals/approval-card";
 import { Markdown } from "../content/markdown";
 import { type DockCard, type DockItem, readyAnswer } from "./drafts";
 
@@ -170,6 +170,8 @@ function ApprovalDraft({
 }: DraftProps & { card: Extract<DockCard, { kind: "approval" }>; title: string }) {
   const headingId = useId();
   const noteId = useId();
+  // The dock's answer can only save folders.
+  const always = card.readFolders === undefined ? undefined : alwaysAllows(card);
   if (draft?.kind !== "approval") {
     return (
       <>
@@ -198,6 +200,17 @@ function ApprovalDraft({
               </Button>
             ),
           )}
+          {always === undefined ? null : (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="h-9 pointer-coarse:h-11"
+              onClick={() => onDraft({ kind: "approval", approve: true, always: true })}
+            >
+              Always allow
+            </Button>
+          )}
           <Button
             type="button"
             size="sm"
@@ -208,6 +221,11 @@ function ApprovalDraft({
             Deny
           </Button>
         </div>
+        {always === undefined ? null : (
+          <p className="pl-5.5 text-xs text-muted-foreground wrap-anywhere">
+            {always} Remove it in Settings.
+          </p>
+        )}
       </>
     );
   }
@@ -217,7 +235,7 @@ function ApprovalDraft({
       <ToolSummary labelId={headingId} approval={card} />
       <div className="flex flex-wrap items-center gap-2 pl-5.5 text-sm">
         <span role="status" className="font-medium">
-          {draft.approve ? "Approve" : "Deny"}
+          {draft.always === true ? "Always allow" : draft.approve ? "Approve" : "Deny"}
         </span>
         <Button
           type="button"

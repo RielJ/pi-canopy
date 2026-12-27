@@ -17,6 +17,8 @@
  *
  * `separate`: the HEAD proposes two sessions. Each commits its file. The HEAD hears that the first
  * was merged, then that the second was closed, and proposes that everything is finished.
+ *
+ * `always-allow`: two reads, one after the other, in a folder outside the worktree.
  */
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,6 +32,9 @@ const EXPORT_BRIEF = "scripted: build export";
 
 /** Outside canopy's data folder too: the guard refuses a write there, and asks about this one. */
 const OUTSIDE_FILE = join(tmpdir(), "acceptance-outside.txt");
+
+/** Made by the journey `always-allow`. */
+const OUTSIDE_DOCS = join(tmpdir(), "acceptance-docs");
 
 const tools = (id: string, name: string, args: JsonObject): ScriptStep => ({
   kind: "tools",
@@ -77,6 +82,11 @@ const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
       reason: "Search and export share no files.",
     }),
     say("Two sessions proposed."),
+  ],
+  "core: read outside": [
+    tools("call_read_one", "read", { path: join(OUTSIDE_DOCS, "one.md") }),
+    tools("call_read_two", "read", { path: join(OUTSIDE_DOCS, "two.md") }),
+    say("Read both files."),
   ],
   [SEARCH_BRIEF]: buildsFile("search"),
   [EXPORT_BRIEF]: buildsFile("export"),

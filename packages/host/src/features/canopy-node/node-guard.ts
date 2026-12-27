@@ -10,7 +10,8 @@
  * - A path in `policy.protected` is refused for every tool, before any other rule, also inside
  *   `root` (a project at `~`) unless `root` itself lies in that protected folder. So is a command
  *   that names one by an absolute or `~/` path; that scan is best effort (no variables, no globs).
- * - A tool in `readTools` may read inside `root` and the `readable` folders; elsewhere it asks.
+ * - A tool in `readTools` may read inside `root` and the `readable` folders; elsewhere it asks, and
+ *   names the folders the user would have to allow.
  * - Any other tool with a path writes: refused when `writes` is false, refused for the worktree's
  *   `.git`, and asks outside `root`.
  * - Every string under a command-like key (`command`, `cmd`, `script`) runs through
@@ -19,7 +20,7 @@
  *   worktree changes ask. When `writes` is false, a command that changes files is refused too
  *   (`shell-writes.ts`).
  */
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,7 +31,12 @@ import type { NodePolicy } from "@/features/protocol/messages";
 export type GuardDecision =
   | { readonly kind: "allowed" }
   /** Runs only if the user approves (a card in the web). */
-  | { readonly kind: "ask"; readonly reason: string }
+  | {
+      readonly kind: "ask";
+      readonly reason: string;
+      /** Only when all it asks for is reading: the folders (or single files) it reads outside. */
+      readonly readFolders?: readonly string[];
+    }
   | { readonly kind: "blocked"; readonly reason: string };
 
 const ALLOWED: GuardDecision = { kind: "allowed" };
@@ -215,13 +221,34 @@ export async function checkToolCall(args: {
   const reads = policy.readTools.includes(toolName);
   const readable = reads ? await Promise.all(policy.readable.map(realFolder)) : [];
   let decision: GuardDecision = asked;
+  const outside: string[] = [];
   for (const raw of paths) {
     const target = await realTarget(toolTargetPath(cwd, raw));
     const next = reads ? checkRead(root, readable, target) : checkWrite(policy, root, target);
     if (next.kind === "blocked") return next;
+    if (next.kind === "ask") outside.push(target);
     if (next.kind === "ask" && decision.kind === "allowed") decision = next;
   }
-  return decision;
+  if (!reads || decision.kind !== "ask" || asked.kind !== "allowed") return decision;
+  const folders = await Promise.all(outside.map(readFolder));
+  const known = folders.filter((folder) => folder !== undefined);
+  return known.length === folders.length
+    ? { ...decision, readFolders: [...new Set(known)] }
+    : decision;
+}
+
+/**
+ * What to allow so that `target` can be read: its folder. Never the home folder or one above it: a
+ * file there is allowed alone, and the folder itself not at all (undefined).
+ */
+async function readFolder(target: string): Promise<string | undefined> {
+  const isFolder = await stat(target).then(
+    (found) => found.isDirectory(),
+    () => false,
+  );
+  const folder = isFolder ? target : dirname(target);
+  if (!inside(folder, await realFolder(homedir()))) return folder;
+  return isFolder ? undefined : target;
 }
 
 function checkRead(root: string, readable: readonly string[], target: string): GuardDecision {

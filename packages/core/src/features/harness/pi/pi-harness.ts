@@ -1213,6 +1213,7 @@ export class PiHarness implements Harness {
       turnId,
       call: { ...call, status: "waiting" },
       reason: request.reason,
+      ...(request.readFolders === undefined ? {} : { readFolders: request.readFolders }),
     } as const;
     const decision = live.approvals.hold(event, signal);
     this.emit(live, event);

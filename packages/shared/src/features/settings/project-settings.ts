@@ -9,6 +9,8 @@ import { ThreadModeSchema } from "../threads/thread-fields";
 export const DEFAULT_BUILD_CAP = 6;
 /** Waves a driver launches before auto-wake stops. */
 export const DEFAULT_DRIVER_WAVE_CAP = 5;
+/** The most folders outside its worktrees a project lets agents read. */
+export const MAX_READ_FOLDERS = 200;
 /** The most `run` commands a project saves. */
 export const MAX_RUN_COMMANDS = 100;
 
@@ -86,6 +88,8 @@ const ProjectSettingsBaseSchema = z.object({
   driverWaveCap: z.int().min(1).default(DEFAULT_DRIVER_WAVE_CAP),
   /** Commands `run` starts without asking, saved from an approval card ("Always allow"). */
   runCommands: z.array(RunCommandSchema).max(MAX_RUN_COMMANDS).default([]),
+  /** Folders and files outside the worktree that agents read without asking ("Always allow"). */
+  readFolders: z.array(AbsolutePathSchema).max(MAX_READ_FOLDERS).default([]),
   /** Long-running app commands a thread can preview. */
   previews: PreviewCommandsSchema.default([]),
   checkCommands: CheckCommandsSchema.default({}),

@@ -2,6 +2,7 @@
 import type { CardAnswer } from "@pi-canopy/shared/cards/cards";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScriptedStep } from "@/features/harness/port/contract-fixture";
+import { TurnIdSchema } from "@/features/harness/port/ids";
 import { createReadModel } from "../../read-model/read-model";
 import {
   createNodeFixture,
@@ -148,6 +149,101 @@ describe("a harness's ask", () => {
     await eventually(() =>
       expect(last(after)).toBe("[canopy] The user answered:\n\n**Which port?**\n81"),
     );
+  });
+});
+
+describe("a read outside the worktree", () => {
+  const READ: ScriptedStep[] = [
+    { kind: "requireApproval", readFolders: ["/docs"] },
+    {
+      kind: "toolCall",
+      name: "read",
+      toolKind: "read",
+      paths: ["/docs/a.md"],
+      args: {},
+      output: "hello",
+    },
+  ];
+  let allowed: Set<string>;
+  let hasRoom: boolean;
+  beforeEach(async () => {
+    allowed = new Set();
+    hasRoom = true;
+    await fx.close();
+    fx = await createNodeFixture(undefined, {
+      allowedReads: {
+        covers: (_, folders) => folders.every((folder) => allowed.has(folder)),
+        allow: (_, folders) => {
+          if (hasRoom) for (const folder of folders) allowed.add(folder);
+          return hasRoom;
+        },
+      },
+    });
+  });
+  const always = { kind: "approval", approve: true, always: true } as const;
+
+  it("runs without a card once the project allows its folder", async () => {
+    const id = await hold(...READ);
+    expect(cards()).toMatchObject([{ kind: "approval", readFolders: ["/docs"] }]);
+    expect(await answer(id, always)).toMatchObject({ delivery: "now" });
+    await eventually(() => expect(toolCall()).toMatchObject({ status: "done" }));
+    expect([...allowed]).toEqual(["/docs"]);
+
+    fx.fake.script([{ steps: [...READ, { kind: "text", text: "Read it." }], usage: null }]);
+    fx.records.batch(() => fx.nodes.outbox.post({ key: "2", threadId: fx.headId, text: "More." }));
+    await fx.nodes.outbox.flush(fx.headId);
+    await eventually(() =>
+      expect(JSON.stringify(fx.fake.store.sessions.get(sessionId())?.entries)).toContain(
+        "Read it.",
+      ),
+    );
+    expect(cards()).toEqual([]);
+  });
+
+  it("approves the other open cards that wait for the same folder", async () => {
+    const id = await hold(...READ);
+    const store = createCardStore({ store: fx.store, records: fx.records });
+    const first = store.get(id);
+    if (first?.card.kind !== "approval" || first.purpose.kind !== "harnessApproval") {
+      throw new Error("no approval");
+    }
+    // Another turn's, so the end of this one leaves them open.
+    const purpose = { ...first.purpose, turnId: TurnIdSchema.parse("another") };
+    const [same, other] = ["/docs", "/other"].map((folder) => {
+      const opened = store.open({
+        threadId: fx.headId,
+        sourceKey: `test:${folder}`,
+        content: {
+          kind: "approval",
+          callId: folder,
+          tool: "read",
+          reason: "r",
+          detail: folder,
+          readFolders: [folder],
+          grants: [],
+        },
+        purpose,
+      });
+      if (opened === undefined) throw new Error("no card");
+      return opened;
+    });
+    if (same === undefined || other === undefined) throw new Error("no cards");
+    await answer(id, always);
+    expect(store.get(same)?.state).toMatchObject({ kind: "answered" });
+    expect(store.get(other)?.state).toEqual({ kind: "open" });
+  });
+
+  it("keeps the card when the folder cannot be saved", async () => {
+    hasRoom = false;
+    const id = await hold(...READ);
+    await expect(answer(id, always)).rejects.toMatchObject({ status: 409 });
+    await expect(answer(id, { ...always, approve: false })).rejects.toMatchObject({ status: 400 });
+    expect(cards()).toHaveLength(1);
+  });
+
+  it("has nothing to always allow on any other call", async () => {
+    const id = await hold(...RUN);
+    await expect(answer(id, always)).rejects.toMatchObject({ status: 400 });
   });
 });
 

@@ -95,6 +95,7 @@ describe("project settings", () => {
       baseBranch: "main",
       driverWaveCap: 5,
       runCommands: [],
+      readFolders: [],
       previews: [],
       checkCommands: {},
       worktreeSetup: { install: null, copyFiles: [] },
