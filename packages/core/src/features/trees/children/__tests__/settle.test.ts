@@ -77,7 +77,7 @@ describe("report", () => {
 
     await vi.waitFor(() =>
       expect(messagesTo(fx, fx.headId)).toEqual([
-        `[report from "a" (${child("a").id})]\n\nDid **a**.`,
+        `[report from #${child("a").number} "a" (${child("a").id})]\n\nDid **a**.`,
       ]),
     );
     fx.fake.release({ sessionId: sessionOf("a") });
@@ -95,7 +95,7 @@ describe("report", () => {
     // It gets the report of the node it waited for with its brief.
     await vi.waitFor(() =>
       expect(messagesTo(fx, child("b").id)).toEqual([
-        `Do b.\n\n[canopy] What the nodes you waited for reported:\n\n"a" (${child("a").id}):\n\nDid **a**.`,
+        `Do b.\n\n[canopy] What the nodes you waited for reported:\n\n#2 "a" (${child("a").id}):\n\nDid **a**.`,
       ]),
     );
   });

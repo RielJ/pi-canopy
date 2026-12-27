@@ -7,14 +7,34 @@
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { UserBody } from "@/features/transcript/user-rows";
+import type { ThreadRecord } from "../records/thread-records";
 import { readReviewText } from "../review/review-text";
 
-export type NodeRef = { readonly id: ThreadId; readonly title: string };
+export type NodeRef = {
+  readonly id: ThreadId;
+  readonly title: string;
+  /** Absent: the node is gone. */
+  readonly number?: number;
+};
 
 const CANOPY = "[canopy] ";
 
-/** `"Title" (id)`: how a text names a node. */
-export const nodeName = ({ title, id }: NodeRef): string => `"${title}" (${id})`;
+/** `#3 "Title" (id)`: how a text names a node. */
+export const nodeName = ({ title, id, number }: NodeRef): string =>
+  `${number === undefined ? "" : `#${number} `}"${title}" (${id})`;
+
+/** `#3 "Title"`: how a tool names a node; every tool takes the number back. */
+export const nodeLabel = ({ title, number }: Pick<ThreadRecord, "title" | "number">): string =>
+  `#${number} "${title}"`;
+
+/** The node a model wrote as `#3`, `3`, an id or `thread:<id>`; undefined for anything else. */
+export function nodeByRef(nodes: readonly ThreadRecord[], ref: string): ThreadRecord | undefined {
+  const bare = ref.trim().replace(/^thread:/, "");
+  const number = /^#?(\d+)$/.exec(bare)?.[1];
+  return nodes.find((node) =>
+    number === undefined ? node.id === bare : node.number === Number(number),
+  );
+}
 
 /** A note of canopy's own. */
 export const canopyNote = (text: string): string => `${CANOPY}${text}`;
@@ -106,7 +126,8 @@ export const conflictText = (files: readonly string[]): string =>
       "not need to report again.",
   );
 
-const NAME = String.raw`"(.*?)" \((\S+?)\)`;
+/** Texts sent before nodes had numbers have none. */
+const NAME = String.raw`(?:#\d+ )?"(.*?)" \((\S+?)\)`;
 /** Texts with another node's words: its title, its id, then the words. */
 const FROM_NODES = [
   { via: "roll_up", pattern: new RegExp(String.raw`^\[report from ${NAME}\]\n\n([\s\S]*)$`) },

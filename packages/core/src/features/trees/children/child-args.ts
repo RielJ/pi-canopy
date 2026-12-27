@@ -33,7 +33,9 @@ const ProposedChildSchema = z.strictObject({
   dependsOnTitles: z
     .array(Title)
     .optional()
-    .describe("Children you added in earlier calls that must be done first, by exact title."),
+    .describe(
+      "Children you added in earlier calls that must be done first, by number (#3) or exact title.",
+    ),
   owns: z
     .array(OwnedPathSchema)
     .optional()
@@ -76,7 +78,7 @@ const childrenOf = <S extends z.ZodType<{ readonly title: string }>>(child: S) =
 export const ProposeChildrenArgsSchema = childrenOf(ProposedChildSchema);
 export const ProposeProfiledChildrenArgsSchema = childrenOf(ProfiledChildSchema);
 
-const NodeRef = Text.describe("A node below you: its id from list_nodes, or its exact title.");
+const NodeRef = Text.describe("A node below you: its number (#3), or its exact title.");
 
 export const RemoveNodeArgsSchema = z.strictObject({
   threadId: NodeRef,

@@ -70,6 +70,8 @@ export type TreeRecord = {
 export type ThreadRecord = {
   readonly id: ThreadId;
   readonly treeId: TreeId;
+  /** Its number in the tree, for people and models: the HEAD is 1. Never given to another node. */
+  readonly number: number;
   readonly parentId: ThreadId | null;
   readonly kind: ThreadKind;
   readonly title: string;
@@ -307,6 +309,7 @@ const TreeRowSchema = z
 const ThreadRowSchema = z.object({
   id: z.string().min(1),
   tree_id: z.string().min(1),
+  number: z.number().int().positive(),
   parent_id: nullable(z.string().min(1)),
   kind: ThreadKindSchema,
   title: z.string(),
@@ -347,6 +350,7 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
   return {
     id: row.id,
     treeId: row.tree_id,
+    number: row.number,
     parentId: row.parent_id,
     kind: row.kind,
     title: row.title,
@@ -456,11 +460,13 @@ export function createThreadRecords({
 
   const insertThread = (thread: NewThread): void => {
     const createdAt = thread.createdAt ?? now();
+    db.prepare("UPDATE trees SET last_number = last_number + 1 WHERE id = ?").run(thread.treeId);
     db.prepare(
       `INSERT INTO threads (id, tree_id, parent_id, kind, title, mode, role, lifecycle, tags,
          run_settings, brief, worktree_path, session_id, child_order, owns, created_at,
-         last_activity_at, title_is_placeholder, fork_anchor, new_task_kind)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         last_activity_at, title_is_placeholder, fork_anchor, new_task_kind, number)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+         (SELECT last_number FROM trees WHERE id = ?))`,
     ).run(
       thread.id,
       thread.treeId,
@@ -482,6 +488,7 @@ export function createThreadRecords({
       thread.hasPlaceholderTitle === true ? 1 : 0,
       thread.forkAnchor ?? null,
       thread.newTaskKind ?? null,
+      thread.treeId,
     );
     if (thread.dependsOn !== undefined) writeDeps(db, thread.id, thread.dependsOn);
   };

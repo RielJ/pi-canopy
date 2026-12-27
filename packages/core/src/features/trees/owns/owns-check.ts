@@ -108,7 +108,7 @@ export function createOwnsCheck({
 }): OwnsCheck {
   const { db } = store;
   const nameOf = (id: ThreadId): string =>
-    nodeName({ id, title: records.getThread(id)?.title ?? "a node" });
+    nodeName(records.getThread(id) ?? { id, title: "a node" });
 
   async function run(threadId: ThreadId): Promise<void> {
     const writer = records.getThread(threadId);

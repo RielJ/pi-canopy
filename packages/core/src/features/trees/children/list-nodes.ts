@@ -1,6 +1,7 @@
 /** `list_nodes`: the nodes below the caller, as an indented tree. */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import { z } from "zod";
+import { nodeLabel } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
 import { isOpen, stateName } from "./child-state";
@@ -12,7 +13,8 @@ export function createListNodesTool({
 }): NodeTool {
   return defineNodeTool({
     name: "list_nodes",
-    description: "List the nodes below you as a tree: id, title, state and what each waits for.",
+    description:
+      "List the nodes below you as a tree: number, title, state and what each waits for.",
     args: z.strictObject({}),
     execute(_args, { threadId }) {
       const me = records.getThread(threadId);
@@ -24,10 +26,10 @@ export function createListNodesTool({
       const line = (thread: ThreadRecord): string => {
         const waits = thread.dependsOn.flatMap((id) => {
           const dep = byId.get(id);
-          return dep !== undefined && isOpen(dep) ? [dep.title] : [];
+          return dep !== undefined && isOpen(dep) ? [`#${dep.number}`] : [];
         });
         const suffix = waits.length > 0 ? `, waits on ${waits.join(", ")}` : "";
-        return `- ${thread.id} "${thread.title}" [${stateName(thread)}${suffix}]`;
+        return `- ${nodeLabel(thread)} [${stateName(thread)}${suffix}]`;
       };
       const below = (parentId: ThreadId, depth: number): string[] =>
         members

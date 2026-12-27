@@ -89,10 +89,7 @@ export function createAsks({
   /** The node waits for one thing less. */
   advance: (node: { readonly threadId: ThreadId; readonly treeId: TreeId }) => void;
 }): Asks {
-  const refOf = (id: ThreadId): NodeRef => ({
-    id,
-    title: records.getThread(id)?.title ?? "a node",
-  });
+  const refOf = (id: ThreadId): NodeRef => records.getThread(id) ?? { id, title: "a node" };
 
   /** The first node from `start` up that can answer `askerId`; null for the user. */
   function answererFrom(start: ThreadId | null, askerId: ThreadId): ThreadId | null {

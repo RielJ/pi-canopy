@@ -100,6 +100,7 @@ export function threadSummary(args: {
   return {
     id: thread.id,
     shortId,
+    number: thread.number,
     rootId: thread.treeId,
     parentId: thread.parentId,
     kind: thread.kind,

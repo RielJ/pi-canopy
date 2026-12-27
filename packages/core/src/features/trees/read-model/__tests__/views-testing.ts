@@ -3,6 +3,7 @@ import type { ThreadRecord } from "../../records/thread-records";
 export const THREAD: ThreadRecord = {
   id: "t1",
   treeId: "t1",
+  number: 1,
   parentId: null,
   kind: "head",
   title: "Head",

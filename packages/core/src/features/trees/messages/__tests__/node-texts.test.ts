@@ -21,6 +21,7 @@ const pulled = { kind: "pulled", fromThreadId: from.id, title: from.title, summa
 describe("reading back every text canopy writes", () => {
   it.each([
     ["a report", reportText(from, words), "roll_up"],
+    ["a report of a numbered node", reportText({ ...from, number: 3 }, words), "roll_up"],
     ["a node marked done", markedDoneText(from, words), "roll_up"],
     ["a pull", pullText(from, words), "pull"],
     [

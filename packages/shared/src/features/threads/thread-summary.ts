@@ -19,6 +19,8 @@ export type SessionSleepState = z.infer<typeof SessionSleepStateSchema>;
 export const ThreadSummarySchema = z.object({
   id: ThreadIdSchema,
   shortId: ShortIdSchema,
+  /** The node's number in its tree: the HEAD is 1. Absent on a chat that is in no tree. */
+  number: z.number().int().positive().optional(),
   rootId: TreeIdSchema,
   parentId: ThreadIdSchema.nullable(),
   kind: ThreadKindSchema,

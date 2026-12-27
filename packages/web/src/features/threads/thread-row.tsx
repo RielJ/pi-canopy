@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
  */
 export function ThreadRowLayout({
   shortId,
+  number,
   title,
   rootId,
   threadId,
@@ -25,6 +26,8 @@ export function ThreadRowLayout({
   highlighted = false,
 }: {
   shortId: string;
+  /** Its number in its tree, shown instead of the short id. */
+  number?: number | undefined;
   title: string;
   rootId: string;
   threadId: string;
@@ -84,7 +87,7 @@ export function ThreadRowLayout({
             inside the clip that `truncate` sets. */}
         <p className="-my-1 truncate py-1 text-xs text-muted-foreground pointer-coarse:-my-3.5 pointer-coarse:py-3.5">
           <span aria-hidden className="font-mono">
-            {shortId}
+            {number === undefined ? shortId : `#${number}`}
           </span>
           {meta === undefined ? null : (
             <>

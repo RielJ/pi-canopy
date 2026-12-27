@@ -70,8 +70,6 @@ export const TreeNodeSchema = ThreadSummarySchema.extend({
   modelShortName: z.string().nullable(),
   /** Shown only when > 0 and the thread is not Done. */
   unblocks: z.number().int().min(0),
-  /** The node's number in its tree: the HEAD is 1. Absent: the card shows `shortId`. */
-  number: z.number().int().positive().optional(),
   waitingOn: z.array(ThreadIdSchema).min(1).optional(),
   waitsFor: WaitsForViewSchema.optional(),
   chain: ChainViewSchema.optional(),

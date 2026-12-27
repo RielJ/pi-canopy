@@ -342,6 +342,12 @@ export function SessionRowView({
           isSession ? (isAsleep ? "font-medium" : "font-semibold") : isCurrent && "font-medium",
         )}
       >
+        {/* A session's HEAD is always #1, so only the nodes below one say their number. */}
+        {thread.number === undefined || isSession ? null : (
+          <span className="font-mono text-xs font-normal text-muted-foreground">
+            #{thread.number}{" "}
+          </span>
+        )}
         {thread.title}
         <span className="sr-only">
           , {spokenStatus}

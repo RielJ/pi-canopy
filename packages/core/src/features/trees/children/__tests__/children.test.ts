@@ -145,13 +145,13 @@ describe("propose_children", () => {
     await started("b");
   });
 
-  it("waits for a child of an earlier call by title", async () => {
+  it.each(["a", "#2"])("waits for a child of an earlier call, named as %s", async (ref) => {
     fx.fake.script([HELD]);
     await call("propose_children", { children: [talk("a")] });
     const result = await call("propose_children", {
-      children: [talk("b", { dependsOnTitles: ["a"] })],
+      children: [talk("b", { dependsOnTitles: [ref] })],
     });
-    expect(result.text).toContain('"b": waits on "a"');
+    expect(result.text).toContain('- #3 "b": waits on #2 "a"');
   });
 
   it.each([
@@ -165,7 +165,7 @@ describe("propose_children", () => {
     [
       "an unknown title",
       [talk("a", { dependsOnTitles: ["z"] })],
-      '"a": none of your earlier children is titled "z".',
+      '"a": none of your earlier children is "z".',
     ],
   ])("refuses %s and adds nothing", async (_name, children, text) => {
     expect(await call("propose_children", { children })).toEqual({ kind: "error", text });
@@ -204,9 +204,7 @@ describe("list_nodes", () => {
     fx.fake.script([HELD]);
     await call("propose_children", { children: [talk("a"), talk("b", { dependsOn: [0] })] });
     expect((await call("list_nodes", {})).text).toBe(
-      [`- ${child("a").id} "a" [started]`, `- ${child("b").id} "b" [waiting, waits on a]`].join(
-        "\n",
-      ),
+      '- #2 "a" [started]\n- #3 "b" [waiting, waits on #2]',
     );
   });
 });
@@ -249,7 +247,7 @@ describe("remove_node", () => {
 
     expect(await say(true)).toMatchObject({ delivery: "queued" });
     expect(states("a", "b")).toEqual(["dropped", "active"]);
-    await toldHead('The user agreed. Removed "a".\nStopped: "a".\nStarted: "b".');
+    await toldHead('The user agreed. Removed "a".\nStopped: #2 "a".\nStarted: #3 "b".');
     expect(await fx.fake.activity({ sessionId })).toEqual({ ok: true, value: { kind: "idle" } });
     await started("b");
     expect(await call("remove_node", { threadId: "a", reason: "Again." })).toEqual({
@@ -328,7 +326,7 @@ describe("move_node", () => {
       expect(messagesTo(fx, child("b").id)[1]).toContain('You now report to "a".'),
     );
     const stuck = await call("move_node", { threadId: "c", parentId: "b" });
-    expect(stuck.text).toContain('"c" has sibling dependencies: it waits on "a"');
+    expect(stuck.text).toContain('"c" has sibling dependencies: it waits on #2 "a"');
     const inside = await call("move_node", { threadId: "a", parentId: "b" });
     expect(inside.text).toBe('"a" cannot move under itself or a node below it.');
   });

@@ -108,6 +108,11 @@ export function ThreadTitle({
             title={title}
             className="-mx-1 flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
           >
+            {thread?.number === undefined || thread.parentId === null ? null : (
+              <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground">
+                #{thread.number}
+              </span>
+            )}
             <span className="truncate">{title}</span>
             <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           </button>

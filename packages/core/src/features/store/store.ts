@@ -820,6 +820,26 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // A node's number in its tree: the HEAD is 1. `last_number` counts deleted nodes too, so a
+    // number never names a second node.
+    id: 44,
+    name: "node_numbers",
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE threads ADD COLUMN number INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE trees ADD COLUMN last_number INTEGER NOT NULL DEFAULT 0;
+        UPDATE threads SET number = counted.number FROM (
+          SELECT id, row_number() OVER (
+            PARTITION BY tree_id ORDER BY parent_id IS NOT NULL, created_at, child_order, id
+          ) AS number FROM threads
+        ) AS counted WHERE counted.id = threads.id;
+        UPDATE trees SET last_number =
+          (SELECT coalesce(max(number), 0) FROM threads WHERE tree_id = trees.id);
+        CREATE UNIQUE INDEX threads_number ON threads (tree_id, number);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

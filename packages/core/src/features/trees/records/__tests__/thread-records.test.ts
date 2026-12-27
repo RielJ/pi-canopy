@@ -66,6 +66,23 @@ describe("thread records", () => {
     expect(records.listTrees()).toEqual([tree]);
   });
 
+  it("numbers the nodes of a tree, and never gives a deleted node's number again", () => {
+    const { head } = createRoot();
+    const other = createRoot("t-other").head;
+    const add = (id: string) =>
+      records.createThread({
+        id,
+        treeId: "t-root",
+        parentId: "t-root",
+        kind: "fork",
+        title: id,
+        mode: "discuss",
+      }).number;
+    expect([head.number, other.number, add("a"), add("b")]).toEqual([1, 1, 2, 3]);
+    records.deleteThreads({ treeId: "t-root", ids: ["b"] });
+    expect(add("c")).toBe(4);
+  });
+
   it("updates thread fields and tree fields", () => {
     createRoot();
     const sessionId = SessionIdSchema.parse("pi-1");

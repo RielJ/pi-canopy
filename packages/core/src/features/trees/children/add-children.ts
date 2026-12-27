@@ -1,8 +1,9 @@
 /** Children a lead adds below itself: the check of the whole list, and the writes. */
 import { randomUUID } from "node:crypto";
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import { nodeByRef, nodeLabel } from "../messages/node-texts";
 import type { RunSettings } from "../records/run-settings";
-import type { ThreadRecords } from "../records/thread-records";
+import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { ThreadRole } from "../roles/roles";
 import type { ProposedChild } from "./child-args";
 import type { ChildScheduler } from "./scheduler";
@@ -29,10 +30,14 @@ function creationOrder(children: readonly ProposedChild[]): Found<readonly numbe
   return { ok: true, value: order };
 }
 
+/** One of the editor's children, by title or number. */
+const childByRef = (mine: readonly ThreadRecord[], ref: string): ThreadRecord | undefined =>
+  mine.find((node) => node.title === ref) ?? nodeByRef(mine, ref);
+
 type CheckedChildren = {
   readonly tree: Subtree;
-  /** The editor's children so far, by title. */
-  readonly mine: ReadonlyMap<string, ThreadId>;
+  /** The editor's children so far. */
+  readonly mine: readonly ThreadRecord[];
   /** Indexes, each after the ones it depends on. */
   readonly order: readonly number[];
 };
@@ -51,10 +56,9 @@ export function checkChildren({
   if (!tree.ok) return tree;
   const refuse = (error: string) => ({ ok: false, error }) as const;
   const { editor, members } = tree.value;
-  const mine = new Map(
-    members.filter((node) => node.parentId === editor.id).map((node) => [node.title, node.id]),
-  );
-  const taken = children.filter((child) => mine.has(child.title));
+  const mine = members.filter((node) => node.parentId === editor.id);
+  const titles = new Set(mine.map((node) => node.title));
+  const taken = children.filter((child) => titles.has(child.title));
   if (taken.length > 0) {
     return refuse(
       `You already have children titled ${taken.map(({ title }) => `"${title}"`).join(", ")}. ` +
@@ -69,9 +73,9 @@ export function checkChildren({
     if (outside !== undefined) {
       return refuse(`"${child.title}": this call has no child at index ${outside}.`);
     }
-    const unknown = child.dependsOnTitles?.find((title) => !mine.has(title));
+    const unknown = child.dependsOnTitles?.find((ref) => childByRef(mine, ref) === undefined);
     if (unknown !== undefined) {
-      return refuse(`"${child.title}": none of your earlier children is titled "${unknown}".`);
+      return refuse(`"${child.title}": none of your earlier children is "${unknown}".`);
     }
   }
   const order = creationOrder(children);
@@ -122,7 +126,7 @@ export function addChildren({
       owns: child.owns ?? [],
       runSettings: runSettings[index] ?? {},
       dependsOn: [
-        ...(child.dependsOnTitles ?? []).flatMap((title) => mine.get(title) ?? []),
+        ...(child.dependsOnTitles ?? []).flatMap((ref) => childByRef(mine, ref)?.id ?? []),
         ...(child.dependsOn ?? []).flatMap(idAt),
       ],
     });
@@ -142,7 +146,7 @@ export function addChildren({
         : "queued: the project's build limit is reached";
     const model = child.model === undefined ? undefined : record?.runSettings.model;
     const runsWith = model === undefined ? "" : ` (${model.provider}/${model.id})`;
-    return `- ${id} "${child.title}"${runsWith}: ${state}`;
+    return `- ${record === undefined ? id : nodeLabel(record)}${runsWith}: ${state}`;
   });
   return {
     ok: true,

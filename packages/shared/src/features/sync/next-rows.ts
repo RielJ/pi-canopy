@@ -24,6 +24,8 @@ const NextThreadRefSchema = z.object({
 const NextRowBase = z.object({
   threadId: ThreadIdSchema,
   shortId: ShortIdSchema,
+  /** Its number in its tree. */
+  number: z.number().int().positive().optional(),
   rootId: TreeIdSchema,
   title: z.string(),
   /** Rows sort oldest first by this within a group. */
