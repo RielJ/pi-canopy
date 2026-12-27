@@ -31,6 +31,7 @@ function mapper() {
     sessionId: () => SessionIdSchema.parse("s1"),
     emit: (event) => events.push(event),
     onTurn: () => {},
+    isStopping: () => false,
     warn: () => {},
   });
   const statuses = () =>

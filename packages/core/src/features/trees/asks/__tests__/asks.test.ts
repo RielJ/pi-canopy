@@ -160,8 +160,16 @@ describe("an unanswered ask", () => {
     await eventually(() => expect(last(fx.headId)).toContain(askId));
     await fx.nodes.stop();
     const after = { ...fx, ...(await fx.restart()) };
-    after.fake.script([HELD]);
+    after.fake.script([HELD, HELD]);
     after.nodes.start();
+    // The cut turn goes on first; the reminder comes when it ends without the answer.
+    await eventually(() => expect(last(fx.headId)).toContain("Go on where you were"));
+    await eventually(() =>
+      expect(fx.records.getThread(fx.headId)?.lastTurn?.state.kind).toBe("running"),
+    );
+    const headSession = fx.records.getThread(fx.headId)?.sessionId;
+    if (headSession === null || headSession === undefined) throw new Error("no head session");
+    after.fake.release({ sessionId: headSession });
     await eventually(() =>
       expect(messagesTo(after, fx.headId).at(-1)).toContain("still wait for your answer"),
     );

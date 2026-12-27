@@ -173,11 +173,14 @@ describe("report", () => {
     await vi.waitFor(() => expect(child("a").reportedAt).not.toBeNull());
     await fx.nodes.stop();
     const after = await fx.restart();
-    after.attached.mockResolvedValueOnce({ ok: false, error: { kind: "unknown_session" } });
+    // Every attach, because the cut turn's recovery tries one before the settling does.
+    after.attached.mockResolvedValue({ ok: false, error: { kind: "unknown_session" } });
     after.nodes.start();
     await vi.waitFor(() => expect(after.attached).toHaveBeenCalled());
     await pause();
     expect(state("a")).toBe("active");
+    // Back to the real attach.
+    after.attached.mockReset();
     after.nodes.scheduler.kick(fx.headId);
     await becomes("a", "completed");
   });

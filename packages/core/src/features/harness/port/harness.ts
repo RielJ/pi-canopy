@@ -61,7 +61,12 @@ export interface SessionGuard {
    * folder with this `name`, its tree's.
    */
   readonly shared?: GuardFolder;
+  /** Model requests one turn may make before the harness ends it. Absent: no limit. */
+  readonly maxSteps?: number;
 }
+
+/** `maxSteps` of an agent that only talks: past this it repeats itself. */
+export const TALK_MAX_STEPS = 30;
 
 /** A folder canopy keeps in a git checkout (`@pi-canopy/shared/work-folders/work-folders`). */
 export interface GuardFolder {

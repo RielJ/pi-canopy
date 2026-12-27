@@ -4,11 +4,17 @@ import type { UsageView } from "@pi-canopy/shared/usage";
 import type { AskId, BackgroundRunId, ReplyId, RequestId, SessionId, TurnId } from "./ids";
 import type { TranscriptEntry } from "./transcript";
 
-/** How a turn ended. */
+/**
+ * What ended a turn that nobody stopped. `limit`: the harness, at the guard's `maxSteps`. `process`:
+ * the process that ran it went away.
+ */
+export type TurnCut = "limit" | "process";
+
+/** How a turn ended. `aborted`: canopy asked for it, for the user or to close the session. */
 export type TurnOutcome =
   | { readonly kind: "completed" }
   | { readonly kind: "aborted" }
-  | { readonly kind: "failed"; readonly message: string };
+  | { readonly kind: "failed"; readonly message: string; readonly cut?: TurnCut };
 
 /**
  * What a session streams. Every turn is bracketed: `turnStarted` comes before any event of that

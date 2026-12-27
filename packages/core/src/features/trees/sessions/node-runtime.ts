@@ -43,8 +43,9 @@ import { createSuggestTagsTool } from "../tags/suggest-tags";
 import { createToolCalls } from "../tools/tool-calls";
 import { type NodeToolSet, toolNamesFor } from "../tools/tool-list";
 import type { Worktrees } from "../worktrees/worktrees";
+import { createCutTurns } from "./cut-turns";
 import { createNodeFolders, type NodeFolders } from "./node-folders";
-import { createNodeOutbox, isFromUser, type NodeOutbox } from "./node-outbox";
+import { createNodeOutbox, isFromUser, isResume, type NodeOutbox } from "./node-outbox";
 import { createNodeSessions, type NodeSessions } from "./node-sessions";
 import { createSessionSleep, type SessionSleep } from "./session-sleep";
 
@@ -141,11 +142,22 @@ export function createNodeRuntime({
         const isPlain = name === "propose_children" && !capabilities.agentProfiles.on;
         return calls.bind({ tool: isPlain ? proposeWithoutProfiles : tools[name], threadId });
       }),
-    onEvent(threadId, event) {
+    aroundStop: (threadId, abort) => cutTurns.stop(threadId, abort),
+    onEvent(threadId, heard) {
       // The last events of a deleted node: there is nothing left to write them to.
       const thread = records.getThread(threadId);
       if (thread === undefined) return;
       sleep.touch(threadId);
+      // The process can stop while the user's Stop is on its way to it: the turn ended by the Stop.
+      const event: typeof heard =
+        heard.type === "turnEnded" &&
+        heard.outcome.kind === "failed" &&
+        heard.outcome.cut !== undefined &&
+        notes.count(threadId, "aborted") > 0
+          ? { ...heard, outcome: { kind: "aborted" } }
+          : heard;
+      // The turn of a resume the user stopped: it stays on record as stopped until it is aborted.
+      const isCancelled = outbox.isCancelling(threadId);
       if (event.type === "turnStarted") onTurnStarted?.(thread.treeId);
       if (event.type === "userMessage" && event.requestId !== undefined) {
         sent.claim({ threadId, requestId: event.requestId, entry: event.entry });
@@ -155,14 +167,22 @@ export function createNodeRuntime({
       // Before `wentQuiet` below, which can land the node's work.
       snapshots.onEvent(threadId, event);
       if (event.type === "toolCallEnded") reads.called(threadId, event.call);
-      const lastTurn = lastTurnAfter(thread.lastTurn, event, { isFromUser, now });
+      const lastTurn = lastTurnAfter(thread.lastTurn, event, { isFromUser, isResume, now });
+      const isCut =
+        event.type === "turnEnded" &&
+        event.outcome.kind === "failed" &&
+        event.outcome.cut === "process";
       // Not for an archived node: Your turn does not show it, and a record change makes the cleanup
       // remove its folder right when archiving stops its turn, before the user can unarchive it.
-      if (lastTurn !== thread.lastTurn && !thread.archived) {
-        records.updateThread({ id: threadId, patch: { lastTurn } });
+      if (lastTurn !== thread.lastTurn && !thread.archived && !isCancelled) {
+        // Together: nobody is told of a failed turn that goes on.
+        records.batch(() => {
+          records.updateThread({ id: threadId, patch: { lastTurn } });
+          if (isCut) cutTurns.cutOff(threadId);
+        });
       }
-      if (event.type === "turnStarted") notes.setAborted(threadId, false);
-      if (event.type === "turnEnded") {
+      if (event.type === "turnStarted" && !isCancelled) notes.setAborted(threadId, false);
+      if (event.type === "turnEnded" && !isCancelled) {
         // Close stops the turns of a tree it already marked closed. That is not the user's Stop, so
         // after Reopen the node is reminded like any other (F93).
         const isClosed = records.getTree(thread.treeId)?.closed !== null;
@@ -172,6 +192,8 @@ export function createNodeRuntime({
         // What the folder holds now is the node's own work, not a person's (CL-4).
         worktrees.touch(threadId);
         scheduler.wentQuiet(threadId);
+        // Sends what `cutOff` posted.
+        if (isCut) scheduler.kick(thread.treeId);
       }
       // No `touch`: a compaction writes nothing to the folder, so what changed there is a person's.
       if (event.type === "compactionEnded") scheduler.wentQuiet(threadId);
@@ -206,6 +228,17 @@ export function createNodeRuntime({
     log,
     now,
   });
+  const cutTurns = createCutTurns({
+    records,
+    outbox,
+    sessions,
+    notes,
+    waits,
+    editing,
+    wentQuiet: (threadId) => scheduler.wentQuiet(threadId),
+    log,
+    now,
+  });
   const asks = createAsks({
     records,
     store: askStore,
@@ -217,6 +250,7 @@ export function createNodeRuntime({
   });
   const landing = createChildLanding({ records, worktrees, folders, reads, snapshots });
   const scheduler = createChildScheduler({
+    cutTurns,
     editing,
     limitOf,
     owns,

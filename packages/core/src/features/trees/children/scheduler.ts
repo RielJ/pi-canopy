@@ -7,6 +7,7 @@ import { createKeyedLock } from "@/lib/keyed-lock";
 import type { Asks } from "../asks/asks";
 import type { Editing } from "../editing/start-editing";
 import type { OwnsCheck } from "../owns/owns-check";
+import type { CutTurns } from "../sessions/cut-turns";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
 import { remindWhenQuiet } from "./remind";
@@ -40,6 +41,7 @@ export interface ChildScheduler {
 export function createChildScheduler(
   deps: SettleDeps & {
     readonly outbox: NodeOutbox;
+    readonly cutTurns: Pick<CutTurns, "recover">;
     readonly sessions: Pick<NodeSessions, "ensureSession" | "isHeld" | "isQuiet">;
     readonly editing: Pick<Editing, "isPending" | "moveIfPending">;
     readonly owns: Pick<OwnsCheck, "check">;
@@ -150,8 +152,16 @@ export function createChildScheduler(
         if (change.kind === "tree") kick(change.id);
       });
       for (const tree of records.listTrees()) {
-        if (tree.closed === null) inBackground(() => reattach(tree.id));
-        kick(tree.id);
+        if (tree.closed !== null) {
+          kick(tree.id);
+          continue;
+        }
+        inBackground(async () => {
+          // First: a node whose turn goes on is not reminded to report.
+          await deps.cutTurns.recover(tree.id);
+          kick(tree.id);
+          await reattach(tree.id);
+        });
       }
     },
     async stop() {

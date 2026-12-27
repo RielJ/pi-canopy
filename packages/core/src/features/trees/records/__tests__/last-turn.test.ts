@@ -6,7 +6,7 @@ import {
   SessionIdSchema,
   TurnIdSchema,
 } from "@/features/harness/port/ids";
-import { isFromUser } from "../../sessions/node-outbox";
+import { isFromUser, isResume } from "../../sessions/node-outbox";
 import { type LastTurn, lastTurnAfter } from "../last-turn";
 
 const ids = { sessionId: SessionIdSchema.parse("s"), turnId: TurnIdSchema.parse("t") };
@@ -29,7 +29,7 @@ const ended = (outcome: Extract<HarnessEvent, { type: "turnEnded" }>["outcome"])
 });
 const after = (...events: HarnessEvent[]): LastTurn | null =>
   events.reduce<LastTurn | null>(
-    (turn, event) => lastTurnAfter(turn, event, { isFromUser, now: () => 7 }),
+    (turn, event) => lastTurnAfter(turn, event, { isFromUser, isResume, now: () => 7 }),
     null,
   );
 const done = ended({ kind: "completed" });

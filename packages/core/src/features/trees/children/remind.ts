@@ -1,13 +1,17 @@
 /**
  * A build or lead child that goes quiet without a report would hold its place in the wave forever.
- * Canopy reminds it once, and tells its parent once when it goes quiet again. A discuss child, and
- * one whose turn the user stopped, may be waiting for the user, so neither is reminded. Nor is a
- * user's fork or side quest: nobody waits for its report.
+ * Canopy reminds it once, and tells its parent once when it goes quiet again. A discuss child whose
+ * turn finished, and one whose turn the user stopped, may be waiting for the user, so neither is
+ * reminded. A discuss child that was cut off in its turn waits for nobody, so it is. Nor is a user's
+ * fork or side quest: nobody waits for its report.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import { canopyNote, nodeName } from "../messages/node-texts";
 import { isAwaited } from "./child-state";
 import { type Child, type SettleDeps, type Settled, unheldChild } from "./settle";
+
+const wasCut = ({ lastTurn }: Child): boolean =>
+  lastTurn?.state.kind === "failed" && lastTurn.state.cut !== undefined;
 
 export async function remindWhenQuiet(
   deps: Pick<SettleDeps, "records" | "outbox" | "sessions" | "notes" | "waits">,
@@ -17,9 +21,8 @@ export async function remindWhenQuiet(
   /** The child when it should have reported and canopy has not yet told its parent so. */
   const silent = (): Child | undefined => {
     const child = unheldChild(deps, threadId);
-    if (child === undefined || child.reportedAt !== null || child.role === "discuss") {
-      return undefined;
-    }
+    if (child === undefined || child.reportedAt !== null) return undefined;
+    if (child.role === "discuss" && !wasCut(child)) return undefined;
     if (!isAwaited(child) || child.archived) return undefined;
     // Without a session its brief has not reached it.
     if (child.sessionId === null || notes.count(threadId, "aborted") > 0) return undefined;
