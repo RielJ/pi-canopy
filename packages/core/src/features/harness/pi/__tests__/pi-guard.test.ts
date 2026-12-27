@@ -250,7 +250,7 @@ it("sends a write in a temp folder to the scratch folder, and reads there, witho
   await run(harness, [
     WRITE_OUTSIDE,
     ["read", { path: output }],
-    ["write", { path: ".canopy/tmp/x.txt", content: "hi" }],
+    ["write", { path: ".pi/canopy/tmp/x.txt", content: "hi" }],
   ]);
   await log.waitFor("turnEnded");
   expect(log.ofType("approvalRequested")).toEqual([]);
@@ -259,10 +259,10 @@ it("sends a write in a temp folder to the scratch folder, and reads there, witho
   const refused = ended.find((call) => call.status === "error");
   const read = ended.find((call) => call.name === "read");
   expect(refused?.status).toBe("error");
-  expect(refused?.result?.text).toContain(join(cwd, ".canopy/tmp"));
+  expect(refused?.result?.text).toContain(join(cwd, ".pi/canopy/tmp"));
   expect(read?.result?.text).toContain("a long output");
   expect(existsSync(outside)).toBe(false);
-  expect(existsSync(join(cwd, ".canopy/tmp/x.txt"))).toBe(true);
+  expect(existsSync(join(cwd, ".pi/canopy/tmp/x.txt"))).toBe(true);
 });
 
 /** A release folder like the one pi's installer makes, holding the SDK canopy ships. */
@@ -288,17 +288,17 @@ it("a host on a snapshot of an installed pi keeps the session's folders", async 
     { release },
   );
   await run(harness, [
-    ["write", { path: ".canopy/shared/tree1/x.txt", content: "hi" }],
+    ["write", { path: ".pi/canopy/shared/tree1/x.txt", content: "hi" }],
     WRITE_OUTSIDE,
   ]);
   await log.waitFor("turnEnded");
   const snapshot = join(fixture.root, "data", "pi-runtime", release.version);
   expect(existsSync(join(snapshot, ".canopy-snapshot-complete"))).toBe(true);
   expect(log.ofType("approvalRequested")).toEqual([]);
-  expect(readFileSync(join(cwd, ".canopy/shared/tree1/x.txt"), "utf8")).toBe("hi");
-  expect(readFileSync(join(cwd, ".canopy/shared/.gitignore"), "utf8")).toBe("*\n");
+  expect(readFileSync(join(cwd, ".pi/canopy/shared/tree1/x.txt"), "utf8")).toBe("hi");
+  expect(readFileSync(join(cwd, ".pi/canopy/shared/.gitignore"), "utf8")).toBe("*\n");
   const refused = log.ofType("toolCallEnded").find(({ call }) => call.status === "error");
-  expect(refused?.call.result?.text).toContain(join(cwd, ".canopy/tmp"));
+  expect(refused?.call.result?.text).toContain(join(cwd, ".pi/canopy/tmp"));
   expect(existsSync(outside)).toBe(false);
 });
 

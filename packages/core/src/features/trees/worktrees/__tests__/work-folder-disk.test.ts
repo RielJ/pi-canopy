@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TEST_GIT_ENV } from "@/lib/git/test-git-env";
 import { ensureWorkFolder, ownArea } from "../work-folder-disk";
@@ -42,13 +42,13 @@ afterEach(() => {
 });
 
 it("makes a folder git does not see, and puts its .gitignore back", async () => {
-  const path = join(repo, ".canopy/tmp");
+  const path = join(repo, ".pi/canopy/tmp");
   expect(await repair()).toEqual({ kind: "absent" });
   expect(await create()).toEqual({ kind: "ready", path });
   writeFileSync(join(path, "x"), "x");
   expect(status()).toBe("");
   rmSync(join(path, ".gitignore"));
-  expect(status()).toContain(".canopy/tmp/x");
+  expect(status()).toContain(".pi/canopy/tmp/x");
   expect(await repair()).toEqual({ kind: "ready", path });
   expect(status()).toBe("");
   expect(readdirSync(path).toSorted()).toEqual([".gitignore", "x"]);
@@ -63,10 +63,10 @@ it("makes the folders of several names at once", async () => {
   expect(made.map(({ kind }) => kind)).toEqual(names.map(() => "ready"));
 });
 
-it.each([".canopy", ".canopy/tmp"])("does not use a link at %s", async (at) => {
+it.each([".pi", ".pi/canopy", ".pi/canopy/tmp"])("does not use a link at %s", async (at) => {
   const outside = join(base, "outside");
   mkdirSync(join(outside, "tmp"), { recursive: true });
-  if (at !== ".canopy") mkdirSync(join(repo, ".canopy"));
+  mkdirSync(join(repo, dirname(at)), { recursive: true });
   symlinkSync(outside, join(repo, at));
   expect((await create()).kind).toBe("failed");
   expect(await ownArea(area())).toBeUndefined();
@@ -78,23 +78,23 @@ it("replaces a .gitignore that is a link, and leaves what it points to", async (
   const outside = join(base, "outside");
   writeFileSync(outside, "mine");
   await create();
-  rmSync(join(repo, ".canopy/tmp/.gitignore"));
-  symlinkSync(outside, join(repo, ".canopy/tmp/.gitignore"));
+  rmSync(join(repo, ".pi/canopy/tmp/.gitignore"));
+  symlinkSync(outside, join(repo, ".pi/canopy/tmp/.gitignore"));
   expect((await repair()).kind).toBe("ready");
   expect(readFileSync(outside, "utf8")).toBe("mine");
   expect(status()).toBe("");
 });
 
 it("does not use an area with tracked files, also when they are deleted", async () => {
-  mkdirSync(join(repo, ".canopy/tmp"), { recursive: true });
-  writeFileSync(join(repo, ".canopy/tmp/kept"), "mine");
+  mkdirSync(join(repo, ".pi/canopy/tmp"), { recursive: true });
+  writeFileSync(join(repo, ".pi/canopy/tmp/kept"), "mine");
   git("add", "-A");
   git("commit", "--quiet", "-m", "kept");
   vi.stubEnv("GIT_DIR", join(base, "elsewhere"));
   expect((await create()).kind).toBe("failed");
   expect(await ownArea(area())).toBeUndefined();
   vi.unstubAllEnvs();
-  rmSync(join(repo, ".canopy"), { recursive: true });
+  rmSync(join(repo, ".pi"), { recursive: true });
   expect((await create()).kind).toBe("failed");
   expect(readdirSync(repo)).toEqual([".git"]);
 });
@@ -103,7 +103,7 @@ it("works outside a git repository, and does not take another git error for that
   const plain = join(base, "plain");
   mkdirSync(plain);
   const made = await ensureWorkFolder({ checkout: plain, area: "tmp" }, { create: true });
-  expect(made).toEqual({ kind: "ready", path: join(plain, ".canopy/tmp") });
+  expect(made).toEqual({ kind: "ready", path: join(plain, ".pi/canopy/tmp") });
 
   writeFileSync(join(repo, ".git/index"), "broken");
   expect((await create()).kind).toBe("failed");

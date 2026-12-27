@@ -230,7 +230,7 @@ type SharedFolders = {
 };
 
 /**
- * Only the checkout's links are resolved: when `.canopy` or `shared` is a link itself, no real
+ * Only the checkout's links are resolved: when `.pi`, `canopy` or `shared` is a link, no real
  * target is inside these paths, so it opens nothing.
  */
 async function sharedFolders(policy: NodePolicy): Promise<SharedFolders | undefined> {

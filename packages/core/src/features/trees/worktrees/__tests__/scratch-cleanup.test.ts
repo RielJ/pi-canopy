@@ -64,39 +64,39 @@ describe("a worktree", () => {
   const secrets = () => unsavedSecrets({ repoPath: fx.repo.path, path });
 
   it("goes with a secret among the temporary files", async () => {
-    await put(path, ".canopy/tmp/.env");
-    await put(path, ".canopy/tmp/deep/id_rsa");
+    await put(path, ".pi/canopy/tmp/.env");
+    await put(path, ".pi/canopy/tmp/deep/id_rsa");
     expect(await secrets()).toEqual({ kind: "ok", files: [] });
     expect(await remove()).toEqual({ kind: "ok", removed: true });
     expect(existsSync(path)).toBe(false);
   });
 
-  it.each([".env", ".canopy/.env", ".canopy/other/.env"])(
+  it.each([".env", ".pi/canopy/.env", ".pi/canopy/other/.env"])(
     "stays with a secret in %s, and keeps its temporary files",
     async (file) => {
       await put(path, file);
-      const kept = await put(path, ".canopy/tmp/note");
+      const kept = await put(path, ".pi/canopy/tmp/note");
       expect(await secrets()).toEqual({ kind: "ok", files: [file] });
       expect(await remove()).toMatchObject({ kind: "failed" });
       expect(existsSync(kept)).toBe(true);
     },
   );
 
-  it("stays with a secret under a `.canopy` that is ignored as a whole", async () => {
-    await put(path, ".gitignore", ".env\n.canopy/\n");
-    await put(path, ".canopy/other/.env");
-    expect(await secrets()).toEqual({ kind: "ok", files: [".canopy/other/.env"] });
+  it("stays with a secret under a `.pi/canopy` that is ignored as a whole", async () => {
+    await put(path, ".gitignore", ".env\n.pi/canopy/\n");
+    await put(path, ".pi/canopy/other/.env");
+    expect(await secrets()).toEqual({ kind: "ok", files: [".pi/canopy/other/.env"] });
   });
 
   it("does not take a late temporary file for a person's edit, or commit one", async () => {
     // The node deleted the ignore file, then wrote there again.
-    await rm(join(path, ".canopy"), { recursive: true });
-    const late = await put(path, ".canopy/tmp/late.txt");
+    await rm(join(path, ".pi/canopy"), { recursive: true });
+    const late = await put(path, ".pi/canopy/tmp/late.txt");
     await utimes(late, new Date(), new Date());
     expect(await editedSince({ path, since: Date.now() - 60_000 })).toMatchObject({
-      files: expect.not.arrayContaining([".canopy/tmp/late.txt"]),
+      files: expect.not.arrayContaining([".pi/canopy/tmp/late.txt"]),
     });
-    await rm(join(path, ".canopy/tmp/.gitignore"));
+    await rm(join(path, ".pi/canopy/tmp/.gitignore"));
     await put(path, "work.txt");
     const shelved = await shelveWorktree({ repoPath: fx.repo.path, path, commitWip: true });
     if (shelved.kind !== "ok" || shelved.wip === undefined) throw new Error("no commit");
@@ -105,7 +105,7 @@ describe("a worktree", () => {
   });
 
   it("goes with a nested repo and read-only folders in it", async () => {
-    const nested = join(path, ".canopy/tmp/repo");
+    const nested = join(path, ".pi/canopy/tmp/repo");
     await put(nested, "a.txt");
     fx.repo.git("init", "--quiet", nested);
     fx.repo.git("-C", nested, "add", "-A");
@@ -113,25 +113,25 @@ describe("a worktree", () => {
     await mkdir(outside);
     await chmod(outside, 0o500);
     await symlink(outside, join(nested, "link"));
-    const file = await put(path, ".canopy/tmp/locked/in/f");
+    const file = await put(path, ".pi/canopy/tmp/locked/in/f");
     await chmod(file, 0o400);
     await chmod(dirname(file), 0o500);
-    await chmod(join(path, ".canopy/tmp/locked"), 0o000);
+    await chmod(join(path, ".pi/canopy/tmp/locked"), 0o000);
     expect(await remove()).toEqual({ kind: "ok", removed: true });
     expect(existsSync(path)).toBe(false);
     expect(existsSync(outside)).toBe(true);
   });
 
   it("is discarded with temporary files whose ignore file is gone", async () => {
-    await put(path, ".canopy/tmp/f");
-    await rm(join(path, ".canopy/tmp/.gitignore"));
+    await put(path, ".pi/canopy/tmp/f");
+    await rm(join(path, ".pi/canopy/tmp/.gitignore"));
     expect(await discardWorktree({ repoPath: fx.repo.path, path })).toBeUndefined();
     expect(existsSync(path)).toBe(false);
   });
 });
 
 describe("the files a tree shares", () => {
-  const mine = () => join(fx.repo.path, ".canopy/shared", shortThreadId(fx.headId));
+  const mine = () => join(fx.repo.path, ".pi/canopy/shared", shortThreadId(fx.headId));
   const make = async (name = shortThreadId(fx.headId)) => {
     const folder = { checkout: fx.repo.path, area: "shared", name } as const;
     const made = await ensureWorkFolder(folder, { create: true });
@@ -189,10 +189,10 @@ describe("the files a tree shares", () => {
     fx.records.updateTree({ id: fx.headId, patch: { closed } });
   };
 
-  it("are swept at the next start, and `.canopy` with them", async () => {
+  it("are swept at the next start, and `.pi/canopy` with them", async () => {
     close();
     expect(await makeCleanup().sweep()).toMatchObject(outcome("removed"));
-    expect(existsSync(join(fx.repo.path, ".canopy"))).toBe(false);
+    expect(existsSync(join(fx.repo.path, ".pi/canopy"))).toBe(false);
   });
 
   it("are swept when the tree ended by its nodes", async () => {
@@ -201,12 +201,12 @@ describe("the files a tree shares", () => {
     expect(await makeCleanup().sweep()).toMatchObject(outcome("removed"));
   });
 
-  it("keep `.canopy` when only the head's temporary files go", async () => {
+  it("keep `.pi/canopy` when only the head's temporary files go", async () => {
     const place = { checkout: fx.repo.path, name: shortThreadId(fx.headId) };
     await ensureWorkFolder({ ...place, area: "tmp" }, { create: true });
     patch(fx.headId, { archived: true });
     expect(await settle()).toMatchObject([{ kind: "projectScratch", outcome: "removed" }]);
-    expect(existsSync(join(fx.repo.path, ".canopy/tmp"))).toBe(false);
+    expect(existsSync(join(fx.repo.path, ".pi/canopy/tmp"))).toBe(false);
     expect(existsSync(join(mine(), "f"))).toBe(true);
   });
 
@@ -263,8 +263,8 @@ describe("the files a tree shares", () => {
   it("are not deleted through a link", async () => {
     const elsewhere = join(fx.dir, "elsewhere");
     const target = await put(elsewhere, `${shortThreadId(fx.headId)}/f`, "keep");
-    await rm(join(fx.repo.path, ".canopy/shared"), { recursive: true });
-    await symlink(elsewhere, join(fx.repo.path, ".canopy/shared"));
+    await rm(join(fx.repo.path, ".pi/canopy/shared"), { recursive: true });
+    await symlink(elsewhere, join(fx.repo.path, ".pi/canopy/shared"));
     close();
     expect(await settle()).toEqual([]);
     expect(await readFile(target, "utf8")).toBe("keep");
@@ -272,7 +272,7 @@ describe("the files a tree shares", () => {
 });
 
 describe("the project folder", () => {
-  const mine = () => join(fx.repo.path, ".canopy/tmp", shortThreadId(fx.headId));
+  const mine = () => join(fx.repo.path, ".pi/canopy/tmp", shortThreadId(fx.headId));
   const make = async (name = shortThreadId(fx.headId)) => {
     const folder = { checkout: fx.repo.path, area: "tmp", name } as const;
     const made = await ensureWorkFolder(folder, { create: true });
@@ -286,17 +286,26 @@ describe("the project folder", () => {
   const removed = [{ threadId: expect.any(String), kind: "projectScratch", outcome: "removed" }];
 
   it.each([{ lifecycle: "completed" }, { lifecycle: "dropped" }, { archived: true }] as const)(
-    "loses the head's files, and `.canopy` with them, on %o",
+    "loses the head's files, and `.pi/canopy` with them, on %o",
     async (patch) => {
       await make();
       expect(await settle()).toEqual([]);
       expect(existsSync(mine())).toBe(true);
       fx.records.updateThread({ id: fx.headId, patch });
       expect(await settle()).toEqual(removed);
-      expect(existsSync(join(fx.repo.path, ".canopy"))).toBe(false);
+      expect(existsSync(join(fx.repo.path, ".pi/canopy"))).toBe(false);
       expect(await settle()).toEqual([]);
     },
   );
+
+  it("keeps the project's own files in `.pi`", async () => {
+    await make();
+    const own = await put(fx.repo.path, ".pi/settings.json");
+    complete();
+    expect(await settle()).toEqual(removed);
+    expect(existsSync(join(fx.repo.path, ".pi/canopy"))).toBe(false);
+    expect(existsSync(own)).toBe(true);
+  });
 
   it("loses them when its tree is closed, without being asked", async () => {
     await make();
@@ -309,7 +318,7 @@ describe("the project folder", () => {
   it("keeps what another session or the user has there", async () => {
     await make();
     const other = await make("other1");
-    const own = await put(fx.repo.path, ".canopy/notes.md");
+    const own = await put(fx.repo.path, ".pi/canopy/notes.md");
     complete();
     await settle();
     expect(existsSync(mine())).toBe(false);
@@ -322,13 +331,13 @@ describe("the project folder", () => {
   it("does not delete through a link, or what git tracks", async () => {
     const elsewhere = join(fx.dir, "elsewhere");
     const target = await put(elsewhere, `${shortThreadId(fx.headId)}/f`, "keep");
-    await mkdir(join(fx.repo.path, ".canopy"));
-    await symlink(elsewhere, join(fx.repo.path, ".canopy/tmp"));
+    await mkdir(join(fx.repo.path, ".pi/canopy"), { recursive: true });
+    await symlink(elsewhere, join(fx.repo.path, ".pi/canopy/tmp"));
     complete();
     expect(await settle()).toEqual([]);
     expect(await readFile(target, "utf8")).toBe("keep");
 
-    await rm(join(fx.repo.path, ".canopy"), { recursive: true });
+    await rm(join(fx.repo.path, ".pi/canopy"), { recursive: true });
     const tracked = await put(mine(), "f");
     fx.repo.commit("tracked");
     expect(await settle()).toEqual([]);

@@ -25,6 +25,8 @@ export const TEST_GIT_ENV: Readonly<Record<string, string>> = {
   ...withoutGitVars(process.env),
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_CONFIG_GLOBAL: "/dev/null",
+  // Git reads `~/.config/git/ignore` even with no global config, and it can ignore `.pi/`.
+  XDG_CONFIG_HOME: "/dev/null",
   GIT_AUTHOR_NAME: "test",
   GIT_AUTHOR_EMAIL: "test@example.com",
   GIT_COMMITTER_NAME: "test",

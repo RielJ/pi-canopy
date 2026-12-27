@@ -265,16 +265,16 @@ describe("a node's folders for files that are not the project's", () => {
   it("is there at every turn, also when it was deleted and after a restart", async () => {
     addChild("t-build", "build");
     const folder = await turn("t-build");
-    const scratch = join(folder, ".canopy/tmp");
+    const scratch = join(folder, ".pi/canopy/tmp");
     expect(existsSync(scratch)).toBe(true);
 
-    rmSync(join(folder, ".canopy"), { recursive: true });
+    rmSync(join(folder, ".pi/canopy"), { recursive: true });
     await turn("t-build");
     writeFileSync(join(scratch, "x"), "x");
     expect(await status(folder)).toBe("");
 
     // As for a session from before the folder existed.
-    rmSync(join(folder, ".canopy"), { recursive: true });
+    rmSync(join(folder, ".pi/canopy"), { recursive: true });
     const { nodes } = await fx.restart();
     await turn("t-build", nodes);
     expect(existsSync(scratch)).toBe(true);
@@ -283,12 +283,12 @@ describe("a node's folders for files that are not the project's", () => {
   it("is the head's own in the project folder, and a node that only reads has none", async () => {
     fx.records.updateThread({ id: fx.headId, patch: { mode: "discuss" } });
     await turn(fx.headId);
-    expect(existsSync(join(fx.repo.path, ".canopy"))).toBe(false);
+    expect(existsSync(join(fx.repo.path, ".pi/canopy"))).toBe(false);
 
     fx.records.updateTree({ id: fx.headId, patch: { buildChoice: "project_folder" } });
     await turn(fx.headId);
     const name = shortThreadId(fx.headId);
-    expect(existsSync(join(fx.repo.path, ".canopy/tmp", name))).toBe(true);
+    expect(existsSync(join(fx.repo.path, ".pi/canopy/tmp", name))).toBe(true);
     expect(await status(fx.repo.path)).toBe("");
   });
 
@@ -296,7 +296,7 @@ describe("a node's folders for files that are not the project's", () => {
     addChild("t-build", "build");
     addChild("t-other", "build");
     const folder = await turn("t-build");
-    const shared = join(fx.repo.path, ".canopy/shared", shortThreadId(fx.headId));
+    const shared = join(fx.repo.path, ".pi/canopy/shared", shortThreadId(fx.headId));
     const script = join(shared, "where.sh");
     writeFileSync(script, "#!/bin/sh\npwd -P\n", { mode: 0o755 });
     expect(await status(fx.repo.path)).toBe("");
@@ -316,10 +316,10 @@ describe("a node's folders for files that are not the project's", () => {
   it("does not stop a session when it cannot be made", async () => {
     addChild("t-build", "build");
     const folder = await turn("t-build");
-    rmSync(join(folder, ".canopy"), { recursive: true });
-    writeFileSync(join(folder, ".canopy"), "mine");
+    rmSync(join(folder, ".pi/canopy"), { recursive: true });
+    writeFileSync(join(folder, ".pi/canopy"), "mine");
     await turn("t-build");
-    expect(readFileSync(join(folder, ".canopy"), "utf8")).toBe("mine");
+    expect(readFileSync(join(folder, ".pi/canopy"), "utf8")).toBe("mine");
   });
 });
 

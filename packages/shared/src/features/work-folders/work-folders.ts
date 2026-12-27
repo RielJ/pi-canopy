@@ -3,14 +3,16 @@
  * they are and every rule about them; the server and the host both use it, each with its own
  * {@link WorkFolderDisk}.
  *
- * - `tmp`: a node's temporary files. `<worktree>/.canopy/tmp`, and in the user's project folder,
- *   which several sessions can share, `<project>/.canopy/tmp/<short thread id>`.
- * - `shared`: files the nodes of a tree hand to each other, `<project>/.canopy/shared/<short tree
- *   id>`. It is in the project folder, so it outlives each node's worktree.
+ * - `tmp`: a node's temporary files. `<worktree>/.pi/canopy/tmp`, and in the user's project folder,
+ *   which several sessions can share, `<project>/.pi/canopy/tmp/<short thread id>`.
+ * - `shared`: files the nodes of a tree hand to each other, `<project>/.pi/canopy/shared/<short
+ *   tree id>`. It is in the project folder, so it outlives each node's worktree.
  *
- * `.canopy/<area>/.gitignore` holds `*`, so the area ignores itself and git never lists or commits
- * what is in it. A node can delete it (`rm -rf .canopy`, `git clean -fdx`), so
+ * `.pi/canopy/<area>/.gitignore` holds `*`, so the area ignores itself and git never lists or
+ * commits what is in it. A node can delete it (`rm -rf .pi/canopy`, `git clean -fdx`), so
  * {@link ensureWorkFolder} runs again and again and puts back what is missing.
+ *
+ * `.pi` can hold the project's own files, so only `.pi/canopy` is canopy's.
  *
  * Nothing here follows a link or touches a tracked file: an area that is a file, a link, or has
  * tracked content is not used.
@@ -18,14 +20,14 @@
 import { z } from "zod";
 
 /** Everything canopy keeps in a checkout is under this folder. */
-export const CANOPY_FOLDER = ".canopy";
+export const CANOPY_FOLDER = ".pi/canopy";
 const IGNORE_ALL = "*\n";
 
 export type WorkArea = "tmp" | "shared";
 
 /** Where one folder is, without its area. `name` is absent when the checkout has one owner. */
 export const WorkFolderPlace = z.object({
-  /** The worktree or project folder that holds `.canopy`. */
+  /** The worktree or project folder that holds `.pi/canopy`. */
   checkout: z.string().min(1),
   name: z
     .string()
@@ -68,8 +70,12 @@ export function workFolderPath({ checkout, area, name }: WorkFolder): string {
   return name === undefined ? areaPath : `${areaPath}/${name}`;
 }
 
-const canopyPath = ({ checkout }: Area): string =>
-  `${checkout.replace(/\/+$/, "")}/${CANOPY_FOLDER}`;
+/** `.pi` and `.pi/canopy`, outermost first: either one can be a link. */
+export function canopyLevels(checkout: string): readonly string[] {
+  const base = checkout.replace(/\/+$/, "");
+  const names = CANOPY_FOLDER.split("/");
+  return names.map((_, index) => [base, ...names.slice(0, index + 1)].join("/"));
+}
 
 /** Whether git tracks anything in the area, also when it is deleted on disk. */
 async function isAreaTracked(disk: WorkFolderDisk, { checkout, area }: Area): Promise<boolean> {
@@ -86,7 +92,7 @@ export async function ownArea(
 ): Promise<string | undefined> {
   // Not the argument as it came: with a `name` in it, a linked area would go unnoticed.
   const path = workFolderPath({ checkout, area });
-  for (const level of [canopyPath({ checkout, area }), path]) {
+  for (const level of [...canopyLevels(checkout), path]) {
     if ((await disk.entryAt(level)) !== "folder") return undefined;
   }
   return (await isAreaTracked(disk, { checkout, area })) ? undefined : path;
@@ -111,7 +117,7 @@ export async function ensureWorkFolder(
   const ignoreFile = `${areaPath}/.gitignore`;
   try {
     const missing: string[] = [];
-    for (const level of new Set([canopyPath(folder), areaPath, path])) {
+    for (const level of new Set([...canopyLevels(checkout), areaPath, path])) {
       const entry = await disk.entryAt(level);
       if (entry === "none") missing.push(level);
       else if (entry !== "folder") {
