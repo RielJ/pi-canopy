@@ -18,7 +18,7 @@ import { useWarmThreads } from "./use-warm-rows";
 export function AgentNeighbours({ threadId, rootId }: { threadId: string; rootId: string }) {
   const { data: threads, isPending } = useChatRows({ archived: false });
   const neighbours = useMemo(() => neighboursOf(threads ?? [], threadId), [threads, threadId]);
-  useWarmThreads([neighbours?.next, neighbours?.previous].flatMap((row) => row?.thread.id ?? []));
+  useWarmThreads([neighbours?.next, neighbours?.previous].flatMap((row) => row?.thread ?? []));
   if (neighbours === undefined) {
     return isPending && threadId !== rootId ? (
       <div aria-hidden className="h-11 border-b box-content" />

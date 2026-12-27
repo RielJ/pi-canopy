@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "cn";
+import { useCloseOnHide } from "@/lib/hideable";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 
 function TooltipProvider({
@@ -16,9 +17,10 @@ function TooltipProvider({
 }
 
 function Tooltip({ ...props }: React.ComponentProps<typeof TooltipPrimitive.Root>) {
+  const { key, onOpenChange } = useCloseOnHide(props);
   return (
     <TooltipProvider>
-      <TooltipPrimitive.Root data-slot="tooltip" {...props} />
+      <TooltipPrimitive.Root key={key} data-slot="tooltip" {...props} onOpenChange={onOpenChange} />
     </TooltipProvider>
   );
 }

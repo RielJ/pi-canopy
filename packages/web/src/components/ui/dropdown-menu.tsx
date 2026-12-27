@@ -1,10 +1,19 @@
 import * as React from "react";
 import { cn } from "cn";
+import { useCloseOnHide } from "@/lib/hideable";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 
 function DropdownMenu({ ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
+  const { key, onOpenChange } = useCloseOnHide(props);
+  return (
+    <DropdownMenuPrimitive.Root
+      key={key}
+      data-slot="dropdown-menu"
+      {...props}
+      onOpenChange={onOpenChange}
+    />
+  );
 }
 
 function DropdownMenuPortal({
