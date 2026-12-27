@@ -124,6 +124,28 @@ it.each(["the list", "another chat"])("closes a menu left open in a chat for %s"
   expect(document.body.style.pointerEvents).not.toBe("none");
 });
 
+it("builds a likely next chat hidden: no live updates, no focus, and the same chat on a visit", async () => {
+  const { visit, subscribed } = await open();
+  const head = shown();
+  const focused = document.activeElement;
+  // The page loads the agent next to this one when it is idle, then builds its chat.
+  const ahead = await waitFor(
+    () => {
+      const chat = chats().find((pane) => pane !== head);
+      expect(chat).toHaveTextContent(/message of t-/);
+      return chat!;
+    },
+    { timeout: 8_000 },
+  );
+  const id = /message of (t-[a-z-]+)/.exec(ahead.textContent)![1]!;
+  expect(shown()).toBe(head);
+  await waitFor(() => expect([...subscribed()]).toEqual([ROOT]));
+  expect(document.activeElement).toBe(focused);
+
+  expect(await visit(id)).toBe(ahead);
+  await waitFor(() => expect(subscribed()).toContain(id));
+});
+
 it("lets go of a hidden chat whose thread is gone from the open ones", async () => {
   const { app, visit } = await open();
   const head = shown();

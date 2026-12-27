@@ -1,9 +1,10 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { AheadContext } from "@/features/panes/ahead-threads";
 import type { ThreadSync } from "@/features/sync/thread-store";
 import { MessageActionsMenu } from "@/features/thread-actions/thread-actions-menu";
 import type { ForkGroupView } from "@pi-canopy/shared/cards/fork-group";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { groupActivity, type ListItem, type RowRail } from "./work/activity";
 import { ActivityRow } from "./work/activity-row";
@@ -373,6 +374,24 @@ function useAttachedScroller(nav: TranscriptNav | null): Scroller | undefined {
   return scroller;
 }
 
+/** Rows built while the chat was never on screen: about what a phone shows when it opens. */
+const AHEAD_ROWS = 4;
+
+const OPENS_AT_END = { initialTopMostItemIndex: { index: "LAST", align: "end" } } as const;
+
+/** A hidden chat measures nothing, so Virtuoso draws no rows unless told how many, and from where. */
+function aheadProps(count: number) {
+  const rows = Math.min(AHEAD_ROWS, count);
+  return { initialItemCount: rows, initialTopMostItemIndex: count - rows };
+}
+
+/**
+ * Virtuoso hides its rows until the list stands at its place, but not the footer after them: on a
+ * phone the cards there would jump about alone while the rows are measured.
+ */
+const HIDES_FOOTER_WITH_ROWS =
+  "max-lg:[&_[data-testid=virtuoso-item-list][style*=hidden]~div]:invisible";
+
 /** Virtuoso's scroller props: the window below lg, the chat card from lg up. */
 function scrollProps(scroller: Scroller) {
   return scroller === null ? { useWindowScroll: true } : { customScrollParent: scroller };
@@ -411,6 +430,7 @@ export function Transcript({
   /** Retry for a failed thread, drawn on its failed turn; undefined unless the thread failed. */
   retry?: ReactNode;
 }) {
+  const isAhead = use(AheadContext);
   const allRows = useStore(sync.store, rowsSelectorFor(sync.store));
   // The queued bubble draws the build message's `queued` row itself; those rows come last.
   const rows = useMemo(
@@ -537,7 +557,7 @@ export function Transcript({
                   {error}
                 </p>
               )}
-              <div ref={list}>
+              <div ref={list} className={HIDES_FOOTER_WITH_ROWS}>
                 {scroller === undefined ? null : (
                   <Virtuoso
                     // A new scroller (crossing lg) remounts the list, which opens at the latest row.
@@ -550,7 +570,7 @@ export function Transcript({
                     computeItemKey={itemKey}
                     itemContent={renderItem}
                     itemSize={itemSize}
-                    initialTopMostItemIndex={{ index: "LAST", align: "end" }}
+                    {...(isAhead ? aheadProps(items.length) : OPENS_AT_END)}
                     increaseViewportBy={{ top: 600, bottom: 600 }}
                   />
                 )}

@@ -1,4 +1,6 @@
 import { useThisDevice } from "@/features/settings/sessions/queries";
+import { suggestNext } from "@/features/panes/ahead-threads";
+import type { ThreadContent } from "@/features/panes/layout";
 import { preloadShellTerminal } from "@/features/shells/load-shell-terminal";
 import { useSyncClient } from "@/features/sync/sync-provider";
 import { whenIdle } from "@/lib/when-idle";
@@ -16,7 +18,7 @@ export function useWarmRows(groups: readonly SessionGroup[]): void {
   const rows = groups.flatMap((group) => group.rows);
   const hasShell = rows.some(({ kind }) => kind === "shell");
   useWarmThreads(
-    rows.flatMap((row) => (row.kind === "thread" ? row.thread.id : [])).slice(0, WARM_THREADS),
+    rows.flatMap((row) => (row.kind === "thread" ? row.thread : [])).slice(0, WARM_THREADS),
   );
   // A shell's page asks this before it connects.
   useThisDevice({ enabled: hasShell });
@@ -24,23 +26,30 @@ export function useWarmRows(groups: readonly SessionGroup[]): void {
   useEffect(() => (hasShell ? whenIdle(preloadShellTerminal) : undefined), [hasShell]);
 }
 
-/** Loads these transcripts once the page is idle, one after the other. */
-export function useWarmThreads(ids: readonly string[]): void {
+/** Loads these transcripts once the page is idle, one after the other, then has their chats built. */
+export function useWarmThreads(threads: readonly { id: string; rootId: string }[]): void {
   const client = useSyncClient();
   // A string, so a new list with the same threads starts nothing.
-  const wanted = ids.join(" ");
+  const wanted = threads.map(({ id, rootId }) => `${rootId}/${id}`).join(" ");
   useEffect(() => {
     if (wanted === "") return;
     let isStopped = false;
+    let takeBack: (() => void) | undefined;
+    const next = wanted.split(" ").map((key): ThreadContent => {
+      const [rootId = "", threadId = ""] = key.split("/");
+      return { kind: "thread", rootId, threadId };
+    });
     const cancel = whenIdle(async () => {
-      for (const id of wanted.split(" ")) {
+      for (const { threadId } of next) {
         if (isStopped) return;
-        await client.warm(id);
+        await client.warm(threadId);
       }
+      if (!isStopped) takeBack = suggestNext(next);
     });
     return () => {
       isStopped = true;
       cancel();
+      takeBack?.();
     };
   }, [client, wanted]);
 }

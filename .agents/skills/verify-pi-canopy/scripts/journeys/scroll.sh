@@ -125,6 +125,68 @@ send_message() {
   ab find label "Message text" fill "$1" >/dev/null && ab find role button click --name "Send" >/dev/null
 }
 
+# On a phone the window scrolls, and hidden chats stay in the page: read the shown one only.
+PHONELIB='
+const shown = () => all("[data-chat-pane]").find((e) => e.checkVisibility());
+const phoneGap = () => { const d = document.documentElement; return Math.round(d.scrollHeight - innerHeight - scrollY); };
+const readRow = () => all("[data-row-key]", shown()).find((r) => { const c = r.getBoundingClientRect(); return c.top <= 280 && c.bottom > 280; });
+const lastLine = () => Math.max(0, ...[...(shown()?.textContent ?? "").matchAll(/line (\d+)/g)].map((m) => Number(m[1])));
+'
+
+# phone_returns LONG OTHER: on a phone, by the links a reader taps (journeys/session.sh). Records
+# phone-keeps-place: scrolled up in LONG, then OTHER, then LONG again: the same row at the same
+# height. Records phone-follows-hidden: a new chat, left at its end while its reply grows, is at its
+# end again on return, with the lines that came while it was hidden.
+phone_returns() {
+  local place row now cdp left back growing
+  ab set viewport 390 844 >/dev/null
+  ab open "$ORIGIN$2" >/dev/null
+  wait_jsf "$PHONELIB return !!shown();" 15 || true
+  if ! { to_session_list && open_row "$1"; }; then
+    record phone-keeps-place FAIL "cannot reach the long chat: a fault of the journey"
+    ab set viewport 1440 900 >/dev/null
+    return
+  fi
+  sleep 1
+  cdp="$(ab get cdp-url)"
+  with_timeout 30 bun "$HERE/wheel.ts" "$cdp" "$ORIGIN" 195 400 -120 15 || true
+  sleep 1.5
+  place="$(jsf "$PHONELIB const r = readRow(); return r ? r.dataset.rowKey + ' ' + Math.round(r.getBoundingClientRect().top) + ' ' + phoneGap() : 'none';")"
+  shot 05-phone-up
+  # Where the page stood when the tap on Sessions landed: a tap that scrolls is the journey's fault.
+  jsf "$PHONELIB window.__left = null; addEventListener('click', () => { window.__left ??= phoneGap(); }, { capture: true, once: true }); return true;" >/dev/null
+  to_session_list && open_row "$2" && sleep 1 && to_session_list && open_row "$1" || true
+  sleep 1.5
+  row="$(json "${place%% *}")"
+  now="$(jsf "$PHONELIB const r = all('[data-row-key]', shown()).find((e) => e.dataset.rowKey === $row); return r ? String(Math.round(r.getBoundingClientRect().top)) : 'gone';")"
+  shot 06-phone-back
+  left="$(cut -d' ' -f2 <<<"$place")"
+  if [[ "$now" =~ ^-?[0-9]+$ && "$left" =~ ^-?[0-9]+$ ]] && ((${place##* } > 500 && now - left <= 2 && left - now <= 2)); then
+    record phone-keeps-place PASS "${place##* } px above the end; the row being read was at $left px, now $now px"
+  else
+    record phone-keeps-place FAIL "left (row, top, px above the end): $place; px above the end at the tap: $(js 'window.__left'); now at: $now"
+  fi
+
+  # Enough lines to be longer than the screen before leaving.
+  if ! start_chat "scroll: slow reply" || ! wait_jsf "$PHONELIB return lastLine() >= 40;" 40; then
+    record phone-follows-hidden FAIL "no reply to follow"
+  else
+    growing="$(js 'location.pathname')"
+    left="$(jsf "$PHONELIB return lastLine() + ' ' + phoneGap();")"
+    to_session_list && open_row "$2" && sleep 5 && to_session_list && open_row "$growing" || true
+    sleep 1.5
+    back="$(jsf "$PHONELIB return lastLine() + ' ' + phoneGap();")"
+    shot 07-phone-followed
+    if [[ "$left" =~ ^[0-9]+\ -?[0-9]+$ && "$back" =~ ^[0-9]+\ -?[0-9]+$ ]] &&
+      ((${back% *} > ${left% *} + 10 && ${back#* } <= 40)); then
+      record phone-follows-hidden PASS "left at line ${left% *}, back at line ${back% *}, ${back#* } px from the end"
+    else
+      record phone-follows-hidden FAIL "left (line, px from the end): $left; back: $back"
+    fi
+  fi
+  ab set viewport 1440 900 >/dev/null
+}
+
 LONG_ENDS='return conversation().includes("The long history ends here.") && !document.querySelector("[aria-busy=true]");'
 
 journey_scroll() {
@@ -182,7 +244,16 @@ journey_scroll() {
     fi
   fi
 
-  # 4. A reply that grows a line about every 150 ms.
+  # 4. On a phone: away to another chat and back. Before the reply below grows in the long session.
+  if need history phone; then
+    if new_chat "the other chat"; then
+      phone_returns "$(jsf "return new URL($(json "$url")).pathname;")" "$(js 'location.pathname')"
+    else
+      record phone FAIL "no second chat"
+    fi
+  fi
+
+  # 5. A reply that grows a line about every 150 ms.
   if need history streaming; then
     ab open "$url" >/dev/null
     opens_at_end streaming-opens
@@ -211,7 +282,7 @@ journey_scroll() {
     fi
   fi
 
-  # 5. Two panes: the new one takes the focus, so go back to the long one.
+  # 6. Two panes: the new one takes the focus, so go back to the long one.
   if need history panes; then
     click_el 'return all("button").find((b) => (b.getAttribute("aria-label") ?? "").startsWith("Split"));' || true
     if wait_js "$PANES.length === 2" 10; then

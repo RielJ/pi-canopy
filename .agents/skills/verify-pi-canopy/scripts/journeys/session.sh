@@ -73,8 +73,14 @@ leaves_no_overlay() {
 }
 
 # to_session_list, open_row PATH: by the links a reader taps, so the app stays loaded.
+# The link is in the sticky header, on screen already: click_el would centre it, which scrolls the
+# chat being left.
 to_session_list() {
-  click_el "$OVERLAYLIB return all('a', shownChat()).find((a) => txt(a) === 'Sessions');" &&
+  [[ "$(jsf "$OVERLAYLIB
+all('[data-verify-target]').forEach((e) => e.removeAttribute('data-verify-target'));
+const link = all('a', shownChat()).find((a) => txt(a) === 'Sessions');
+link?.setAttribute('data-verify-target', '');
+return !!link;")" == true ]] && ab click '[data-verify-target]' >/dev/null &&
     wait_js 'location.pathname.endsWith("/terminal")' 10
 }
 open_row() {

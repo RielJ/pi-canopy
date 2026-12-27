@@ -7,8 +7,18 @@ import { Hideable } from "@/lib/hideable";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { Activity, Fragment, memo, useEffect, useMemo, useRef, type ReactNode } from "react";
+import {
+  Activity,
+  Fragment,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Group, Panel, Separator, type GroupProps } from "react-resizable-panels";
+import { AheadContext } from "./ahead-threads";
 import {
   closePane,
   focusPane,
@@ -257,6 +267,8 @@ type KeptThreadProps = {
  */
 const KeptThread = memo(
   function KeptThread({ content, pane, isShown, onMoved, onArchived }: KeptThreadProps) {
+    const [wasShown, setWasShown] = useState(isShown);
+    if (isShown && !wasShown) setWasShown(true);
     const hidden = useMemo<Pane>(
       () => ({
         rootId: content.rootId,
@@ -272,14 +284,16 @@ const KeptThread = memo(
     );
     return (
       <Hideable isShown={isShown}>
-        <PaneContext value={isShown ? pane : hidden}>
-          <ThreadPane
-            content={content}
-            focused={isShown && pane.focused}
-            onMoved={onMoved}
-            onArchived={onArchived}
-          />
-        </PaneContext>
+        <AheadContext value={!isShown && !wasShown}>
+          <PaneContext value={isShown ? pane : hidden}>
+            <ThreadPane
+              content={content}
+              focused={isShown && pane.focused}
+              onMoved={onMoved}
+              onArchived={onArchived}
+            />
+          </PaneContext>
+        </AheadContext>
       </Hideable>
     );
   },

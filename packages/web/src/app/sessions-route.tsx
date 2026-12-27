@@ -1,4 +1,12 @@
-import { movePane, closePane, focusedPane, panesOf, toggleZoom } from "@/features/panes/layout";
+import {
+  movePane,
+  closePane,
+  focusedPane,
+  panesOf,
+  showContent,
+  toggleZoom,
+} from "@/features/panes/layout";
+import { useAheadThreads } from "@/features/panes/ahead-threads";
 import type { PaneContent, PaneLayout } from "@/features/panes/layout";
 import { LEFT_COLUMN_QUERY } from "@/features/chat/page-frame";
 import { useKeptThreads } from "@/features/panes/kept-threads";
@@ -83,7 +91,11 @@ function Sessions({ projectId }: { projectId: string }) {
   });
 
   const kept = useKeptThreads({ projectId, content, enabled: !isWide });
+  const ahead = useAheadThreads({ kept, enabled: !isWide });
+  const mounted = [...kept, ...ahead];
   const shows = content !== undefined && layout !== undefined;
+  // Nothing was opened yet: the first visit makes this same layout, so the chat stays mounted.
+  const drawn = layout ?? (ahead[0] === undefined ? undefined : showContent(undefined, ahead[0]));
   return (
     <SessionsLayout
       projectId={projectId}
@@ -92,9 +104,9 @@ function Sessions({ projectId }: { projectId: string }) {
       page={content?.kind ?? (isAll ? "all" : "home")}
     >
       {/* On a phone the list covers the last chats, which stay mounted for the way back. */}
-      {layout !== undefined && (shows || kept.length > 0) ? (
+      {drawn !== undefined && (shows || mounted.length > 0) ? (
         <Hideable isShown={shows}>
-          <PanesView layout={layout} panes={panes} kept={kept} isShown={shows} />
+          <PanesView layout={drawn} panes={panes} kept={mounted} isShown={shows} />
         </Hideable>
       ) : null}
       {shows ? null : isAll ? (
