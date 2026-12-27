@@ -138,7 +138,7 @@ export function ChatTopBar({
       </div>
       {isOneColumn ? (
         <div className="mx-auto w-full max-w-3xl px-4">
-          <AgentNeighbours threadId={threadId} />
+          <AgentNeighbours threadId={threadId} rootId={rootId} />
         </div>
       ) : null}
       {thread?.archivedAncestor === undefined ||

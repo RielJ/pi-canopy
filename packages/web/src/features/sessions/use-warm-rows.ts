@@ -13,23 +13,27 @@ const WARM_THREADS = 5;
  * one after the other, and the terminal's code if there is a shell.
  */
 export function useWarmRows(groups: readonly SessionGroup[]): void {
-  const client = useSyncClient();
   const rows = groups.flatMap((group) => group.rows);
   const hasShell = rows.some(({ kind }) => kind === "shell");
-  // A string, so a new list with the same top rows starts nothing.
-  const top = rows
-    .flatMap((row) => (row.kind === "thread" ? row.thread.id : []))
-    .slice(0, WARM_THREADS)
-    .join(" ");
+  useWarmThreads(
+    rows.flatMap((row) => (row.kind === "thread" ? row.thread.id : [])).slice(0, WARM_THREADS),
+  );
   // A shell's page asks this before it connects.
   useThisDevice({ enabled: hasShell });
 
   useEffect(() => (hasShell ? whenIdle(preloadShellTerminal) : undefined), [hasShell]);
+}
+
+/** Loads these transcripts once the page is idle, one after the other. */
+export function useWarmThreads(ids: readonly string[]): void {
+  const client = useSyncClient();
+  // A string, so a new list with the same threads starts nothing.
+  const wanted = ids.join(" ");
   useEffect(() => {
-    if (top === "") return;
+    if (wanted === "") return;
     let isStopped = false;
     const cancel = whenIdle(async () => {
-      for (const id of top.split(" ")) {
+      for (const id of wanted.split(" ")) {
         if (isStopped) return;
         await client.warm(id);
       }
@@ -38,5 +42,5 @@ export function useWarmRows(groups: readonly SessionGroup[]): void {
       isStopped = true;
       cancel();
     };
-  }, [client, top]);
+  }, [client, wanted]);
 }
