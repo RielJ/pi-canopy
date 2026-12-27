@@ -135,7 +135,7 @@ export class HostManager {
             { hostId, from: host.releaseDir ?? "bundled", to: this.target.label },
             "draining host on an older pi release",
           );
-        } else if (host.code === "never") {
+        } else if (host.code !== code) {
           this.options.log.info(
             { hostId, from: host.code ?? "unknown", to: code, sessions: host.sessionCount },
             "draining host on older canopy code",
@@ -170,6 +170,7 @@ export class HostManager {
           (candidate) =>
             !candidate.draining &&
             candidate.releaseDir === target.releaseDir &&
+            candidate.code === code &&
             this.hasRoom(candidate, placement),
         ) ?? (await this.spawn(placement, target, code));
       host.reserve(sessionKey);
