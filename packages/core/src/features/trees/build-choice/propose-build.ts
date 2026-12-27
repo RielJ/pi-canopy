@@ -30,6 +30,7 @@ import type { Editing } from "../editing/start-editing";
 import { canopyNote } from "../messages/node-texts";
 import type { RunSettings } from "../records/run-settings";
 import type { ThreadRecords, TreeRecord } from "../records/thread-records";
+import { temporaryFiles } from "../roles/prompts";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import {
   defineLoadingTool,
@@ -39,6 +40,7 @@ import {
   toolError,
   toolText,
 } from "../tools/define-tool";
+import { projectScratch, usableScratch } from "../worktrees/scratch-folder";
 import { commitCheckout, readCheckout, startRepo } from "./checkout";
 import { startSessions, StartSessionsArgsSchema } from "./start-sessions";
 
@@ -89,6 +91,8 @@ export type PreparedBuild = {
   readonly start?: Repo;
   /** What each agent of a split runs with, in order. */
   readonly runSettings?: readonly RunSettings[];
+  /** The head's folder for temporary files, when it builds in the project folder. */
+  readonly scratch?: string | undefined;
 };
 
 /** What `propose_build` offers: the head builds alone. */
@@ -193,6 +197,9 @@ export function createBuildChoices({
 
     async prepare({ threadId, answer }) {
       if (answer.kind !== "build") return {};
+      if (answer.choice === "project_folder") {
+        return { scratch: await usableScratch(projectScratch(repoOf(threadId).path, threadId)) };
+      }
       const { agents } = answer;
       let runSettings: readonly RunSettings[] | undefined;
       if (answer.choice === "split" && agents !== undefined) {
@@ -374,7 +381,7 @@ export function createBuildChoices({
         );
         return undefined;
       }
-      const { start, runSettings = [] } = prepared;
+      const { start, runSettings = [], scratch } = prepared;
       if (choice === "separate") {
         if (start === undefined) throw conflict("Canopy did not read where the sessions start.");
         const started: TreeId[] = startSessions({
@@ -404,7 +411,10 @@ export function createBuildChoices({
           records.updateTree({ id: tree.id, patch: { buildChoice: choice } });
           tell(
             "The user chose the project folder: you can change files here now. It is their own " +
-              "checkout, so leave their uncommitted changes alone. Go on with the change.",
+              "checkout, so leave their uncommitted changes alone. " +
+              // Its system prompt is from before it could write.
+              (scratch === undefined ? "" : `${temporaryFiles(scratch)} `) +
+              "Go on with the change.",
           );
           return undefined;
         case "split": {

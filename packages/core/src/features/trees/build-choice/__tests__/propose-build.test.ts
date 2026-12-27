@@ -1,5 +1,7 @@
 /** The head asks where it builds, and the user's choice opens its guard or moves it. */
 import type { BuildCard, BuildOption, CardAnswer } from "@pi-canopy/shared/cards/cards";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScriptedTurn } from "@/features/harness/port/contract-fixture";
 import { RequestIdSchema } from "@/features/harness/port/ids";
@@ -10,6 +12,7 @@ import {
   type NodeFixture,
   toolNames,
 } from "../../sessions/__tests__/node-testing";
+import { shortThreadId } from "../../worktrees/worktrees";
 
 const HELD: ScriptedTurn = { steps: [{ kind: "hold" }], usage: null };
 const eventually = (check: () => void | Promise<void>) => vi.waitFor(check, { timeout: 5000 });
@@ -81,6 +84,9 @@ describe("propose_build", () => {
     await answer({ kind: "build", choice: "project_folder" });
     await eventually(() => expect(last()).toContain("chose the project folder"));
     expect(choice()).toBe("project_folder");
+    const scratch = join(before.cwd, ".canopy/tmp", shortThreadId(fx.headId));
+    expect(last()).toContain(`temporary files in \`${scratch}\``);
+    expect(existsSync(scratch)).toBe(true);
     expect(session()).toMatchObject({
       sessionId: before.sessionId,
       cwd: before.cwd,
@@ -127,6 +133,8 @@ describe("propose_build", () => {
     expect(session().cwd).toBe(head?.worktreePath);
     expect(session().guard).toMatchObject({ folder: head?.worktreePath, writes: true });
     expect(choice()).toBe("own_worktree");
+    const prompt = fx.fake.store.sessions.get(session().sessionId)?.systemPrompt;
+    expect(prompt).toContain(join(head?.worktreePath ?? "", ".canopy/tmp"));
   });
 
   it("lets the user choose again when git gives the head no worktree", async () => {

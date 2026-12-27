@@ -31,6 +31,7 @@ import { startAsTexts } from "../roles/start-as";
 import { folderNotes } from "./folder-notes";
 import type { ThreadRole } from "../roles/roles";
 import { discardWorktree } from "../worktrees/discard-worktree";
+import { usableScratch } from "../worktrees/scratch-folder";
 import type { Worktrees } from "../worktrees/worktrees";
 import { type NodeFolders, ownWorktree } from "./node-folders";
 import { guardFor } from "./node-guard";
@@ -366,21 +367,27 @@ export function createNodeSessions({
   const notesOn = ({ cwd, repo }: { cwd: string; repo: Repo }): string[] =>
     folderNotes({ checks: checksOf(repo.path), setupProblem: worktrees.setupProblemAt(cwd) });
 
-  const promptFor = ({
+  const promptFor = async ({
     who,
+    guard: { scratch },
     settings: { extraInstructions, startAs },
     cwd,
     repo,
     startInstructions,
   }: {
     readonly who: NodeIdentity;
+    readonly guard: SessionGuard;
     readonly settings: RunSettings;
     readonly cwd: string;
     readonly repo: Repo;
     readonly startInstructions: string | undefined;
-  }): string =>
+  }): Promise<string> =>
     [
-      systemPromptFor({ ...who, extraInstructions }),
+      systemPromptFor({
+        ...who,
+        extraInstructions,
+        scratch: scratch === undefined ? undefined : await usableScratch(scratch),
+      }),
       ...startAsTexts({ startAs, cwd, repoPath: repo.path }),
       ...notesOn({ cwd, repo }),
       ...(startInstructions === undefined ? [] : [startInstructions]),
@@ -397,11 +404,12 @@ export function createNodeSessions({
   ): Promise<Result<NodeSession, SessionFailure>> {
     const { harness, cwd, repo, settings, startInstructions, ...who } = node;
     const { model } = settings;
+    const guard = guardOf({ ...who, folder: cwd, repo });
     const started = await harness.start({
       cwd,
-      systemPrompt: promptFor({ who, settings, cwd, repo, startInstructions }),
+      systemPrompt: await promptFor({ who, guard, settings, cwd, repo, startInstructions }),
       tools: toolsFor(who, harness),
-      guard: guardOf({ ...who, folder: cwd, repo }),
+      guard,
       process: processOf(who),
       ...(model === undefined ? {} : { model }),
     });
@@ -512,11 +520,13 @@ export function createNodeSessions({
       if (thread === undefined || tree === undefined) {
         return err({ kind: "no_thread", message: `No thread ${source}.` });
       }
+      const guard = guardOf({ ...node, folder: cwd, repo: tree.repo });
       const forked = await fork.fork({
         sessionId,
         cwd,
-        systemPrompt: promptFor({
+        systemPrompt: await promptFor({
           who: node,
+          guard,
           settings: settingsOf(thread),
           cwd,
           repo: tree.repo,
@@ -524,7 +534,7 @@ export function createNodeSessions({
           startInstructions: startInstructionsOf(node.threadId),
         }),
         tools: toolsFor(node, harness),
-        guard: guardOf({ ...node, folder: cwd, repo: tree.repo }),
+        guard,
         process: processOf(node),
         ...(at === undefined ? {} : { at }),
       });

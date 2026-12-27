@@ -3,7 +3,8 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import type { SessionGuard } from "@/features/harness/port/harness";
 import type { BuildChoice } from "../records/thread-records";
-import { shortThreadId, type Worktrees } from "../worktrees/worktrees";
+import { projectScratch } from "../worktrees/scratch-folder";
+import type { Worktrees } from "../worktrees/worktrees";
 
 function headRefusal(choice: BuildChoice | null): string {
   if (choice === null) {
@@ -46,6 +47,6 @@ export function guardFor({
     return { folder, writes: false, writeRefusal: "Call `start_editing` first" };
   }
   return buildChoice === "project_folder"
-    ? { folder, writes: true, scratch: { checkout: folder, name: shortThreadId(threadId) } }
+    ? { folder, writes: true, scratch: projectScratch(folder, threadId) }
     : { folder, writes: false, writeRefusal: headRefusal(buildChoice) };
 }

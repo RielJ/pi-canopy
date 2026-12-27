@@ -40,19 +40,28 @@ const HEAD_PLACE =
   "user wants several features that can each be merged on their own, call `start_sessions`: each " +
   "gets a session of its own, and you hear when one is finished.";
 
+/** `path` is the node's own folder for them. */
+export const temporaryFiles = (path: string): string =>
+  `Put temporary files in \`${path}\`, not in \`/tmp\`. Git ignores that folder, and canopy ` +
+  "deletes it when your work is finished.";
+
 export function systemPromptFor({
   role,
   isHead,
+  scratch,
   extraInstructions,
 }: {
   readonly role: ThreadRole;
   /** The tree's head has no parent: it answers to the user. */
   readonly isHead: boolean;
+  /** The node's folder for temporary files; absent when it may not write. */
+  readonly scratch?: string | undefined;
   /** The user's own, from the node's settings. */
   readonly extraInstructions?: string | undefined;
 }): string {
   const place = isHead ? HEAD_PLACE : REPORTING;
   const extra =
     extraInstructions === undefined ? [] : [`Instructions from the user:\n\n${extraInstructions}`];
-  return [TREE, ROLE_TEXT[role], ASKING, place, ...extra].join("\n\n");
+  const files = scratch === undefined ? [] : [temporaryFiles(scratch)];
+  return [TREE, ROLE_TEXT[role], ASKING, place, ...files, ...extra].join("\n\n");
 }
