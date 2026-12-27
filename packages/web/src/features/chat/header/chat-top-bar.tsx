@@ -91,6 +91,9 @@ export function ChatTopBar({
           <div className={cn("flex min-w-0 flex-col", isOneColumn && "order-1 col-span-full")}>
             {path.length > 1 ? (
               <ThreadCrumbs path={path} />
+            ) : path.length === 0 && threadId !== rootId ? (
+              // An agent always has a parent: its line's height, until the graph names it.
+              <div aria-hidden className="h-5 pointer-coarse:h-11" />
             ) : baseShortSha === undefined ? null : (
               <p className="truncate text-xs leading-5 text-muted-foreground">
                 <span className="text-muted-foreground/70">about </span>
