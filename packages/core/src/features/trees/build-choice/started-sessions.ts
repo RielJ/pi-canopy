@@ -36,7 +36,12 @@ function statusOf({ tree, nodes, isMerged }: StartedTree, own: ThreadStatus): Th
 const isCounted = (tree: TreeRecord, isArchived: boolean): boolean =>
   !isArchived && tree.closed?.outcome !== "abandoned";
 
-export type StartedCount = { readonly settled: number; readonly total: number };
+/** `merged` is part of `settled`. */
+export type StartedCount = {
+  readonly settled: number;
+  readonly merged: number;
+  readonly total: number;
+};
 
 /** How many of the sessions that `startedSessions` shows are merged or closed. */
 export function countStarted(
@@ -48,7 +53,8 @@ export function countStarted(
 ): StartedCount {
   const counted = started.filter(({ tree, isArchived }) => isCounted(tree, isArchived));
   const settled = counted.filter(({ tree, isMerged }) => isMerged || tree.closed !== null);
-  return { settled: settled.length, total: counted.length };
+  const merged = settled.filter(({ isMerged }) => isMerged);
+  return { settled: settled.length, merged: merged.length, total: counted.length };
 }
 
 export function startedSessions(started: readonly StartedTree[]): StartedSession[] {

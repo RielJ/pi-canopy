@@ -797,6 +797,15 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // When the user last answered the card that says every started session is finished
+    // (`features/trees/build-choice/closing-card.ts`). In ms.
+    id: 42,
+    name: "thread_completion_dismissed",
+    up: (db) => {
+      db.exec("ALTER TABLE threads ADD COLUMN completion_dismissed_at INTEGER");
+    },
+  },
 ];
 
 export class MigrationError extends Error {

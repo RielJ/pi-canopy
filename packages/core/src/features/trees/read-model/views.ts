@@ -48,7 +48,7 @@ export function threadStatus(args: {
   /** What its last turn left for the user. */
   readonly turn?: TurnResult | undefined;
   /** The sessions it started, while one is open and it has nothing of its own for the user. */
-  readonly started?: StartedCount | undefined;
+  readonly started?: Pick<StartedCount, "settled" | "total"> | undefined;
   /** It has not started: canopy starts it later, or what it depends on is still open. */
   readonly waitsToStart?: boolean | undefined;
 }): ThreadStatus {
@@ -78,7 +78,9 @@ export function threadStatus(args: {
     case "idle":
       if (turn?.kind === "failed") return turn;
       if (needsYou !== undefined) return needsYou;
-      if (started !== undefined) return { kind: "waiting", ...started };
+      if (started !== undefined) {
+        return { kind: "waiting", settled: started.settled, total: started.total };
+      }
       if (turn !== undefined) return { kind: "needs_you", cause: "turn_finished" };
       return { kind: waitsToStart ? "waiting_on_sibling" : "idle" };
     default: {

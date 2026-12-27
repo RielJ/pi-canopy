@@ -11,6 +11,7 @@ import type { ReadFeatureMerge } from "../graft/feature-merge-state";
 import { canopyNote } from "../messages/node-texts";
 import type { ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
+import type { FinishNews } from "./closing-card";
 
 export type Finish =
   | { readonly kind: "merged"; readonly sha: string }
@@ -28,29 +29,32 @@ export interface SessionFinished {
 export function tellStarters(
   { close, graft }: Pick<TreeLifecycle, "close" | "graft">,
   finished: SessionFinished,
+  news: Pick<FinishNews, "during">,
 ): Pick<TreeLifecycle, "close" | "graft"> {
   return {
     close: {
       ...close,
-      async close(input) {
-        const tell = await finished.prepare(input.threadId);
-        const result = await close.close(input);
-        if (result.kind === "closed") {
-          tell({ kind: "closed", outcome: result.closed.outcome, at: result.closed.at });
-        }
-        return result;
-      },
+      close: (input) =>
+        news.during(input.threadId, async () => {
+          const tell = await finished.prepare(input.threadId);
+          const result = await close.close(input);
+          if (result.kind === "closed") {
+            tell({ kind: "closed", outcome: result.closed.outcome, at: result.closed.at });
+          }
+          return result;
+        }),
     },
     graft: {
       ...graft,
-      async mergeFeature(treeId) {
-        const tell = await finished.prepare(treeId);
-        const result = await graft.mergeFeature(treeId);
-        if ("result" in result && result.result === "merged") {
-          tell({ kind: "merged", sha: result.sha });
-        }
-        return result;
-      },
+      mergeFeature: (treeId) =>
+        news.during(treeId, async () => {
+          const tell = await finished.prepare(treeId);
+          const result = await graft.mergeFeature(treeId);
+          if ("result" in result && result.result === "merged") {
+            tell({ kind: "merged", sha: result.sha });
+          }
+          return result;
+        }),
     },
   };
 }

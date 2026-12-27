@@ -1,7 +1,7 @@
 /**
  * `propose_complete`: a head says that all sessions it started are finished (GR-4). The summary
  * waits on the head as a card until the user confirms it, which closes the head's tree as done, or
- * a newer proposal replaces it. A head that starts more sessions takes it back.
+ * dismisses it, or a newer proposal replaces it. A head that starts more sessions takes it back.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { CompleteRequest } from "@pi-canopy/shared/threads/thread-requests";
@@ -11,6 +11,7 @@ import { END_YOUR_TURN } from "../cards/ask-user";
 import type { TreeClose } from "../close/tree-close";
 import type { ThreadRecords } from "../records/thread-records";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
+import { mayAskToClose } from "./closing-card";
 
 const ProposeCompleteArgsSchema = z.strictObject({
   summary: z
@@ -23,7 +24,7 @@ const ProposeCompleteArgsSchema = z.strictObject({
 export function createProposeCompleteTool({
   records,
 }: {
-  records: Pick<ThreadRecords, "listTrees" | "updateThread">;
+  records: Pick<ThreadRecords, "getThread" | "listTrees" | "updateThread">;
 }): NodeTool {
   return defineNodeTool({
     name: "propose_complete",
@@ -33,9 +34,17 @@ export function createProposeCompleteTool({
       "summary.",
     args: ProposeCompleteArgsSchema,
     execute({ summary }, { threadId }) {
-      if (records.listTrees({ driverId: threadId }).length === 0) {
+      const started = records.listTrees({ driverId: threadId });
+      if (started.length === 0) {
         return toolError(
           "You started no other sessions. Just tell the user what you did: they close this one.",
+        );
+      }
+      const head = records.getThread(threadId);
+      if (head !== undefined && !mayAskToClose(head, started)) {
+        return toolError(
+          "The user put this card away and no session started since. Say it in your answer instead: " +
+            "they close this session when they want to.",
         );
       }
       records.updateThread({ id: threadId, patch: { pendingCompletion: summary } });
@@ -44,28 +53,49 @@ export function createProposeCompleteTool({
   });
 }
 
-export type ConfirmFeatureComplete = (
-  threadId: ThreadId,
-  requestId: CompleteRequest["requestId"],
-) => Promise<void>;
+export interface FeatureCompleteAnswers {
+  /** The head's tree is closed as done. */
+  confirm(threadId: ThreadId, requestId: CompleteRequest["requestId"]): Promise<void>;
+  /** The card goes, and the session stays open. */
+  dismiss(threadId: ThreadId): Promise<void>;
+}
 
-/** The user confirms the card: the head's tree is closed as done. */
-export function createConfirmFeatureComplete({
+/** What the user answers on the card, whether the agent or canopy asks. */
+export function createFeatureCompleteAnswers({
   records,
   close,
+  cardOf,
+  now,
 }: {
   records: Pick<ThreadRecords, "getThread" | "updateThread">;
   close: Pick<TreeClose, "close">;
-}): ConfirmFeatureComplete {
-  return async (threadId, requestId) => {
-    const thread = records.getThread(threadId);
-    if (thread === undefined) throw notFound(`No thread ${threadId}`);
-    if (thread.pendingCompletion === null) {
-      throw conflict("This session has not proposed that everything is finished.");
+  /** The summary the card of the session shows now. */
+  cardOf: (threadId: ThreadId) => Promise<string | undefined>;
+  now: () => number;
+}): FeatureCompleteAnswers {
+  const mustAsk = async (threadId: ThreadId): Promise<void> => {
+    if (records.getThread(threadId) === undefined) throw notFound(`No thread ${threadId}`);
+    if ((await cardOf(threadId)) === undefined) {
+      throw conflict("This session does not say that everything is finished.");
     }
-    const result = await close.close({ threadId, requestId, outcome: "done" });
-    if (result.kind === "not_found") throw notFound(result.message);
-    if (result.kind !== "closed") throw conflict(result.message);
-    records.updateThread({ id: threadId, patch: { pendingCompletion: null } });
+  };
+  const answered = (threadId: ThreadId): void => {
+    records.updateThread({
+      id: threadId,
+      patch: { pendingCompletion: null, completionDismissedAt: now() },
+    });
+  };
+  return {
+    async confirm(threadId, requestId) {
+      await mustAsk(threadId);
+      const result = await close.close({ threadId, requestId, outcome: "done" });
+      if (result.kind === "not_found") throw notFound(result.message);
+      if (result.kind !== "closed") throw conflict(result.message);
+      answered(threadId);
+    },
+    async dismiss(threadId) {
+      await mustAsk(threadId);
+      answered(threadId);
+    },
   };
 }

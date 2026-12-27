@@ -27,13 +27,13 @@ function isUsersMove(thread: ThreadRecord, hasOpenChildren: () => boolean): bool
 export function turnResult(
   thread: ThreadRecord,
   hasOpenChildren: () => boolean,
+  /** It shows the card that asks the user to close it, whoever started the turn. */
+  asksToClose = false,
 ): TurnResult | undefined {
   const state = thread.lastTurn?.state;
   if (state === undefined || thread.lifecycle !== "active") return undefined;
   if (state.kind === "failed") return { kind: "failed", reason: state.message };
-  // The user confirms the summary it proposed, whoever started the turn.
-  const isProposed = thread.pendingCompletion !== null;
-  return state.kind === "completed" && (isProposed || isUsersMove(thread, hasOpenChildren))
+  return state.kind === "completed" && (asksToClose || isUsersMove(thread, hasOpenChildren))
     ? { kind: "finished" }
     : undefined;
 }

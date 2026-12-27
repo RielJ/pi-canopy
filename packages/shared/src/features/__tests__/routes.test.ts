@@ -115,6 +115,7 @@ const ROUTE_NAMES_BEFORE_SPLIT = [
   "deleteThread",
   "diff",
   "discardPlan",
+  "dismissFeatureComplete",
   "dismissTag",
   "drop",
   "file",

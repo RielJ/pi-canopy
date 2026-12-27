@@ -109,6 +109,8 @@ export type ThreadRecord = {
   readonly report: string | null;
   /** The summary a driver proposed as Feature complete. Read it only while the driver is active. */
   readonly pendingCompletion: string | null;
+  /** When the user last put away or confirmed the card that says every started session is finished. */
+  readonly completionDismissedAt: Ts | null;
   readonly createdAt: Ts;
   readonly lastActivityAt: Ts;
 };
@@ -179,6 +181,7 @@ export type ThreadPatch = Partial<
     | "reportedAt"
     | "report"
     | "pendingCompletion"
+    | "completionDismissedAt"
     | "lastActivityAt"
   >
 >;
@@ -328,6 +331,7 @@ const ThreadRowSchema = z.object({
   new_task_kind: nullable(NewTaskKindSchema),
   report: nullable(z.string().min(1)),
   pending_completion: nullable(z.string().min(1)),
+  completion_dismissed_at: nullable(z.number()),
   created_at: z.number(),
   last_activity_at: z.number(),
 });
@@ -368,6 +372,7 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     newTaskKind: row.new_task_kind,
     report: row.report,
     pendingCompletion: row.pending_completion,
+    completionDismissedAt: row.completion_dismissed_at,
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at,
   };
@@ -402,6 +407,7 @@ const THREAD_COLUMNS = [
   ["reportedAt", "reported_at"],
   ["report", "report"],
   ["pendingCompletion", "pending_completion"],
+  ["completionDismissedAt", "completion_dismissed_at"],
   ["lastActivityAt", "last_activity_at"],
 ] as const satisfies readonly (readonly [Exclude<keyof ThreadPatch, "dependsOn">, string])[];
 

@@ -135,4 +135,15 @@ describe("a started session that is finished", () => {
     expect(await call("propose_complete", { summary: "All in." })).toMatchObject({ kind: "ok" });
     expect(fx.records.getThread(fx.headId)?.pendingCompletion).toBe("All in.");
   });
+
+  it("does not let the head ask again after the user dismissed it", async () => {
+    const { createdAt } = await startOne();
+    const dismissedAt = (completionDismissedAt: number) =>
+      fx.records.updateThread({ id: fx.headId, patch: { completionDismissedAt } });
+    dismissedAt(createdAt + 1);
+    expect(await call("propose_complete", { summary: "All in." })).toMatchObject({ kind: "error" });
+    expect(fx.records.getThread(fx.headId)?.pendingCompletion).toBeNull();
+    dismissedAt(createdAt - 1);
+    expect(await call("propose_complete", { summary: "All in." })).toMatchObject({ kind: "ok" });
+  });
 });
