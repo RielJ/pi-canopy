@@ -53,8 +53,7 @@ export type MoveResult = "none" | "waiting" | "told";
 
 /** `not_discuss`: only an open node that does not build yet moves. */
 export type MoveRefusal =
-  | { readonly kind: "not_discuss" }
-  | { readonly kind: "unsupported"; readonly reason: string };
+  { readonly kind: "not_discuss" } | { readonly kind: "unsupported"; readonly reason: string };
 
 /** `session_busy`: a turn or background work runs. */
 export type MoveFailure =

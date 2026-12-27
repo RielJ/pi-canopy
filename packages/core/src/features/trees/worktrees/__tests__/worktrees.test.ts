@@ -205,9 +205,8 @@ describe("the worktree of a node that depends on a lead", () => {
 
     const made = await ensureNext();
     if (made.kind !== "ready") throw new Error(made.message);
-    for (const file of ["lead.txt", "early.txt", "sub.txt"]) {
-      expect(existsSync(join(made.path, file)), file).toBe(true);
-    }
+    const files = ["lead.txt", "early.txt", "sub.txt"];
+    expect(files.filter((file) => existsSync(join(made.path, file)))).toEqual(files);
   });
 
   it("merges them in order, and names the later one when two conflict", async () => {
