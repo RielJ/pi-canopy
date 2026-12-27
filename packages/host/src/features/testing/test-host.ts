@@ -44,6 +44,8 @@ export async function createTestHost(
     extensionFactories?: readonly InlineExtension[];
     denyLists?: { node: readonly DenyEntry[]; terminal: readonly DenyEntry[] };
     replayCapacity?: number;
+    /** Lets pi compact on its own; default off, so scripts are answered in order. */
+    autoCompaction?: boolean;
     /** Stands in for the server's side of `dialog.request`; without it, dialogs are refused. */
     sendDialog?: SendDialog;
     /** Stands in for the server's `canopy.tool` and `canopy.hook`. */
@@ -77,7 +79,10 @@ export async function createTestHost(
       { name: "scripted-provider", factory: provider.factory },
       ...(options.extensionFactories ?? []),
     ],
-    settingsOverrides: { compaction: { enabled: false }, retry: { enabled: false } },
+    settingsOverrides: {
+      compaction: { enabled: options.autoCompaction ?? false },
+      retry: { enabled: false },
+    },
     ...(options.denyLists ? { denyLists: options.denyLists } : {}),
     ...(options.replayCapacity ? { replayCapacity: options.replayCapacity } : {}),
     onEvent: (event) => {

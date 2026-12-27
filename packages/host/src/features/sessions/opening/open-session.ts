@@ -21,6 +21,7 @@ import {
 import { ProtocolError } from "@/features/protocol/connection";
 import type { Sdk } from "@/features/sdk/load-sdk";
 import type { DenyEntry } from "@/features/protocol/deny-defaults";
+import { capSessionModel } from "./context-cap";
 import { type DeniedExtension, loadSessionSettings } from "./deny-list-loader";
 import { applySkillModes } from "./skill-modes";
 
@@ -141,6 +142,7 @@ export async function createPiSession(
     ...(request.customTools ? { customTools: request.customTools } : {}),
     ...(request.activeTools ? { tools: request.activeTools } : {}),
   });
+  capSessionModel(session);
   try {
     await session.bindExtensions(
       request.uiContext === undefined ? {} : { uiContext: request.uiContext, mode: "rpc" },

@@ -13,6 +13,7 @@
 import { join } from "node:path";
 import { describeModel, type ListedModel } from "@/features/sessions/describe-model";
 import type { DenyEntry } from "@/features/protocol/deny-defaults";
+import { capContextWindows } from "./context-cap";
 import {
   disposePiSession,
   loadExtensions,
@@ -26,10 +27,12 @@ export async function listFolderModels(
 ): Promise<{ models: ListedModel[]; warnings: string[] }> {
   const { sdk, agentDir } = factory;
   const { cwd } = request;
-  const modelRuntime = await sdk.ModelRuntime.create({
-    authPath: join(agentDir, "auth.json"),
-    modelsPath: join(agentDir, "models.json"),
-  });
+  const modelRuntime = capContextWindows(
+    await sdk.ModelRuntime.create({
+      authPath: join(agentDir, "auth.json"),
+      modelsPath: join(agentDir, "models.json"),
+    }),
+  );
   const { settingsManager, resourceLoader, warnings } = await loadExtensions(
     { ...factory, modelRuntime },
     request,

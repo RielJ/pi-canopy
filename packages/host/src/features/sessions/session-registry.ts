@@ -47,6 +47,7 @@ import {
   LoadQueue,
   type OpenedSession,
 } from "./opening/open-session";
+import { capContextWindows } from "./opening/context-cap";
 import { listFolderModels } from "./opening/folder-models";
 import { listSessions, type SessionListDeps, terminalPiFor } from "./listing/session-list";
 import { RequestMarkers } from "./requests";
@@ -177,7 +178,11 @@ export class SessionRegistry {
   /** Shared with every host that uses the same agent folder. */
   private readonly slots: MachineSlots;
 
-  constructor(private readonly options: SessionRegistryOptions) {
+  private readonly options: SessionRegistryOptions;
+
+  constructor(options: SessionRegistryOptions) {
+    // Here, so every session and every model change goes through the cap.
+    this.options = { ...options, modelRuntime: capContextWindows(options.modelRuntime) };
     this.slots = new MachineSlots({ dir: join(options.agentDir, "state", "canopy-slots") });
     this.dialogs = new HostDialogs(options.sendDialog ?? (() => undefined), (key) =>
       this.refreshStatus(key),
