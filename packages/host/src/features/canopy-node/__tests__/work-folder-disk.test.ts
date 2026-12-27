@@ -54,7 +54,9 @@ afterEach(() => rmSync(base, { recursive: true, force: true }));
 it("is one folder in a worktree and one per name in a shared checkout", () => {
   expect(workFolderPath({ checkout: "/w", area: "tmp" })).toBe("/w/.pi/canopy/tmp");
   expect(workFolderPath({ checkout: "/w/", area: "tmp" })).toBe("/w/.pi/canopy/tmp");
-  expect(workFolderPath({ checkout: "/p", area: "tmp", name: "ab12" })).toBe("/p/.pi/canopy/tmp/ab12");
+  expect(workFolderPath({ checkout: "/p", area: "tmp", name: "ab12" })).toBe(
+    "/p/.pi/canopy/tmp/ab12",
+  );
 });
 
 it("makes a folder git does not see, and changes nothing the second time", async () => {
@@ -124,19 +126,22 @@ it("replaces a .gitignore that is a link, and leaves what it points to", async (
   expect(status()).toBe("");
 });
 
-it.each([".pi", ".pi/canopy", ".pi/canopy/tmp"])("does not use %s when it is a file or a link", async (at) => {
-  const outside = join(base, "outside");
-  mkdirSync(outside);
-  mkdirSync(join(repo, dirname(at)), { recursive: true });
-  symlinkSync(outside, join(repo, at));
-  expect((await create()).kind).toBe("failed");
-  expect(readdirSync(outside)).toEqual([]);
+it.each([".pi", ".pi/canopy", ".pi/canopy/tmp"])(
+  "does not use %s when it is a file or a link",
+  async (at) => {
+    const outside = join(base, "outside");
+    mkdirSync(outside);
+    mkdirSync(join(repo, dirname(at)), { recursive: true });
+    symlinkSync(outside, join(repo, at));
+    expect((await create()).kind).toBe("failed");
+    expect(readdirSync(outside)).toEqual([]);
 
-  rmSync(join(repo, at));
-  writeFileSync(join(repo, at), "mine");
-  expect((await create()).kind).toBe("failed");
-  expect(readFileSync(join(repo, at), "utf8")).toBe("mine");
-});
+    rmSync(join(repo, at));
+    writeFileSync(join(repo, at), "mine");
+    expect((await create()).kind).toBe("failed");
+    expect(readFileSync(join(repo, at), "utf8")).toBe("mine");
+  },
+);
 
 it("does not use an area with tracked files, also when they are deleted", async () => {
   mkdirSync(join(repo, ".pi/canopy/tmp"), { recursive: true });
