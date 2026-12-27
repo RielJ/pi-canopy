@@ -5,20 +5,21 @@ import type { TreeSummary } from "@pi-canopy/shared/tree/tree";
 type PutAwayFields = {
   readonly tree: Pick<TreeSummary["tree"], "archived">;
   readonly feature?: Pick<FeatureView, "mergeState">;
+  readonly closed?: object;
 };
 
-/** The graph filter's "Show merged features" switch. */
+/** The graph filter's "Show finished sessions" switch. */
 export type PutAwayOptions = { readonly showMerged?: boolean };
 
 const DEFAULTS: PutAwayOptions = {};
 
 /**
- * Archived trees and merged features are put away: none is an entry in the root picker or a tree on
- * All roots. "Show merged features" brings merged features back.
+ * Archived, merged and closed trees are put away: none is an entry in the root picker or a tree on
+ * All roots. "Show finished sessions" brings the merged and closed ones back.
  */
 function isPutAway(root: PutAwayFields, { showMerged = false }: PutAwayOptions): boolean {
   if (root.tree.archived) return true;
-  return !showMerged && root.feature?.mergeState === "merged";
+  return !showMerged && (root.closed !== undefined || root.feature?.mergeState === "merged");
 }
 
 /** The root picker's entries. */
@@ -31,7 +32,7 @@ export function pickerRoots<T extends PutAwayFields>(
 
 /**
  * The roots whose threads the graph leaves out. The open root is never one of them, so an
- * archived tree's or a merged feature's own link still shows it.
+ * archived, merged or closed tree's own link still shows it.
  */
 export function hiddenRootIds(
   roots: readonly (PutAwayFields & Pick<TreeSummary, "id">)[] | undefined,
