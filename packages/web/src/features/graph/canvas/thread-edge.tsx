@@ -1,5 +1,5 @@
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
-import { BaseEdge, type Edge, type EdgeProps } from "@xyflow/react";
+import { BaseEdge, type Edge, type EdgeProps, getBezierPath } from "@xyflow/react";
 import { useGraphState } from "@/features/sync/sync-provider";
 import { statusTone } from "@/features/threads/status-chip";
 import { useStore } from "zustand";
@@ -9,6 +9,9 @@ import { useEdgeEmphasis, useGraphContext } from "./graph-context";
 
 /** A parent edge. It carries no data: its look comes from its child card's thread. */
 export type ThreadFlowEdge = Edge<Record<string, never>, "thread">;
+
+/** A wait the tree does not show (`sideEdges`). */
+export type WaitFlowEdge = Edge<Record<string, never>, "wait">;
 
 /** Minimap colour by status (spec §6.7): four groups only, failed counts as other. */
 export type EdgeTone = "running" | "attention" | "done" | "neutral";
@@ -24,7 +27,13 @@ export function edgeTone(status: ThreadStatus | undefined): EdgeTone {
  * `pending` is a thread that has not started (a hollow dot); `dropped` shows no dot.
  */
 export type SignalTone =
-  "building" | "running" | "attention" | "failed" | "done" | "pending" | "dropped";
+  | "building"
+  | "running"
+  | "attention"
+  | "failed"
+  | "done"
+  | "pending"
+  | "dropped";
 
 const SIGNAL = {
   building: "building",
@@ -94,6 +103,45 @@ export function busPath(
   return (
     `M${sx},${sy} V${round(by - r)} Q${sx},${by} ${round(sx + side * r)},${by} ` +
     `H${round(tx - side * r)} Q${tx},${by} ${tx},${round(by + r)} V${ty}`
+  );
+}
+
+/**
+ * A thin dashed curve from a node to one that waits on it, when that one hangs under another. A
+ * curve, so it never runs along the org chart's bars. It lights when either card is hovered.
+ */
+export function WaitEdge({
+  id,
+  source,
+  target,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+}: EdgeProps<WaitFlowEdge>) {
+  const { graph, view } = useGraphContext();
+  const filter = useStore(view, (s) => s.filter);
+  const matched = useGraphState(graph, (s) =>
+    edgeMatchesFilter(s.nodes, { source, target }, filter),
+  );
+  const isDim = useEdgeEmphasis(view, source, target, matched) === "dim";
+  const isLit = useStore(view, (s) => s.hoveredId === source || s.hoveredId === target);
+  const [path] = getBezierPath({
+    sourceX,
+    sourceY,
+    sourcePosition,
+    targetX,
+    targetY: targetY + HANDLE_OFFSET,
+    targetPosition,
+  });
+  return (
+    <BaseEdge
+      id={id}
+      path={path}
+      className={cn("wait-edge", isLit ? "wait-edge-lit" : isDim && "wait-edge-dim")}
+    />
   );
 }
 

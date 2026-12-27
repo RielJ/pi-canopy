@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { graphEdge, graphNode } from "@/mocks/graph-mock";
-import { treeEdges } from "../tree";
+import { sideEdges, treeEdges } from "../tree";
 
 const parentOf = (edges: ReturnType<typeof treeEdges>): Record<string, string> =>
   Object.fromEntries(edges.map((edge) => [edge.target, edge.source]));
@@ -28,18 +28,32 @@ describe("treeEdges", () => {
     });
   });
 
-  it("keeps a node that waits on several siblings beside them, with no edge between them", () => {
+  // b waits on a, so it is the deeper of the two c waits on: every line into c points down.
+  it("puts a node that waits on several siblings under the deepest, with a side line to each other one", () => {
+    const nodes = ["head", "a", "b", "other", "c"].map((id) =>
+      graphNode(id, { parentId: id === "head" ? null : "head" }),
+    );
+    const edges = [
+      ...["a", "b", "other", "c"].map((id) => graphEdge("parent", "head", id)),
+      graphEdge("dependency", "a", "b"),
+      ...["b", "other", "a"].map((id) => graphEdge("dependency", id, "c")),
+    ];
+    const tree = treeEdges({ nodes, edges });
+    expect(parentOf(tree)).toEqual({ a: "head", b: "a", other: "head", c: "b" });
+    // Not to a: the path through b already leads there.
+    expect(sideEdges({ nodes, edges, tree }).map((edge) => edge.source)).toEqual(["other"]);
+  });
+
+  it("puts a node that waits on several siblings of one row under the last", () => {
     const nodes = ["head", "a", "b", "c"].map((id) =>
       graphNode(id, { parentId: id === "head" ? null : "head" }),
     );
     const edges = [
       ...["a", "b", "c"].map((id) => graphEdge("parent", "head", id)),
-      graphEdge("dependency", "a", "c"),
       graphEdge("dependency", "b", "c"),
+      graphEdge("dependency", "a", "c"),
     ];
-    const tree = treeEdges({ nodes, edges });
-    expect(parentOf(tree)).toEqual({ a: "head", b: "head", c: "head" });
-    expect(tree.every((edge) => edge.kind === "parent")).toBe(true);
+    expect(parentOf(treeEdges({ nodes, edges })).c).toBe("b");
   });
 
   it("keeps the fork parent when the one node it waits on is not its sibling", () => {
@@ -56,7 +70,9 @@ describe("treeEdges", () => {
       graphEdge("parent", "head", "x"),
       graphEdge("dependency", "b", "x"),
     ];
-    expect(parentOf(treeEdges({ nodes, edges })).x).toBe("head");
+    const tree = treeEdges({ nodes, edges });
+    expect(parentOf(tree).x).toBe("head");
+    expect(sideEdges({ nodes, edges, tree }).map((edge) => edge.source)).toEqual(["b"]);
   });
 
   it("counts only shown dependencies: a node whose other dependency is hidden hangs under the one shown", () => {

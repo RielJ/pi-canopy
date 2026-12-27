@@ -6,6 +6,8 @@ import type { Direction } from "./graph-nav";
 
 /** Canvas UI state that many cards read: kept out of React Flow's node data so cards re-render alone. */
 export type GraphViewState = {
+  /** The hovered or focused card itself; null when none. */
+  readonly hoveredId: string | null;
   /** The hovered or focused card's lineage, lit without dimming the rest; null when none. */
   readonly lineage: ReadonlySet<string> | null;
   /**
@@ -28,6 +30,7 @@ export type GraphViewState = {
 
 export function createGraphViewStore(): StoreApi<GraphViewState> {
   return createStore<GraphViewState>(() => ({
+    hoveredId: null,
     lineage: null,
     blocking: null,
     activeId: null,
