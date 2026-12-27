@@ -153,6 +153,6 @@ describe("Start anyway (W5.2)", () => {
     expect(textbox).toHaveValue("Go ahead");
     expect(textbox).toHaveFocus();
     expect(within(form).queryByRole("alert")).toBeNull();
-    expect(await headerChip("Waiting on sibling")).toBeVisible();
+    expect(await headerChip("Waiting to start")).toBeVisible();
   });
 });

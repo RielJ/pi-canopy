@@ -24,6 +24,7 @@ import { treeHarnessView } from "@/features/harness/registry/tree-harness";
 import type { NodeWaits } from "../cards/node-waits";
 import { isAwaited } from "../children/child-state";
 import { openBelow } from "../children/settle";
+import { openDeps } from "../children/start-ready";
 import type { ReadFeatureMerge } from "../graft/feature-merge-state";
 import { progressOf } from "./feature-progress";
 import type { NeedsYou } from "../needs-you/needs-you";
@@ -175,6 +176,15 @@ export function createReadModel({
     return (id) => ids.get(id) ?? id;
   };
 
+  /**
+   * A draft canopy starts on its own once what it depends on is done and the build limit has room.
+   * A draft the user made waits for the user, so it counts only while a dependency holds it.
+   */
+  const waitsToStart = (thread: ThreadRecord, tree: TreeRecord): boolean =>
+    thread.lifecycle === "draft" &&
+    tree.closed === null &&
+    (isAwaited(thread) || openDeps(thread, records).length > 0);
+
   const statusOf = (thread: ThreadRecord, tree: TreeRecord, activity: SessionActivity) =>
     threadStatus({
       thread,
@@ -184,6 +194,7 @@ export function createReadModel({
         tree.closed === null
           ? turnResult(thread, () => openBelow(records, thread).length > 0)
           : undefined,
+      waitsToStart: waitsToStart(thread, tree),
     });
 
   /**

@@ -127,7 +127,7 @@ describe("sessionGroups", () => {
       "a-router": undefined,
       "a1-cookies": "Your turn",
       "b-mock": undefined,
-      "c-list": "Waiting on sibling",
+      "c-list": "Waiting to start",
       quick: undefined,
     });
   });

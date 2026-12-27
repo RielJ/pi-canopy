@@ -1,6 +1,6 @@
 import { deviceSessionsKey } from "@/features/settings/sessions/queries";
 import { contractRequest } from "@/lib/api/client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
 /**
@@ -39,6 +39,22 @@ export function usePairDevice() {
   }
 
   return { open, setOpen, openFrom, returnTo, mint, mintLink };
+}
+
+/**
+ * Whether the link's address leads to this server, asked again for every link. Undefined while it
+ * asks and when it could not ask: the code shows either way.
+ */
+export function usePairAddressCheck({ enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: ["pair-address"],
+    queryFn: ({ signal }) => contractRequest("checkPairAddress", { signal }),
+    enabled,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  }).data;
 }
 
 export type PairDevice = ReturnType<typeof usePairDevice>;

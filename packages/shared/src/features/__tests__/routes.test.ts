@@ -99,6 +99,7 @@ const ROUTE_NAMES_BEFORE_SPLIT = [
   "cancelFork",
   "cardCheckout",
   "checkInstallUpdates",
+  "checkPairAddress",
   "cleanupFeature",
   "closeTask",
   "closeTree",

@@ -78,7 +78,7 @@ export function formatThreadStatus(status: ThreadStatus): string {
     case "waiting":
       return `Waiting ${status.settled}/${status.total}`;
     case "waiting_on_sibling":
-      return "Waiting on sibling";
+      return "Waiting to start";
     case "behind_dep":
       return "Behind dep";
     case "ready":

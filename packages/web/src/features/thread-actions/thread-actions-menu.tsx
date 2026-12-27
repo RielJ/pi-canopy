@@ -25,6 +25,7 @@ import {
   PlayIcon,
   RotateCcwIcon,
   SlidersHorizontalIcon,
+  SquareTerminalIcon,
   UsersIcon,
   XIcon,
 } from "lucide-react";
@@ -35,6 +36,8 @@ import {
   reopenTreeTarget,
 } from "@/features/tree-close/close-tree";
 import { useReopenTreeAction } from "@/features/tree-close/queries";
+import { useActiveProjectId } from "@/features/projects/active-project";
+import { useNewShell } from "@/features/shells/use-new-shell";
 import { useRoots } from "@/features/threads/queries";
 import { useThreadActions } from "./actions-context";
 import { useArchiveThread } from "./archive";
@@ -85,6 +88,7 @@ export function ThreadActionsMenu({
   const navigate = useNavigate();
   const { data: roots } = useRoots();
   const { reopen } = useReopenTreeAction();
+  const newShell = useNewShell(useActiveProjectId() ?? "");
   if (actions === null) return null;
   const { openDialog, rootId } = actions;
   const branch = thread !== undefined && isOpenBranch(thread) ? thread : undefined;
@@ -168,6 +172,10 @@ export function ThreadActionsMenu({
         >
           <NetworkIcon />
           Lineage &amp; graph
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => newShell(actions.threadId)}>
+          <SquareTerminalIcon />
+          Open a shell here
         </DropdownMenuItem>
         {onOpenRunSettings === undefined ? null : (
           <DropdownMenuItem onSelect={() => onOpenRunSettings(trigger.current)}>

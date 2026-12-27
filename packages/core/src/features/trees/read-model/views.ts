@@ -34,8 +34,9 @@ const SHORT_SHA_LENGTH = 7;
  * A thread's status from its record and its session's activity. Built here: `archived`, `dropped`,
  * `done` (records), `discussing` / `building` (a running or background session, by mode),
  * `waiting_on_node` / `waiting_on_parent`, `failed` (its last turn), `needs_you` (an open ask or
- * card, else a finished turn), else `idle`. The other kinds in `THREAD_STATUS_PRECEDENCE` (queued,
- * waiting, merged, …) are added by the features that own them, each in its precedence slot.
+ * card, else a finished turn), `waiting_on_sibling` (a draft canopy starts later), else `idle`. The
+ * other kinds in `THREAD_STATUS_PRECEDENCE` (queued, waiting, merged, …) are added by the features
+ * that own them, each in its precedence slot.
  */
 export function threadStatus(args: {
   readonly thread: ThreadRecord;
@@ -44,8 +45,10 @@ export function threadStatus(args: {
   readonly wait?: NodeWait | undefined;
   /** What its last turn left for the user. */
   readonly turn?: TurnResult | undefined;
+  /** It has not started: canopy starts it later, or what it depends on is still open. */
+  readonly waitsToStart?: boolean | undefined;
 }): ThreadStatus {
-  const { thread, activity, wait, turn } = args;
+  const { thread, activity, wait, turn, waitsToStart = false } = args;
   if (thread.archived) return { kind: "archived" };
   if (thread.lifecycle === "dropped") return { kind: "dropped" };
   if (thread.lifecycle === "completed") return { kind: "done" };
@@ -71,7 +74,8 @@ export function threadStatus(args: {
     case "idle":
       if (turn?.kind === "failed") return turn;
       if (needsYou !== undefined) return needsYou;
-      return turn === undefined ? { kind: "idle" } : { kind: "needs_you", cause: "turn_finished" };
+      if (turn !== undefined) return { kind: "needs_you", cause: "turn_finished" };
+      return { kind: waitsToStart ? "waiting_on_sibling" : "idle" };
     default: {
       const _exhaustive: never = activity;
       return _exhaustive;

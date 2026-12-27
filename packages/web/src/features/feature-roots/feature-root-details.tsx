@@ -18,7 +18,7 @@ import type { FeatureRootActions } from "./queries";
 export function mergeStateLabel(feature: FeatureView): string {
   switch (feature.mergeState) {
     case "none":
-      return "Not merged";
+      return feature.isEmpty ? "No commits yet" : "Not merged";
     case "conflict":
       return "Merge conflict";
     case "merged":
@@ -181,9 +181,22 @@ function MergeStateBody({
       if (blocker !== undefined) {
         return (
           <p data-feature-waiting className="text-muted-foreground">
-            Not merged into {baseName(feature)}. Merge waits until every node is completed:{" "}
-            {blocker}
+            {feature.isEmpty
+              ? "No commits on this branch yet."
+              : `Not merged into ${baseName(feature)}.`}{" "}
+            Merge waits until every node is completed: {blocker}
           </p>
+        );
+      }
+      // Nothing to graft, so no button, and no claim that the work is finished.
+      if (feature.isEmpty) {
+        return (
+          <>
+            <p className="text-muted-foreground">This branch has no commits yet.</p>
+            {feature.lead === "head" && feature.doneSummary !== undefined ? (
+              <HeadLedReady base={baseName(feature)} summary={feature.doneSummary} />
+            ) : null}
+          </>
         );
       }
       return (

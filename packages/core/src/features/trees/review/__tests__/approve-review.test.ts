@@ -69,13 +69,46 @@ it("opens for approval once every node is done, and the next turn takes the appr
   expect(await review()).toEqual({ state: "ready_for_review" });
 });
 
+/** A commit on the head's own branch. */
+async function commitOnHead(): Promise<void> {
+  const made = await fx.lifecycle.worktrees.ensure({ threadId: fx.headId, kind: "build" });
+  if (made.kind !== "ready") throw new Error("no worktree");
+  await writeFile(join(made.path, "head.txt"), "head\n");
+  fx.repo.git("-C", made.path, "add", "-A");
+  fx.repo.git("-C", made.path, "commit", "--quiet", "--no-gpg-sign", "-m", "head");
+}
+
 it("takes a head that builds alone as the feature, ready once its turn ends", async () => {
+  await commitOnHead();
   expect(await feature()).toMatchObject({ progress: { done: 0, total: 1 } });
   expect(await review()).toEqual({ state: "not_ready", nodesDone: 0, nodesTotal: 1 });
 
   await say(fx.headId)();
   await eventually(async () => expect(await review()).toEqual({ state: "ready_for_review" }));
   expect(await feature()).toMatchObject({ mergeState: "none", progress: { done: 1, total: 1 } });
+});
+
+it("has no review state for a branch without commits, unless it was approved", async () => {
+  await say(fx.headId)();
+  await eventually(async () => expect(await feature()).toMatchObject({ progress: { done: 1 } }));
+  expect(await feature()).toMatchObject({ isEmpty: true });
+  expect([await review(), await states()]).toEqual([null, [undefined]]);
+  expect((await approve()).status).toBe(409);
+
+  await commitOnHead();
+  expect(await review()).toEqual({ state: "ready_for_review" });
+  expect((await approve()).status).toBe(200);
+  // The commit is taken back; the approval stays.
+  fx.repo.git(
+    "-C",
+    fx.thread(fx.headId).worktreePath ?? "",
+    "reset",
+    "--quiet",
+    "--hard",
+    "HEAD~1",
+  );
+  expect(await feature()).toMatchObject({ isEmpty: true });
+  expect(await review()).toMatchObject({ state: "approved" });
 });
 
 it("offers Clean up after a graft, and Graft again after later work", async () => {

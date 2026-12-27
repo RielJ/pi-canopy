@@ -1,4 +1,4 @@
-import { PAIRING_TOKEN_MINUTES } from "@pi-canopy/shared/devices/pairing";
+import { type PairAddressResult, PAIRING_TOKEN_MINUTES } from "@pi-canopy/shared/devices/pairing";
 import { type AnyHandler } from "msw";
 import { mockContractRoute, mockError } from "./mock-route";
 
@@ -14,6 +14,8 @@ export interface PairLinkMockOptions {
   failures?: number;
   /** `localOrigin` in every mint: where the server listens. Default the page's origin. */
   localOrigin?: string;
+  /** What answers at the link's address, or `pending` for a check that never ends. Default `this_server`. */
+  address?: PairAddressResult | "pending";
 }
 
 export interface PairLinkMockState {
@@ -21,6 +23,7 @@ export interface PairLinkMockState {
   ttlMs: number;
   failures: number;
   localOrigin: string | undefined;
+  address: PairAddressResult | "pending";
   /** How many links were minted (`POST /api/pair-links` calls that succeeded). */
   mints: number;
 }
@@ -31,6 +34,7 @@ export function pairLinkMockState(options: PairLinkMockOptions = {}): PairLinkMo
     ttlMs: options.ttlMs ?? PAIR_LINK_TTL_MS,
     failures: options.failures ?? 0,
     localOrigin: options.localOrigin,
+    address: options.address ?? "this_server",
     mints: 0,
   };
 }
@@ -64,6 +68,11 @@ export function pairLinkHandlers({
         reachable: state.reachable,
         localOrigin: state.localOrigin ?? window.location.origin,
       };
+    }),
+    mockContractRoute("checkPairAddress", async () => {
+      await wait();
+      if (state.address === "pending") return new Promise<never>(() => {});
+      return { origin: window.location.origin, result: state.address };
     }),
   ];
 }

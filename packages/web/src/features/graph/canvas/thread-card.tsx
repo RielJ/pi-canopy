@@ -68,6 +68,7 @@ export type SiblingWait = { readonly settled: number; readonly total: number };
 /**
  * The status chip's text. A thread waiting on siblings counts them, "Waiting 1/3", like a parent
  * counts its children (thread-structure FR-G4); no edge joins siblings, so the count is the cue.
+ * With all of them done it waits for a free place in the wave, which the plain label says.
  */
 export function cardStatusText(
   node: Pick<TreeNode, "status" | "waitsFor" | "reviewState">,
@@ -76,7 +77,11 @@ export function cardStatusText(
   // Multi-tree Grow FR-V3: a root HEAD held for other trees says so, whatever its own status.
   if (node.waitsFor !== undefined)
     return node.waitsFor.status === "blocked" ? "Blocked" : "Waiting";
-  if (node.status.kind === "waiting_on_sibling" && wait !== undefined && wait.total > 0) {
+  if (
+    node.status.kind === "waiting_on_sibling" &&
+    wait !== undefined &&
+    wait.settled < wait.total
+  ) {
     return `Waiting ${wait.settled}/${wait.total}`;
   }
   return cardReviewText(node) ?? formatThreadStatus(node.status);
