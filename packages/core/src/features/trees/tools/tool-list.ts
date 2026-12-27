@@ -20,6 +20,7 @@ export type NodeToolName =
   | AskUserToolName
   | "ask"
   | "reply"
+  | "withdraw_question"
   | "report"
   | "suggest_tags"
   | "file_task"
@@ -35,6 +36,7 @@ const SHARED: readonly NodeToolName[] = [
   ...ASK_USER_TOOL_NAMES,
   "ask",
   "reply",
+  "withdraw_question",
   "suggest_tags",
   "search_tasks",
   "file_task",

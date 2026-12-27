@@ -113,7 +113,7 @@ export interface CardStore {
   }): void;
   /** The node was removed: nobody waits for its open cards. */
   withdraw(threadId: ThreadId): void;
-  /** Nobody waits for this card any more. Does nothing when it is not open. */
+  /** Nobody waits for this card any more, or its node took it back. Does nothing when not open. */
   withdrawCard(id: CardId): void;
 }
 

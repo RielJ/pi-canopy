@@ -1,7 +1,7 @@
 /**
- * Node messaging: `ask` waits for an answer, `reply` answers an open ask, and `send` passes
- * information without waking anyone. The server routes every message. Questions for the user still
- * use `ask_user`.
+ * Node messaging: `ask` waits for an answer, `reply` answers an open ask, `withdraw_question` takes
+ * back a question of the node's own, and `send` passes information without waking anyone. The server
+ * routes every message. Questions for the user still use `ask_user`.
  */
 import { z } from "zod";
 import { AskKindSchema } from "../cards/cards";
@@ -9,6 +9,7 @@ import { AskKindSchema } from "../cards/cards";
 export const ASK_TOOL_NAME = "ask";
 export const REPLY_TOOL_NAME = "reply";
 export const SEND_TOOL_NAME = "send";
+export const WITHDRAW_QUESTION_TOOL_NAME = "withdraw_question";
 
 /** Longest question, answer or message text. */
 export const MESSAGE_TEXT_MAX = 4_000;
@@ -54,6 +55,16 @@ export const ReplyArgsSchema = z.strictObject({
   answer: MessageText.describe("Your answer. It cannot ask a question back."),
 });
 export type ReplyArgs = z.infer<typeof ReplyArgsSchema>;
+
+export const WithdrawQuestionArgsSchema = z.strictObject({
+  askId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .describe("The id of your open question, from the result of `ask` or `ask_user`."),
+});
+export type WithdrawQuestionArgs = z.infer<typeof WithdrawQuestionArgsSchema>;
 
 export const SendArgsSchema = z.strictObject({
   to: MessageTargetSchema.describe(

@@ -8,11 +8,19 @@
  * - The node that got it is reminded once when it goes quiet without a reply; the next time, the
  *   question moves to the user.
  * - The user can answer any open ask. The first answer wins.
+ * - The node that asked can withdraw its question, also when it is with the user.
  * - A question that moved on, was answered or ended is taken back from a node it did not reach yet.
  */
 import type { AskKind } from "@pi-canopy/shared/cards/cards";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
-import { conflict, notFound } from "../cards/answer-card";
+import {
+  ALREADY_ANSWERED,
+  ALREADY_WITHDRAWN,
+  conflict,
+  NOT_YOURS,
+  notFound,
+  type WithdrawResult,
+} from "../cards/answer-card";
 import type { NodeWaits } from "../cards/node-waits";
 import type { ChildNotes } from "../children/child-notes";
 import { isWithin } from "../children/subtree";
@@ -44,6 +52,8 @@ export interface Asks {
     readonly answer: string;
     readonly by: ThreadId;
   }): ReplyResult;
+  /** A node takes back its own question. For use inside a batch. */
+  withdraw(args: { readonly askId: string; readonly by: ThreadId }): WithdrawResult;
   /**
    * The user's answer, from the page of `from`: the node that asked or one above it. Does nothing
    * when it is already answered. Throws an `ApiRouteError` when it cannot be answered.
@@ -151,12 +161,23 @@ export function createAsks({
         return { ok: false, error: `No question with the id "${askId}" was sent to you.` };
       }
       if (ask.state.kind === "answered") {
-        return { ok: false, error: "This question was already answered. Go on with your work." };
+        return { ok: false, error: ALREADY_ANSWERED };
       }
       if (ask.state.kind === "withdrawn") {
-        return { ok: false, error: "The node that asked was removed; it needs no answer." };
+        return { ok: false, error: "This question was withdrawn; it needs no answer." };
       }
       close(ask, { answer, by, from: by });
+      return { ok: true };
+    },
+
+    withdraw({ askId, by }) {
+      const ask = store.get(askId);
+      if (ask === undefined) return { ok: false, error: `No question has the id "${askId}".` };
+      if (ask.threadId !== by) return { ok: false, error: NOT_YOURS };
+      if (ask.state.kind === "answered") return { ok: false, error: ALREADY_ANSWERED };
+      if (ask.state.kind === "withdrawn") return { ok: false, error: ALREADY_WITHDRAWN };
+      takeBack(ask);
+      store.withdrawAsk(ask.id);
       return { ok: true };
     },
 

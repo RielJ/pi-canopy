@@ -63,6 +63,8 @@ export interface AskStore {
   }): void;
   /** The node was removed: nobody waits for its answers. */
   withdraw(threadId: ThreadId): void;
+  /** The node took this ask back. Does nothing when it is not open. */
+  withdrawAsk(id: string): void;
 }
 
 const CommonRow = z.object({
@@ -191,6 +193,12 @@ export function createAskStore({
         .prepare("UPDATE asks SET state = 'withdrawn' WHERE thread_id = ? AND state = 'open'")
         .run(threadId);
       if (changes !== 0) records.touch(threadId);
+    },
+    withdrawAsk(id) {
+      const { changes } = db
+        .prepare("UPDATE asks SET state = 'withdrawn' WHERE id = ? AND state = 'open'")
+        .run(id);
+      if (changes !== 0) records.touch(mustGet(id).threadId);
     },
   };
 }

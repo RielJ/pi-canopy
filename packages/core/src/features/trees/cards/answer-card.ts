@@ -27,6 +27,12 @@ import type { HeldAnswer, NodeSessions } from "../sessions/node-sessions";
 import type { CardDelivery, CardStore, HeldCall, StoredCard } from "./card-store";
 import type { AllowedReads } from "./harness-cards";
 
+export type WithdrawResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+export const ALREADY_ANSWERED = "This question was already answered. Go on with your work.";
+export const ALREADY_WITHDRAWN = "This question was already withdrawn.";
+export const NOT_YOURS = "Another node asked this question. You can only withdraw your own.";
+
 export interface CardAnswers {
   /**
    * `from`: the thread whose page it was answered on, the node that asked or one above it; absent,
@@ -38,6 +44,11 @@ export interface CardAnswers {
     readonly answer: CardAnswer;
     readonly from?: ThreadId;
   }): Promise<AnswerCardResponse>;
+  /**
+   * A node takes back one question of an `ask_user` call. Undefined when no card has the id. For use
+   * inside a batch.
+   */
+  withdraw(args: { readonly cardId: CardId; readonly by: ThreadId }): WithdrawResult | undefined;
   /** The project folder an open Ready to build card asks about. */
   checkout(cardId: CardId): Promise<CheckoutView>;
   /**
@@ -202,17 +213,29 @@ export function createCardAnswers({
     return { ...stored, treeId: thread.treeId };
   }
 
-  /** Posts one message with every answer of an `ask_user` call once the last one is in. */
+  /**
+   * Posts one message with every answer of an `ask_user` call once no question of it is open. A
+   * withdrawn one stays in it: the web finds the answers by the call's questions, in order.
+   */
   function tellAskUser(threadId: ThreadId, callKey: string): void {
     const call = cards
       .list({ threadId })
       .filter(({ purpose }) => purpose.kind === "askUser" && purpose.callKey === callKey);
+    if (call.some(({ state }) => state.kind === "open")) return;
+    if (!call.some(({ state }) => state.kind === "answered")) return;
     const answered = call.flatMap(({ card, purpose, state }) =>
-      state.kind === "answered" && purpose.kind === "askUser"
-        ? [{ question: purpose.question, answer: forNode(card, state.answer) }]
+      purpose.kind === "askUser"
+        ? [
+            {
+              question: purpose.question,
+              answer:
+                state.kind === "answered"
+                  ? forNode(card, state.answer)
+                  : "(You withdrew this question.)",
+            },
+          ]
         : [],
     );
-    if (answered.length < call.length) return;
     outbox.post({
       key: `ask-user:${callKey}`,
       threadId,
@@ -379,6 +402,21 @@ export function createCardAnswers({
       } finally {
         if (answering.get(cardId) === mine) answering.delete(cardId);
       }
+    },
+
+    withdraw({ cardId, by }) {
+      const stored = cards.get(cardId);
+      if (stored === undefined) return undefined;
+      const { threadId, purpose, state } = stored;
+      if (threadId !== by) return { ok: false, error: NOT_YOURS };
+      if (purpose.kind !== "askUser") {
+        return { ok: false, error: "Only the user can settle this card. It is not a question." };
+      }
+      if (state.kind === "answered") return { ok: false, error: ALREADY_ANSWERED };
+      if (state.kind === "withdrawn") return { ok: false, error: ALREADY_WITHDRAWN };
+      cards.withdrawCard(cardId);
+      tellAskUser(threadId, purpose.callKey);
+      return { ok: true };
     },
 
     async checkout(cardId) {

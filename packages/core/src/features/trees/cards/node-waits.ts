@@ -24,11 +24,16 @@ export type NodeWait =
 /** The part of a graph node that shows its own waits. */
 export type WaitBadges = Pick<TreeNode, "approvals" | "ask">;
 
+/** A question of the node's own that it can withdraw. */
+export type OpenQuestion = { readonly id: string; readonly question: string };
+
 export interface NodeWaits {
   isParked(threadId: ThreadId): boolean;
   /** Whether the user must act before it goes on. One that waits only on nodes can still answer. */
   isOnUser(threadId: ThreadId): boolean;
   waitOf(threadId: ThreadId): NodeWait | undefined;
+  /** Its questions that are open to the user. No approvals: only the user settles those. */
+  questionsToUser(threadId: ThreadId): OpenQuestion[];
   /** The open cards the node's page shows, oldest first. */
   cardsOf(threadId: ThreadId): DecisionCard[];
   /** Its open approvals, and the ask it has open with another node. */
@@ -97,6 +102,14 @@ export function createNodeWaits({
         ),
       };
     },
+    questionsToUser: (threadId) => [
+      ...openCards(threadId).flatMap(({ card, purpose }) =>
+        purpose.kind === "askUser" ? [{ id: card.id, question: purpose.question }] : [],
+      ),
+      ...openAsks(threadId).flatMap(({ id, question, to }) =>
+        to === null ? [{ id, question }] : [],
+      ),
+    ],
     cardsOf: (threadId) =>
       [
         ...openCards(threadId).map(({ card, createdAt }) => ({ card, createdAt })),

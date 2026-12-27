@@ -21,7 +21,8 @@ import type { Delivery } from "@/features/harness/port/harness";
 import { RequestIdSchema } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { Store } from "@/features/store/store";
-import { canopyNote } from "../messages/node-texts";
+import type { NodeWaits } from "../cards/node-waits";
+import { canopyNote, openQuestionsText } from "../messages/node-texts";
 import type { Snapshots } from "../snapshots/turn-snapshots";
 import type { SentMessages } from "../messages/sent-messages";
 import type { ThreadRecords } from "../records/thread-records";
@@ -120,6 +121,7 @@ export function createNodeOutbox({
   records,
   sessions,
   sent,
+  waits,
   riderFor = () => undefined,
   readsRiderFor = async () => undefined,
   beforeDelivery = async () => {},
@@ -130,6 +132,7 @@ export function createNodeOutbox({
   records: ThreadRecords;
   sessions: Pick<NodeSessions, "isInTurn" | "sessionForTurn" | "whileWaking">;
   sent: Pick<SentMessages, "record" | "forget">;
+  waits: Pick<NodeWaits, "questionsToUser">;
   /** What goes before the node's next message without a message of its own. */
   riderFor?: OwnsCheck["riderFor"];
   /** The same for the files that changed since the node read them. */
@@ -196,7 +199,11 @@ export function createNodeOutbox({
       .map((row) => OutboxRowSchema.parse(row));
 
   /** What was posted to go with the node's next message, and what others put before it. */
-  function ridersFor(threadId: ThreadId, changed: Rider | undefined): Rider | undefined {
+  function ridersFor(
+    threadId: ThreadId,
+    changed: Rider | undefined,
+    isTyped: boolean,
+  ): Rider | undefined {
     const rows = db
       .prepare(
         `SELECT key, thread_id, text FROM node_outbox
@@ -204,7 +211,13 @@ export function createNodeOutbox({
       )
       .all(threadId)
       .map((row) => OutboxRowSchema.parse(row));
-    const others = [riderFor(threadId), changed].filter((rider) => rider !== undefined);
+    // Typing does not answer a question, so the node must say which ones are settled.
+    const questions = isTyped ? waits.questionsToUser(threadId) : [];
+    const open: Rider | undefined =
+      questions.length === 0
+        ? undefined
+        : { text: openQuestionsText(questions), delivered: () => {} };
+    const others = [riderFor(threadId), changed, open].filter((rider) => rider !== undefined);
     if (rows.length + others.length === 0) return undefined;
     return {
       text: [...rows, ...others].map(({ text }) => text).join("\n\n"),
@@ -257,7 +270,7 @@ export function createNodeOutbox({
     const [first] = message.parts;
     // Anything before a slash command would make it plain text, so the notes wait for the next one.
     const isCommand = first?.type === "text" && isCommandText(first.markdown);
-    const rider = isCommand ? undefined : ridersFor(threadId, changed);
+    const rider = isCommand ? undefined : ridersFor(threadId, changed, stored === undefined);
     const parts = withRider(rider?.text, message.parts);
     const { requestId } = message;
     sent.record({

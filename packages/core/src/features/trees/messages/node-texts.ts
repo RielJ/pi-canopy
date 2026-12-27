@@ -68,6 +68,18 @@ export const answerToAskText = (args: {
   return canopyNote(`${who} answered your question "${firstLine}":\n\n${args.answer}`);
 };
 
+/** Goes before a message the user typed while questions of the node are open to them. */
+export const openQuestionsText = (
+  questions: readonly { readonly id: string; readonly question: string }[],
+): string => {
+  const lines = questions.map(({ id, question }) => `- \`${id}\`: ${question.split("\n", 1)[0]}`);
+  return canopyNote(
+    "The user typed the message below. These questions of yours are still open to them:\n\n" +
+      `${lines.join("\n")}\n\nWithdraw each one that the message settles or that no longer ` +
+      "matters with `withdraw_question`. The others stay open.",
+  );
+};
+
 /** The user's answers to the cards of one call. The web's question card reads this format back. */
 export const cardAnswersText = (
   answers: readonly { readonly question: string; readonly answer: string }[],
