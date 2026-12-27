@@ -15,6 +15,7 @@
  *   delete both.
  *   A heavy command then waits for the machine's slots, and one that clashes with others for its
  *   turn (`machine-load/`). `machine-text.ts` tells the node so, also when the server is gone.
+ *   Commands that other extensions run themselves can wait too (`extension-commands.ts`).
  * - `tool_result` → on a run the server set `watchWrites`, the paths the call changed go to the
  *   `wrote` hook (`write-watch.ts`); its warning is appended to the result. Nothing is blocked.
  * - `turn_end` → the run aborts after `maxTurns` turns, when the policy sets it.
@@ -38,6 +39,7 @@ import { ensureWorkFolder } from "./work-folder-disk";
 import { type ShellCall, takeTurns } from "@/features/machine-load/clashing-commands";
 import { loadOf } from "@/features/machine-load/heavy-commands";
 import type { MachineSlots } from "@/features/machine-load/machine-slots";
+import { answerCommands } from "@/features/machine-load/extension-commands";
 import { MACHINE_TEXT, waitNote } from "@/features/machine-load/machine-text";
 import { NodeLoad } from "@/features/machine-load/node-load";
 import { callHook, type HookCall, type SendHook } from "./hook-calls";
@@ -105,6 +107,7 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
 
   const { machine } = options;
   const load = machine === undefined ? undefined : new NodeLoad({ slots: machine.slots });
+  if (load !== undefined) answerCommands(pi.events, load);
   const waitNotes = new Map<string, string>();
   /** The last step before a call runs: changes a `bash` call's input in place, as pi expects. */
   const limitLoad = async (

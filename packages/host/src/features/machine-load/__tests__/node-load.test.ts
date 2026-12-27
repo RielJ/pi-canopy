@@ -182,3 +182,56 @@ it("a slot that frees up goes to the waiting timing, not to the small commands a
   await b.end("b1");
   expect(await quiet).toMatchObject({ got: true });
 });
+
+it("a background check and a call of one node share a slot, and lose none", async () => {
+  const [a, b] = [node(2), node(2)];
+  const [end] = await Promise.all([a.borrow("part", undefined), a.start("a1", "part", undefined)]);
+  await b.start("b1", "part", undefined);
+  end();
+  await a.end("a1");
+  await b.end("b1");
+  expect(await node(2, 500).start("c1", "quiet", undefined)).toMatchObject({ got: true });
+});
+
+it("a check that an edit waits for does not wait for its sibling call", async () => {
+  const a = node(1);
+  await a.start("a1", "full", undefined);
+  const end = await a.borrow("part", undefined);
+  expect(end).toBeTypeOf("function");
+  end();
+});
+
+it("a check that ends while an approval is open gives the slot back", async () => {
+  const [a, b] = [node(), node()];
+  await a.start("a1", "part", undefined);
+  await a.idle(undefined, async () => {
+    const end = await a.borrow("part", undefined);
+    end();
+    expect(await b.start("b1", "part", undefined)).toMatchObject({ got: true });
+    await b.end("b1");
+  });
+});
+
+it("a timing waits for its own node's background check", async () => {
+  const a = node(2);
+  const end = await a.borrow("part", undefined);
+  const timing = a.start("a1", "quiet", undefined);
+  const state = watch(timing);
+  await pause(80);
+  expect(state.done).toBe(false);
+  end();
+  expect(await timing).toMatchObject({ got: true });
+});
+
+it("a call stopped behind a waiting check stops at once", async () => {
+  const [a, b] = [node(), node()];
+  await b.start("b1", "part", undefined);
+  const check = a.borrow("part", undefined);
+  const abort = new AbortController();
+  const call = a.start("a1", "part", abort.signal);
+  await pause(30);
+  abort.abort();
+  expect(await call).toMatchObject({ got: false });
+  await b.end("b1");
+  (await check)();
+});
