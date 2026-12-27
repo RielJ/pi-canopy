@@ -1,6 +1,7 @@
 import { movePane, closePane, focusedPane, panesOf, toggleZoom } from "@/features/panes/layout";
 import type { PaneContent, PaneLayout } from "@/features/panes/layout";
 import { LEFT_COLUMN_QUERY } from "@/features/chat/page-frame";
+import { useKeptThreads } from "@/features/panes/kept-threads";
 import { usePaneKeys } from "@/features/panes/pane-keys";
 import { PanesView } from "@/features/panes/panes-view";
 import { usePanes } from "@/features/panes/use-panes";
@@ -11,6 +12,7 @@ import { ShellIdSchema } from "@pi-canopy/shared/shells/shell";
 import { useNextRows } from "@/features/sync/sync-provider";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { getRouteApi, useMatch, useNavigate, useParams } from "@tanstack/react-router";
+import { Activity } from "react";
 import { toast } from "sonner";
 
 const route = getRouteApi("/app/p/$projectId/sessions");
@@ -80,6 +82,7 @@ function Sessions({ projectId }: { projectId: string }) {
     },
   });
 
+  const kept = useKeptThreads({ projectId, content, enabled: !isWide });
   const shows = content !== undefined && layout !== undefined;
   return (
     <SessionsLayout
@@ -88,9 +91,13 @@ function Sessions({ projectId }: { projectId: string }) {
       shownIds={shows && isWide ? shownIdsOf(layout) : NONE}
       page={content?.kind ?? (isAll ? "all" : "home")}
     >
-      {shows ? (
-        <PanesView layout={layout} panes={panes} />
-      ) : isAll ? (
+      {/* On a phone the list covers the last chats, which stay mounted for the way back. */}
+      {layout !== undefined && (shows || kept.length > 0) ? (
+        <Activity mode={shows ? "visible" : "hidden"}>
+          <PanesView layout={layout} panes={panes} kept={kept} isShown={shows} />
+        </Activity>
+      ) : null}
+      {shows ? null : isAll ? (
         <AllSessions projectId={projectId} />
       ) : (
         <SessionsHome

@@ -6,7 +6,7 @@ import { ShellPage } from "@/features/shells/shell-page";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { Activity, Fragment, useEffect, useRef, type ReactNode } from "react";
+import { Activity, Fragment, memo, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Group, Panel, Separator, type GroupProps } from "react-resizable-panels";
 import {
   closePane,
@@ -18,11 +18,11 @@ import {
   sizesOf,
   splitPane,
   toggleZoom,
-  type PaneContent,
   type PaneItem,
   type PaneLayout,
+  type ThreadContent,
 } from "./layout";
-import { PaneContext } from "./pane";
+import { PaneContext, type Pane } from "./pane";
 import type { Panes } from "./use-panes";
 
 /**
@@ -38,7 +38,19 @@ const SEPARATOR =
   "bg-border outline-none transition-colors data-[separator=active]:bg-primary data-[separator=focus]:bg-ring data-[separator=hover]:bg-foreground/30";
 
 /** Terminals' panes (sessions spec §5.7). Below lg only the focused one shows (PA-7). */
-export function PanesView({ layout, panes }: { layout: PaneLayout; panes: Panes }) {
+export function PanesView({
+  layout,
+  panes,
+  kept,
+  isShown: isPageShown,
+}: {
+  layout: PaneLayout;
+  panes: Panes;
+  /** Below lg: the chats that stay mounted, the one on screen included. */
+  kept: readonly ThreadContent[];
+  /** False while another page covers the panes and only keeps them mounted. */
+  isShown: boolean;
+}) {
   const isWide = useMediaQuery(LEFT_COLUMN_QUERY);
   const isShown = (pane: PaneItem) => isWide || pane.id === layout.focusedId;
   const rows = layout.rows
@@ -75,7 +87,14 @@ export function PanesView({ layout, panes }: { layout: PaneLayout; panes: Panes 
                       <Separator className={cn(SEPARATOR, "w-px")} aria-label="Resize the panes" />
                     )}
                     <Panel id={pane.id} minSize={320} className={PANEL}>
-                      <PaneFrame pane={pane} layout={layout} panes={panes} isWide={isWide} />
+                      <PaneFrame
+                        pane={pane}
+                        layout={layout}
+                        panes={panes}
+                        isWide={isWide}
+                        kept={kept}
+                        isPageShown={isPageShown}
+                      />
                     </Panel>
                   </Fragment>
                 ))}
@@ -93,11 +112,15 @@ function PaneFrame({
   layout,
   panes,
   isWide,
+  kept,
+  isPageShown,
 }: {
   pane: PaneItem;
   layout: PaneLayout;
   panes: Panes;
   isWide: boolean;
+  kept: readonly ThreadContent[];
+  isPageShown: boolean;
 }) {
   const { id, content } = pane;
   const count = panesOf(layout).length;
@@ -115,36 +138,34 @@ function PaneFrame({
   const focus = () => {
     if (!focused) panes.update((current) => focusPane(current, id));
   };
+  const context: Pane = {
+    rootId: content.kind === "thread" ? content.rootId : undefined,
+    focused,
+    isCompact,
+    isZoomed,
+    split:
+      count >= MAX_PANES
+        ? undefined
+        : () => panes.update((current) => splitPane(focusPane(current, id)), byButton),
+    toggleZoom:
+      count === 1
+        ? undefined
+        : () => panes.update((current) => toggleZoom(focusPane(current, id)), byButton),
+    close:
+      count === 1 ? undefined : () => panes.update((current) => closePane(current, id), byButton),
+    showShell: !isWide
+      ? undefined
+      : (shellId) =>
+          panes.update(
+            (current) => showBeside(focusPane(current, id), { kind: "shell", shellId }),
+            byButton,
+          ),
+  };
+  const own = content.kind === "thread" ? [content] : [];
   return (
     // PA-4: hidden, it keeps its draft and place but lets go of its live updates.
     <Activity mode={isZoomed && !focused ? "hidden" : "visible"}>
-      <PaneContext
-        value={{
-          rootId: content.kind === "thread" ? content.rootId : undefined,
-          focused,
-          isCompact,
-          isZoomed,
-          split:
-            count >= MAX_PANES
-              ? undefined
-              : () => panes.update((current) => splitPane(focusPane(current, id)), byButton),
-          toggleZoom:
-            count === 1
-              ? undefined
-              : () => panes.update((current) => toggleZoom(focusPane(current, id)), byButton),
-          close:
-            count === 1
-              ? undefined
-              : () => panes.update((current) => closePane(current, id), byButton),
-          showShell: !isWide
-            ? undefined
-            : (shellId) =>
-                panes.update(
-                  (current) => showBeside(focusPane(current, id), { kind: "shell", shellId }),
-                  byButton,
-                ),
-        }}
-      >
+      <PaneContext value={context}>
         <PaneBox
           focused={focused}
           keyboardMoves={panes.keyboardMoves}
@@ -161,15 +182,20 @@ function PaneFrame({
             <NewSession />
           ) : content.kind === "shell" ? (
             <ShellPage key={content.shellId} shellId={content.shellId} onGone={onShellGone} />
-          ) : (
-            <ThreadPane
-              key={content.threadId}
-              content={content}
-              focused={focused}
+          ) : null}
+          {/* The one on screen comes first, so a lookup in the document finds its parts. */}
+          {(isWide ? own : kept).map((thread) => (
+            <KeptThread
+              key={thread.threadId}
+              content={thread}
+              pane={context}
+              isShown={
+                isPageShown && content.kind === "thread" && content.threadId === thread.threadId
+              }
               onMoved={(moved) => panes.moveToSession(id, moved)}
               onArchived={() => panes.update((current) => closePane(current, id))}
             />
-          )}
+          ))}
         </PaneBox>
       </PaneContext>
     </Activity>
@@ -214,7 +240,49 @@ function PaneBox({
   );
 }
 
-type ThreadContent = Extract<PaneContent, { kind: "thread" }>;
+type KeptThreadProps = {
+  readonly content: ThreadContent;
+  readonly pane: Pane;
+  readonly isShown: boolean;
+  readonly onMoved: (content: ThreadContent) => void;
+  readonly onArchived: () => void;
+};
+
+/**
+ * A chat that stays mounted while another page shows. Hidden, its effects are off: no
+ * subscription, no key handler, no scrolling. It is not the focused pane either, so nothing in the
+ * URL is for it. It then renders once more, and not again until it shows.
+ */
+const KeptThread = memo(
+  function KeptThread({ content, pane, isShown, onMoved, onArchived }: KeptThreadProps) {
+    const hidden = useMemo<Pane>(
+      () => ({
+        rootId: content.rootId,
+        focused: false,
+        isCompact: false,
+        isZoomed: false,
+        split: undefined,
+        toggleZoom: undefined,
+        close: undefined,
+        showShell: undefined,
+      }),
+      [content.rootId],
+    );
+    return (
+      <Activity mode={isShown ? "visible" : "hidden"}>
+        <PaneContext value={isShown ? pane : hidden}>
+          <ThreadPane
+            content={content}
+            focused={isShown && pane.focused}
+            onMoved={onMoved}
+            onArchived={onArchived}
+          />
+        </PaneContext>
+      </Activity>
+    );
+  },
+  (before, after) => !before.isShown && !after.isShown,
+);
 
 /**
  * One thread's chat. A link can name a session the thread is no longer in (a Grow chat became its

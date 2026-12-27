@@ -13,6 +13,7 @@
  * - `session back`: the first one again
  * - `agent`: to a tree's working agent with the switcher row, from its head or its waiting sibling,
  *   whichever is next to it (siblings sort by a random id)
+ * - `agent back`: to that agent again, after a step to its neighbour
  * - `shell first`, `shell back`: a running shell with 2,000 lines of history, twice
  *
  * The latency comes from a proxy in this process: Chrome's own network emulation slows a WebSocket's
@@ -542,7 +543,7 @@ const toList = async () => {
   await until(`location.pathname.endsWith("/terminal")`, "the session list");
 };
 
-const KINDS = ["session first", "session next", "session back", "agent", "shell first", "shell back"] as const;
+const KINDS = ["session first", "session next", "session back", "agent", "agent back", "shell first", "shell back"] as const;
 type Kind = (typeof KINDS)[number];
 const times = new Map<Kind, number[]>(KINDS.map((kind) => [kind, []]));
 const shifts = new Map<Kind, number[]>(KINDS.map((kind) => [kind, []]));
@@ -577,7 +578,10 @@ const steps: readonly Step[] = [
     stay: true,
     unless: agentLink,
   },
-  { kind: "agent", link: agentLink, scope: ROW, text: "scripted: write a" },
+  { kind: "agent", link: agentLink, scope: ROW, text: "scripted: write a", stay: true },
+  // Whoever is next to the agent; any text of its page will do.
+  { link: `${SWITCHER} a`, scope: CHAT, text: "", stay: true },
+  { kind: "agent back", link: agentLink, scope: ROW, text: "scripted: write a" },
   { kind: "shell first", link: shellLink, scope: ".xterm-rows", text: "SHELL-READY-42" },
   { kind: "shell back", link: shellLink, scope: ".xterm-rows", text: "SHELL-READY-42" },
 ];
