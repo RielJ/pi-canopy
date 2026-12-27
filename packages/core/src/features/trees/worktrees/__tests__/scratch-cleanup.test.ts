@@ -130,6 +130,147 @@ describe("a worktree", () => {
   });
 });
 
+describe("the files a tree shares", () => {
+  const mine = () => join(fx.repo.path, ".canopy/shared", shortThreadId(fx.headId));
+  const make = async (name = shortThreadId(fx.headId)) => {
+    const folder = { checkout: fx.repo.path, area: "shared", name } as const;
+    const made = await ensureWorkFolder(folder, { create: true });
+    if (made.kind !== "ready") throw new Error("not made");
+    return put(made.path, "f");
+  };
+  const patch = (id: string, change: Parameters<typeof fx.records.updateThread>[0]["patch"]) =>
+    fx.records.updateThread({ id, patch: change });
+  const settle = () => cleanup.settle(fx.headId);
+  const outcome = (what: string) => [{ kind: "treeShared", outcome: what }];
+
+  beforeEach(async () => {
+    fx.records.createThread({
+      id: "t-child",
+      treeId: fx.headId,
+      parentId: fx.headId,
+      kind: "side_quest",
+      title: "Child",
+      mode: "build",
+    });
+    await make();
+  });
+
+  it("stay while one node is open, whichever it is", async () => {
+    patch("t-child", { lifecycle: "completed" });
+    expect(await cleanup.settle("t-child")).toEqual([]);
+    expect(await settle()).toEqual([]);
+    patch("t-child", { lifecycle: "active" });
+    patch(fx.headId, { archived: true });
+    expect(await settle()).toEqual([]);
+    expect(existsSync(mine())).toBe(true);
+  });
+
+  it("go when the last node settles, without being asked, and leave another tree's", async () => {
+    const other = await make("other1");
+    cleanup.start();
+    patch(fx.headId, { archived: true });
+    await settle();
+    expect(existsSync(mine())).toBe(true);
+    patch("t-child", { lifecycle: "dropped" });
+    await vi.waitFor(() => expect(existsSync(mine())).toBe(false));
+    expect(existsSync(other)).toBe(true);
+    expect(fx.repo.git("status", "--porcelain")).toBe("");
+  });
+
+  it("go when the last open node is deleted", async () => {
+    cleanup.start();
+    patch(fx.headId, { archived: true });
+    fx.records.deleteThreads({ treeId: fx.headId, ids: ["t-child"] });
+    await vi.waitFor(() => expect(existsSync(mine())).toBe(false));
+  });
+
+  const close = () => {
+    const closed = { outcome: "done", reason: null, at: fx.clock.now } as const;
+    fx.records.updateTree({ id: fx.headId, patch: { closed } });
+  };
+
+  it("are swept at the next start, and `.canopy` with them", async () => {
+    close();
+    expect(await makeCleanup().sweep()).toMatchObject(outcome("removed"));
+    expect(existsSync(join(fx.repo.path, ".canopy"))).toBe(false);
+  });
+
+  it("are swept when the tree ended by its nodes", async () => {
+    patch(fx.headId, { archived: true });
+    patch("t-child", { lifecycle: "completed" });
+    expect(await makeCleanup().sweep()).toMatchObject(outcome("removed"));
+  });
+
+  it("keep `.canopy` when only the head's temporary files go", async () => {
+    const place = { checkout: fx.repo.path, name: shortThreadId(fx.headId) };
+    await ensureWorkFolder({ ...place, area: "tmp" }, { create: true });
+    patch(fx.headId, { archived: true });
+    expect(await settle()).toMatchObject([{ kind: "projectScratch", outcome: "removed" }]);
+    expect(existsSync(join(fx.repo.path, ".canopy/tmp"))).toBe(false);
+    expect(existsSync(join(mine(), "f"))).toBe(true);
+  });
+
+  it("wait for a shell in a worktree of any node", async () => {
+    const made = await fx.worktrees.ensure({ threadId: "t-child", kind: "build", base: "main" });
+    if (made.kind !== "ready") throw new Error(made.message);
+    openShells.add(made.path);
+    close();
+    expect(await settle()).toMatchObject(outcome("waiting"));
+    expect(existsSync(mine())).toBe(true);
+    openShells.clear();
+    await vi.waitFor(() => expect(existsSync(mine())).toBe(false));
+  });
+
+  it("wait for a running turn of any node", async () => {
+    const started = await fake.start({
+      cwd: fx.repo.path,
+      systemPrompt: "",
+      tools: [],
+      guard: { folder: fx.repo.path, writes: true },
+      process: "shared",
+    });
+    if (!started.ok) throw new Error("no session");
+    const sessionId = started.value;
+    patch("t-child", { sessionId });
+    fake.script([{ steps: [{ kind: "hold" }], usage: null }]);
+    await fake.deliver({
+      sessionId,
+      requestId: RequestIdSchema.parse("r1"),
+      parts: [{ type: "text", markdown: "go" }],
+      whenBusy: "followUp",
+    });
+    close();
+    expect(await settle()).toMatchObject(outcome("waiting"));
+    expect(existsSync(mine())).toBe(true);
+    fake.release({ sessionId });
+    await vi.waitFor(() => expect(existsSync(mine())).toBe(false));
+  });
+
+  it("stay when a node reopens while the tree is checked", async () => {
+    patch(fx.headId, { archived: true });
+    patch("t-child", { lifecycle: "completed" });
+    let settled: Promise<unknown> | undefined;
+    await cleanup.whileIdle(["t-child"], async () => {
+      settled = settle();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(existsSync(mine())).toBe(true);
+      patch("t-child", { lifecycle: "active" });
+    });
+    expect(await settled).toEqual([]);
+    expect(existsSync(join(mine(), "f"))).toBe(true);
+  });
+
+  it("are not deleted through a link", async () => {
+    const elsewhere = join(fx.dir, "elsewhere");
+    const target = await put(elsewhere, `${shortThreadId(fx.headId)}/f`, "keep");
+    await rm(join(fx.repo.path, ".canopy/shared"), { recursive: true });
+    await symlink(elsewhere, join(fx.repo.path, ".canopy/shared"));
+    close();
+    expect(await settle()).toEqual([]);
+    expect(await readFile(target, "utf8")).toBe("keep");
+  });
+});
+
 describe("the project folder", () => {
   const mine = () => join(fx.repo.path, ".canopy/tmp", shortThreadId(fx.headId));
   const make = async (name = shortThreadId(fx.headId)) => {

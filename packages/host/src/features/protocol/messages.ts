@@ -131,6 +131,11 @@ export const NodePolicy = z.object({
     .object({
       /** For temporary files, inside `root`. Absent for a node that only reads. */
       scratch: WorkFolderPlace.optional(),
+      /**
+       * In the project folder, so it can lie outside `root`: every node may read what is shared
+       * there. A node that writes may also write in the folder `name`, its own tree's.
+       */
+      shared: WorkFolderPlace.optional(),
     })
     .optional(),
   /** Tools that only read; their paths check against `root` plus `readable`. */

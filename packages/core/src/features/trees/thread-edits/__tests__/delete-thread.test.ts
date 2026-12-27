@@ -95,15 +95,15 @@ it("deletes the tree with its head", async () => {
   expect(await git(fx.repo.path, "show", `${branch}:a.txt`)).toBe("a");
 });
 
-it("deletes the head's temporary files in the project folder", async () => {
+it("deletes the head's temporary files and the tree's shared files with the tree", async () => {
   fx = await createRouteFixture();
-  const scratch = await ensureWorkFolder(
-    { checkout: fx.repo.path, area: "tmp", name: shortThreadId(fx.headId) },
-    { create: true },
-  );
-  if (scratch.kind !== "ready") throw new Error("no scratch folder");
+  const place = { checkout: fx.repo.path, name: shortThreadId(fx.headId) };
+  for (const area of ["tmp", "shared"] as const) {
+    const made = await ensureWorkFolder({ ...place, area }, { create: true });
+    if (made.kind !== "ready") throw new Error("no folder");
+  }
   expect((await remove(fx.headId, "Port it")).status).toBe(200);
-  expect(existsSync(scratch.path)).toBe(false);
+  expect(existsSync(join(fx.repo.path, ".canopy"))).toBe(false);
 });
 
 it("starts the sibling that waited for the node", async () => {

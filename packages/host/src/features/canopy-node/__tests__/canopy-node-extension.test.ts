@@ -333,14 +333,18 @@ describe("canopy-node", () => {
     ]);
   });
 
-  it("puts the scratch folder back when a command deleted it, and never reports its files", async () => {
+  it("puts its own folders back when a command deleted them, and never reports their files", async () => {
     const sendHook = vi.fn<SendCanopyHook>(() =>
       Promise.resolve({ messages: [], watchWrites: true }),
     );
     const h = await host({ sendHook });
     const cwd = await openNode(h, "pt_8", {
       policy: (root) =>
-        NodePolicy.parse({ root, writes: true, folders: { scratch: { checkout: root } } }),
+        NodePolicy.parse({
+          root,
+          writes: true,
+          folders: { scratch: { checkout: root }, shared: { checkout: root, name: "mine" } },
+        }),
     });
     const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
     git("init", "-q");
@@ -355,6 +359,7 @@ describe("canopy-node", () => {
       }),
       call("b3", "bash", { command: "git add -A && git clean -fdxq" }),
       call("w1", "write", { path: ".canopy/tmp/w", content: "w" }),
+      call("w2", "write", { path: ".canopy/shared/mine/w", content: "w" }),
       { kind: "text", text: "ok" },
     );
     await h.registry.prompt({ sessionKey: "pt_8", text: "go" });
@@ -364,8 +369,10 @@ describe("canopy-node", () => {
       false,
       false,
       false,
+      false,
     ]);
     expect(existsSync(join(cwd, ".canopy/tmp/w"))).toBe(true);
+    expect(existsSync(join(cwd, ".canopy/shared/mine/w"))).toBe(true);
     expect(git("status", "--porcelain", "--untracked-files=all")).toBe("");
     expect(sendHook.mock.calls.filter(([params]) => params.hook === "wrote")).toEqual([]);
   });

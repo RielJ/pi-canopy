@@ -7,7 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { CANOPY_FOLDER } from "@pi-canopy/host/protocol/work-folders";
 import { isSecretPath } from "@/features/files/secret-files";
 import { describeFailure, runGit } from "@/lib/git/run-git";
-import { makeDeletable, ownArea, repairScratch } from "./work-folder-files";
+import { makeDeletable, ownArea, repairWorkFolders } from "./work-folder-files";
 
 export type GitStep<T = Record<never, never>> =
   ({ readonly kind: "ok" } & T) | { readonly kind: "failed"; readonly message: string };
@@ -186,7 +186,7 @@ export async function removeWorktree(input: {
         message: `${path} has ignored files that are nowhere else (${secrets.files.join(", ")}); kept.`,
       };
     }
-    await repairScratch(path);
+    await repairWorkFolders(path);
     const scratch = await ownArea({ checkout: path, area: "tmp" });
     // Git stops halfway at a folder it may not write to.
     if (scratch !== undefined) await makeDeletable(scratch);
@@ -205,7 +205,7 @@ export async function removeWorktree(input: {
 export async function uncommittedFiles(
   path: string,
 ): Promise<GitStep<{ readonly files: readonly string[] }>> {
-  await repairScratch(path);
+  await repairWorkFolders(path);
   const args = ["status", "--porcelain", "--untracked-files=all"];
   const status = await runGit({ cwd: path, args });
   if (status.kind !== "ok") return { kind: "failed", message: describeFailure(args, status) };
@@ -257,7 +257,7 @@ export async function editedSince(input: {
   readonly path: string;
   readonly since: number;
 }): Promise<GitStep<{ readonly files: readonly string[] }>> {
-  await repairScratch(input.path);
+  await repairWorkFolders(input.path);
   const args = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
   const listed = await runGit({ cwd: input.path, args });
   if (listed.kind !== "ok") return { kind: "failed", message: describeFailure(args, listed) };

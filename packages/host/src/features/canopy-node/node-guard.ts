@@ -16,6 +16,8 @@
  * - Any other tool with a path writes: refused when `writes` is false, refused for the worktree's
  *   `.git`, and asks outside `root`. A write to a temp folder is refused, and names the node's own
  *   folder for temporary files, when it has one.
+ * - `policy.folders.shared` opens the project's shared files to every node's reads, and the folder of
+ *   the node's own tree to its writes. A write to another tree's folder asks, also inside `root`.
  * - Every string under a command-like key (`command`, `cmd`, `script`) runs through
  *   `policy.commands`; the first matching rule blocks or asks. With `policy.git`, each command
  *   also runs through the git guard: a push or leaving the node's branch blocks, remote and
@@ -30,7 +32,7 @@ import { checkBuildCommand } from "./push-guard";
 import { shellWrite } from "./shell-writes";
 import { inside, tempFolders } from "./temp-folders";
 import type { NodePolicy } from "@/features/protocol/messages";
-import { ensureWorkFolder } from "@/features/protocol/work-folders";
+import { ensureWorkFolder, workFolderPath } from "@/features/protocol/work-folders";
 
 export type GuardDecision =
   | { readonly kind: "allowed" }
@@ -219,14 +221,21 @@ export async function checkToolCall(args: {
   const root = await realFolder(policy.root);
   const reads = policy.readTools.includes(toolName);
   const temps = policy.folders === undefined ? [] : tempFolders();
-  const readable = reads ? [...(await Promise.all(policy.readable.map(realFolder))), ...temps] : [];
+  const shared = await sharedFolders(policy);
+  const readable = reads
+    ? [
+        ...(await Promise.all(policy.readable.map(realFolder))),
+        ...temps,
+        ...(shared === undefined ? [] : [shared.all]),
+      ]
+    : [];
   let decision: GuardDecision = asked;
   const outside: string[] = [];
   for (const raw of paths) {
     const target = await realTarget(toolTargetPath(cwd, raw));
     const next = reads
       ? checkRead(root, readable, target)
-      : await checkWrite({ policy, root, temps, target });
+      : await checkWrite({ policy, root, temps, shared, target });
     if (next.kind === "blocked") return next;
     if (next.kind === "ask") outside.push(target);
     if (next.kind === "ask" && decision.kind === "allowed") decision = next;
@@ -258,6 +267,30 @@ function checkRead(root: string, readable: readonly string[], target: string): G
   return { kind: "ask", reason: `reads ${target}, outside the node's worktree` };
 }
 
+type SharedFolders = {
+  /** The shared files of every tree of the project. */
+  readonly all: string;
+  /** Those of the node's own tree. */
+  readonly own: string | undefined;
+};
+
+/**
+ * Only the checkout's links are resolved: when `.canopy` or `shared` is a link itself, no real
+ * target is inside these paths, so it opens nothing.
+ */
+async function sharedFolders(policy: NodePolicy): Promise<SharedFolders | undefined> {
+  const place = policy.folders?.shared;
+  if (place === undefined) return undefined;
+  const checkout = await realFolder(place.checkout);
+  return {
+    all: workFolderPath({ checkout, area: "shared" }),
+    own:
+      place.name === undefined
+        ? undefined
+        : workFolderPath({ checkout, area: "shared", name: place.name }),
+  };
+}
+
 function writeRefused(policy: NodePolicy, what: string): GuardDecision {
   const next = policy.writeRefusal === undefined ? "" : `. ${policy.writeRefusal}`;
   return { kind: "blocked", reason: `this node only reads; ${what}${next}` };
@@ -267,11 +300,13 @@ async function checkWrite({
   policy,
   root,
   temps,
+  shared,
   target,
 }: {
   policy: NodePolicy;
   root: string;
   temps: readonly string[];
+  shared: SharedFolders | undefined;
   target: string;
 }): Promise<GuardDecision> {
   if (!policy.writes) return writeRefused(policy, `${target} would be written`);
@@ -280,6 +315,16 @@ async function checkWrite({
       kind: "blocked",
       reason: `${target} is the worktree's git link; changing it detaches the worktree`,
     };
+  }
+  if (shared !== undefined && inside(shared.all, target)) {
+    if (shared.own === undefined || !inside(shared.own, target)) {
+      return { kind: "ask", reason: `writes ${target}, among the shared files of another session` };
+    }
+    const own = policy.folders?.shared;
+    const made = own && (await ensureWorkFolder({ ...own, area: "shared" }, { create: true })).kind;
+    return made === "ready"
+      ? ALLOWED
+      : { kind: "ask", reason: `writes ${target}, which canopy cannot use for shared files` };
   }
   if (inside(root, target)) return ALLOWED;
   const place = policy.folders?.scratch;

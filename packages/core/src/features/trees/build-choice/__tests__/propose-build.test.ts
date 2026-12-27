@@ -87,6 +87,9 @@ describe("propose_build", () => {
     const scratch = join(before.cwd, ".canopy/tmp", shortThreadId(fx.headId));
     expect(last()).toContain(`temporary files in \`${scratch}\``);
     expect(existsSync(scratch)).toBe(true);
+    const shared = join(before.cwd, ".canopy/shared", shortThreadId(fx.headId));
+    expect(last()).toContain(`another node needs in \`${shared}\``);
+    expect(existsSync(shared)).toBe(true);
     expect(session()).toMatchObject({
       sessionId: before.sessionId,
       cwd: before.cwd,

@@ -1,5 +1,5 @@
 /** Own worktree on real git: uncommitted files (BU-8) and the branch it starts from (BU-9). */
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CardAnswer, UncommittedChoice } from "@pi-canopy/shared/cards/cards";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,6 +85,20 @@ describe("the project folder before a worktree is cut", () => {
       { path: "new file.txt", change: "added", added: 2, removed: 0 },
     ]);
     expect(view.total).toBe(3);
+  });
+
+  it("neither lists nor commits canopy's own folders when their ignore files are gone", async () => {
+    await fx.repo.write(".canopy/shared/ab12/x.sh", "x\n");
+    await fx.repo.write(".canopy/tmp/ab12/y", "y\n");
+    expect(await checkout()).toMatchObject({ files: [], total: 0 });
+
+    await fx.repo.write("draft.txt", "x\n");
+    const { version } = await checkout();
+    for (const area of ["shared", "tmp"]) {
+      await rm(join(fx.repo.path, ".canopy", area, ".gitignore"));
+    }
+    await build({ kind: "commit", message: "wip", seen: version });
+    expect(git("show", "--name-only", "--format=", "HEAD")).toBe("draft.txt");
   });
 
   it("does not cut until the user said what happens to the files", async () => {

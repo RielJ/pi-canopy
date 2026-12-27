@@ -6,7 +6,7 @@
 import { ensureWorkFolder } from "@pi-canopy/host/protocol/work-folders";
 import type { HarnessId } from "@pi-canopy/shared/harness";
 import type { SessionSleepState } from "@pi-canopy/shared/threads/thread-summary";
-import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { CheckCommands } from "@pi-canopy/shared/project-setup/project-setup";
 import type { Repo, ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
@@ -31,7 +31,7 @@ import { startAsTexts } from "../roles/start-as";
 import { folderNotes } from "./folder-notes";
 import type { ThreadRole } from "../roles/roles";
 import { discardWorktree } from "../worktrees/discard-worktree";
-import { usableScratch } from "../worktrees/scratch-folder";
+import { usableFolders } from "../worktrees/scratch-folder";
 import type { Worktrees } from "../worktrees/worktrees";
 import { type NodeFolders, ownWorktree } from "./node-folders";
 import { guardFor } from "./node-guard";
@@ -337,30 +337,43 @@ export function createNodeSessions({
 
   /** A head has its tree's id. A tree that is not saved yet has no build choice. */
   const guardOf = (
-    node: Pick<Parameters<typeof guardFor>[0], "threadId" | "isHead" | "folder" | "repo">,
+    node: Pick<Parameters<typeof guardFor>[0], "threadId" | "isHead" | "folder" | "repo"> & {
+      /** For a child that is not saved yet. */
+      readonly treeId?: TreeId;
+    },
   ): SessionGuard =>
     guardFor({
       ...node,
+      treeId: node.isHead
+        ? node.threadId
+        : (node.treeId ?? records.getThread(node.threadId)?.treeId ?? node.threadId),
       worktrees,
       buildChoice: node.isHead ? (records.getTree(node.threadId)?.buildChoice ?? null) : null,
     });
 
   /**
-   * Makes the node's folder for temporary files. The node can have deleted it, and a session from
-   * before the folder existed has none. A node works without one, so a failure is only logged.
+   * Makes the folders for temporary and shared files of a node that writes. The node can have
+   * deleted them, and a session from before they existed has none. A node works without them, so a
+   * failure is only logged.
    */
-  async function makeScratch(thread: ThreadRecord): Promise<void> {
+  async function makeWorkFolders(thread: ThreadRecord): Promise<void> {
     const tree = records.getTree(thread.treeId);
     if (tree === undefined) return;
     const { id: threadId } = thread;
     const folder = await folders.folderOf(thread, tree.repo);
     if (!folder.ok) return;
     const isHead = thread.parentId === null;
-    const { scratch } = guardOf({ threadId, isHead, folder: folder.value, repo: tree.repo });
-    if (scratch === undefined) return;
-    const made = await ensureWorkFolder({ ...scratch, area: "tmp" }, { create: true });
-    if (made.kind === "failed") {
-      log.warn({ threadId, problem: made.message }, "a node has no folder for temporary files");
+    const guard = guardOf({ threadId, isHead, folder: folder.value, repo: tree.repo });
+    if (!guard.writes) return;
+    for (const [area, place] of [
+      ["tmp", guard.scratch],
+      ["shared", guard.shared],
+    ] as const) {
+      if (place === undefined) continue;
+      const made = await ensureWorkFolder({ ...place, area }, { create: true });
+      if (made.kind === "failed") {
+        log.warn({ threadId, area, problem: made.message }, "a node has no folder for its files");
+      }
     }
   }
 
@@ -369,7 +382,7 @@ export function createNodeSessions({
 
   const promptFor = async ({
     who,
-    guard: { scratch },
+    guard,
     settings: { extraInstructions, startAs },
     cwd,
     repo,
@@ -386,7 +399,7 @@ export function createNodeSessions({
       systemPromptFor({
         ...who,
         extraInstructions,
-        scratch: scratch === undefined ? undefined : await usableScratch(scratch),
+        folders: await usableFolders(guard),
       }),
       ...startAsTexts({ startAs, cwd, repoPath: repo.path }),
       ...notesOn({ cwd, repo }),
@@ -498,7 +511,7 @@ export function createNodeSessions({
     // Read now: the settings can change while the session opens.
     const thread = records.getThread(threadId);
     if (thread === undefined) return session;
-    await makeScratch(thread);
+    await makeWorkFolders(thread);
     const set = await applyTo(session.value, settingsOf(thread));
     return set.ok ? session : set;
   }
@@ -520,7 +533,7 @@ export function createNodeSessions({
       if (thread === undefined || tree === undefined) {
         return err({ kind: "no_thread", message: `No thread ${source}.` });
       }
-      const guard = guardOf({ ...node, folder: cwd, repo: tree.repo });
+      const guard = guardOf({ ...node, treeId: tree.id, folder: cwd, repo: tree.repo });
       const forked = await fork.fork({
         sessionId,
         cwd,

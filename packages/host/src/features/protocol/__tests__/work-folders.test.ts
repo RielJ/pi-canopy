@@ -58,6 +58,18 @@ it("makes a folder git does not see, and changes nothing the second time", async
   expect(git("diff", "--cached", "--name-only")).toBe("");
 });
 
+it("makes a shared folder git does not see, and puts its ignore file back", async () => {
+  const shared = { checkout: repo, area: "shared", name: "ab12" } as const;
+  const path = join(repo, ".canopy/shared/ab12");
+  expect(await ensureWorkFolder(shared, { create: true })).toEqual({ kind: "ready", path });
+  writeFileSync(join(path, "x.sh"), "x");
+  expect(status()).toBe("");
+  rmSync(join(repo, ".canopy/shared/.gitignore"));
+  expect(status()).not.toBe("");
+  await ensureWorkFolder(shared, { create: false });
+  expect(status()).toBe("");
+});
+
 it("makes the folders of several names at once", async () => {
   const names = ["a", "b", "c", "d"];
   const made = await Promise.all(

@@ -15,10 +15,12 @@ import {
 
 const OWNER_ALL = 0o700;
 
-/** Git ignores a node's temporary files again when the node deleted the `.gitignore` there. */
-export async function repairScratch(checkout: string): Promise<void> {
+/** Git ignores canopy's folders in a checkout again when a node deleted the `.gitignore` there. */
+export async function repairWorkFolders(checkout: string): Promise<void> {
   // One that cannot be repaired is not canopy's: git lists its files like any other.
-  await ensureWorkFolder({ checkout, area: "tmp" }, { create: false });
+  for (const area of ["tmp", "shared"] as const) {
+    await ensureWorkFolder({ checkout, area }, { create: false });
+  }
 }
 
 /** The path of an area that is there and canopy's own. */

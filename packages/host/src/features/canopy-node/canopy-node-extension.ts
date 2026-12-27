@@ -10,8 +10,9 @@
  *   the prefix stays byte-stable and appends never stack.
  * - `tool_call` → `node-guard.ts`. An `ask` becomes the `approval` hook: the server opens an
  *   approval card and holds the call. Anything but an approval blocks it, a missing server too.
- *   Before a call that can write runs, the node's folder for temporary files is made when it is
- *   gone; after it, its `.gitignore` is put back (`work-folders.ts`): a command can delete both.
+ *   Before a call that can write runs, the node's folders for temporary and shared files are made
+ *   when they are gone; after it, their `.gitignore` is put back (`work-folders.ts`): a command can
+ *   delete both.
  * - `tool_result` → on a run the server set `watchWrites`, the paths the call changed go to the
  *   `wrote` hook (`write-watch.ts`); its warning is appended to the result. Nothing is blocked.
  * - `turn_end` → the run aborts after `maxTurns` turns.
@@ -30,7 +31,11 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { resolve } from "node:path";
 import type { NodePolicy } from "@/features/protocol/messages";
-import { ensureWorkFolder, workFolderPath } from "@/features/protocol/work-folders";
+import {
+  ensureWorkFolder,
+  type WorkFolder,
+  workFolderPath,
+} from "@/features/protocol/work-folders";
 import { callHook, type HookCall, type SendHook } from "./hook-calls";
 import { checkToolCall } from "./node-guard";
 import { inside } from "./temp-folders";
@@ -76,21 +81,23 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
     cwd: options.cwd,
     ...(options.status === undefined ? {} : { status: options.status }),
   });
-  /** The node's folder for temporary files; undefined for a node that only reads. */
-  const scratch = () => {
-    const place = options.policy()?.folders?.scratch;
-    return place === undefined ? undefined : { ...place, area: "tmp" as const };
+  /** Where the node may put files that are not the project's; none for a node that only reads. */
+  const ownFolders = (): WorkFolder[] => {
+    const policy = options.policy();
+    if (policy?.writes !== true) return [];
+    const { scratch, shared } = policy.folders ?? {};
+    return [
+      ...(scratch === undefined ? [] : [{ ...scratch, area: "tmp" as const }]),
+      ...(shared?.name === undefined ? [] : [{ ...shared, area: "shared" as const }]),
+    ];
   };
   /** A folder that cannot be made stops no call. */
-  const keepScratch = async (toolName: string, { create }: { create: boolean }) => {
-    const folder = scratch();
-    if (folder === undefined || options.policy()?.readTools.includes(toolName) === true) return;
-    await ensureWorkFolder(folder, { create });
+  const keepOwnFolders = async (toolName: string, { create }: { create: boolean }) => {
+    if (options.policy()?.readTools.includes(toolName) === true) return;
+    for (const folder of ownFolders()) await ensureWorkFolder(folder, { create });
   };
-  const isScratch = (path: string): boolean => {
-    const folder = scratch();
-    return folder !== undefined && inside(workFolderPath(folder), resolve(options.cwd, path));
-  };
+  const isInOwnFolder = (path: string): boolean =>
+    ownFolders().some((folder) => inside(workFolderPath(folder), resolve(options.cwd, path)));
 
   /** Set per run by the server's `before_agent_start` reply. */
   let watching = false;
@@ -121,7 +128,7 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
   pi.on("tool_call", async (event, ctx) => {
     /** Runs once the call is let through, so a blocked call takes no status. */
     const watch = async () => {
-      await keepScratch(event.toolName, { create: true });
+      await keepOwnFolders(event.toolName, { create: true });
       if (!watching) return;
       await writes.before({
         toolCallId: event.toolCallId,
@@ -164,14 +171,14 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
   });
 
   pi.on("tool_result", async (event, ctx) => {
-    await keepScratch(event.toolName, { create: false });
+    await keepOwnFolders(event.toolName, { create: false });
     if (!watching) return undefined;
     const changed = await writes.after({
       toolCallId: event.toolCallId,
       toolName: event.toolName,
       input: event.input,
     });
-    const paths = changed.filter((path) => !isScratch(path));
+    const paths = changed.filter((path) => !isInOwnFolder(path));
     if (paths.length === 0) return undefined;
     const reply = await hook({ hook: "wrote", toolCallId: event.toolCallId, paths }, ctx);
     if (!reply?.warning) return undefined;

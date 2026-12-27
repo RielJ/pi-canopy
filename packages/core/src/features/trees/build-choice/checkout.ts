@@ -16,6 +16,7 @@ import {
 import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import { describeFailure, type GitResult, runGit } from "@/lib/git/run-git";
+import { repairWorkFolders } from "../worktrees/work-folder-files";
 import { commitOf } from "../worktrees/worktree-git";
 
 /** A new file above this size shows no line count. */
@@ -79,6 +80,7 @@ export async function readCheckout(repo: Repo): Promise<Result<CheckoutView, str
   const top = await git(path, ["rev-parse", "--show-toplevel"]);
   if (top.kind !== "ok") return err(describeFailure(["rev-parse", "--show-toplevel"], top));
   const root = top.stdout.replace(/\n$/, "");
+  await repairWorkFolders(path);
   const statusArgs = [
     "status",
     "--porcelain",
@@ -146,6 +148,7 @@ export async function commitCheckout(args: {
   readonly path: string;
   readonly message: string;
 }): Promise<Result<void, string>> {
+  await repairWorkFolders(args.path);
   for (const step of [
     ["add", "--all"],
     ["commit", "--quiet", "-m", args.message],

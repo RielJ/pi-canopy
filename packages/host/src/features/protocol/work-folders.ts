@@ -4,6 +4,8 @@
  *
  * - `tmp`: a node's temporary files. `<worktree>/.canopy/tmp`, and in the user's project folder,
  *   which several sessions can share, `<project>/.canopy/tmp/<short thread id>`.
+ * - `shared`: files the nodes of a tree hand to each other, `<project>/.canopy/shared/<short tree
+ *   id>`. It is in the project folder, so it outlives each node's worktree.
  *
  * `.canopy/<area>/.gitignore` holds `*`, so the area ignores itself and git never lists or commits
  * what is in it. A node can delete it (`rm -rf .canopy`, `git clean -fdx`), so
@@ -25,7 +27,7 @@ const run = promisify(execFile);
 export const CANOPY_FOLDER = ".canopy";
 const IGNORE_ALL = "*\n";
 
-export type WorkArea = "tmp";
+export type WorkArea = "tmp" | "shared";
 
 /** Where one folder is, without its area. `name` is absent when the checkout has one owner. */
 export const WorkFolderPlace = z.object({

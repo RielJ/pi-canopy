@@ -1,4 +1,5 @@
 /** Where a node's session runs, which prompt and tools it gets, and how it is attached again. */
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +8,7 @@ import { runGit } from "@/lib/git/run-git";
 import type { RunSettings } from "../../records/run-settings";
 import type { ThreadRole } from "../../roles/roles";
 import { toolNamesFor } from "../../tools/tool-list";
+import { removeWorktree } from "../../worktrees/worktree-git";
 import { shortThreadId } from "../../worktrees/worktrees";
 import { createNodeFixture, type NodeFixture, toolNames } from "./node-testing";
 
@@ -246,7 +248,7 @@ describe("ensureSession", () => {
   });
 });
 
-describe("a node's folder for temporary files", () => {
+describe("a node's folders for files that are not the project's", () => {
   /** Opens the node's session for a turn; returns the folder it works in. */
   async function turn(threadId: string, nodes = fx.nodes): Promise<string> {
     const session = await nodes.sessions.sessionForTurn(threadId);
@@ -290,6 +292,27 @@ describe("a node's folder for temporary files", () => {
     expect(await status(fx.repo.path)).toBe("");
   });
 
+  it("shares a file that another node can run after the first node's worktree is gone", async () => {
+    addChild("t-build", "build");
+    addChild("t-other", "build");
+    const folder = await turn("t-build");
+    const shared = join(fx.repo.path, ".canopy/shared", shortThreadId(fx.headId));
+    const script = join(shared, "where.sh");
+    writeFileSync(script, "#!/bin/sh\npwd -P\n", { mode: 0o755 });
+    expect(await status(fx.repo.path)).toBe("");
+    const removed = await removeWorktree({ repoPath: fx.repo.path, path: folder });
+    expect(removed).toEqual({ kind: "ok", removed: true });
+
+    const other = await turn("t-other");
+    expect(execFileSync(script, { cwd: other, encoding: "utf8" }).trim()).toBe(other);
+    const sessionId = fx.records.getThread("t-other")?.sessionId ?? null;
+    if (sessionId === null) throw new Error("no session");
+    const prompt = fx.fake.store.sessions.get(sessionId)?.systemPrompt;
+    expect(prompt).toContain(`another node needs in \`${shared}\``);
+    expect(prompt).toContain("commit a file that must outlive the tree");
+    expect(prompt).toContain("as an argument, or use the current folder");
+  });
+
   it("does not stop a session when it cannot be made", async () => {
     addChild("t-build", "build");
     const folder = await turn("t-build");
@@ -313,8 +336,13 @@ describe("the guard of a session", () => {
       writes: true,
       git: { branch: record?.branch, baseBranch: "main" },
       scratch: { checkout: record?.path },
+      shared: shared(fx.headId),
     };
   };
+  const shared = (treeId: string) => ({
+    checkout: fx.repo.path,
+    name: shortThreadId(treeId),
+  });
   const headFolder = () => fx.records.getThread(fx.headId)?.worktreePath;
 
   it("lets a node write in its own worktree, on its branch, also after a restart", async () => {
@@ -343,6 +371,7 @@ describe("the guard of a session", () => {
       folder: fx.repo.path,
       writes: false,
       writeRefusal: expect.stringContaining("propose_build"),
+      shared: shared("t-new"),
     });
   });
 
@@ -353,6 +382,7 @@ describe("the guard of a session", () => {
       folder: headFolder(),
       writes: false,
       writeRefusal: "Call `start_editing` first",
+      shared: shared(fx.headId),
     };
     expect(guardOf("t-talk")).toEqual(reads);
     const fork = await fx.nodes.sessions.forkSession({
