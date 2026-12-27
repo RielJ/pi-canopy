@@ -50,6 +50,19 @@ export const AskArgsSchema = z.strictObject({
 });
 export type AskArgs = z.infer<typeof AskArgsSchema>;
 
+const ASK_SENT = /^The question \(id `[^`]+`\) was sent to (?:the user|"(.*)")\. /;
+
+/** Starts the result of `ask`. `to` is the title of the node that got it; null is the user. */
+export function askSentText({ id, to }: { readonly id: string; readonly to: string | null }) {
+  return `The question (id \`${id}\`) was sent to ${to === null ? "the user" : `"${to}"`}. `;
+}
+
+/** Who got the question, from a result that starts with `askSentText`. */
+export function askSentTo(result: string): { readonly to: string | null } | undefined {
+  const sent = ASK_SENT.exec(result);
+  return sent === null ? undefined : { to: sent[1] ?? null };
+}
+
 export const ReplyArgsSchema = z.strictObject({
   askId: z.string().trim().min(1).max(300).describe("The ask id from the question you received."),
   answer: MessageText.describe("Your answer. It cannot ask a question back."),

@@ -6,6 +6,7 @@
 import {
   ASK_TOOL_NAME,
   AskArgsSchema,
+  askSentTo,
   type MessageTarget,
   REPLY_TOOL_NAME,
   ReplyArgsSchema,
@@ -103,9 +104,12 @@ export function nodeMessageOf(call: ToolCallView): NodeMessage | undefined {
       const args = AskArgsSchema.safeParse(call.args);
       if (!args.success) return undefined;
       const to = targetName(args.data.to);
-      return call.result === undefined
-        ? { label: `Asking ${to}`, text: args.data.question }
-        : { label: `Asked ${to}`, text: args.data.question, ...answerOf(call) };
+      const { question: text } = args.data;
+      if (call.result === undefined) return { label: `Asking ${to}`, text };
+      // Not always the node in `to`: one that cannot answer hands it on, at last to the user.
+      const sent = askSentTo(toolResultText(call));
+      if (sent !== undefined) return { label: `Asked ${sent.to ?? "you"}`, text };
+      return { label: `Asked ${to}`, text, ...answerOf(call) };
     }
     case SEND_TOOL_NAME: {
       const args = SendArgsSchema.safeParse(call.args);
