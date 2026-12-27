@@ -177,7 +177,9 @@ export function createNodeRuntime({
       if (lastTurn !== thread.lastTurn && !thread.archived && !isCancelled) {
         // Together: nobody is told of a failed turn that goes on.
         records.batch(() => {
-          records.updateThread({ id: threadId, patch: { lastTurn } });
+          // An ended turn is activity: open views load the node's stats and changes again.
+          const ended = event.type === "turnEnded" ? { lastActivityAt: now() } : {};
+          records.updateThread({ id: threadId, patch: { lastTurn, ...ended } });
           if (isCut) cutTurns.cutOff(threadId);
         });
       }

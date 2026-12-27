@@ -1,4 +1,5 @@
 import type { GraphSync } from "@/features/sync/graph-store";
+import { statusTone } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
@@ -14,7 +15,7 @@ import {
   groupsWithChanges,
   type NodeGroup,
 } from "./head-files-model";
-import { threadDiffQuery } from "./queries";
+import { SHOWN_REFETCH_MS, threadDiffQuery } from "./queries";
 
 /** SP-15: more sibling groups than this start collapsed. */
 const OPEN_GROUPS_MAX = 3;
@@ -123,7 +124,7 @@ function diffResults(results: readonly UseQueryResult<string>[]) {
 /**
  * The Files tab of a head or Discuss thread (SP-15 to SP-17): one group per child node with that
  * node's changes, deeper nodes nested under their parent's group, nodes without changes left
- * out. Each build node's diff refetches when that node's activity time moves.
+ * out. A running node's diff follows its folder; the others refetch when their activity time moves.
  */
 export function HeadFilesPanel({
   threadId,
@@ -138,9 +139,10 @@ export function HeadFilesPanel({
   const groups = useMemo(() => descendantGroups(nodes.values(), threadId), [nodes, threadId]);
   const builds = useMemo(() => buildNodesIn(groups), [groups]);
   const diffs = useQueries({
-    queries: builds.map((node) =>
-      threadDiffQuery({ threadId: node.id, activityAt: node.lastActivityAt }),
-    ),
+    queries: builds.map((node) => ({
+      ...threadDiffQuery({ threadId: node.id, activityAt: node.lastActivityAt }),
+      refetchInterval: statusTone(node.status) === "running" ? SHOWN_REFETCH_MS : (false as const),
+    })),
     combine: diffResults,
   });
   const filesById = useMemo(() => {

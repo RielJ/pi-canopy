@@ -59,14 +59,23 @@ export async function createRouteFixture({
   const server = await bootTestServer({ dir, features: [trees] });
   const { token } = await pair(server);
 
-  async function call(method: string, path: string, body?: unknown) {
-    const res = await server.app.request(`${TEST_ORIGIN}/api${path}`, {
-      method,
+  const request = async (
+    path: string,
+    { headers, ...init }: { method?: string; body?: string; headers?: Record<string, string> } = {},
+  ): Promise<Response> =>
+    server.app.request(`${TEST_ORIGIN}/api${path}`, {
+      ...init,
       headers: {
         authorization: `Bearer ${token}`,
         origin: TEST_ORIGIN,
         "content-type": "application/json",
+        ...headers,
       },
+    });
+
+  async function call(method: string, path: string, body?: unknown) {
+    const res = await request(path, {
+      method,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const json: unknown = await res.json();
@@ -94,6 +103,8 @@ export async function createRouteFixture({
     nodes,
     lifecycle,
     headId,
+    /** The raw answer, for its status and headers. */
+    request,
     call,
     /** A write on a thread, with a request id of its own unless `body` has one. */
     write(method: string, path: string, body: Readonly<Record<string, unknown>> = {}) {

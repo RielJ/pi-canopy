@@ -3,6 +3,7 @@ import type { FileView } from "@pi-canopy/shared/side-panel/side-panel";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import { contractRoutes } from "@pi-canopy/shared/routes";
 import type { Hono } from "hono";
+import { etag } from "hono/etag";
 import { ApiRouteError } from "@/app/errors";
 import type { ApiEnv } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
@@ -81,10 +82,13 @@ export function registerSidePanelRoutes({
     },
   );
 
+  // An open Files tab asks every few seconds, and a diff can be megabytes: unchanged, it is a 304.
+  api.use(contractRoutes.diff.path, etag());
   registerRoute<typeof contractRoutes.diff, ApiEnv>(
     api,
     contractRoutes.diff,
-    async ({ params: { id } }) => {
+    async ({ params: { id }, context }) => {
+      context.header("Cache-Control", "private, no-cache");
       const place = await placeOf(nodeOf(id).thread);
       // Without a worktree of its own a node has no work of its own.
       if (place === undefined || !place.isOwn) return { patch: "" };

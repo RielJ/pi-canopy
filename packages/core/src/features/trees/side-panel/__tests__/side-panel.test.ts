@@ -73,6 +73,25 @@ describe("diff", () => {
     expect((await fx.call("GET", "/threads/a/diff")).status).toBe(404);
   });
 
+  it("sends an unchanged diff only once", async () => {
+    fx = await createRouteFixture();
+    const path = await started("a");
+    await writeFile(join(path, "new.txt"), "new\n");
+    const ask = (etag?: string) =>
+      fx.request("/threads/a/diff", {
+        headers: etag === undefined ? {} : { "If-None-Match": etag },
+      });
+    const first = await ask();
+    expect(first.headers.get("Cache-Control")).toBe("private, no-cache");
+    const etag = first.headers.get("ETag") ?? "";
+    expect(etag).not.toBe("");
+    const same = await ask(etag);
+    expect(same.status).toBe(304);
+    expect(await same.text()).toBe("");
+    await writeFile(join(path, "new.txt"), "newer\n");
+    expect((await ask(etag)).status).toBe(200);
+  });
+
   it("is empty for a node without a worktree of its own", async () => {
     fx = await createRouteFixture();
     await started("talk", { mode: "discuss", role: "discuss" });

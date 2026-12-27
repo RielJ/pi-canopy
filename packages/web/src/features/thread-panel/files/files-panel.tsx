@@ -197,7 +197,7 @@ export function FileTreeView({
 
 /**
  * The Files tab of a build node (SP-14, SP-16, SP-17): its changes against the start point as a
- * folder tree. Refetches when the thread's activity time moves.
+ * folder tree. Follows the node's folder while it is open.
  */
 export function FilesPanel({
   threadId,

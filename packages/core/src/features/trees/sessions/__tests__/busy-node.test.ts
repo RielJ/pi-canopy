@@ -62,6 +62,14 @@ it("sends each message once, in order, a turn at a time", async () => {
   expect(fx.nodes.outbox.isPending(fx.headId)).toBe(false);
 });
 
+it("counts the end of a turn as activity, so what the turn changed is loaded again", async () => {
+  const before = fx.records.getThread(fx.headId)?.lastActivityAt ?? 0;
+  fx.clock.now += 60_000;
+  release();
+  await eventually(() => expect(stateOf()).toBe("completed"));
+  expect(fx.records.getThread(fx.headId)?.lastActivityAt).toBe(before + 60_000);
+});
+
 it("does not start a node the user stopped; the message goes before the next one", async () => {
   await post("one");
   await fx.nodes.sessions.stopRun(fx.headId);

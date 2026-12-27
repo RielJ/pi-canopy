@@ -12,7 +12,7 @@ import type { StructuredPatchHunk } from "diff";
 import { XIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { changedLines, hunkRows, parseDiff, type DiffFile, type DiffRow } from "./files-model";
-import { useThreadDiff } from "./queries";
+import { SHOWN_REFETCH_MS, useThreadDiff } from "./queries";
 
 const ROW_TINT = {
   context: "",
@@ -119,6 +119,8 @@ function FullFile({ threadId, file }: { threadId: string; file: DiffFile }) {
   const query = useQuery({
     queryKey: fileQueryKey(threadId, file.path),
     queryFn: ({ signal }) => fetchFile({ threadId, path: file.path, signal }),
+    // With the diff, whose line numbers mark this text.
+    refetchInterval: SHOWN_REFETCH_MS,
   });
   const marked = useMemo(() => changedLines(file), [file]);
   if (query.isPending) return <Notice text="Loading…" />;
