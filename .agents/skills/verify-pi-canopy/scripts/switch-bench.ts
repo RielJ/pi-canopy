@@ -2,7 +2,7 @@
  * Times switches between sessions, agents and shells in a phone-sized page. Run by switch-bench.sh.
  *
  *   bun switch-bench.ts <browser CDP url> <origin> <repo> <results.json>
- *     [--runs N] [--cache cold|warm] [--settle MS] [--trace] [--profile] [--debugger]
+ *     [--runs N] [--cache cold|warm] [--settle MS] [--trace] [--frames] [--profile] [--debugger]
  *
  * A time runs from the finger touching the row (it stays down `HOLD_MS`) to the first frame after
  * the newest text of the target is inside the viewport and not hidden.
@@ -20,7 +20,8 @@
  *
  * `--cache cold` clears the HTTP cache before each run, as after an update. `--settle` is how long
  * the reader looks at the list before a tap. `--profile` writes a CPU profile of each switch of the
- * last run beside the results; it slows that run down.
+ * last run beside the results; it slows that run down. `--frames` prints where the transcript stood
+ * after each frame of a switch, which slows it a little too.
  *
  * A call the browser leaves unanswered for `STUCK_MS` ends the run and says whether the page still
  * runs code. With `--debugger` it also prints where a frozen page is; that slows every run a little.
@@ -46,6 +47,7 @@ const { values: options, positionals } = parseArgs({
     cache: { type: "string", default: "cold" },
     settle: { type: "string", default: "2000" },
     trace: { type: "boolean", default: false },
+    frames: { type: "boolean", default: false },
     profile: { type: "boolean", default: false },
     debugger: { type: "boolean", default: false },
   },
@@ -412,8 +414,30 @@ await page("Page.addScriptToEvaluateOnNewDocument", {
     }
   })
     .observe({ type: "layout-shift", buffered: true });
-  window.__arm = (path, scope, text) => {
+  // Where the transcript stands after each painted frame: does it jump once it can be seen?
+  window.__watch = (start) => {
+    const y = (el, side) => el ? Math.round(el.getBoundingClientRect()[side]) : "-";
+    let last = "";
+    const read = () => {
+      const at = performance.now() - start;
+      const rows = document.querySelector('section[aria-label="Conversation"] [data-testid="virtuoso-item-list"]');
+      const all = rows ? [...rows.querySelectorAll("[data-row-index]")] : [];
+      const seen = [
+        rows ? getComputedStyle(rows).visibility : "no list",
+        "scroll " + Math.round(scrollY) + " of " + (document.documentElement.scrollHeight - innerHeight),
+        "rows " + (all[0]?.dataset.rowIndex ?? "-") + " to " + (all.at(-1)?.dataset.rowIndex ?? "-"),
+        "last row " + y(all.at(-1), "top") + " to " + y(all.at(-1), "bottom"),
+        "composer " + y(document.querySelector('form[aria-label="Message"]'), "top"),
+      ].join(", ");
+      if (seen !== last) window.__frames.push(Math.round(at) + " ms: " + seen);
+      last = seen;
+      if (at < 1800) requestAnimationFrame(() => setTimeout(read));
+    };
+    requestAnimationFrame(() => setTimeout(read));
+  };
+  window.__arm = (path, scope, text, isWatched) => {
     window.__shown = undefined;
+    window.__frames = [];
     const inView = () => location.pathname === path &&
       [...document.querySelectorAll(scope)].some((root) => root.textContent.includes(text) && isShown(root));
     const isShown = (root) => {
@@ -432,6 +456,7 @@ await page("Page.addScriptToEvaluateOnNewDocument", {
     addEventListener("touchstart", () => {
       const start = performance.now();
       window.__tapAt = start;
+      if (isWatched) window.__watch(start);
       const look = () => {
         // The frame that shows it is painted by the next one.
         if (inView()) requestAnimationFrame(() => { window.__shown = performance.now() - start; });
@@ -481,6 +506,7 @@ async function tap(
   scope: string,
   text: string,
   profileFile?: string,
+  isWatched = false,
 ): Promise<{ ms: number; shift: number }> {
   await until(`document.querySelector(${JSON.stringify(link)})`, link);
   const { x, y } = await js<{ x: number; y: number }>(`(() => {
@@ -490,7 +516,7 @@ async function tap(
     return { x: box.x + Math.min(40, box.width / 2), y: box.y + box.height / 2 };
   })()`);
   await Bun.sleep(settleMs);
-  await js(`window.__shift = 0; window.__moved = []; window.__touches = []; window.__arm(document.querySelector(${JSON.stringify(link)}).pathname, ${JSON.stringify(scope)}, ${JSON.stringify(text)})`);
+  await js(`window.__shift = 0; window.__moved = []; window.__touches = []; window.__arm(document.querySelector(${JSON.stringify(link)}).pathname, ${JSON.stringify(scope)}, ${JSON.stringify(text)}, ${isWatched})`);
   if (profileFile !== undefined) await page("Profiler.start");
   traffic = [];
   tapAt = Date.now();
@@ -578,7 +604,11 @@ for (let run = 1; run <= Number(options.runs); run += 1) {
     }
     const isProfiled = options.profile && kind !== undefined && run === Number(options.runs);
     const profileFile = `${resultsFile}.${kind?.replace(" ", "-")}.cpuprofile`;
-    const { ms, shift } = await tap(link, scope, text, isProfiled ? profileFile : undefined);
+    const isWatched = options.frames && scope === ROW;
+    const { ms, shift } = await tap(link, scope, text, isProfiled ? profileFile : undefined, isWatched);
+    if (isWatched) {
+      for (const line of await js<string[]>("window.__frames")) print(`frame, ${kind} ${run}: ${line}`);
+    }
     if (kind !== undefined) {
       if (options.trace) print(`${kind}: ${ms} ms`);
       times.get(kind)!.push(ms);
