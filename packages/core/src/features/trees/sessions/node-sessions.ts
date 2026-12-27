@@ -3,7 +3,6 @@
  * of its role. Tool handlers are closures, so every attach passes them again. `node-folders.ts` says
  * where a session runs.
  */
-import { ensureWorkFolder } from "@pi-canopy/host/protocol/work-folders";
 import type { HarnessId } from "@pi-canopy/shared/harness";
 import type { SessionSleepState } from "@pi-canopy/shared/threads/thread-summary";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
@@ -32,6 +31,7 @@ import { folderNotes } from "./folder-notes";
 import type { ThreadRole } from "../roles/roles";
 import { discardWorktree } from "../worktrees/discard-worktree";
 import { usableFolders } from "../worktrees/scratch-folder";
+import { ensureWorkFolder } from "../worktrees/work-folder-disk";
 import type { Worktrees } from "../worktrees/worktrees";
 import { type NodeFolders, ownWorktree } from "./node-folders";
 import { guardFor } from "./node-guard";

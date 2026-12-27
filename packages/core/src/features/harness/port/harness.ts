@@ -63,7 +63,7 @@ export interface SessionGuard {
   readonly shared?: GuardFolder;
 }
 
-/** A folder canopy keeps in a git checkout (`@pi-canopy/host/protocol/work-folders`). */
+/** A folder canopy keeps in a git checkout (`@pi-canopy/shared/work-folders/work-folders`). */
 export interface GuardFolder {
   readonly checkout: string;
   /** Its own part of a checkout that several sessions use. */

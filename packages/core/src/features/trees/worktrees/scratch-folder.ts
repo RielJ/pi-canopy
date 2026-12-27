@@ -1,15 +1,12 @@
 /**
  * Where a node keeps files that are not the project's: its own temporary ones, and those it shares
- * with other nodes. `@pi-canopy/host/protocol/work-folders` makes the folders.
+ * with other nodes. `@pi-canopy/shared/work-folders/work-folders` has the rules.
  */
-import {
-  ensureWorkFolder,
-  type WorkArea,
-  workFolderPath,
-} from "@pi-canopy/host/protocol/work-folders";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import { type WorkArea, workFolderPath } from "@pi-canopy/shared/work-folders/work-folders";
 import type { GuardFolder, SessionGuard } from "@/features/harness/port/harness";
 import type { ThreadRecords } from "../records/thread-records";
+import { ensureWorkFolder } from "./work-folder-disk";
 import { removeWorkFolder } from "./work-folder-files";
 import { shortThreadId } from "./worktrees";
 

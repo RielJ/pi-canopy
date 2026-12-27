@@ -29,10 +29,11 @@
  */
 import { stat } from "node:fs/promises";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
-import { entryAt, workFolderPath } from "@pi-canopy/host/protocol/work-folders";
+import { workFolderPath } from "@pi-canopy/shared/work-folders/work-folders";
 import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import { entryAt } from "./work-folder-disk";
 import {
   projectScratchOf,
   removeProjectScratch,

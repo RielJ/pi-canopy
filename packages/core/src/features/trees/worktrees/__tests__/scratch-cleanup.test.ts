@@ -2,7 +2,6 @@
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { ensureWorkFolder } from "@pi-canopy/host/protocol/work-folders";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeHarness } from "@/features/harness/fake/fake-harness";
@@ -10,6 +9,7 @@ import { RequestIdSchema } from "@/features/harness/port/ids";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
 import { createWorktreeCleanup, type WorktreeCleanup } from "../cleanup";
 import { discardWorktree } from "../discard-worktree";
+import { ensureWorkFolder } from "../work-folder-disk";
 import { editedSince, removeWorktree, shelveWorktree, unsavedSecrets } from "../worktree-git";
 import { shortThreadId } from "../worktrees";
 import { createWorktreeFixture, type WorktreeFixture } from "./worktree-testing";

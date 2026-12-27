@@ -4,10 +4,11 @@
  */
 import { lstat, mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { CANOPY_FOLDER } from "@pi-canopy/host/protocol/work-folders";
+import { CANOPY_FOLDER } from "@pi-canopy/shared/work-folders/work-folders";
 import { isSecretPath } from "@/features/files/secret-files";
 import { describeFailure, runGit } from "@/lib/git/run-git";
-import { makeDeletable, ownArea, repairWorkFolders } from "./work-folder-files";
+import { ownArea } from "./work-folder-disk";
+import { makeDeletable, repairWorkFolders } from "./work-folder-files";
 
 export type GitStep<T = Record<never, never>> =
   ({ readonly kind: "ok" } & T) | { readonly kind: "failed"; readonly message: string };

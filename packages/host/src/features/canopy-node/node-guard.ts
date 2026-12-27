@@ -32,7 +32,8 @@ import { checkBuildCommand } from "./push-guard";
 import { shellWrite } from "./shell-writes";
 import { inside, tempFolders } from "./temp-folders";
 import type { NodePolicy } from "@/features/protocol/messages";
-import { ensureWorkFolder, workFolderPath } from "@/features/protocol/work-folders";
+import { workFolderPath } from "@pi-canopy/shared/work-folders/work-folders";
+import { ensureWorkFolder } from "./work-folder-disk";
 
 export type GuardDecision =
   | { readonly kind: "allowed" }

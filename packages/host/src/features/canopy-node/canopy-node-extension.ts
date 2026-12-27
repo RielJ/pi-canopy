@@ -31,11 +31,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { resolve } from "node:path";
 import type { NodePolicy } from "@/features/protocol/messages";
-import {
-  ensureWorkFolder,
-  type WorkFolder,
-  workFolderPath,
-} from "@/features/protocol/work-folders";
+import { type WorkFolder, workFolderPath } from "@pi-canopy/shared/work-folders/work-folders";
+import { ensureWorkFolder } from "./work-folder-disk";
 import { callHook, type HookCall, type SendHook } from "./hook-calls";
 import { checkToolCall } from "./node-guard";
 import { inside } from "./temp-folders";

@@ -1,4 +1,7 @@
-/** Real git repositories: what matters is what git lists and commits. */
+/**
+ * The rules of shared's `work-folders.ts` on the host's disk and real git repositories: what matters
+ * is what git lists and commits. Core's `work-folder-disk.test.ts` checks its own operations.
+ */
 import { execFileSync } from "node:child_process";
 import {
   lstatSync,
@@ -13,8 +16,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
-import { ensureWorkFolder, workFolderPath } from "../work-folders";
+import { workFolderPath } from "@pi-canopy/shared/work-folders/work-folders";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ensureWorkFolder } from "../work-folder-disk";
 
 let base: string;
 let repo: string;
@@ -43,6 +47,7 @@ afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 it("is one folder in a worktree and one per name in a shared checkout", () => {
   expect(workFolderPath({ checkout: "/w", area: "tmp" })).toBe("/w/.canopy/tmp");
+  expect(workFolderPath({ checkout: "/w/", area: "tmp" })).toBe("/w/.canopy/tmp");
   expect(workFolderPath({ checkout: "/p", area: "tmp", name: "ab12" })).toBe("/p/.canopy/tmp/ab12");
 });
 
@@ -151,6 +156,21 @@ it("works beside other tracked files in .canopy, and outside a git repository", 
   mkdirSync(plain);
   const made = await ensureWorkFolder({ checkout: plain, area: "tmp" }, { create: true });
   expect(made.kind).toBe("ready");
+});
+
+it("asks the checkout's own repository, and does not take a git error for no repository", async () => {
+  mkdirSync(join(repo, ".canopy/tmp"), { recursive: true });
+  writeFileSync(join(repo, ".canopy/tmp/kept"), "mine");
+  git("add", "-A");
+  vi.stubEnv("GIT_DIR", join(base, "elsewhere"));
+  try {
+    expect((await create()).kind).toBe("failed");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  writeFileSync(join(repo, ".git/index"), "broken");
+  expect((await create()).kind).toBe("failed");
+  expect(readdirSync(join(repo, ".canopy/tmp"))).toEqual(["kept"]);
 });
 
 it("reports a checkout that is gone instead of throwing", async () => {

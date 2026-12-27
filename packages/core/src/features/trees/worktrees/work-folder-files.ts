@@ -1,17 +1,15 @@
 /**
- * Cleans up the folders canopy keeps in a checkout (`@pi-canopy/host/protocol/work-folders`). Nothing
+ * Cleans up the folders canopy keeps in a checkout (`@pi-canopy/shared/work-folders/work-folders`). Nothing
  * here follows a link, and an area with files that git tracks is not canopy's and stays as it is.
  */
 import { chmod, lstat, readdir, readFile, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
   CANOPY_FOLDER,
-  ensureWorkFolder,
-  entryAt,
-  isAreaTracked,
   type WorkFolder,
   workFolderPath,
-} from "@pi-canopy/host/protocol/work-folders";
+} from "@pi-canopy/shared/work-folders/work-folders";
+import { ensureWorkFolder, entryAt, ownArea } from "./work-folder-disk";
 
 const OWNER_ALL = 0o700;
 
@@ -21,19 +19,6 @@ export async function repairWorkFolders(checkout: string): Promise<void> {
   for (const area of ["tmp", "shared"] as const) {
     await ensureWorkFolder({ checkout, area }, { create: false });
   }
-}
-
-/** The path of an area that is there and canopy's own. */
-export async function ownArea({
-  checkout,
-  area,
-}: Pick<WorkFolder, "checkout" | "area">): Promise<string | undefined> {
-  // Not the argument as it came: with a `name` in it, a linked area would go unnoticed.
-  const path = workFolderPath({ checkout, area });
-  for (const level of [join(checkout, CANOPY_FOLDER), path]) {
-    if ((await entryAt(level)) !== "folder") return undefined;
-  }
-  return (await isAreaTracked({ checkout, area })) ? undefined : path;
 }
 
 /** Lets the owner delete what is in `folder`: a read-only folder keeps its files. */

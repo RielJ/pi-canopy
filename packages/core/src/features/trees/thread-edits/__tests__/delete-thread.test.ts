@@ -2,7 +2,6 @@
 import { existsSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ensureWorkFolder } from "@pi-canopy/host/protocol/work-folders";
 import { afterEach, expect, it } from "vitest";
 import { runGit } from "@/lib/git/run-git";
 import {
@@ -13,6 +12,7 @@ import {
   type RouteFixture,
   turn,
 } from "../../__tests__/route-testing";
+import { ensureWorkFolder } from "../../worktrees/work-folder-disk";
 import { shortThreadId } from "../../worktrees/worktrees";
 
 let fx: RouteFixture;
