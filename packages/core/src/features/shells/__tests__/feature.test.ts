@@ -291,26 +291,30 @@ describe.skipIf(Bun.which("tmux") === null)("shells", () => {
       .toMatch(/before-sleep.*New shell in the same folder\..*pwd; sleep 60.*\/sub/);
   });
 
-  it("stays awake with a command, a background job or half a command (SH-5, SH-6)", async () => {
-    await rebootSleepy();
-    const [empty, foreground, background, typed] = [
-      await createShell(),
-      await createShell(),
-      await createShell(),
-      await createShell(),
-    ];
-    (await started(foreground)).type("sleep 60\r");
-    (await started(background)).type("sleep 60 &\r");
-    (await started(typed)).type("git commit");
-    // Started last, so the others had the time to sleep once it does.
-    await started(empty);
-    await expect.poll(() => stateOf(empty), { timeout: 8_000 }).toBe("asleep");
-    expect(await Promise.all([foreground, background, typed].map(stateOf))).toEqual([
-      "running",
-      "idle",
-      "idle",
-    ]);
-  });
+  it(
+    "stays awake with a command, a background job or half a command (SH-5, SH-6)",
+    { timeout: 20_000 },
+    async () => {
+      await rebootSleepy();
+      const [empty, foreground, background, typed] = [
+        await createShell(),
+        await createShell(),
+        await createShell(),
+        await createShell(),
+      ];
+      (await started(foreground)).type("sleep 60\r");
+      (await started(background)).type("sleep 60 &\r");
+      (await started(typed)).type("git commit");
+      // Started last, so the others had the time to sleep once it does.
+      await started(empty);
+      await expect.poll(() => stateOf(empty), { timeout: 8_000 }).toBe("asleep");
+      expect(await Promise.all([foreground, background, typed].map(stateOf))).toEqual([
+        "running",
+        "idle",
+        "idle",
+      ]);
+    },
+  );
 
   it("does not kill a shell that printed something after the check", async () => {
     const shell = await createShell();

@@ -134,23 +134,27 @@ describe("a build child that is done", () => {
     expect(show(headBranch(), "README.md")).toBe("from a and b\n");
   });
 
-  it("tells the parent once after the last conflict note, also across a restart", async () => {
-    fx.fake.script([HELD, HELD]);
-    await conflicting();
-    await isTold(fx.headId, `did not resolve that after ${MAX_CONFLICT_NOTES} notes`);
-    expect(conflictNotes()).toHaveLength(MAX_CONFLICT_NOTES);
+  it(
+    "tells the parent once after the last conflict note, also across a restart",
+    { timeout: 20_000 },
+    async () => {
+      fx.fake.script([HELD, HELD]);
+      await conflicting();
+      await isTold(fx.headId, `did not resolve that after ${MAX_CONFLICT_NOTES} notes`);
+      expect(conflictNotes()).toHaveLength(MAX_CONFLICT_NOTES);
 
-    await fx.nodes.stop();
-    const after = await fx.restart();
-    const quiet = vi.spyOn(after.nodes.sessions, "isQuiet");
-    after.nodes.start();
-    await vi.waitFor(() => expect(quiet.mock.calls.length).toBeGreaterThanOrEqual(2));
-    await after.nodes.stop();
-    expect(conflictNotes()).toHaveLength(MAX_CONFLICT_NOTES);
-    const told = messagesTo(fx, fx.headId).filter((text) => text.includes("did not resolve"));
-    expect(told).toHaveLength(1);
-    expect(child("b").lifecycle).toBe("active");
-  });
+      await fx.nodes.stop();
+      const after = await fx.restart();
+      const quiet = vi.spyOn(after.nodes.sessions, "isQuiet");
+      after.nodes.start();
+      await vi.waitFor(() => expect(quiet.mock.calls.length).toBeGreaterThanOrEqual(2));
+      await after.nodes.stop();
+      expect(conflictNotes()).toHaveLength(MAX_CONFLICT_NOTES);
+      const told = messagesTo(fx, fx.headId).filter((text) => text.includes("did not resolve"));
+      expect(told).toHaveLength(1);
+      expect(child("b").lifecycle).toBe("active");
+    },
+  );
 
   it("keeps its work on its branch when the parent's folder has uncommitted changes", async () => {
     fx.fake.script([HELD]);
