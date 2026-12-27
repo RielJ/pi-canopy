@@ -28,12 +28,12 @@ const summary = (rows: ReturnType<typeof threadListRows>) =>
   rows.map((row) => `${"  ".repeat(row.depth)}${row.node.id}${row.matched ? "" : " (context)"}`);
 
 describe("threadListRows", () => {
-  it("lists every thread depth first, children under their parent", () => {
+  it("lists every thread depth first, in the graph's shape", () => {
     expect(summary(threadListRows(nodes, edges, {}))).toEqual([
       "head",
       "  a",
+      "    b",
       "    c",
-      "  b",
       "other",
     ]);
   });
@@ -52,11 +52,19 @@ describe("threadListRows", () => {
     ]);
   });
 
+  it("keeps no settled thread under Hide settled for one that waited on it", () => {
+    const after = graphNode("d", { parentId: "head", title: "Delta" });
+    const all = new Map([...nodes, [after.id, after]]);
+    const links = [...edges, graphEdge("parent", "head", "d"), graphEdge("dependency", "c2", "d")];
+    all.set("c2", graphNode("c2", { parentId: "head", status: { kind: "done" } }));
+    expect(summary(threadListRows(all, links, { hideSettled: true }))).toContain("  d");
+  });
+
   it("drops settled threads under Hide settled", () => {
     expect(summary(threadListRows(nodes, edges, { hideSettled: true }))).toEqual([
       "head",
       "  a",
-      "  b",
+      "    b",
       "other",
     ]);
   });

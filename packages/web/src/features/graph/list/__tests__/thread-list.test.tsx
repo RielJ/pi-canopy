@@ -72,8 +72,8 @@ describe("ThreadList", () => {
     expect(rowNames()).toEqual([
       "Head Plan the canvas",
       "Thread Alpha",
-      "Thread Charlie",
       "Thread Bravo",
+      "Thread Charlie",
     ]);
   });
 

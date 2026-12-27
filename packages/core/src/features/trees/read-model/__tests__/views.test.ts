@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SessionActivity } from "@/features/harness/port/harness";
 import { TurnIdSchema } from "@/features/harness/port/ids";
 import type { ThreadRecord, TreeRecord } from "../../records/thread-records";
-import { threadStatus, threadSummary, treeNode } from "../views";
+import { chatRow, threadStatus, threadSummary, treeNode } from "../views";
 import { THREAD as thread } from "./views-testing";
 
 const idle: SessionActivity = { kind: "idle" };
@@ -41,19 +41,33 @@ describe("threadStatus", () => {
   });
 });
 
-describe("treeNode", () => {
-  const tree: TreeRecord = {
-    id: "t1",
-    harness: "pi",
-    projectId: null,
-    driverId: null,
-    buildChoice: null,
-    splitsUnasked: false,
-    repo: { path: "/repo", baseBranch: "main", baseSha: "abc" },
-    title: "Head",
-    closed: null,
-    createdAt: 1,
+const tree: TreeRecord = {
+  id: "t1",
+  harness: "pi",
+  projectId: null,
+  driverId: null,
+  buildChoice: null,
+  splitsUnasked: false,
+  repo: { path: "/repo", baseBranch: "main", baseSha: "abc" },
+  title: "Head",
+  closed: null,
+  createdAt: 1,
+};
+
+describe("chatRow", () => {
+  const rowOf = (fields: Partial<ThreadRecord>) => {
+    const node = { ...thread, ...fields };
+    const summary = threadSummary({ thread: node, shortId: node.id, status: { kind: "idle" } });
+    return chatRow({ summary, thread: node, tree });
   };
+
+  it("lists the nodes it waits on, then the ones it builds on", () => {
+    expect(rowOf({ dependsOn: ["a"], buildsOn: ["b"] }).continues).toEqual(["a", "b"]);
+    expect(rowOf({})).not.toHaveProperty("continues");
+  });
+});
+
+describe("treeNode", () => {
   const groupOf = (fields: Partial<ThreadRecord>): string | null => {
     const node = { ...thread, ...fields };
     const summary = threadSummary({ thread: node, shortId: node.id, status: { kind: "idle" } });

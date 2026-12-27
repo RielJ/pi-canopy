@@ -168,10 +168,12 @@ export function chatRow(args: {
   readonly tree: TreeRecord;
 }): ChatRow {
   const { summary, thread, tree } = args;
+  const continues = [...thread.dependsOn, ...thread.buildsOn];
   return {
     ...summary,
     harness: tree.harness,
     messageCount: thread.messageCount,
+    ...(continues.length === 0 ? {} : { continues }),
     ...withClosed(tree),
   };
 }

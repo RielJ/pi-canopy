@@ -70,6 +70,43 @@ const drawn = (list: readonly SessionGroup[]) =>
   );
 
 describe("sessionGroups", () => {
+  // The graph's shape (`treeEdges`): the two never disagree on what is below what.
+  it("puts a node below the deepest one it continues, as the graph does", () => {
+    const list = groups(
+      [
+        session("web", { number: 1 }),
+        thread("contract", { number: 2, lifecycle: "completed", status: { kind: "done" } }),
+        thread("select", { number: 3, continues: ["contract"] }),
+        thread("arrange", { number: 4, continues: ["contract"] }),
+        thread("fixes", { number: 5 }),
+        thread("paste", { number: 6, continues: ["select", "fixes"] }),
+      ],
+      { currentId: "web" },
+    );
+    expect(
+      list[0]?.rows.map((row) => (row.kind === "thread" ? [row.thread.id, row.depth] : [])),
+    ).toEqual([
+      ["web", 0],
+      ["contract", 1],
+      ["select", 2],
+      ["paste", 3],
+      ["arrange", 2],
+      ["fixes", 1],
+    ]);
+  });
+
+  it("keeps a node at its parent when the one it continues is put away", () => {
+    const list = groups(
+      [
+        session("web", { number: 1 }),
+        thread("old", { number: 2, archived: true }),
+        thread("next", { number: 3, continues: ["old"] }),
+      ],
+      { currentId: "web" },
+    );
+    expect(drawn(list)).toEqual([["web", "└ next"]]);
+  });
+
   it("lists a session's nodes by number, whatever their ids and activity", () => {
     const list = groups(
       [
