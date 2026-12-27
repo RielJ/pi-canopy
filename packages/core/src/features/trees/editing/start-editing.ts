@@ -17,6 +17,9 @@
  * A head moves the same way after the user chose "Own worktree" (`build-choice/propose-build.ts`),
  * and stays a lead. The agents of a split approved with that choice are drafts until it moved.
  *
+ * A node with an open question moves too, so its answer reaches the session that can write. The
+ * message would wake it before that answer, so it goes before the node's next message instead.
+ *
  * The user moves a node with {@link Editing.moveNow}, the head too. That starts no turn: the note
  * about the new folder goes before the node's next message.
  */
@@ -29,6 +32,7 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { Store } from "@/features/store/store";
 import { startRepo } from "../build-choice/checkout";
 import type { CardStore } from "../cards/card-store";
+import type { NodeWaits } from "../cards/node-waits";
 import type { ChildNotes } from "../children/child-notes";
 import { isAwaited } from "../children/child-state";
 import { type Child, isStarted } from "../children/settle";
@@ -89,6 +93,7 @@ export function createEditing({
   outbox,
   notes,
   cards,
+  waits,
   log,
   now = Date.now,
 }: {
@@ -101,6 +106,7 @@ export function createEditing({
   outbox: Pick<NodeOutbox, "post" | "postRider" | "between">;
   notes: Pick<ChildNotes, "count">;
   cards: Pick<CardStore, "list" | "withdrawCard">;
+  waits: Pick<NodeWaits, "isParked">;
   log: Logger;
   now?: () => number;
 }): Editing {
@@ -177,6 +183,12 @@ export function createEditing({
   const titles = (threads: readonly ThreadRecord[]): string =>
     threads.map(({ title }) => `"${title}"`).join(", ");
 
+  /** Wakes the node, unless a question of its own is open: then its answer brings the text. */
+  function tellMoved(message: { key: string; threadId: ThreadId; text: string }): void {
+    if (waits.isParked(message.threadId)) outbox.postRider(message);
+    else outbox.post(message);
+  }
+
   function giveUp(node: ThreadRecord, asked: number, problem: string): MoveResult {
     const threadId = node.id;
     const isHead = node.parentId === null;
@@ -195,7 +207,7 @@ export function createEditing({
       }
       const lost =
         agents.length === 0 ? "" : ` These agents did not start and are gone: ${titles(agents)}.`;
-      outbox.post({
+      tellMoved({
         key: `move-failed:${threadId}:${asked}`,
         threadId,
         text: canopyNote(
@@ -320,7 +332,7 @@ export function createEditing({
         : `The user approved the split: ${titles(agents)} start now, and their work lands on ` +
           "your branch. Each reports back when it is done or needs you. End your turn to wait.";
     const isMoved = settleIn(node, sessionId, () =>
-      outbox.post({
+      tellMoved({
         key: `moved:${threadId}:${sessionId}`,
         threadId,
         text: canopyNote(

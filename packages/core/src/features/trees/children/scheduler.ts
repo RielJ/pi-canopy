@@ -69,8 +69,7 @@ export function createChildScheduler(
     const thread = records.getThread(threadId);
     if (thread === undefined) return;
     // First: a node that waits to move into its worktree is not done, whatever it reported.
-    // A parked one moves after its answer: the move's message would wake it before that.
-    const moved = waits.isParked(threadId) ? "none" : await editing.moveIfPending(threadId);
+    const moved = await editing.moveIfPending(threadId);
     if (moved === "told") await outbox.flush(thread.treeId);
     // The agents approved with the head's move waited for it.
     if (moved === "told" && threadId === thread.treeId) kick(thread.treeId);

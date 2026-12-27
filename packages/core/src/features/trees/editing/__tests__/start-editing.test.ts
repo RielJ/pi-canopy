@@ -132,6 +132,26 @@ describe("start_editing", () => {
     expect(session().cwd).toBe(child().worktreePath);
   });
 
+  it("moves a node with an open question without waking it, before the answer", async () => {
+    await boot([turn(call("ask_user", { question: "Which?" }), call("start_editing")), turn(HOLD)]);
+    await eventually(() => expect(child().mode).toBe("build"));
+    await pause();
+    expect(messages()).toHaveLength(1);
+    const [asked] = fx.nodes.waits.questionsToUser(child().id);
+    if (asked === undefined) throw new Error("no open question");
+
+    await fx.nodes.answers.answer({
+      cardId: asked.id,
+      answer: { kind: "text", text: "This one." },
+    });
+    await eventually(() => expect(messages()).toHaveLength(2));
+    const { worktreePath } = child();
+    if (worktreePath === null) throw new Error("no worktree");
+    expect(session().cwd).toBe(worktreePath);
+    expect(messages()[1]).toContain(worktreePath);
+    expect(messages()[1]).toContain("This one.");
+  });
+
   it("does not settle a node that reported while its move waits", async () => {
     await boot([turn(call("start_editing"), call("report", { text: "Will edit." })), turn(HOLD)]);
     await eventually(() => expect(messages()).toHaveLength(2));

@@ -228,6 +228,7 @@ export function createNodeRuntime({
     outbox,
     notes,
     cards,
+    waits,
     log,
     now,
   });
