@@ -125,6 +125,50 @@ describe("thread store", () => {
     expect(rows[0]).toBe(before.rows[0]);
   });
 
+  describe("a snapshot after earlier pages were loaded", () => {
+    const earlier = (before: number): EarlierRow => ({
+      key: "earlier",
+      seq: before - 0.5,
+      kind: "earlier",
+      before: `u${before}`,
+    });
+    const again = (loaded: TranscriptRow[], rows: TranscriptRow[]) => {
+      const sync = snapshot(loaded);
+      sync.applySnapshot({
+        header: threadHeader("t1"),
+        rows,
+        composer: COMPOSER,
+        cards: [],
+        forks: [],
+        plans: [],
+      });
+      return keys(sync.store.getState().rows);
+    };
+
+    it("keeps them when it starts at a loaded row", () => {
+      expect(
+        again([earlier(2), user(2), user(3), user(4)], [earlier(4), user(4), user(5)]),
+      ).toEqual(["earlier", "u2", "u3", "u4", "u5"]);
+    });
+
+    it("does not bring the earlier row back once the start is loaded", () => {
+      expect(again([user(1), user(2), user(3)], [earlier(3), user(3), user(4)])).toEqual([
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+      ]);
+    });
+
+    it("drops them when it starts past the loaded rows", () => {
+      expect(again([user(1), user(2)], [earlier(5), user(5)])).toEqual(["earlier", "u5"]);
+    });
+
+    it("drops them when it is the whole history", () => {
+      expect(again([user(1), user(2), user(3)], [user(2), user(3)])).toEqual(["u2", "u3"]);
+    });
+  });
+
   it("appends streamed text to the live row without touching rows", () => {
     const sync = snapshot([user(1), live(2)]);
     const { rows } = sync.store.getState();

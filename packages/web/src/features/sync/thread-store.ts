@@ -121,16 +121,40 @@ function kept<T>(old: T, next: T): T {
   return JSON.stringify(old) === JSON.stringify(next) ? old : next;
 }
 
-/** A snapshot's rows by `seq`, keeping the object of each unchanged row, and the array if all are. */
+/**
+ * The loaded rows above a snapshot that starts part-way through the history, or undefined when it
+ * must replace everything. A row's history never changes, so when the snapshot's oldest row is one
+ * already loaded, what was loaded above it still holds.
+ */
+function rowsAbove(
+  old: readonly TranscriptRow[],
+  next: readonly TranscriptRow[],
+): readonly TranscriptRow[] | undefined {
+  if (next[0]?.kind !== "earlier") return undefined;
+  const oldest = next[1];
+  if (oldest === undefined) return undefined;
+  const isLoaded = old.some((row) => row.key === oldest.key && row.seq === oldest.seq);
+  return isLoaded ? old.filter((row) => row.seq < oldest.seq) : undefined;
+}
+
+/**
+ * A snapshot's rows by `seq`, below the earlier pages already loaded. Keeps the object of each
+ * unchanged row, and the array if all are.
+ */
 function snapshotRows(
   old: readonly TranscriptRow[],
   next: readonly TranscriptRow[],
 ): readonly TranscriptRow[] {
   const byKey = new Map(old.map((row) => [row.key, row]));
-  const rows = [...next].sort(bySeq).map((row) => {
+  const sorted = [...next].sort(bySeq);
+  const above = rowsAbove(old, sorted);
+  // The rows above bring their own `earlier` row, or none once the history's start is loaded.
+  const fresh = above === undefined ? sorted : sorted.slice(1);
+  const updated = fresh.map((row) => {
     const before = byKey.get(row.key);
     return before === undefined ? row : kept(before, row);
   });
+  const rows = [...(above ?? []), ...updated];
   const isSame = rows.length === old.length && rows.every((row, index) => row === old[index]);
   return isSame ? old : rows;
 }
