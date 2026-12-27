@@ -9,7 +9,7 @@ import type {
   NeedsYouView,
 } from "@pi-canopy/shared/needs-you/needs-you";
 
-/** A card the dock can answer. Only a head asks where to build, and the dock shows nodes below one. */
+/** A card the dock can answer. A head's build choice is a card in its own chat. */
 export type DockCard = AskCard | Exclude<AnswerableCard, { kind: "build" }>;
 export type DockItem = { node: NeedsYouNode; askedAt: number; card: DockCard };
 /** One tab: a node and its open asks, oldest first. */
@@ -18,13 +18,15 @@ export type DockGroup = { node: NeedsYouNode; items: DockItem[] };
 export type Drafts = ReadonlyMap<string, CardAnswer>;
 
 /**
- * The open asks of the nodes below `threadId`, one group per node, in the order each node first
- * asked. The thread's own asks are left out: the stepper in place of its composer has them.
+ * What `threadId` and the nodes below it ask the user, one group per node, in the order each node
+ * first asked. Of the thread's own cards only its questions (`ask`) are here: the stepper in place
+ * of its composer has the approvals and prompts, and shows no `ask`.
  */
 export function dockGroups(view: NeedsYouView, threadId: string): DockGroup[] {
   const groups = new Map<string, DockGroup>();
   for (const { node, askedAt, card } of view.open) {
-    if (node.threadId === threadId || card.kind === "outsideRead") continue;
+    if (node.threadId === threadId && card.kind !== "ask") continue;
+    if (card.kind === "outsideRead") continue;
     if (card.kind === "build") continue;
     const group = groups.get(node.threadId) ?? { node, items: [] };
     group.items.push({ node, askedAt, card });
@@ -33,7 +35,10 @@ export function dockGroups(view: NeedsYouView, threadId: string): DockGroup[] {
   return [...groups.values()];
 }
 
-/** The answered asks of the nodes below `threadId`, oldest first. */
+/**
+ * The answered asks of the nodes below `threadId`, oldest first. Its own are left out: the server
+ * posts their answers to the thread, so its chat already shows each one as the user's message.
+ */
 export function answeredBelow(view: NeedsYouView, threadId: string): AnsweredNeedsYouItem[] {
   return view.answered.filter(({ node }) => node.threadId !== threadId);
 }

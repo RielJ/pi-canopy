@@ -3,13 +3,14 @@
  * from the user, as one list the stepper walks: its tool calls waiting for approval, and the
  * thread's prompts. Both are the thread's answerable cards (`state.cards`); the graph node's
  * `approvals` is only a badge (id, tool, reason) and carries no command, so it is not read here.
- * An ask to another node is not in the list, because that node answers it, not the user. Pure
- * functions; the stepper and the markers draw what these return.
+ * An ask is not in the list: one to another node is answered by that node, and the thread's own
+ * question to the user is in the Needs-you dock. Pure functions; the stepper and the markers draw
+ * what these return.
  */
 import type { AnswerableCard, ApprovalCard, PromptCard } from "@pi-canopy/shared/cards/cards";
 import type { NodeAsk } from "@pi-canopy/shared/tree/tree";
 
-/** Something only the user can answer. */
+/** Something only the user can answer, shown in the stepper. */
 export type DecisionItem =
   | { kind: "approval"; key: string; approval: ApprovalCard }
   | { kind: "card"; key: string; card: PromptCard };

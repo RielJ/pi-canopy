@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowUpRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-/** Opens the asking node, where its stepper shows the ask (NY-5). */
+/** Opens the asking node, where its stepper or its own dock shows the ask (NY-5). */
 export function NodeLink({ node, children }: { node: NeedsYouNode; children: ReactNode }) {
   return (
     <Link

@@ -10,7 +10,8 @@ const ask = (card: Pick<AskCard, "askId" | "question" | "askKind" | "meantFor">)
 
 /**
  * The dev mock's questions to the user, by the thread whose page shows them. `t-auth` asks one that
- * was meant for an agent and one that was meant for the user; its HEAD and Home show both.
+ * was meant for an agent and one that was meant for the user; its HEAD and Home show both. The HEAD
+ * `root-canopy` also asks one itself.
  */
 export function sampleNeedsYou(now: number): Record<string, NeedsYouView> {
   const node = {
@@ -40,7 +41,19 @@ export function sampleNeedsYou(now: number): Record<string, NeedsYouView> {
       }),
     },
   ];
-  return { "root-canopy": { open, answered: [] }, "t-auth": { open, answered: [] } };
+  const own: OpenNeedsYouItem = {
+    node: { threadId: "root-canopy", title: "pi-canopy web shell", viaTitles: [] },
+    askedAt: now - 8 * 60_000,
+    card: ask({
+      askId: "root-canopy:ask-user",
+      askKind: "product",
+      question: "Should the web shell open on Sessions or on Your turn?",
+    }),
+  };
+  return {
+    "root-canopy": { open: [own, ...open], answered: [] },
+    "t-auth": { open, answered: [] },
+  };
 }
 
 /** The views with an open ask answered on the thread `from`; undefined when no view has it open. */

@@ -1,7 +1,7 @@
 /**
  * Decision mode's blocking half (option1-rewrite.md, "Decision mode", slice 42c). What the agent
- * needs from the user replaces the composer as a stepper, one item at a time. A question to
- * another node does not: its card sits above the composer. Skip for now moves on; Write
+ * needs from the user replaces the composer as a stepper, one item at a time. A question does not:
+ * one to another node has a card above the composer, one to the user is in the Needs-you dock. Skip for now moves on; Write
  * instead sets every item aside and brings the composer back with a hint line whose Review
  * reopens the stepper. Nothing is pinned under the transcript: each item leaves a one-line marker
  * there that opens the stepper on it, and a receipt once the user resolved it. Ready to build is

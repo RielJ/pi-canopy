@@ -1,7 +1,8 @@
 /**
- * The "By node" dock (pi-kit NY-1, NY-2): what the nodes below this thread ask the user, one tab
- * per node. Answers are drafts until Send, which sends the ready ones of the open tab to their
- * node. The thread itself is not woken (NY-3).
+ * The "By node" dock (pi-kit NY-1, NY-2): what this thread and the nodes below it ask the user, one
+ * tab per node. The thread's own approvals and prompts are in the stepper instead. Answers are
+ * drafts until Send, which sends the ready ones of the open tab to their node. An answer to a node
+ * below does not wake the thread itself (NY-3).
  */
 import type { CardAnswer } from "@pi-canopy/shared/cards/cards";
 import type { ThreadId } from "@pi-canopy/shared/keys";
@@ -32,6 +33,8 @@ export function NeedsYouDock({
   const current = groups.find(({ node }) => node.threadId === picked) ?? groups[0];
   if (current === undefined) return null;
 
+  const isOwn = (group: DockGroup) => group.node.threadId === threadId;
+  const tabName = (group: DockGroup) => (isOwn(group) ? "This chat" : nodePath(group.node));
   const total = groups.reduce((sum, { items }) => sum + items.length, 0);
   const setDraft = (key: string, draft: CardAnswer | undefined) =>
     setDrafts((all) => {
@@ -52,16 +55,20 @@ export function NeedsYouDock({
           <span className="shrink-0 text-xs font-medium tabular-nums">{total} waiting</span>
           {isMinimized ? (
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              {groups.length === 1 ? nodePath(current.node) : `${groups.length} nodes`}
+              {groups.length === 1 ? tabName(current) : `${groups.length} nodes`}
             </span>
           ) : (
             <div className="min-w-0 flex-1 overflow-x-auto">
               <TabsList variant="line" aria-label="Nodes waiting on you">
-                {groups.map(({ node, items }) => (
-                  <TabsTrigger key={node.threadId} value={node.threadId} title={nodePath(node)}>
-                    <span className="max-w-48 truncate">{nodePath(node)}</span>
+                {groups.map((group) => (
+                  <TabsTrigger
+                    key={group.node.threadId}
+                    value={group.node.threadId}
+                    title={tabName(group)}
+                  >
+                    <span className="max-w-48 truncate">{tabName(group)}</span>
                     <span className="text-xs text-muted-foreground tabular-nums">
-                      {items.length}
+                      {group.items.length}
                     </span>
                   </TabsTrigger>
                 ))}
@@ -95,6 +102,7 @@ export function NeedsYouDock({
             </ul>
             <DockFooter
               group={current}
+              isOwn={isOwn(current)}
               ready={readyItems(
                 current.items.filter(({ card }) => !sent.has(card.key)),
                 drafts,
@@ -110,25 +118,29 @@ export function NeedsYouDock({
 
 function DockFooter({
   group: { node, items },
+  isOwn,
   ready,
   onSend,
 }: {
   group: DockGroup;
+  /** The page's own thread asks, so there is no other node to name or open. */
+  isOwn: boolean;
   ready: ReturnType<typeof readyItems>;
   onSend: ReturnType<typeof useSendAnswers>["send"];
 }) {
   const label = sendLabel(ready.length, items.length);
+  const receiver = isOwn ? "this chat" : node.title;
   return (
     <div className="flex items-center gap-3 border-t px-3 py-2">
       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-        Goes to {node.title}
+        Goes to {receiver}
       </span>
-      <NodeLink node={node}>Open node</NodeLink>
+      {isOwn ? null : <NodeLink node={node}>Open node</NodeLink>}
       <Button
         type="button"
         size="sm"
         disabled={ready.length === 0}
-        aria-label={`${label} to ${node.title}`}
+        aria-label={`${label} to ${receiver}`}
         className="h-9 pointer-coarse:h-11"
         onClick={() => onSend(ready)}
       >
