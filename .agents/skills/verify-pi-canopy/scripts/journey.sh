@@ -311,7 +311,7 @@ const panelSection = (title) =>
   all("[role=dialog] section").find((s) => (s.querySelector("h3")?.textContent ?? "").startsWith(title));
 const crumbs = () => document.querySelector("nav[aria-label=\"Thread path\"]");
 // The open thread: the crumbs list ancestors only (W10.1), so its title is the header h1.
-const openThreadIs = (title) => all("h1").some((h) => txt(h) === title);
+const openThreadIs = (title) => all("h1").some((h) => txt(h).replace(/^#\d+\s*/, "") === title);
 '
 # jsf BODY: run a function body (with JSLIB in scope) and print its JSON-decoded return value.
 jsf() { js "(() => { $JSLIB
@@ -825,7 +825,7 @@ journey_lineage() {
   # new dependency. Two user forks, Sibling A and B, make a fork group: proposed children have none.
   if need add-project setup; then
     if start_chat "core: plan a lineage" && approve_split &&
-      wait_jsf 'return conversation().includes("Three children proposed.");' 30 &&
+      wait_jsf 'return conversation().includes("The agents started.");' 30 &&
       manual_draft "Sibling A" && manual_draft "Sibling B"; then
       ROOT_PATH="$(js 'location.pathname')"
       ab open "$ORIGIN/p/$PROJECT_ID/r/$(js "location.pathname.split('/r/')[1]?.split('/')[0] ?? ''")" >/dev/null
