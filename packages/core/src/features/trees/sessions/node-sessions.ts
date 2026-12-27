@@ -337,7 +337,10 @@ export function createNodeSessions({
 
   /** A head has its tree's id. A tree that is not saved yet has no build choice. */
   const guardOf = (
-    node: Pick<Parameters<typeof guardFor>[0], "threadId" | "isHead" | "folder" | "repo"> & {
+    node: Pick<
+      Parameters<typeof guardFor>[0],
+      "threadId" | "role" | "isHead" | "folder" | "repo"
+    > & {
       /** For a child that is not saved yet. */
       readonly treeId?: TreeId;
     },
@@ -359,11 +362,11 @@ export function createNodeSessions({
   async function makeWorkFolders(thread: ThreadRecord): Promise<void> {
     const tree = records.getTree(thread.treeId);
     if (tree === undefined) return;
-    const { id: threadId } = thread;
+    const { id: threadId, role } = thread;
     const folder = await folders.folderOf(thread, tree.repo);
     if (!folder.ok) return;
     const isHead = thread.parentId === null;
-    const guard = guardOf({ threadId, isHead, folder: folder.value, repo: tree.repo });
+    const guard = guardOf({ threadId, role, isHead, folder: folder.value, repo: tree.repo });
     if (!guard.writes) return;
     for (const [area, place] of [
       ["tmp", guard.scratch],

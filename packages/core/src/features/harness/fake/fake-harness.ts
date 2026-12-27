@@ -19,7 +19,7 @@ import type {
   OptionalMethods,
 } from "../port/capabilities";
 import type { ScriptedStep, ScriptedTurn } from "../port/contract-fixture";
-import type { HarnessEvent, HarnessEventListener, TurnOutcome } from "../port/events";
+import type { HarnessEvent, HarnessEventListener, TurnCut, TurnOutcome } from "../port/events";
 import type {
   AttachRequest,
   BackgroundRunRef,
@@ -132,6 +132,8 @@ type Waiting =
 interface RunningTurn {
   readonly turnId: TurnId;
   readonly controller: AbortController;
+  /** Set by `cut`: how the turn ends instead of `aborted`. */
+  cut?: TurnCut;
   readonly steers: Delivery[];
   waiting: Waiting | null;
   done: Promise<void>;
@@ -506,6 +508,15 @@ export class FakeHarness implements Harness {
     return ok(undefined);
   }
 
+  /** Ends the running turn as its step limit or a stopped process does. */
+  async cut({ sessionId, by }: { readonly sessionId: SessionId; readonly by: TurnCut }) {
+    const live = this.live.get(sessionId);
+    if (!live?.turn) throw new Error(`${sessionId} runs no turn`);
+    live.turn.cut = by;
+    if (by === "process") live.isAsleep = true;
+    await this.stopTurn(live);
+  }
+
   async isHeld({ sessionId }: { readonly sessionId: SessionId }): Promise<boolean> {
     return this.live.get(sessionId)?.isAsleep === false;
   }
@@ -822,7 +833,10 @@ export class FakeHarness implements Harness {
 
     let outcome: TurnOutcome;
     if (controller.signal.aborted) {
-      outcome = { kind: "aborted" };
+      outcome =
+        turn.cut === undefined
+          ? { kind: "aborted" }
+          : { kind: "failed", message: `cut by its ${turn.cut}`, cut: turn.cut };
       closeReply("stopped");
     } else {
       takeSteers();

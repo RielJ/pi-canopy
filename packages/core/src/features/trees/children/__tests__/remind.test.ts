@@ -110,6 +110,22 @@ describe("a child that stops without a report", () => {
     expect(reminders("a")).toBe(0);
   });
 
+  it.each([
+    ["build", node("a")],
+    ["discuss", node("a", { mode: "discuss" })],
+  ])("reminds a %s child its step limit stopped, then tells the parent", async (_role, a) => {
+    fx.fake.script([turn(HOLD), turn(HOLD)]);
+    await propose(a);
+    await started("a");
+    await fx.fake.cut({ sessionId: sessionOf("a"), by: "limit" });
+    await eventually(() => expect(reminders("a")).toBe(1));
+    expect(countOf(fx.headId, SILENT)).toBe(0);
+    await fx.fake.cut({ sessionId: sessionOf("a"), by: "limit" });
+    await eventually(() => expect(countOf(fx.headId, SILENT)).toBe(1));
+    await settled();
+    expect(reminders("a")).toBe(1);
+  });
+
   it("waits for background work before it reminds", async () => {
     fx.fake.script([
       turn({ kind: "background", runId: "bg-1", runKind: "subagent", label: "Review" }),

@@ -1148,6 +1148,7 @@ export class PiHarness implements Harness {
           this.endCompaction(live);
         }
       },
+      isStopping: () => live.isStopping,
       warn: (fields, message) => this.options.log.warn({ key: live.ref.key, ...fields }, message),
     });
     live.mapper = mapper;
@@ -1172,6 +1173,7 @@ export class PiHarness implements Harness {
 
   private setStatus(live: LiveSession, status: SessionStatus): void {
     live.status = status;
+    if (status !== "closed") live.mapper?.hostAlive();
     if (status === "idle") live.mapper?.hostIdle({ isStopped: live.isStopping });
     for (const wake of live.statusWaiters) wake();
   }
@@ -1182,7 +1184,7 @@ export class PiHarness implements Harness {
     live.open = undefined;
     live.asks.clear();
     live.approvals.denyAll("The pi host went away.");
-    live.mapper?.failStart(`The pi host went away (${reason}).`);
+    live.mapper?.hostLost(`The pi host went away (${reason}).`);
     live.mapper = undefined;
     this.setStatus(live, "closed");
     this.endCompaction(live);

@@ -52,6 +52,8 @@ export interface EventMapperOptions {
   ) => void;
   /** pi began or ended a compaction, one it was asked for or its own. */
   readonly onCompaction?: (change: "started" | "ended") => void;
+  /** Canopy is stopping the run, so its `aborted` end is that stop. */
+  readonly isStopping: () => boolean;
   readonly warn: (fields: Record<string, unknown>, message: string) => void;
 }
 
@@ -145,6 +147,8 @@ export class PiEventMapper {
   private hasRun = false;
   /** The turn was running when this server started. */
   private isAdopted = false;
+  /** pi aborted the run and canopy did not ask for it. The turn stays open until it is known why. */
+  private isCut = false;
   /** A slash command pi has, which has no turn yet. */
   private command: StartingTurn | undefined;
   private reply: Reply | undefined;
@@ -208,6 +212,26 @@ export class PiEventMapper {
   hostIdle(args: { readonly isStopped: boolean }): void {
     if (!this.isAdopted) return;
     this.close(args.isStopped ? { kind: "aborted" } : { kind: "completed" });
+  }
+
+  /**
+   * The session is still open on its host, so a run that was cut did not end with the host: a host
+   * that stops aborts its runs too, but then only says `closed` and goes away.
+   */
+  hostAlive(): void {
+    if (!this.isCut) return;
+    this.close({
+      kind: "failed",
+      message:
+        "The agent was stopped before it finished, by its step limit or an extension. " +
+        "Send a message to let it go on.",
+      cut: "limit",
+    });
+  }
+
+  /** The host went away, and the running turn with it. */
+  hostLost(message: string): void {
+    this.close({ kind: "failed", message, cut: "process" });
   }
 
   /** A steer or follow-up pi accepted; its user entry comes later. */
@@ -588,6 +612,7 @@ export class PiEventMapper {
 
   /** pi starts a run, whoever asked for it: a delivery, a slash command or an extension. */
   private startRun(): void {
+    this.hostAlive();
     this.openCommand();
     if (this.turn === undefined) {
       this.open({
@@ -602,6 +627,7 @@ export class PiEventMapper {
     this.turn = turn;
     this.hasRun = false;
     this.isAdopted = false;
+    this.isCut = false;
     this.lastFailure = undefined;
     this.options.onTurn(turn);
     this.options.emit({
@@ -615,6 +641,10 @@ export class PiEventMapper {
   private settled(aborted: boolean): void {
     this.sendUsage();
     if (this.turn === undefined) return;
+    if (aborted && !this.options.isStopping()) {
+      this.isCut = true;
+      return;
+    }
     const failure = this.lastFailure;
     this.close(
       aborted
@@ -630,6 +660,7 @@ export class PiEventMapper {
     if (turn === undefined) return;
     this.turn = undefined;
     this.isAdopted = false;
+    this.isCut = false;
     this.reply = undefined;
     this.calls.clear();
     this.options.onTurn(undefined);

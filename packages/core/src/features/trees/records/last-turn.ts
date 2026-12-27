@@ -14,7 +14,12 @@ export const LastTurnSchema = z.object({
     z.object({ kind: z.literal("running") }),
     z.object({ kind: z.literal("completed"), endedAt: z.number() }),
     z.object({ kind: z.literal("aborted") }),
-    z.object({ kind: z.literal("failed"), message: z.string() }),
+    z.object({
+      kind: z.literal("failed"),
+      message: z.string(),
+      /** Nobody stopped the turn and the model did not fail (`TurnCut`). */
+      cut: z.enum(["limit", "process"]).optional(),
+    }),
   ]),
 });
 export type LastTurn = z.infer<typeof LastTurnSchema>;

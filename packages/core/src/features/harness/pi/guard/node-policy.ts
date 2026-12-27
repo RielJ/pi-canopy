@@ -40,6 +40,8 @@ export function nodePolicy({
       ...(guard.scratch === undefined ? {} : { scratch: guard.scratch }),
       ...(guard.shared === undefined ? {} : { shared: guard.shared }),
     },
+    // Always sent: a host stops a run at 30 when it is missing. The protocol has no "no limit".
+    maxTurns: guard.maxSteps ?? Number.MAX_SAFE_INTEGER,
     ...(guard.git === undefined
       ? {}
       : { git: { nodeBranch: guard.git.branch, baseBranch: guard.git.baseBranch } }),
