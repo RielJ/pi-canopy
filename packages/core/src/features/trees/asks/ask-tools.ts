@@ -1,13 +1,19 @@
-/** `ask` and `reply`: a node asks another node or the user, and stops until the answer comes. */
+/**
+ * `ask` and `reply`: a node asks another node or the user, and stops until the answer comes.
+ * `withdraw_question` takes back a question of `ask` or `ask_user`.
+ */
 import {
   ASK_TOOL_NAME,
   AskArgsSchema,
   REPLY_TOOL_NAME,
   ReplyArgsSchema,
+  WITHDRAW_QUESTION_TOOL_NAME,
+  WithdrawQuestionArgsSchema,
 } from "@pi-canopy/shared/canopy-tools/messaging";
 import type { AskKind } from "@pi-canopy/shared/cards/cards";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import { z } from "zod";
+import type { CardAnswers } from "../cards/answer-card";
 import { END_YOUR_TURN } from "../cards/ask-user";
 import type { Found } from "../children/subtree";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
@@ -66,12 +72,18 @@ function targetOf({
 export function createAskTools({
   records,
   asks,
+  answers,
   kick,
 }: {
   records: Pick<ThreadRecords, "getThread" | "listThreads">;
-  asks: Pick<Asks, "send" | "reply">;
+  asks: Pick<Asks, "send" | "reply" | "withdraw">;
+  answers: Pick<CardAnswers, "withdraw">;
   kick: (treeId: TreeId) => void;
-}): { readonly ask: NodeTool; readonly reply: NodeTool } {
+}): { readonly ask: NodeTool; readonly reply: NodeTool; readonly withdraw_question: NodeTool } {
+  const kickTreeOf = async (threadId: ThreadId): Promise<void> => {
+    const treeId = records.getThread(threadId)?.treeId;
+    if (treeId !== undefined) kick(treeId);
+  };
   return {
     ask: defineNodeTool({
       name: ASK_TOOL_NAME,
@@ -90,7 +102,7 @@ export function createAskTools({
         const answerer =
           ask.to === null ? "the user" : `"${records.getThread(ask.to)?.title ?? ask.to}"`;
         return {
-          ...toolText(`The question was sent to ${answerer}. ${END_YOUR_TURN}`),
+          ...toolText(`The question (id \`${ask.id}\`) was sent to ${answerer}. ${END_YOUR_TURN}`),
           afterCommit: async () => kick(asker.treeId),
         };
       },
@@ -104,10 +116,23 @@ export function createAskTools({
         if (!replied.ok) return toolError(replied.error);
         return {
           ...toolText("Your answer was sent."),
-          async afterCommit() {
-            const treeId = records.getThread(call.threadId)?.treeId;
-            if (treeId !== undefined) kick(treeId);
-          },
+          afterCommit: () => kickTreeOf(call.threadId),
+        };
+      },
+    }),
+    withdraw_question: defineNodeTool({
+      name: WITHDRAW_QUESTION_TOOL_NAME,
+      description:
+        "Take back a question you asked with `ask` or `ask_user`, when you have the answer or no " +
+        "longer need it. Nobody is asked any more, and you can go on with your turn.",
+      args: WithdrawQuestionArgsSchema,
+      execute({ askId }, call) {
+        const by = call.threadId;
+        const withdrawn = answers.withdraw({ cardId: askId, by }) ?? asks.withdraw({ askId, by });
+        if (!withdrawn.ok) return toolError(withdrawn.error);
+        return {
+          ...toolText("The question was withdrawn. Go on with your work."),
+          afterCommit: () => kickTreeOf(by),
         };
       },
     }),

@@ -145,6 +145,11 @@ export interface NodeSessions {
   isQuiet(threadId: ThreadId): Promise<boolean>;
   /** Whether the harness has the node's session open, so a turn can run in it. Attaches nothing. */
   isHeld(threadId: ThreadId): Promise<boolean>;
+  /**
+   * Whether the node's session runs a turn. Attaches a session the harness holds, so the end of that
+   * turn is heard. False when it cannot be asked: a delivery then says what is wrong.
+   */
+  isInTurn(threadId: ThreadId): Promise<boolean>;
   /** The nodes whose session this server attached or started, asleep or awake. */
   attached(): ThreadId[];
   /** Whether an attached node's session runs a turn, a compaction or background work. */
@@ -573,6 +578,16 @@ export function createNodeSessions({
     },
 
     isHeld,
+
+    async isInTurn(threadId) {
+      // No turn runs in one that is not held, and attaching it could wake it.
+      if (!(await isHeld(threadId))) return false;
+      const session = await ensureSession(threadId);
+      if (!session.ok) return false;
+      const { sessionId, harness } = session.value;
+      const activity = await harness.activity({ sessionId });
+      return activity.ok && activity.value.kind === "running";
+    },
 
     sleepState,
 

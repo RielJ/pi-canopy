@@ -4,6 +4,10 @@
  * until the node's harness session took it, so a crash in between loses nothing. The harness drops
  * a second delivery of the same key.
  *
+ * A message for a node whose turn runs stays here until that turn ends: a harness keeps what it
+ * queues in memory, and drops it when the turn is stopped. When the user stops the node, what waits
+ * goes before the node's next message instead of starting it again (`holdBack`).
+ *
  * One tree sends one message at a time, which also starts its sessions one after another. The user's
  * messages take their turn in the same line (`deliver`), but are not stored: the sender is told when
  * one does not arrive.
@@ -17,7 +21,8 @@ import type { Delivery } from "@/features/harness/port/harness";
 import { RequestIdSchema } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { Store } from "@/features/store/store";
-import { canopyNote } from "../messages/node-texts";
+import type { NodeWaits } from "../cards/node-waits";
+import { canopyNote, openQuestionsText } from "../messages/node-texts";
 import type { Snapshots } from "../snapshots/turn-snapshots";
 import type { SentMessages } from "../messages/sent-messages";
 import type { ThreadRecords } from "../records/thread-records";
@@ -63,6 +68,9 @@ export type NodeMessage = Pick<Delivery, "requestId" | "parts" | "whenBusy">;
  */
 export type Delivered = "delivered" | "handled" | "duplicate" | "dropped";
 
+/** `busy`: the node runs a turn, so the message still waits. */
+type Sent = Delivered | "busy";
+
 export interface NodeOutbox {
   /** Adds a message. A key that is already waiting is left as it is. */
   post(message: { readonly key: string; readonly threadId: ThreadId; readonly text: string }): void;
@@ -75,9 +83,14 @@ export interface NodeOutbox {
     readonly threadId: ThreadId;
     readonly text: string;
   }): void;
+  /** The user stopped the node: what waits for it becomes a rider, so it starts no turn. */
+  holdBack(threadId: ThreadId): void;
+  /** Takes back a message that did not reach its node yet, held back or not. */
+  withdraw(key: string): void;
   /**
-   * Sends one message now, after the ones that already wait for the node. Call it inside `between`,
-   * so it cannot land in a session the node is moving out of.
+   * Sends one message now, after the ones that already wait for the node; a running turn does not
+   * take those, so they go after it. Call it inside `between`, so it cannot land in a session the
+   * node is moving out of.
    */
   deliver(threadId: ThreadId, message: NodeMessage): Promise<Result<Delivered, SessionFailure>>;
   /**
@@ -90,10 +103,13 @@ export interface NodeOutbox {
   /** Whether a message to the node has not reached its session yet. */
   isPending(threadId: ThreadId): boolean;
   /**
-   * Sends an open tree's messages, oldest first. A node that cannot be reached keeps its messages
-   * for the next flush, and its parent is told. Never rejects.
+   * Sends an open tree's messages, oldest first. A node that runs a turn keeps its messages until
+   * `turnEnded`. One that cannot be reached keeps them for the next flush, and its parent is told.
+   * Never rejects.
    */
   flush(treeId: TreeId): Promise<void>;
+  /** Sends what waited for the node's turn to end. Never rejects. */
+  turnEnded(threadId: ThreadId): Promise<void>;
   /** Runs `work` while no message of the tree is on its way. */
   between<T>(treeId: TreeId, work: () => Promise<T>): Promise<T>;
   /** Sends nothing more. Resolves when the message on its way has settled. */
@@ -105,6 +121,7 @@ export function createNodeOutbox({
   records,
   sessions,
   sent,
+  waits,
   riderFor = () => undefined,
   readsRiderFor = async () => undefined,
   beforeDelivery = async () => {},
@@ -113,8 +130,9 @@ export function createNodeOutbox({
 }: {
   store: Store;
   records: ThreadRecords;
-  sessions: Pick<NodeSessions, "sessionForTurn" | "whileWaking">;
+  sessions: Pick<NodeSessions, "isInTurn" | "sessionForTurn" | "whileWaking">;
   sent: Pick<SentMessages, "record" | "forget">;
+  waits: Pick<NodeWaits, "questionsToUser">;
   /** What goes before the node's next message without a message of its own. */
   riderFor?: OwnsCheck["riderFor"];
   /** The same for the files that changed since the node read them. */
@@ -131,6 +149,8 @@ export function createNodeOutbox({
   /** Nodes a resume is on its way to, and those whose resume was taken back meanwhile. */
   const resuming = new Set<ThreadId>();
   const cancelled = new Set<ThreadId>();
+  /** Nodes that kept a message because their turn ran. */
+  const inTurn = new Set<ThreadId>();
   let stopped = false;
 
   const isDropped = (threadId: ThreadId): boolean =>
@@ -140,16 +160,30 @@ export function createNodeOutbox({
   const isUnwanted = (threadId: ThreadId): boolean =>
     isDropped(threadId) || cancelled.has(threadId);
 
-  const discard = (row: OutboxRow): void => {
-    db.prepare("DELETE FROM node_outbox WHERE key = ?").run(row.key);
+  /** Also when it was held back meanwhile. */
+  const withdraw = (key: string): void => {
+    db.prepare("DELETE FROM node_outbox WHERE key IN (?, ?)").run(key, `${RIDER_PREFIX}${key}`);
   };
+  const discard = (row: OutboxRow): void => withdraw(row.key);
+
+  /** False once the message was taken back or held back. */
+  const isWaiting = (row: OutboxRow): boolean =>
+    db.prepare("SELECT 1 FROM node_outbox WHERE key = ?").get(row.key) !== undefined;
 
   /** Nothing for the head of canopy's own tree: it has no session, and a message would start one. */
   function post(message: { key: string; threadId: ThreadId; text: string }): void {
     db.prepare(
       `INSERT OR IGNORE INTO node_outbox (key, thread_id, text, created_at) SELECT ?, ?, ?, ?
-         WHERE NOT EXISTS (SELECT 1 FROM trees WHERE id = ? AND system IS NOT NULL)`,
-    ).run(message.key, message.threadId, message.text, now(), message.threadId);
+         WHERE NOT EXISTS (SELECT 1 FROM trees WHERE id = ? AND system IS NOT NULL)
+           AND NOT EXISTS (SELECT 1 FROM node_outbox WHERE key = ?)`,
+    ).run(
+      message.key,
+      message.threadId,
+      message.text,
+      now(),
+      message.threadId,
+      `${RIDER_PREFIX}${message.key}`,
+    );
   }
 
   /** Not those to an archived node: a message would start it. They wait until it is unarchived. */
@@ -165,7 +199,11 @@ export function createNodeOutbox({
       .map((row) => OutboxRowSchema.parse(row));
 
   /** What was posted to go with the node's next message, and what others put before it. */
-  function ridersFor(threadId: ThreadId, changed: Rider | undefined): Rider | undefined {
+  function ridersFor(
+    threadId: ThreadId,
+    changed: Rider | undefined,
+    isTyped: boolean,
+  ): Rider | undefined {
     const rows = db
       .prepare(
         `SELECT key, thread_id, text FROM node_outbox
@@ -173,7 +211,13 @@ export function createNodeOutbox({
       )
       .all(threadId)
       .map((row) => OutboxRowSchema.parse(row));
-    const others = [riderFor(threadId), changed].filter((rider) => rider !== undefined);
+    // Typing does not answer a question, so the node must say which ones are settled.
+    const questions = isTyped ? waits.questionsToUser(threadId) : [];
+    const open: Rider | undefined =
+      questions.length === 0
+        ? undefined
+        : { text: openQuestionsText(questions), delivered: () => {} };
+    const others = [riderFor(threadId), changed, open].filter((rider) => rider !== undefined);
     if (rows.length + others.length === 0) return undefined;
     return {
       text: [...rows, ...others].map(({ text }) => text).join("\n\n"),
@@ -196,7 +240,7 @@ export function createNodeOutbox({
   /** A session that sleeps shows as waking until it has the message. */
   const handOver = (
     ...args: Parameters<typeof handOverAwake>
-  ): Promise<Result<Delivered, SessionFailure>> =>
+  ): Promise<Result<Sent, SessionFailure>> =>
     sessions.whileWaking(args[0], () => handOverAwake(...args));
 
   /** `stored`: a message of canopy itself; it leaves the outbox when its delivery is recorded. */
@@ -204,7 +248,7 @@ export function createNodeOutbox({
     threadId: ThreadId,
     message: NodeMessage,
     stored?: OutboxRow,
-  ): Promise<Result<Delivered, SessionFailure>> {
+  ): Promise<Result<Sent, SessionFailure>> {
     const settled = (): void => {
       if (stored !== undefined) discard(stored);
     };
@@ -221,11 +265,12 @@ export function createNodeOutbox({
       settled();
       return ok("dropped");
     }
+    if (stored !== undefined && !isWaiting(stored)) return ok("dropped");
     const { sessionId, harness } = session.value;
     const [first] = message.parts;
     // Anything before a slash command would make it plain text, so the notes wait for the next one.
     const isCommand = first?.type === "text" && isCommandText(first.markdown);
-    const rider = isCommand ? undefined : ridersFor(threadId, changed);
+    const rider = isCommand ? undefined : ridersFor(threadId, changed, stored === undefined);
     const parts = withRider(rider?.text, message.parts);
     const { requestId } = message;
     sent.record({
@@ -237,7 +282,12 @@ export function createNodeOutbox({
     });
     let delivered: Awaited<ReturnType<typeof harness.deliver>>;
     try {
-      delivered = await harness.deliver({ ...message, sessionId, parts });
+      delivered = await harness.deliver({
+        ...message,
+        sessionId,
+        parts,
+        onlyWhenFree: stored !== undefined,
+      });
     } catch (error) {
       // Its process did not start or stopped. What was sent stays recorded: the harness can have
       // the message already, and a retry has the same id.
@@ -254,6 +304,10 @@ export function createNodeOutbox({
       });
     }
     const { kind } = delivered.value;
+    if (kind === "busy") {
+      sent.forget({ threadId, requestId });
+      return ok("busy");
+    }
     records.batch(() => {
       settled();
       const thread = records.getThread(threadId);
@@ -273,7 +327,7 @@ export function createNodeOutbox({
     return ok(kind === "duplicate" || kind === "handled" ? kind : "delivered");
   }
 
-  const sendStored = (row: OutboxRow): Promise<Result<Delivered, SessionFailure>> =>
+  const sendStored = (row: OutboxRow): Promise<Result<Sent, SessionFailure>> =>
     handOver(
       row.thread_id,
       {
@@ -284,13 +338,27 @@ export function createNodeOutbox({
       row,
     );
 
-  async function send(row: OutboxRow): Promise<Result<Delivered, SessionFailure>> {
-    if (!row.key.startsWith(RESUME_PREFIX)) return sendStored(row);
-    const { key, thread_id: threadId } = row;
-    // `deliver` read its rows before it sent the first: this one can be taken back since.
-    if (db.prepare("SELECT 1 FROM node_outbox WHERE key = ?").get(key) === undefined) {
-      return ok("dropped");
+  /** Sends the message unless the node runs a turn. */
+  async function send(row: OutboxRow): Promise<Result<Sent, SessionFailure>> {
+    const { thread_id: threadId } = row;
+    while (!stopped) {
+      // Before the question: the turn can end while the harness answers.
+      inTurn.add(threadId);
+      if (await sessions.isInTurn(threadId)) return ok("busy");
+      // Off before the delivery: one that fails also ends a turn, and must not be sent again at once.
+      inTurn.delete(threadId);
+      const result = await sendNow(row);
+      // A turn that began meanwhile: ask again, so its end is not missed.
+      if (!result.ok || result.value !== "busy") return result;
     }
+    return ok("busy");
+  }
+
+  async function sendNow(row: OutboxRow): Promise<Result<Sent, SessionFailure>> {
+    // `deliver` read its rows before it sent the first: this one can be taken back since.
+    if (!isWaiting(row)) return ok("dropped");
+    if (!row.key.startsWith(RESUME_PREFIX)) return sendStored(row);
+    const { thread_id: threadId } = row;
     resuming.add(threadId);
     try {
       const result = await sendStored(row);
@@ -318,8 +386,13 @@ export function createNodeOutbox({
       for (const row of waiting(treeId).filter((each) => each.thread_id === threadId)) {
         const result = await send(row);
         if (!result.ok) return result;
+        if (result.value === "busy") break;
       }
-      return await handOver(threadId, message);
+      const result = await handOver(threadId, message);
+      if (!result.ok) return result;
+      // Only a stored message is sent with `onlyWhenFree`.
+      if (result.value === "busy") throw new Error("The harness refused a message as busy.");
+      return ok(result.value);
     } finally {
       delivering.delete(threadId);
     }
@@ -340,22 +413,24 @@ export function createNodeOutbox({
   }
 
   async function drain(treeId: TreeId): Promise<void> {
-    const unreachable = new Set<ThreadId>();
+    /** Nodes that run a turn or cannot be reached. */
+    const skipped = new Set<ThreadId>();
     while (!stopped) {
       const tree = records.getTree(treeId);
       if (tree === undefined || tree.closed !== null) return;
-      const row = waiting(treeId).find((each) => !unreachable.has(each.thread_id));
+      const row = waiting(treeId).find((each) => !skipped.has(each.thread_id));
       if (row === undefined) return;
       let problem: string | undefined;
       try {
         const result = await send(row);
+        if (result.ok && result.value === "busy") skipped.add(row.thread_id);
         problem = result.ok ? undefined : result.error.message;
       } catch (error) {
         problem = error instanceof Error ? error.message : String(error);
       }
       if (problem === undefined) continue;
       log.warn({ threadId: row.thread_id, key: row.key, problem }, "a node could not be reached");
-      unreachable.add(row.thread_id);
+      skipped.add(row.thread_id);
       tellParent(row, problem);
     }
   }
@@ -371,8 +446,22 @@ export function createNodeOutbox({
     return result;
   }
 
+  const flush = (treeId: TreeId): Promise<void> =>
+    between(treeId, () => drain(treeId)).catch((error: unknown) =>
+      log.error({ err: error, treeId }, "sending node messages failed"),
+    );
+
   return {
     post,
+    holdBack(threadId) {
+      // What waits for a dropped node is discarded.
+      if (isDropped(threadId)) return;
+      db.prepare(
+        `UPDATE node_outbox SET key = '${RIDER_PREFIX}' || key
+           WHERE thread_id = ? AND NOT ${IS_RIDER}`,
+      ).run(threadId);
+    },
+    withdraw,
     postRider: (rider) => post({ ...rider, key: `${RIDER_PREFIX}${rider.key}` }),
     deliver,
     cancelResume(threadId) {
@@ -390,10 +479,11 @@ export function createNodeOutbox({
         .prepare(`SELECT 1 FROM node_outbox WHERE thread_id = ? AND NOT ${IS_RIDER} LIMIT 1`)
         .get(threadId) !== undefined,
     between,
-    flush: (treeId) =>
-      between(treeId, () => drain(treeId)).catch((error: unknown) =>
-        log.error({ err: error, treeId }, "sending node messages failed"),
-      ),
+    flush,
+    async turnEnded(threadId) {
+      const treeId = records.getThread(threadId)?.treeId;
+      if (inTurn.delete(threadId) && treeId !== undefined) await flush(treeId);
+    },
     async stop() {
       stopped = true;
       await Promise.all(chains.values());

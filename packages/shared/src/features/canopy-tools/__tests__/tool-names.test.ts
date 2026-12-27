@@ -9,6 +9,7 @@ import {
   ReplyArgsSchema,
   SEND_TOOL_NAME,
   SendArgsSchema,
+  WITHDRAW_QUESTION_TOOL_NAME,
 } from "../messaging";
 import { PROPOSE_THREADS_TOOL_NAME } from "../threads-tools";
 import { TODO_WRITE_TOOL_NAME, TodoWriteArgsSchema } from "../todo";
@@ -23,7 +24,17 @@ describe("tool names", () => {
       SEND_TOOL_NAME,
       PROPOSE_THREADS_TOOL_NAME,
       TODO_WRITE_TOOL_NAME,
-    ]).toEqual(["file_task", "finish", "ask", "reply", "send", "propose_threads", "todo_write"]);
+      WITHDRAW_QUESTION_TOOL_NAME,
+    ]).toEqual([
+      "file_task",
+      "finish",
+      "ask",
+      "reply",
+      "send",
+      "propose_threads",
+      "todo_write",
+      "withdraw_question",
+    ]);
   });
 });
 

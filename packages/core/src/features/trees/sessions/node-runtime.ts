@@ -187,6 +187,8 @@ export function createNodeRuntime({
         // after Reopen the node is reminded like any other (F93).
         const isClosed = records.getTree(thread.treeId)?.closed !== null;
         notes.setAborted(threadId, event.outcome.kind === "aborted" && !isClosed);
+        // What came while the Stop was on its way. An `interrupt` also aborts, but is no Stop.
+        if (cutTurns.isStopping(threadId) && !isClosed) outbox.holdBack(threadId);
       }
       if (event.type === "turnEnded" || event.type === "backgroundIdle") {
         // What the folder holds now is the node's own work, not a person's (CL-4).
@@ -207,6 +209,7 @@ export function createNodeRuntime({
     records,
     sessions,
     sent,
+    waits,
     riderFor: (threadId) => owns.riderFor(threadId),
     readsRiderFor: (threadId) => reads.riderFor(threadId),
     beforeDelivery: (threadId, requestId) => snapshots.hold(threadId, requestId),
@@ -323,7 +326,7 @@ export function createNodeRuntime({
     propose_complete: createProposeCompleteTool({ records }),
     report: createReportTool({ records, outbox, scheduler, now }),
     ...createAskUserTools({ records, cards, kick }),
-    ...createAskTools({ records, asks, kick }),
+    ...createAskTools({ records, asks, answers, kick }),
     suggest_tags: createSuggestTagsTool({ records }),
     file_task: createFileTaskTool({ records, tasks }),
     ...createTaskTools({ records, tasks }),

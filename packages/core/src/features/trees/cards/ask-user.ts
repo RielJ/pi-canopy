@@ -61,15 +61,19 @@ export function createAskUserTools({
         if (prompts.some(({ question }) => question.length > CARD_TEXT_MAX)) {
           return toolError(`A question has at most ${CARD_TEXT_MAX} characters.`);
         }
-        prompts.forEach(({ question, prompt }, index) =>
-          cards.open({
+        const ids = prompts.flatMap(({ question, prompt }, index) => {
+          const id = cards.open({
             threadId: call.threadId,
             sourceKey: `ask-user:${call.key}:${index}`,
             content: { kind: "prompt", origin: "canopy", prompt },
             purpose: { kind: "askUser", callKey: call.key, question },
-          }),
-        );
-        const sent = prompts.length === 1 ? "The question was" : "The questions were";
+          });
+          return id === undefined ? [] : [`\`${id}\``];
+        });
+        const sent =
+          prompts.length === 1
+            ? `The question (id ${ids.join()}) was`
+            : `The questions (ids in order: ${ids.join(", ")}) were`;
         return {
           ...toolText(`${sent} sent to the user. ${END_YOUR_TURN}`),
           // A parked child leaves room for the next one.

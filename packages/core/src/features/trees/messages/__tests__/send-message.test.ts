@@ -172,7 +172,10 @@ describe("send a message", () => {
     const { waits } = fx.nodes;
     await eventually(() => expect(waits.isParked(fx.headId)).toBe(true));
     expect((await send(fx.headId, { text: "By the way" })).status).toBe(200);
-    expect(fx.messages(fx.headId)).toContain("By the way");
+    // After canopy's note about the open question.
+    expect(fx.messages(fx.headId).at(-1)).toMatch(
+      /^\[canopy\][\s\S]*What name\?[\s\S]*\n\nBy the way$/,
+    );
     expect(waits.isParked(fx.headId)).toBe(true);
   });
 

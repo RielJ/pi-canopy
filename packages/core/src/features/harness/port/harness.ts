@@ -158,12 +158,16 @@ export interface Delivery {
    * the message starts a turn. Decided at delivery time, not when core queued it.
    */
   readonly whenBusy: WhenBusy;
+  /** A session that runs a turn does not take the message: `busy`, and nothing changed. */
+  readonly onlyWhenFree?: boolean;
 }
 
 export type DeliveryOutcome =
   | { readonly kind: "started"; readonly turnId: TurnId }
   | { readonly kind: "steered"; readonly turnId: TurnId }
   | { readonly kind: "queued" }
+  /** Refused because of `onlyWhenFree`. The same `requestId` can be delivered later. */
+  | { readonly kind: "busy" }
   /** The harness ran it itself, as a slash command: no turn, and no user message in the transcript. */
   | { readonly kind: "handled" }
   /** The `requestId` was delivered before; nothing changed. */

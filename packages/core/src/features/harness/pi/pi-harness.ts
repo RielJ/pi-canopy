@@ -695,6 +695,7 @@ export class PiHarness implements Harness {
     const { mapper } = live;
     if (mapper === undefined) return err(UNKNOWN_SESSION);
     const running = mapper.turnId;
+    if (running !== undefined && delivery.onlyWhenFree === true) return ok({ kind: "busy" });
     if (running !== undefined && delivery.whenBusy !== "interrupt") {
       // Noted first: pi's user entry can arrive before the prompt's answer.
       mapper.expect({
