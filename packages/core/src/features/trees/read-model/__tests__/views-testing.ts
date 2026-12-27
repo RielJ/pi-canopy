@@ -28,6 +28,7 @@ export const THREAD: ThreadRecord = {
   newTaskKind: null,
   report: null,
   pendingCompletion: null,
+  completionDismissedAt: null,
   createdAt: 1,
   lastActivityAt: 1,
 };

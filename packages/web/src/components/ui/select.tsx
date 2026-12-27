@@ -1,10 +1,14 @@
 import * as React from "react";
 import { cn } from "cn";
+import { useCloseOnHide } from "@/lib/hideable";
 import { Select as SelectPrimitive } from "radix-ui";
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react";
 
 function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />;
+  const { key, onOpenChange } = useCloseOnHide(props);
+  return (
+    <SelectPrimitive.Root key={key} data-slot="select" {...props} onOpenChange={onOpenChange} />
+  );
 }
 
 function SelectGroup({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.Group>) {

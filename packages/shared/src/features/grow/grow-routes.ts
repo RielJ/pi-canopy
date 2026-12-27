@@ -19,6 +19,13 @@ export const growRoutes = {
     body: RequestOnlySchema,
     response: AckResponseSchema,
   },
+  dismissFeatureComplete: {
+    method: "POST",
+    path: "/threads/:id/feature-complete/dismiss",
+    params: ThreadParamsSchema,
+    body: RequestOnlySchema,
+    response: AckResponseSchema,
+  },
   mergeFeature: {
     method: "POST",
     path: "/roots/:id/merge-feature",

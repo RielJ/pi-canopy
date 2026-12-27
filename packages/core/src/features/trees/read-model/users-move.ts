@@ -27,13 +27,18 @@ function isUsersMove(thread: ThreadRecord, hasOpenChildren: () => boolean): bool
 export function turnResult(
   thread: ThreadRecord,
   hasOpenChildren: () => boolean,
+  /** It shows the card that asks the user to close it, whoever started the turn. */
+  asksToClose = false,
+  /** When its tree was merged: the merge answered every turn that finished before it. */
+  mergedAt?: number,
 ): TurnResult | undefined {
   const state = thread.lastTurn?.state;
   if (state === undefined || thread.lifecycle !== "active") return undefined;
   if (state.kind === "failed") return { kind: "failed", reason: state.message };
-  return state.kind === "completed" && isUsersMove(thread, hasOpenChildren)
-    ? { kind: "finished" }
-    : undefined;
+  if (state.kind !== "completed") return undefined;
+  if (asksToClose) return { kind: "finished" };
+  if (mergedAt !== undefined && state.endedAt <= mergedAt) return undefined;
+  return isUsersMove(thread, hasOpenChildren) ? { kind: "finished" } : undefined;
 }
 
 /** The text of the newest reply that has one. */

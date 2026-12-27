@@ -160,12 +160,25 @@ async function subscribeGraph(args: {
     activity.close();
   };
 
+  // A tree that left the scope is still refreshed once, to remove it.
+  const follow = (treeId: TreeId): void => {
+    if (treeOfScope(treeId) !== undefined || sent.has(treeId)) changed(treeId);
+  };
+
+  /** The trees whose status counts this one: its starter's, or all when it is gone. */
+  const startersOf = (treeId: TreeId): TreeId[] => {
+    const tree = records.getTree(treeId);
+    if (tree === undefined) return [...sent.keys()].filter((id) => id !== treeId);
+    const starter = tree.driverId === null ? undefined : records.getThread(tree.driverId);
+    return starter === undefined ? [] : [starter.treeId];
+  };
+
   const stopChanges = records.onChange((change) => {
     const treeId = change.kind === "tree" ? change.id : records.getThread(change.id)?.treeId;
     if (treeId === undefined) return;
-    // A tree that left the scope is still refreshed once, to remove it.
-    if (treeOfScope(treeId) === undefined && !sent.has(treeId)) return;
-    changed(treeId);
+    follow(treeId);
+    // Merge, close, reopen and archive all write the tree or its head, which share an id.
+    if (change.id === treeId) for (const id of startersOf(treeId)) follow(id);
   });
 
   try {

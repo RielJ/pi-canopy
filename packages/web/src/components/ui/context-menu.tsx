@@ -1,10 +1,19 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { useCloseOnHide } from "@/lib/hideable";
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
 import { ChevronRightIcon, CheckIcon } from "lucide-react";
 
 function ContextMenu({ ...props }: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
-  return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />;
+  const { key, onOpenChange } = useCloseOnHide(props);
+  return (
+    <ContextMenuPrimitive.Root
+      key={key}
+      data-slot="context-menu"
+      {...props}
+      onOpenChange={onOpenChange}
+    />
+  );
 }
 
 function ContextMenuTrigger({

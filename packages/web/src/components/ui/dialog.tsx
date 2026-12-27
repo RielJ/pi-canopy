@@ -2,13 +2,17 @@
 
 import * as React from "react";
 import { cn } from "cn";
+import { useCloseOnHide } from "@/lib/hideable";
 import { Dialog as DialogPrimitive } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
 import { XIcon } from "lucide-react";
 
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+  const { key, onOpenChange } = useCloseOnHide(props);
+  return (
+    <DialogPrimitive.Root key={key} data-slot="dialog" {...props} onOpenChange={onOpenChange} />
+  );
 }
 
 function DialogTrigger({ ...props }: React.ComponentProps<typeof DialogPrimitive.Trigger>) {

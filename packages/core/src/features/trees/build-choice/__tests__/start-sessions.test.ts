@@ -70,6 +70,7 @@ describe("separate sessions", () => {
     expect(fx.records.getThread(id)).toMatchObject({ mode: "build", parentId: null });
     expect(fx.records.getTree(fx.headId)?.buildChoice).toBe("separate");
     await eventually(() => expect(last()).toContain('"Export"'));
+    expect(last()).toContain("`ask_user`");
     expect(fx.records.getThread(fx.headId)?.mode).toBe("discuss");
   });
 
@@ -133,5 +134,16 @@ describe("a started session that is finished", () => {
     await startOne();
     expect(await call("propose_complete", { summary: "All in." })).toMatchObject({ kind: "ok" });
     expect(fx.records.getThread(fx.headId)?.pendingCompletion).toBe("All in.");
+  });
+
+  it("does not let the head ask again after the user dismissed it", async () => {
+    const { createdAt } = await startOne();
+    const dismissedAt = (completionDismissedAt: number) =>
+      fx.records.updateThread({ id: fx.headId, patch: { completionDismissedAt } });
+    dismissedAt(createdAt + 1);
+    expect(await call("propose_complete", { summary: "All in." })).toMatchObject({ kind: "error" });
+    expect(fx.records.getThread(fx.headId)?.pendingCompletion).toBeNull();
+    dismissedAt(createdAt - 1);
+    expect(await call("propose_complete", { summary: "All in." })).toMatchObject({ kind: "ok" });
   });
 });

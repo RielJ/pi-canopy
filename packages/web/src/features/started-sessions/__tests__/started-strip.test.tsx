@@ -62,6 +62,16 @@ it("links each started session, with how it is doing", async () => {
   expect(screen.queryByRole("region", { name: "Everything is finished" })).toBeNull();
 });
 
+it("puts the card away when the user dismisses it", async () => {
+  const app = openWith({ sessions: SESSIONS, completeSummary: "Both are merged." });
+  const card = await screen.findByRole("region", { name: "Everything is finished" });
+  await userEvent.setup().click(within(card).getByRole("button", { name: "Dismiss" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Everything is finished" })).toBeNull(),
+  );
+  expect(app.mock.state.threads[0]?.started?.completeSummary).toBeUndefined();
+});
+
 it("closes the session once the user confirms that everything is finished", async () => {
   const app = openWith({ sessions: SESSIONS, completeSummary: "Both are merged." });
   const card = await screen.findByRole("region", { name: "Everything is finished" });

@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { findMisplacedTests, formatError } from "./check-tests-location";
+import {
+  findDomlessTests,
+  findMisplacedTests,
+  formatDomError,
+  formatError,
+} from "./check-tests-location";
 
 const tempRoots: string[] = [];
 
@@ -51,6 +56,21 @@ describe("findMisplacedTests", () => {
   it("ignores node_modules", () => {
     const root = makeRoot(["packages/web/src/node_modules/x/a.test.ts"]);
     expect(findMisplacedTests({ root })).toEqual([]);
+  });
+});
+
+describe("findDomlessTests", () => {
+  it("finds a web .test.ts that renders React, and names the fix", () => {
+    const files = ["ahead.test.ts", "pure.test.ts", "view.test.tsx"].map(
+      (name) => `packages/web/src/features/panes/__tests__/${name}`,
+    );
+    const [ahead = "", , view = ""] = files;
+    const root = makeRoot(files);
+    for (const file of [ahead, view]) {
+      writeFileSync(path.join(root, file), 'import { renderHook } from "@testing-library/react";');
+    }
+    expect(findDomlessTests({ root })).toEqual([ahead]);
+    expect(formatDomError(ahead)).toContain("Rename it to ahead.test.tsx");
   });
 });
 

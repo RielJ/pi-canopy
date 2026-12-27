@@ -37,7 +37,8 @@ import { createSplitRecords } from "./forks/split-records";
 import { createSplitThread } from "./forks/split-thread";
 import { createForkThread } from "./forks/fork-thread";
 import { createSideQuests } from "./forks/side-quest";
-import { createConfirmFeatureComplete } from "./build-choice/propose-complete";
+import { createFinishNews } from "./build-choice/closing-card";
+import { createFeatureCompleteAnswers } from "./build-choice/propose-complete";
 import { registerMessageRoutes } from "./messages/message-routes";
 import { createNodeMessages } from "./messages/send-message";
 import { createReviewApprovals } from "./review/review-approvals";
@@ -192,6 +193,10 @@ export function createTreesFeature({
       const { waits, needsYou } = nodes;
       const pulls = createPullRecords({ store, now });
       const splits = createSplitRecords({ store });
+      const news = createFinishNews({
+        records,
+        isPending: (threadId) => nodes.outbox.isPending(threadId),
+      });
       const readModel = createReadModel({
         records,
         registry,
@@ -199,6 +204,8 @@ export function createTreesFeature({
         needsYou,
         pulls,
         featureMerge: lifecycle.featureMerge,
+        mergedAt: (treeId) => lifecycle.mergedAt(treeId),
+        news,
         approvals,
         sleepOf: (threadId) => nodes.sessions.sleepState(threadId),
         log,
@@ -284,6 +291,7 @@ export function createTreesFeature({
           kick: (treeId) => void nodes.scheduler.kick(treeId),
           log,
         }),
+        news,
       );
       registerLifecycleRoutes({ api, lifecycle: { ...lifecycle, ...telling } });
       registerCardRoutes({
@@ -352,9 +360,11 @@ export function createTreesFeature({
         log,
         now,
       });
-      const confirmComplete = createConfirmFeatureComplete({
+      const completeAnswers = createFeatureCompleteAnswers({
         records,
         close: telling.close,
+        cardOf: async (id) => (await readModel.header(id))?.started?.completeSummary,
+        now,
       });
       registerRoute<typeof contractRoutes.confirmFeatureComplete, ApiEnv>(
         api,
@@ -364,7 +374,18 @@ export function createTreesFeature({
             route: "feature-complete",
             threadId: id,
             requestId,
-            work: () => confirmComplete(id, requestId),
+            work: () => completeAnswers.confirm(id, requestId),
+          }),
+      );
+      registerRoute<typeof contractRoutes.dismissFeatureComplete, ApiEnv>(
+        api,
+        contractRoutes.dismissFeatureComplete,
+        ({ params: { id }, body: { requestId } }) =>
+          once({
+            route: "feature-complete-dismiss",
+            threadId: id,
+            requestId,
+            work: () => completeAnswers.dismiss(id),
           }),
       );
       registerFinishRoutes({

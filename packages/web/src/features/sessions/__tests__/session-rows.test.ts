@@ -145,6 +145,22 @@ describe("sessionGroups", () => {
     ]);
   });
 
+  it("names what is below a row that folds", () => {
+    const holds = (id: string, options: Parameters<typeof groups>[1] = {}) =>
+      groups([session("late"), ...PROJECT], options)
+        .flatMap(threadRows)
+        .find((row) => row.thread.id === id)?.holds;
+    const started = new Map([["late", "web"]]);
+    expect(holds("quick")).toBe("");
+    expect(holds("web")).toBe("Agents");
+    expect(holds("web", { started })).toBe("Agents and sessions");
+    expect(holds("quick", { started: new Map([["late", "quick"]]) })).toBe("Sessions");
+    expect(holds("quick", { shells: [shell("s", "quick")] })).toBe("Shells");
+    expect(holds("web", { started, shells: [shell("s", "web")] })).toBe(
+      "Agents, shells and sessions",
+    );
+  });
+
   it("leaves out archived sessions, and moves an orphan agent to its session", () => {
     const threads = [
       session("web"),

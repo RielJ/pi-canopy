@@ -1,8 +1,9 @@
 import { act, render } from "@testing-library/react";
-import { useRef } from "react";
+import { Activity, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTranscriptNav, type TranscriptNav } from "../transcript-nav";
 import { useWindowFollow } from "../window-follow";
+import { takeWindowRestored } from "../window-restored";
 
 /** jsdom has no layout: each element reports the box set here, by test id. */
 const boxes = new Map<string, { top: number; bottom: number }>();
@@ -144,6 +145,66 @@ describe("useWindowFollow", () => {
     boxes.set("h-1", { top: 70, bottom: 90 });
     scrollTo(2000);
     expect(nav.store.getState()).toMatchObject({ topRow: 5, headingsAbove: 2 });
+  });
+});
+
+describe("useWindowFollow in a chat that is hidden and shown again", () => {
+  function open() {
+    const scroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const nav = createTranscriptNav();
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <List nav={nav} />
+      </Activity>
+    );
+    const view = render(page("visible"));
+    return {
+      scroll,
+      hide: () => view.rerender(page("hidden")),
+      show: () => view.rerender(page("visible")),
+    };
+  }
+
+  it("goes back to where the reader left it, whatever the window showed meanwhile", () => {
+    const { scroll, hide, show } = open();
+    scrollTo(1400);
+    hide();
+    window.scrollY = 0;
+    act(() => {
+      window.dispatchEvent(new Event("scroll"));
+      resize?.();
+    });
+    expect(scroll).not.toHaveBeenCalled();
+
+    show();
+    expect(scroll.mock.calls).toEqual([[{ top: 10_000 - 1400 }]]);
+    // The first measurement after it shows must not take the reader to the end.
+    act(() => resize?.());
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to the end if the reader left it there, also when it grew meanwhile", () => {
+    const { scroll, hide, show } = open();
+    scrollTo(800);
+    hide();
+    window.scrollY = 0;
+    Object.defineProperty(document.documentElement, "scrollHeight", {
+      configurable: true,
+      value: 12_000,
+    });
+    show();
+    expect(scroll.mock.calls).toEqual([[{ top: 12_000 - 800 }]]);
+  });
+
+  it("asks the router to leave the window alone once, and only on a repeat visit", () => {
+    takeWindowRestored();
+    const { hide, show } = open();
+    expect(takeWindowRestored()).toBe(false);
+    hide();
+    expect(takeWindowRestored()).toBe(false);
+    show();
+    expect(takeWindowRestored()).toBe(true);
+    expect(takeWindowRestored()).toBe(false);
   });
 });
 

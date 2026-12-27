@@ -126,6 +126,49 @@ describe("graph topic", () => {
     graph.stop();
   });
 
+  it("follows the sessions a session started, also when it shows that session alone", async () => {
+    createRoot({ id: "a", projectId: "p1" });
+    const lastTurn = { by: "user", state: { kind: "completed", endedAt: 1 } } as const;
+    records.updateThread({ id: "a", patch: { lastTurn } });
+    const alone = await subscribe({ rootId: "a" });
+    const project = await subscribe({ projectId: "p1" });
+    const shown = ({ of }: typeof alone) => {
+      const nodes = of("tree.patch").flatMap(({ upsertNodes }) => upsertNodes);
+      return {
+        status: nodes.findLast(({ id }) => id === "a")?.status.kind,
+        rows: of("next.rows")
+          .at(-1)
+          ?.rows.filter(({ threadId }) => threadId === "a").length,
+      };
+    };
+    const expectBoth = async (expected: ReturnType<typeof shown>) => {
+      await settle();
+      expect(shown(alone)).toEqual(expected);
+      expect(shown(project)).toEqual(expected);
+    };
+    const WAITING = { status: "waiting", rows: 0 } as const;
+    const YOUR_TURN = { status: "needs_you", rows: 1 } as const;
+    const closed = { outcome: "done", reason: null, at: 1 } as const;
+
+    records.createTree({
+      tree: { harness: "pi", projectId: "p1", repo: REPO, title: "B", driverId: "a" },
+      head: { id: "b", title: "B", mode: "discuss" },
+    });
+    await expectBoth(WAITING);
+    records.updateTree({ id: "b", patch: { closed } });
+    await expectBoth(YOUR_TURN);
+    records.updateTree({ id: "b", patch: { closed: null } });
+    await expectBoth(WAITING);
+    records.updateThread({ id: "b", patch: { archived: true } });
+    await expectBoth(YOUR_TURN);
+    records.updateThread({ id: "b", patch: { archived: false } });
+    await expectBoth(WAITING);
+    records.deleteThreads({ treeId: "b", ids: ["b"] });
+    await expectBoth(YOUR_TURN);
+    alone.stop();
+    project.stop();
+  });
+
   it("sends a new thread as a node and edge upsert, and its root's new count", async () => {
     createRoot({ id: "a" });
     const graph = await subscribe({ rootId: "a" });

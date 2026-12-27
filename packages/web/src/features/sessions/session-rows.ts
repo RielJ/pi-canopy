@@ -30,6 +30,8 @@ export interface SessionRow extends RowPlace {
   readonly isSession: boolean;
   /** `undefined` when nothing is below it. */
   readonly isOpen: boolean | undefined;
+  /** What is right below it, like "Agents and sessions". Empty when nothing is. */
+  readonly holds: string;
   /** Its own, or the most urgent one below it while it is folded (SE-5). */
   readonly tone: StatusTone;
   readonly note: { readonly text: string; readonly isUrgent: boolean } | undefined;
@@ -44,6 +46,12 @@ export type ListRow = SessionRow | ShellRow;
 export interface SessionGroup {
   readonly id: string;
   readonly rows: readonly ListRow[];
+}
+
+function holdsText(counts: Readonly<Record<"agents" | "shells" | "sessions", number>>): string {
+  const names = Object.entries(counts).flatMap(([name, count]) => (count > 0 ? [name] : []));
+  const text = [names.slice(0, -1).join(", "), ...names.slice(-1)].filter(Boolean).join(" and ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** Whether the user opened or folded a row; a row they never touched is not in it. */
@@ -231,7 +239,21 @@ export function sessionGroups(
       isSession && agents.length > 0
         ? { text: `${agents.filter(isDone).length}/${agents.length} done`, isUrgent: false }
         : statusNote(thread);
-    const row: SessionRow = { kind: "thread", thread, isSession, ...place, isOpen, tone, note };
+    const holds = holdsText({
+      agents: children.length,
+      shells: ownShells.length,
+      sessions: ownStarted.length,
+    });
+    const row: SessionRow = {
+      kind: "thread",
+      thread,
+      isSession,
+      ...place,
+      isOpen,
+      holds,
+      tone,
+      note,
+    };
     if (isOpen !== true) return [row];
     const guides: readonly Guide[] =
       place.depth === 0 ? [] : [...place.guides, place.isLast ? "none" : "pass"];

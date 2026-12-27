@@ -6,7 +6,7 @@
  * `createTreeLifecycle` is the wiring; the trees feature calls it from its `routes` hook so
  * `POST /roots` can put a head that edits into its worktree (`lifecycle.worktrees`).
  */
-import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { ThreadId, TreeId, Ts } from "@pi-canopy/shared/keys";
 import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
 import { contractRoutes } from "@pi-canopy/shared/routes";
 import type { Hono } from "hono";
@@ -42,6 +42,11 @@ export type TreeLifecycle = {
   readonly graft: Graft;
   readonly cleanUpFeature: FeatureCleanup;
   readonly featureMerge: ReadFeatureMerge;
+  /**
+   * When canopy merged the tree's feature, or the user last answered the Clean up offer after that.
+   * Also once the tree is closed; undefined when it is not merged.
+   */
+  mergedAt(treeId: TreeId): Ts | undefined;
   /**
    * Commits what is uncommitted in the nodes' worktrees and removes the folders, also those kept
    * for a person's edits. The branches stay. With a head go its temporary files in the project
@@ -138,6 +143,10 @@ export function createTreeLifecycle({
       now,
     }),
     featureMerge: createReadFeatureMerge({ worktrees: worktreeRecords, grafts }),
+    mergedAt(treeId) {
+      const graft = grafts.get(treeId);
+      return graft?.state === "merged" ? graft.updatedAt : undefined;
+    },
     async shelve(threadIds) {
       for (const threadId of threadIds) {
         const place = projectScratchOf(records, threadId);

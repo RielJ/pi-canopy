@@ -13,6 +13,7 @@
  * - `session back`: the first one again
  * - `agent`: to a tree's working agent with the switcher row, from its head or its waiting sibling,
  *   whichever is next to it (siblings sort by a random id)
+ * - `agent back`: to that agent again, after a step to its neighbour
  * - `shell first`, `shell back`: a running shell with 2,000 lines of history, twice
  *
  * The latency comes from a proxy in this process: Chrome's own network emulation slows a WebSocket's
@@ -501,6 +502,10 @@ listeners.add(({ method, params }) => {
 const listLink = (href: string) => `nav[aria-label="Sessions"] a[href*="${href}"]`;
 const SWITCHER = 'nav[aria-label="Agents in this session"]';
 
+/** Page code for the link on screen: hidden chats stay in the page, with links of their own. */
+const shownLink = (link: string) =>
+  `[...document.querySelectorAll(${JSON.stringify(link)})].find((el) => el.checkVisibility())`;
+
 async function tap(
   link: string,
   scope: string,
@@ -508,15 +513,15 @@ async function tap(
   profileFile?: string,
   isWatched = false,
 ): Promise<{ ms: number; shift: number }> {
-  await until(`document.querySelector(${JSON.stringify(link)})`, link);
+  await until(shownLink(link), link);
   const { x, y } = await js<{ x: number; y: number }>(`(() => {
-    const el = document.querySelector(${JSON.stringify(link)});
+    const el = ${shownLink(link)};
     el.scrollIntoView({ block: "center" });
     const box = el.getBoundingClientRect();
     return { x: box.x + Math.min(40, box.width / 2), y: box.y + box.height / 2 };
   })()`);
   await Bun.sleep(settleMs);
-  await js(`window.__shift = 0; window.__moved = []; window.__touches = []; window.__arm(document.querySelector(${JSON.stringify(link)}).pathname, ${JSON.stringify(scope)}, ${JSON.stringify(text)}, ${isWatched})`);
+  await js(`window.__shift = 0; window.__moved = []; window.__touches = []; window.__arm(${shownLink(link)}.pathname, ${JSON.stringify(scope)}, ${JSON.stringify(text)}, ${isWatched})`);
   if (profileFile !== undefined) await page("Profiler.start");
   traffic = [];
   tapAt = Date.now();
@@ -524,7 +529,15 @@ async function tap(
   await page("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: points });
   await Bun.sleep(HOLD_MS);
   await page("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await until("window.__shown !== undefined", `${text} after a tap on ${link}`);
+  await until("window.__shown !== undefined", `${text} after a tap on ${link}`).catch(async (error) => {
+    // Did the tap miss the link, or did the link go away under the finger?
+    const seen = await js<string>(`(() => {
+      const box = ${shownLink(link)}?.getBoundingClientRect();
+      return JSON.stringify({ touches: window.__touches, link: box && [box.x, box.y, box.width, box.height] });
+    })()`);
+    print(`tap at ${Math.round(x)}, ${Math.round(y)}: ${seen}`);
+    throw error;
+  });
   const ms = await js<number>("window.__shown");
   if (profileFile !== undefined) {
     const { profile } = await page<{ profile: object }>("Profiler.stop");
@@ -542,7 +555,7 @@ const toList = async () => {
   await until(`location.pathname.endsWith("/terminal")`, "the session list");
 };
 
-const KINDS = ["session first", "session next", "session back", "agent", "shell first", "shell back"] as const;
+const KINDS = ["session first", "session next", "session back", "agent", "agent back", "shell first", "shell back"] as const;
 type Kind = (typeof KINDS)[number];
 const times = new Map<Kind, number[]>(KINDS.map((kind) => [kind, []]));
 const shifts = new Map<Kind, number[]>(KINDS.map((kind) => [kind, []]));
@@ -577,7 +590,10 @@ const steps: readonly Step[] = [
     stay: true,
     unless: agentLink,
   },
-  { kind: "agent", link: agentLink, scope: ROW, text: "scripted: write a" },
+  { kind: "agent", link: agentLink, scope: ROW, text: "scripted: write a", stay: true },
+  // Whoever is next to the agent; any text of its page will do.
+  { link: `${SWITCHER} a`, scope: CHAT, text: "", stay: true },
+  { kind: "agent back", link: agentLink, scope: ROW, text: "scripted: write a" },
   { kind: "shell first", link: shellLink, scope: ".xterm-rows", text: "SHELL-READY-42" },
   { kind: "shell back", link: shellLink, scope: ".xterm-rows", text: "SHELL-READY-42" },
 ];
@@ -599,8 +615,8 @@ for (let run = 1; run <= Number(options.runs); run += 1) {
   await until(`document.querySelector(${JSON.stringify(shellLink)})`, "the session list");
   for (const { kind, link, scope, text, stay, unless } of steps) {
     if (unless !== undefined) {
-      await until(`document.querySelector(${JSON.stringify(link)})`, link);
-      if (await js<boolean>(`!!document.querySelector(${JSON.stringify(unless)})`)) continue;
+      await until(shownLink(link), link);
+      if (await js<boolean>(`!!${shownLink(unless)}`)) continue;
     }
     const isProfiled = options.profile && kind !== undefined && run === Number(options.runs);
     const profileFile = `${resultsFile}.${kind?.replace(" ", "-")}.cpuprofile`;

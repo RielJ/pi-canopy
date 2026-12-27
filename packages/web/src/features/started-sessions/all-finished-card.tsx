@@ -1,4 +1,7 @@
-/** The session says that everything it started is finished: the user confirms, which closes it. */
+/**
+ * Every session this one started is finished, says its agent or canopy. The user confirms, which
+ * closes it, or puts the card away.
+ */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FlagIcon } from "lucide-react";
 import { useId } from "react";
@@ -13,15 +16,18 @@ export function AllFinishedCard({ threadId, summary }: { threadId: string; summa
   const id = useId();
   const requestId = useRequestId();
   const queryClient = useQueryClient();
-  const confirm = useMutation({
-    mutationFn: (request: string) =>
-      contractRequest("confirmFeatureComplete", {
+  const answer = useMutation({
+    mutationFn: (route: "confirmFeatureComplete" | "dismissFeatureComplete") => {
+      const request = requestId(`${route}:${threadId}`);
+      return contractRequest(route, {
         params: { id: threadId },
         body: { requestId: request },
         requestId: request,
-      }),
+      });
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["threads"] }),
   });
+  const isAnswered = answer.isPending || answer.isSuccess;
   return (
     <section
       aria-labelledby={id}
@@ -39,17 +45,29 @@ export function AllFinishedCard({ threadId, summary }: { threadId: string; summa
           type="button"
           size="sm"
           className="pointer-coarse:h-11"
-          disabled={confirm.isPending || confirm.isSuccess}
-          onClick={() => confirm.mutate(requestId(threadId))}
+          disabled={isAnswered}
+          onClick={() => answer.mutate("confirmFeatureComplete")}
         >
-          {confirm.isPending ? <Spinner data-icon="inline-start" /> : null}
+          {answer.isPending && answer.variables === "confirmFeatureComplete" ? (
+            <Spinner data-icon="inline-start" />
+          ) : null}
           Close this session
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="pointer-coarse:h-11"
+          disabled={isAnswered}
+          onClick={() => answer.mutate("dismissFeatureComplete")}
+        >
+          Dismiss
         </Button>
         <span className="text-xs text-muted-foreground">Or send a message to go on.</span>
       </div>
-      {confirm.isError ? (
+      {answer.isError ? (
         <p role="alert" className="text-xs text-destructive">
-          {errorMessage(confirm.error)}
+          {errorMessage(answer.error)}
         </p>
       ) : null}
     </section>
