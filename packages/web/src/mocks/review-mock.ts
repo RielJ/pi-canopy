@@ -24,7 +24,8 @@ export function createReviewMock({
       return { state: "not_ready", nodesDone: done, nodesTotal: total };
     }
     const at = approvedAt.get(rootId);
-    return at === undefined ? { state: "ready_for_review" } : { state: "approved", approvedAt: at };
+    if (at !== undefined) return { state: "approved", approvedAt: at };
+    return feature.isEmpty === true ? undefined : { state: "ready_for_review" };
   };
   return {
     viewOf,
