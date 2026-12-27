@@ -18,8 +18,11 @@ type Call = readonly [name: "read" | "write" | "bash", args: Record<string, stri
 const WRITE_OUTSIDE: Call = ["write", { path: "../outside.txt", content: "hi" }];
 
 /** A session on pi's own tools. `run` starts a turn that makes the calls one after another. */
-async function open(guard?: (cwd: string) => SessionGuard) {
-  const fixture = piContractFixture({ realTools: true });
+async function open(
+  guard?: (cwd: string) => SessionGuard,
+  options: { readonly homeInTemp?: boolean } = {},
+) {
+  const fixture = piContractFixture({ realTools: true, ...options });
   const { harness, cwd, root } = fixture;
   const started = await harness.start({
     cwd,
@@ -159,8 +162,9 @@ it("discarding the session ends the wait, and the call does not run", async () =
 });
 
 it("reads a project skill without asking, and asks for the rest of pi's agent folder", async () => {
-  const { fixture, harness, sessionId, cwd, log, run } = await open((folder) =>
-    writesIn(join(folder, "work")),
+  const { fixture, harness, sessionId, cwd, log, run } = await open(
+    (folder) => writesIn(join(folder, "work")),
+    { homeInTemp: true },
   );
   const agentDir = join(fixture.root, "agent");
   const skills = [join(agentDir, "skills"), join(cwd, ".pi", "skills")];
@@ -217,6 +221,31 @@ it("refuses canopy's folders and pi's credentials without asking, but not the no
   const texts = ended.slice(3).map((call) => call.result?.text.trim());
   expect(texts).toEqual(expect.arrayContaining(["mine", "pi's docs"]));
   expect(existsSync(inData)).toBe(false);
+});
+
+it("sends a write in a temp folder to the scratch folder, and reads there, without asking", async () => {
+  const { cwd, outside, log, run, harness } = await open((folder) => ({
+    ...writesIn(folder),
+    scratch: { checkout: folder },
+  }));
+  const output = `${outside}.log`;
+  writeFileSync(output, "a long output");
+  await run(harness, [
+    WRITE_OUTSIDE,
+    ["read", { path: output }],
+    ["write", { path: ".canopy/tmp/x.txt", content: "hi" }],
+  ]);
+  await log.waitFor("turnEnded");
+  expect(log.ofType("approvalRequested")).toEqual([]);
+  // The calls run side by side, so they end in any order.
+  const ended = log.ofType("toolCallEnded").map(({ call }) => call);
+  const refused = ended.find((call) => call.status === "error");
+  const read = ended.find((call) => call.name === "read");
+  expect(refused?.status).toBe("error");
+  expect(refused?.result?.text).toContain(join(cwd, ".canopy/tmp"));
+  expect(read?.result?.text).toContain("a long output");
+  expect(existsSync(outside)).toBe(false);
+  expect(existsSync(join(cwd, ".canopy/tmp/x.txt"))).toBe(true);
 });
 
 it("a new guard applies to a live session, and to one taken back after a restart", async () => {

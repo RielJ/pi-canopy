@@ -7,6 +7,7 @@
  */
 import { z } from "zod";
 import { DenyEntrySchema } from "./deny-defaults";
+import { WorkFolderPlace } from "./work-folders";
 
 // ── Shared pieces ──────────────────────────────────────────────────────────
 
@@ -120,6 +121,18 @@ export const NodePolicy = z.object({
    * one. Added within protocol 3: a host older than it ignores the field.
    */
   protected: z.array(z.string().min(1)).optional(),
+  /**
+   * The node's folders for its own files (`work-folders.ts`). When this is set, the machine's temp
+   * folders are open to reads, and a write there is refused with a pointer to `scratch`. Added
+   * within protocol 3: a host older than it ignores the field, and without it temp folders are
+   * like any other path outside `root`.
+   */
+  folders: z
+    .object({
+      /** For temporary files, inside `root`. Absent for a node that only reads. */
+      scratch: WorkFolderPlace.optional(),
+    })
+    .optional(),
   /** Tools that only read; their paths check against `root` plus `readable`. */
   readTools: z
     .array(z.string().min(1))

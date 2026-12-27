@@ -108,6 +108,11 @@ export function piContractFixture(options?: {
   readonly realTools?: boolean;
   /** A second canopy on the same pi agent dir, script and `cwd`, with a data folder of its own. */
   readonly sharing?: { readonly root: string };
+  /**
+   * The hosts' home folder is `root`. The guard counts no folder that holds the home folder as a
+   * temp folder, so a path next to `cwd` is outside the session's folder like any other.
+   */
+  readonly homeInTemp?: boolean;
 }): ContractFixture & { readonly root: string } {
   const root = options?.sharing?.root ?? mkdtempSync(join(tmpdir(), "pc-"));
   const dataDir = join(root, options?.sharing === undefined ? "data" : "data2");
@@ -140,7 +145,8 @@ export function piContractFixture(options?: {
       agentDir,
       env: {
         PATH: process.env["PATH"],
-        HOME: process.env["HOME"],
+        HOME: options?.homeInTemp === true ? root : process.env["HOME"],
+        TMPDIR: tmpdir(),
         PI_CODING_AGENT_DIR: agentDir,
         PI_OFFLINE: "1",
         CANOPY_CONTRACT_DIR: scriptDir,

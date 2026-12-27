@@ -77,7 +77,11 @@ export const PROTOCOL_SAMPLES = {
     "session.setPolicy": {
       params: {
         sessionKey: key,
-        policy: { root: "/repo/.canopy/worktrees/pt_1", writes: true },
+        policy: {
+          root: "/repo/.canopy/worktrees/pt_1",
+          writes: true,
+          folders: { scratch: { checkout: "/repo/.canopy/worktrees/pt_1" } },
+        },
       },
       result: ok,
     },

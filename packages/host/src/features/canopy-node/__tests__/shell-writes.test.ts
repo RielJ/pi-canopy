@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { homedir } from "node:os";
+import { describe, expect, it, vi } from "vitest";
 import { shellWrite } from "../shell-writes";
 
 describe("shellWrite", () => {
@@ -40,6 +41,17 @@ describe("shellWrite", () => {
     "echo rm",
   ])("lets %j run", (command) => {
     expect(shellWrite(command)).toBeUndefined();
+  });
+
+  it("does not take a TMPDIR that is the home folder for a temp folder", () => {
+    vi.stubEnv("TMPDIR", homedir());
+    try {
+      expect(shellWrite(`rm ${homedir()}/notes`)).toBe("rm");
+      expect(shellWrite("echo x > $TMPDIR/notes")).toBe("a redirect to $TMPDIR/notes");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(shellWrite("echo x > $TMPDIR/notes")).toBeUndefined();
   });
 
   it("does not take a path that leaves the temp folder for a scratch file", () => {

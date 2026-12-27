@@ -22,6 +22,19 @@ it("opens on a host from before protected paths, and for a server that sends non
   expect(read.policy).not.toHaveProperty("protected");
 });
 
+it("opens on a host from before the node's folders, and for a server that sends none", () => {
+  const policy = { root: "/repo", writes: true };
+  expect(params.parse({ ...base, policy }).policy?.folders).toBeUndefined();
+
+  const folders = { scratch: { checkout: "/repo", name: "ab12" } };
+  const sent = params.parse({ ...base, policy: { ...policy, folders } });
+  expect(sent.policy?.folders).toEqual(folders);
+  const before = params.extend({ policy: NodePolicy.omit({ folders: true }).optional() });
+  const read = before.parse(sent);
+  expect(read.policy).toMatchObject(policy);
+  expect(read.policy).not.toHaveProperty("folders");
+});
+
 it("opens on a host from before skill modes and one-copy deny entries", () => {
   const before = params
     .omit({ skills: true })

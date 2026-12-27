@@ -11,9 +11,11 @@
  *   `root` (a project at `~`) unless `root` itself lies in that protected folder. So is a command
  *   that names one by an absolute or `~/` path; that scan is best effort (no variables, no globs).
  * - A tool in `readTools` may read inside `root` and the `readable` folders; elsewhere it asks, and
- *   names the folders the user would have to allow.
+ *   names the folders the user would have to allow. With `policy.folders`, it may read the machine's
+ *   temp folders too: pi saves long command output there for the node to read back.
  * - Any other tool with a path writes: refused when `writes` is false, refused for the worktree's
- *   `.git`, and asks outside `root`.
+ *   `.git`, and asks outside `root`. A write to a temp folder is refused, and names the node's own
+ *   folder for temporary files, when it has one.
  * - Every string under a command-like key (`command`, `cmd`, `script`) runs through
  *   `policy.commands`; the first matching rule blocks or asks. With `policy.git`, each command
  *   also runs through the git guard: a push or leaving the node's branch blocks, remote and
@@ -22,11 +24,13 @@
  */
 import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBuildCommand } from "./push-guard";
 import { shellWrite } from "./shell-writes";
+import { inside, tempFolders } from "./temp-folders";
 import type { NodePolicy } from "@/features/protocol/messages";
+import { ensureWorkFolder } from "@/features/protocol/work-folders";
 
 export type GuardDecision =
   | { readonly kind: "allowed" }
@@ -114,11 +118,6 @@ async function realTarget(path: string): Promise<string> {
       current = parent;
     }
   }
-}
-
-function inside(folder: string, path: string): boolean {
-  const rel = relative(folder, path);
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 async function realFolder(path: string): Promise<string> {
@@ -219,12 +218,15 @@ export async function checkToolCall(args: {
 
   const root = await realFolder(policy.root);
   const reads = policy.readTools.includes(toolName);
-  const readable = reads ? await Promise.all(policy.readable.map(realFolder)) : [];
+  const temps = policy.folders === undefined ? [] : tempFolders();
+  const readable = reads ? [...(await Promise.all(policy.readable.map(realFolder))), ...temps] : [];
   let decision: GuardDecision = asked;
   const outside: string[] = [];
   for (const raw of paths) {
     const target = await realTarget(toolTargetPath(cwd, raw));
-    const next = reads ? checkRead(root, readable, target) : checkWrite(policy, root, target);
+    const next = reads
+      ? checkRead(root, readable, target)
+      : await checkWrite({ policy, root, temps, target });
     if (next.kind === "blocked") return next;
     if (next.kind === "ask") outside.push(target);
     if (next.kind === "ask" && decision.kind === "allowed") decision = next;
@@ -261,7 +263,17 @@ function writeRefused(policy: NodePolicy, what: string): GuardDecision {
   return { kind: "blocked", reason: `this node only reads; ${what}${next}` };
 }
 
-function checkWrite(policy: NodePolicy, root: string, target: string): GuardDecision {
+async function checkWrite({
+  policy,
+  root,
+  temps,
+  target,
+}: {
+  policy: NodePolicy;
+  root: string;
+  temps: readonly string[];
+  target: string;
+}): Promise<GuardDecision> {
   if (!policy.writes) return writeRefused(policy, `${target} would be written`);
   if (inside(join(root, ".git"), target)) {
     return {
@@ -269,8 +281,19 @@ function checkWrite(policy: NodePolicy, root: string, target: string): GuardDeci
       reason: `${target} is the worktree's git link; changing it detaches the worktree`,
     };
   }
-  if (!inside(root, target)) {
-    return { kind: "ask", reason: `writes ${target}, outside the node's worktree` };
+  if (inside(root, target)) return ALLOWED;
+  const place = policy.folders?.scratch;
+  if (place !== undefined && temps.some((folder) => inside(folder, target))) {
+    // One that cannot be used is no place to send the node to.
+    const scratch = await ensureWorkFolder({ ...place, area: "tmp" }, { create: true });
+    if (scratch.kind === "ready") {
+      return {
+        kind: "blocked",
+        reason:
+          `${target} is in a temp folder. Your temporary files go in ${scratch.path}, which git ` +
+          "ignores: use a path there instead",
+      };
+    }
   }
-  return ALLOWED;
+  return { kind: "ask", reason: `writes ${target}, outside the node's worktree` };
 }
