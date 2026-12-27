@@ -101,6 +101,13 @@ export function useWindowFollow(
     };
     const onResize = () => {
       if (!stuck) return;
+      // On a busy page the content can grow after the reader scrolled up but before that scroll's
+      // event: scrolling to the end now would undo it, and the event would then find us at the end.
+      const top = scrollTopOf(scroller);
+      if (readerMoved && top < lastTop && maxScrollTop(scroller) - top > 1) {
+        stuck = false;
+        return;
+      }
       scrollToTop(scroller, maxScrollTop(scroller));
       onMoved();
     };

@@ -95,6 +95,18 @@ describe("useWindowFollow", () => {
     expect(scroll).toHaveBeenCalledTimes(1);
   });
 
+  it("lets go when the reply grows before the reader's scroll up is reported", () => {
+    const scroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    render(<List nav={createTranscriptNav()} />);
+    scrollTo(800);
+
+    // The wheel has moved the page, but its scroll event has not been dispatched yet.
+    readerInput();
+    window.scrollY = 9196;
+    act(() => resize?.());
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
   it("reports the first row showing below the header, not the first rendered one", () => {
     const nav = createTranscriptNav();
     render(<List nav={nav} />);
@@ -221,9 +233,9 @@ describe("useWindowFollow in the chat card (lg+)", () => {
 
     scroller.scrollTop = 3200;
     scrollCard(scroller, 746);
-    scroller.scrollTop = 3100;
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 4100 });
     act(() => resize?.());
-    expect(scroller.scrollTop).toBe(3200);
+    expect(scroller.scrollTop).toBe(3300);
   });
 
   it("lets go on a small step up in the same frame as its own scroll to the end", () => {
