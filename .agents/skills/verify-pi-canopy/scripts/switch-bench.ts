@@ -321,7 +321,19 @@ await page("Network.enable");
 await page("Page.addScriptToEvaluateOnNewDocument", {
   source: `
   window.__shift = 0;
-  new PerformanceObserver((list) => { for (const e of list.getEntries()) window.__shift += e.value; })
+  window.__moved = [];
+  const nameOf = (node) => {
+    const el = node?.nodeType === 1 ? node : node?.parentElement;
+    return el ? el.tagName.toLowerCase() + " " + (el.ariaLabel ?? el.className ?? "").toString().slice(0, 60) : "gone";
+  };
+  new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) {
+      window.__shift += e.value;
+      window.__moved.push(e.value.toFixed(3) + " at " + Math.round(e.startTime - (window.__tapAt ?? 0)) + " ms: " + e.sources
+        .map((s) => nameOf(s.node) + " y " + s.previousRect.y + "+" + s.previousRect.height + " -> " + s.currentRect.y + "+" + s.currentRect.height)
+        .join("; "));
+    }
+  })
     .observe({ type: "layout-shift", buffered: true });
   window.__arm = (path, scope, text) => {
     window.__shown = undefined;
@@ -342,6 +354,7 @@ await page("Page.addScriptToEvaluateOnNewDocument", {
     };
     addEventListener("touchstart", () => {
       const start = performance.now();
+      window.__tapAt = start;
       const look = () => {
         // The frame that shows it is painted by the next one.
         if (inView()) requestAnimationFrame(() => { window.__shown = performance.now() - start; });
@@ -400,7 +413,7 @@ async function tap(
     return { x: box.x + Math.min(40, box.width / 2), y: box.y + box.height / 2 };
   })()`);
   await Bun.sleep(settleMs);
-  await js(`window.__shift = 0; window.__arm(document.querySelector(${JSON.stringify(link)}).pathname, ${JSON.stringify(scope)}, ${JSON.stringify(text)})`);
+  await js(`window.__shift = 0; window.__moved = []; window.__arm(document.querySelector(${JSON.stringify(link)}).pathname, ${JSON.stringify(scope)}, ${JSON.stringify(text)})`);
   if (profileFile !== undefined) await page("Profiler.start");
   traffic = [];
   tapAt = Date.now();
@@ -450,6 +463,12 @@ const steps: readonly { kind?: Kind; link: string; scope: string; text: string; 
   { kind: "shell back", link: shellLink, scope: ".xterm-rows", text: "SHELL-READY-42" },
 ];
 
+const LOADED = { session: head.id, agent: agent.id };
+const loadShifts: Record<string, number[]> = { session: [], agent: [] };
+const printMoved = async (what: string) => {
+  for (const line of await js<string[]>("window.__moved")) print(`moved, ${what}: ${line}`);
+};
+
 if (options.profile) await page("Profiler.enable");
 for (let run = 1; run <= Number(options.runs); run += 1) {
   await emulate(false);
@@ -468,7 +487,17 @@ for (let run = 1; run <= Number(options.runs); run += 1) {
       shifts.get(kind)!.push(shift);
       if (options.trace && run === 1) traces[kind] = traffic;
     }
+    if (options.trace && run === 1) await printMoved(kind ?? "head");
     if (stay !== true) await toList();
+  }
+  // A page opened on its own, with nothing in memory yet.
+  for (const [name, id] of Object.entries(LOADED)) {
+    await page("Page.navigate", { url: "about:blank" });
+    await page("Page.navigate", { url: `${slowOrigin}/p/${project.id}/r/${head.id}/t/${id}` });
+    await until(`document.querySelector(${JSON.stringify(`${SWITCHER} a`)})`, "the agent switcher");
+    await Bun.sleep(1500);
+    loadShifts[name].push(await js<number>("window.__shift"));
+    if (options.trace && run === 1) await printMoved(`${name} page load`);
   }
   print(`run ${run}: ${KINDS.map((kind) => `${kind} ${times.get(kind)!.at(-1)}`).join(", ")}`);
 }
@@ -481,6 +510,9 @@ print("| switch | median ms | worst ms | median layout shift |\n| --- | --- | --
 for (const kind of KINDS) {
   const list = times.get(kind)!;
   print(`| ${kind} | ${median(list)} | ${Math.max(...list)} | ${median(shifts.get(kind)!).toFixed(3)} |`);
+}
+for (const [name, list] of Object.entries(loadShifts)) {
+  print(`Median layout shift of loading a page with the agent switcher, ${name}: ${median(list).toFixed(3)}`);
 }
 for (const [kind, list] of Object.entries(traces)) {
   print(`\n${kind}: ms after the tap, duration, bytes`);
