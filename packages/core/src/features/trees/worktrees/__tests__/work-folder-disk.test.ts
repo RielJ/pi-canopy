@@ -94,7 +94,7 @@ it("does not use an area with tracked files, also when they are deleted", async 
   expect((await create()).kind).toBe("failed");
   expect(await ownArea(area())).toBeUndefined();
   vi.unstubAllEnvs();
-  rmSync(join(repo, ".pi/canopy"), { recursive: true });
+  rmSync(join(repo, ".pi"), { recursive: true });
   expect((await create()).kind).toBe("failed");
   expect(readdirSync(repo)).toEqual([".git"]);
 });
