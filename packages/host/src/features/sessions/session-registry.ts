@@ -4,7 +4,7 @@
  * replay buffer and reports status.
  */
 import { mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type {
   InlineExtension,
@@ -54,6 +54,8 @@ import { ChildTracker } from "./child-tracker";
 import { isLockedError, lockSession } from "./session-lock";
 import { SessionScope } from "./session-scope";
 import { canopyNodeExtension } from "@/features/canopy-node/canopy-node-extension";
+import { piCheckPath } from "@/features/machine-load/clashing-commands";
+import { MachineSlots } from "@/features/machine-load/machine-slots";
 import { createProxyTools, type ProxyRetry } from "@/features/canopy-node/proxy-tools";
 
 /** Sends a `canopy.tool` request to the server; `undefined` when none is connected. */
@@ -172,7 +174,11 @@ export class SessionRegistry {
   private readonly scope = new SessionScope();
   private readonly children: ChildTracker;
 
+  /** Shared with every host that uses the same agent folder. */
+  private readonly slots: MachineSlots;
+
   constructor(private readonly options: SessionRegistryOptions) {
+    this.slots = new MachineSlots({ dir: join(options.agentDir, "state", "canopy-slots") });
     this.dialogs = new HostDialogs(options.sendDialog ?? (() => undefined), (key) =>
       this.refreshStatus(key),
     );
@@ -437,6 +443,11 @@ export class SessionRegistry {
       extensions: [
         canopyNodeExtension({
           cwd,
+          machine: {
+            slots: this.slots,
+            piCheck: piCheckPath(this.options.agentDir),
+            sessionKey,
+          },
           policy: () => policy.current,
           sendHook: (call, signal) =>
             sendHook === undefined
