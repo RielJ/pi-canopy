@@ -3,7 +3,7 @@
  * (spec §7) opens on the server's own origin.
  *
  * - A file under `dist` is served as is. Vite's hashed `/assets/*` files are cached for a year;
- *   everything else, `index.html` included, is `no-cache`.
+ *   everything else, `index.html` included, is `no-cache`. Text and WebAssembly go gzipped.
  * - Any other GET falls back to `index.html` (client-side routes such as `/pair` and `/chats/x`),
  *   except a missing `/assets/*` file: a stale chunk gets a 404, not HTML the browser would try to
  *   run as JavaScript.
@@ -18,6 +18,7 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Context, Hono } from "hono";
+import { compress } from "hono/compress";
 import type { Logger } from "pino";
 import { apiErrorResponse } from "./errors";
 
@@ -130,6 +131,7 @@ export function mountWebApp({
 
   app.get(
     "*",
+    compress(),
     async (c, next) => {
       if (isServerPath(c.req.path)) return serverPathNotFound();
       if (isPageLoad(c) && (await switchesOnPageLoad())) {

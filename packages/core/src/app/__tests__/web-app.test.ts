@@ -115,6 +115,27 @@ describe("serving the built web app", () => {
     expect(await res.text()).toBe(ASSET_JS);
   });
 
+  it("sends a script and WebAssembly gzipped to a browser that takes it, a font as it is", async () => {
+    const text = ASSET_JS.repeat(200);
+    for (const name of ["big.js", "big.wasm", "big.woff2"])
+      await writeFile(join(distDir, "assets", name), text);
+    await server?.close();
+    server = await bootTestServer({ dir, webDistDir: distDir, port: 0 });
+    const { port } = await server.listen();
+    const load = (name: string, encoding: string) =>
+      fetch(`http://127.0.0.1:${port}/assets/${name}`, {
+        headers: { "accept-encoding": encoding },
+      });
+    for (const name of ["big.js", "big.wasm"]) {
+      const res = await load(name, "gzip");
+      expect(res.headers.get("content-encoding")).toBe("gzip");
+      expect(res.headers.get("cache-control")).toBe(IMMUTABLE_CACHE);
+      expect(await res.text()).toBe(text);
+    }
+    expect((await load("big.woff2", "gzip")).headers.get("content-encoding")).toBeNull();
+    expect((await load("big.js", "identity")).headers.get("content-encoding")).toBeNull();
+  });
+
   it("serves a top-level file from dist without the long cache", async () => {
     const res = await get("/favicon.svg");
     expect(res.status).toBe(200);

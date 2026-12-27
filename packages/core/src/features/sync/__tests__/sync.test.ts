@@ -123,6 +123,20 @@ describe("sync socket", () => {
     await expect.poll(() => stopped).toEqual([PROJECTS]);
   });
 
+  it("offers compression, and a big message arrives whole", async () => {
+    const projects = Array.from({ length: 2_000 }, (_, n) => ({ projectId: `p${n}`, needsYou: n }));
+    sync.registry.register("projects", {
+      subscribe(_params, send) {
+        send({ type: "projects.needsYou", projects });
+        return () => undefined;
+      },
+    });
+    const socket = await signedIn();
+    expect(socket.ws.extensions).toContain("permessage-deflate");
+    socket.ws.send(JSON.stringify({ type: "subscribe", subscription: PROJECTS }));
+    expect(await socket.nextMessage(1)).toEqual({ type: "projects.needsYou", projects });
+  });
+
   it("stops a client's subscriptions when it disconnects", async () => {
     let stops = 0;
     sync.registry.register("projects", {

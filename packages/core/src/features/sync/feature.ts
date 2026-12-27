@@ -32,7 +32,14 @@ import type { CanopyAuth } from "@/features/auth/create-auth";
 import { getSessionFromRequest } from "@/features/auth/session";
 import type { Logger } from "pino";
 import { createTopicRegistry, type TopicRegistry, type Unsubscribe } from "./topics";
-import { decideUpgrade, headersOf, pathOf, refuseUpgrade, WS_PATH } from "./upgrade";
+import {
+  decideUpgrade,
+  headersOf,
+  pathOf,
+  refuseUpgrade,
+  WS_COMPRESSION,
+  WS_PATH,
+} from "./upgrade";
 
 /** Client frames are subscribe/unsubscribe only; 16 KiB is far above any valid one. */
 export const DEFAULT_MAX_PAYLOAD_BYTES = 16 * 1024;
@@ -243,7 +250,11 @@ export function createSyncFeature(options: SyncFeatureOptions = {}): SyncFeature
     listening({ server, auth, network, log }) {
       const allowedHosts = new Set(network.allowedHosts);
       const trustedOrigins = new Set(network.trustedOrigins);
-      const wss = new WebSocketServer({ noServer: true, maxPayload });
+      const wss = new WebSocketServer({
+        noServer: true,
+        maxPayload,
+        perMessageDeflate: WS_COMPRESSION,
+      });
       const pendingCookies = new WeakMap<IncomingMessage, readonly string[]>();
       wss.on("headers", (headers, req) => {
         for (const cookie of pendingCookies.get(req) ?? []) headers.push(`Set-Cookie: ${cookie}`);
