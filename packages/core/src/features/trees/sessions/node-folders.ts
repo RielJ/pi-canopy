@@ -1,8 +1,8 @@
 /**
  * Where a node works, and the branch its work lands on:
  *
- * - a build node: its own `edit` worktree, cut from the branch of the nearest ancestor that has
- *   one, else from the tree's base branch;
+ * - a build node, and a lead below the head in build mode: its own `edit` worktree, cut from the
+ *   branch of the nearest ancestor that has one, else from the tree's base branch;
  * - a head in build mode: its own `build` worktree;
  * - any other node: the folder of the nearest ancestor with a worktree, else the repo path.
  */
@@ -37,7 +37,9 @@ export function ownWorktree(
   thread: Pick<ThreadRecord, "parentId" | "role" | "mode">,
 ): WorktreeKind | null {
   if (thread.parentId === null) return thread.mode === "build" ? "build" : null;
-  return thread.role === "build" ? "edit" : null;
+  // A lead leads in either mode; its mode says whether it also writes.
+  const does = thread.role === "lead" ? thread.mode : thread.role;
+  return does === "build" ? "edit" : null;
 }
 
 /** The node whose worktree the node works in: itself or an ancestor. Undefined: the repo path. */

@@ -43,15 +43,15 @@ function session() {
   return { sessionId, cwd: record.cwd, systemPrompt: record.systemPrompt };
 }
 
-/** A discuss child whose first turn plays `steps`. */
-async function boot(first: ScriptedTurn[], harness?: FakeHarness): Promise<void> {
+/** A discuss child, or a lead that only reads, whose first turn plays `steps`. */
+async function boot(first: ScriptedTurn[], harness?: FakeHarness, lead = false): Promise<void> {
   fx = await createNodeFixture(harness);
   fx.fake.script(first);
   await callTool(fx, {
     threadId: fx.headId,
     name: "propose_children",
     callId: "propose",
-    input: { children: [{ title: "a", brief: "Do a.", mode: "discuss" }] },
+    input: { children: [{ title: "a", brief: "Do a.", mode: "discuss", lead }] },
   });
   await eventually(() => expect(messages()).toHaveLength(1));
 }
@@ -87,6 +87,49 @@ describe("start_editing", () => {
     await eventually(() => expect(child().lifecycle).toBe("completed"));
     const head = fx.records.getThread(fx.headId)?.worktreePath ?? "";
     expect(existsSync(join(head, "a.txt"))).toBe(true);
+  });
+
+  it("moves a lead below the head, which stays a lead and lands its children's work", async () => {
+    await boot([turn(call("start_editing"), HOLD), turn(HOLD), turn(HOLD)], undefined, true);
+    await eventually(() => expect(child().worktreePath).not.toBeNull());
+    await pause();
+    expect(child()).toMatchObject({ role: "lead", mode: "discuss" });
+    expect(session().systemPrompt).toContain("call `start_editing`");
+    fx.fake.release({ sessionId: session().sessionId });
+    await eventually(() => expect(messages()).toHaveLength(2));
+    const { worktreePath } = child();
+    if (worktreePath === null) throw new Error("no worktree");
+    expect(child()).toMatchObject({ role: "lead", mode: "build" });
+    expect(session().cwd).toBe(worktreePath);
+    expect(session().systemPrompt).toContain("You lead.");
+    expect(session().systemPrompt).not.toContain("call `start_editing`");
+
+    await callTool(fx, {
+      threadId: child().id,
+      name: "propose_children",
+      callId: "split",
+      input: { children: [{ title: "b", brief: "Do b.", mode: "build" }] },
+    });
+    const below = () =>
+      fx.records.listThreads({ treeId: fx.headId }).find(({ title }) => title === "b");
+    await eventually(() => expect(messagesTo(fx, below()?.id ?? "")).toHaveLength(1));
+    const b = below();
+    if (b?.worktreePath == null || b.sessionId === null) throw new Error("b did not start");
+    await writeFile(join(b.worktreePath, "b.txt"), "b\n");
+    await callTool(fx, { threadId: b.id, name: "report", callId: "rb", input: { text: "Done." } });
+    fx.fake.release({ sessionId: b.sessionId });
+    await eventually(() => expect(below()?.lifecycle).toBe("completed"));
+    const head = fx.records.getThread(fx.headId)?.worktreePath ?? "";
+    expect(existsSync(join(worktreePath, "b.txt"))).toBe(true);
+    expect(existsSync(join(head, "b.txt"))).toBe(false);
+  });
+
+  it("moves a quiet lead below the head when the user asks for it", async () => {
+    await boot([turn()], undefined, true);
+    await pause();
+    expect(await fx.nodes.editing.moveNow(child().id)).toEqual({ ok: true, value: undefined });
+    expect(child()).toMatchObject({ role: "lead", mode: "build" });
+    expect(session().cwd).toBe(child().worktreePath);
   });
 
   it("does not settle a node that reported while its move waits", async () => {

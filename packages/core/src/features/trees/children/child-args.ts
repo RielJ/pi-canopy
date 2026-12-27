@@ -20,7 +20,10 @@ const ProposedChildSchema = z.strictObject({
   lead: z
     .boolean()
     .optional()
-    .describe("true when the child splits its work into children of its own. Default false."),
+    .describe(
+      "true when the child splits its work into children of its own. With mode build it also has a " +
+        "branch of its own, where their work lands. Default false.",
+    ),
   dependsOn: z
     .array(z.int().min(0))
     .optional()

@@ -189,6 +189,27 @@ describe("the worktree of a node that depends on a lead", () => {
     expect(existsSync(join(made.path, "gone.txt"))).toBe(false);
   });
 
+  it("starts with the own work of leads that build, and what was done below them before", async () => {
+    add("lead", fx.headId, { role: "lead", mode: "build" });
+    add("early", "lead", { role: "build", order: 1 });
+    add("sub", "lead", { role: "lead", mode: "build", order: 2 });
+    add("next", fx.headId, {
+      role: "build",
+      order: 3,
+      lifecycle: "active",
+      dependsOn: ["lead"],
+    });
+    await commitIn("lead", "lead.txt", "1\n");
+    await commitIn("early", "early.txt", "2\n");
+    await commitIn("sub", "sub.txt", "3\n");
+
+    const made = await ensureNext();
+    if (made.kind !== "ready") throw new Error(made.message);
+    for (const file of ["lead.txt", "early.txt", "sub.txt"]) {
+      expect(existsSync(join(made.path, file)), file).toBe(true);
+    }
+  });
+
   it("merges them in order, and names the later one when two conflict", async () => {
     add("lead", fx.headId, { role: "lead" });
     add("second", "lead", { role: "build", order: 2 });

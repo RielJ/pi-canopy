@@ -34,6 +34,14 @@ const ROLE_TEXT: Record<ThreadRole, string> = {
     "your parent works in. When your work needs a change to files, call `start_editing` first.",
 };
 
+const LEAD_READS =
+  "Your folder is the one your parent works in, and you only read there. Before your own first " +
+  "change to a file, call `start_editing`: you get a worktree and a branch of your own.";
+
+const LEAD_WRITES =
+  "Your folder is a git worktree on your own branch: change code only there, test it, and commit " +
+  "it. What your build children finish lands on your branch.";
+
 const HEAD_PLACE =
   "You are the tree's HEAD: you talk to the user and own the tree's result. You cannot change files " +
   "until the user chose where: read and plan first, and call `propose_build` when you are ready to " +
@@ -75,8 +83,14 @@ export function systemPromptFor({
   /** The user's own, from the node's settings. */
   readonly extraInstructions?: string | undefined;
 }): string {
-  const place = isHead ? HEAD_PLACE : REPORTING;
+  const place = isHead ? [HEAD_PLACE] : [REPORTING];
+  // Only a node that may write has a folder for temporary files.
+  if (role === "lead" && !isHead) {
+    place.unshift(folders.scratch === undefined ? LEAD_READS : LEAD_WRITES);
+  }
   const extra =
     extraInstructions === undefined ? [] : [`Instructions from the user:\n\n${extraInstructions}`];
-  return [TREE, ROLE_TEXT[role], ASKING, place, ...workFolderTexts(folders), ...extra].join("\n\n");
+  return [TREE, ROLE_TEXT[role], ASKING, ...place, ...workFolderTexts(folders), ...extra].join(
+    "\n\n",
+  );
 }

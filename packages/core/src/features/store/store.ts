@@ -806,6 +806,20 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("ALTER TABLE threads ADD COLUMN completion_dismissed_at INTEGER");
     },
   },
+  {
+    // A build lead below the head now has a worktree of its own (`features/trees/sessions/
+    // node-folders.ts`). One that started without could only read, so it is a discuss node: it
+    // moves with `start_editing`, or when the user sends it to build.
+    id: 43,
+    name: "child_leads_that_read",
+    up: (db) => {
+      db.exec(`
+        UPDATE threads SET mode = 'discuss'
+        WHERE role = 'lead' AND parent_id IS NOT NULL AND lifecycle <> 'draft'
+          AND id NOT IN (SELECT thread_id FROM worktrees WHERE kind = 'edit')
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

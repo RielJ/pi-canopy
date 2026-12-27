@@ -11,6 +11,9 @@
  * From then on it lands and is reminded like any build child. The move stays on record until its
  * last step commits, so a server that stopped in between does it at the next start.
  *
+ * A lead below the head moves the same way and stays a lead: what its children finish from then on
+ * lands on its branch.
+ *
  * A head moves the same way after the user chose "Own worktree" (`build-choice/propose-build.ts`),
  * and stays a lead. The agents of a split approved with that choice are drafts until it moved.
  *
@@ -48,9 +51,10 @@ import type { EnsureWorktreeResult, Worktrees } from "../worktrees/worktrees";
  */
 export type MoveResult = "none" | "waiting" | "told";
 
-/** `not_discuss`: only an open discuss node moves. */
+/** `not_discuss`: only an open node that does not build yet moves. */
 export type MoveRefusal =
-  { readonly kind: "not_discuss" } | { readonly kind: "unsupported"; readonly reason: string };
+  | { readonly kind: "not_discuss" }
+  | { readonly kind: "unsupported"; readonly reason: string };
 
 /** `session_busy`: a turn or background work runs. */
 export type MoveFailure =
@@ -128,12 +132,14 @@ export function createEditing({
     return records.getTree(thread.treeId)?.closed === null ? thread : undefined;
   };
 
-  /** The open discuss node, the head too. */
+  /** The open node that only reads: a discuss node, or a lead in discuss mode, the head too. */
   const movable = (threadId: ThreadId): ThreadRecord | undefined => {
     const thread = records.getThread(threadId);
     if (thread?.parentId !== null) {
       const child = startedNode(threadId);
-      return child?.role === "discuss" ? child : undefined;
+      if (child === undefined) return undefined;
+      const does = child.role === "lead" ? child.mode : child.role;
+      return does === "discuss" ? child : undefined;
     }
     const isOpen = records.getTree(thread.treeId)?.closed === null;
     return isOpen && thread.mode === "discuss" ? thread : undefined;
@@ -202,6 +208,10 @@ export function createEditing({
     });
   }
 
+  /** A lead that moves still leads. */
+  const roleAfter = ({ role }: ThreadRecord): ThreadRecord["role"] =>
+    role === "lead" ? "lead" : "build";
+
   /** Puts the node on its new session, with what tells it about its folder. False: it is gone. */
   function settleIn(node: ThreadRecord, sessionId: SessionId | null, tell: () => void): boolean {
     return records.batch(() => {
@@ -209,7 +219,7 @@ export function createEditing({
       if (movable(node.id) === undefined) return false;
       records.updateThread({
         id: node.id,
-        patch: { mode: "build", sessionId, ...(node.parentId === null ? {} : { role: "build" }) },
+        patch: { mode: "build", sessionId, role: roleAfter(node) },
       });
       if (node.parentId === null) {
         records.updateTree({ id: node.treeId, patch: { buildChoice: "own_worktree" } });
@@ -259,7 +269,7 @@ export function createEditing({
     }
     const forked = await sessions.forkSession({
       source: threadId,
-      node: { threadId, role: isHead ? node.role : "build", isHead },
+      node: { threadId, role: roleAfter(node), isHead },
       cwd: folder.path,
     });
     if (!forked.ok) {
@@ -296,7 +306,7 @@ export function createEditing({
     if (folder.kind === "failed") return giveUp(node, asked, folder.message);
     const forked = await sessions.forkSession({
       source: threadId,
-      node: { threadId, role: isHead ? node.role : "build", isHead },
+      node: { threadId, role: roleAfter(node), isHead },
       cwd: folder.path,
     });
     if (!forked.ok) {
@@ -345,7 +355,11 @@ export function createEditing({
           );
         }
         if (node === undefined || refused !== undefined) {
-          return toolError("Only an open discuss node below the HEAD starts editing.");
+          return toolError(
+            node?.mode === "build"
+              ? "You already have a worktree of your own: change files there."
+              : "Only an open node below the HEAD that cannot change files yet starts editing.",
+          );
         }
         request(threadId);
         return {

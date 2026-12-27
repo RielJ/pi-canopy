@@ -72,7 +72,7 @@ describe("propose_children", () => {
               children: [
                 talk("After", { dependsOn: [1] }),
                 { title: "Code", brief: "Do Code.", mode: "build", owns: ["./src/auth/"] },
-                talk("Lead", { lead: true }),
+                talk("Lead", { mode: "build", lead: true }),
               ],
             },
             output: "",
@@ -103,6 +103,10 @@ describe("propose_children", () => {
     expect(child("After").sessionId).toBeNull();
     const code = fx.fake.store.sessions.get(child("Code").sessionId ?? fail());
     expect(code?.cwd).toBe(child("Code").worktreePath);
+    // A build lead writes too, so it gets a worktree of its own.
+    const lead = fx.fake.store.sessions.get(child("Lead").sessionId ?? fail());
+    expect(child("Lead").worktreePath).not.toBeNull();
+    expect(lead?.cwd).toBe(child("Lead").worktreePath);
     for (const title of ["After", "Code", "Lead"]) {
       expect(seen).toContainEqual({ kind: "thread", id: child(title).id });
     }

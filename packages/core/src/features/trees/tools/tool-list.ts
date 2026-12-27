@@ -51,7 +51,15 @@ const SHARED: readonly NodeToolName[] = [
 const HEAD_ONLY: readonly NodeToolName[] = ["propose_build", "start_sessions", "propose_complete"];
 
 const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {
-  lead: ["propose_children", "list_nodes", "remove_node", "move_node", "update_node", "report"],
+  lead: [
+    "propose_children",
+    "list_nodes",
+    "remove_node",
+    "move_node",
+    "update_node",
+    "start_editing",
+    "report",
+  ],
   build: ["list_nodes", "report"],
   discuss: ["list_nodes", "start_editing", "report"],
 };
@@ -63,7 +71,9 @@ export const CANOPY_TOOL_NAMES: ReadonlySet<NodeToolName> = new Set([
   ...Object.values(TOOLS_BY_ROLE).flat(),
 ]);
 
-/** The tree's head has no parent, so it gets no `report`. */
+/** What only a node with a parent gets. A head asks where to build with `propose_build`. */
+const BELOW_HEAD: ReadonlySet<NodeToolName> = new Set(["report", "start_editing"]);
+
 export function toolNamesFor({
   role,
   isHead,
@@ -72,5 +82,5 @@ export function toolNamesFor({
   readonly isHead: boolean;
 }): readonly NodeToolName[] {
   const own = [...TOOLS_BY_ROLE[role], ...SHARED];
-  return isHead ? [...HEAD_ONLY, ...own.filter((name) => name !== "report")] : own;
+  return isHead ? [...HEAD_ONLY, ...own.filter((name) => !BELOW_HEAD.has(name))] : own;
 }

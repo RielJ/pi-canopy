@@ -132,24 +132,27 @@ export function createWorktrees({
   }
 
   /**
-   * The branches a done node's work is on: its own, or, for a node without one such as a lead,
-   * those of its done build descendants, each level in `order`.
+   * The branches a done node's work is on: its own, and for a lead also those of its done
+   * descendants, each level in `order`. A lead can get its branch after a child was done, and that
+   * child's work is not on it.
    */
   function branchesWithWorkOf(node: ThreadRecord): { branch: string; title: string }[] {
     const branchOf = (threadId: ThreadId): string | null =>
       worktrees.get({ threadId, kind: "edit" })?.branch ?? null;
     const own = branchOf(node.id);
-    if (own !== null) return [{ branch: own, title: node.title }];
+    const mine = own === null ? [] : [{ branch: own, title: node.title }];
+    if (own !== null && node.role !== "lead") return mine;
     const members = records.listThreads({ treeId: node.treeId, archived: true });
     const below = (parentId: ThreadId): { branch: string; title: string }[] =>
       members
         .filter((member) => member.parentId === parentId && member.lifecycle !== "dropped")
         .toSorted((a, b) => a.order - b.order)
         .flatMap(({ id, title, role, lifecycle }) => {
-          const branch = role === "build" && lifecycle === "completed" ? branchOf(id) : null;
+          const writes = role !== "discuss" && lifecycle === "completed";
+          const branch = writes ? branchOf(id) : null;
           return [...(branch === null ? [] : [{ branch, title }]), ...below(id)];
         });
-    return below(node.id);
+    return [...mine, ...below(node.id)];
   }
 
   /**
