@@ -40,7 +40,7 @@ describe("a pi node's dialog cards", () => {
   it("replace the composer and send the answer", async () => {
     const app = openThread([confirm]);
     const user = userEvent.setup();
-    const stepper = await screen.findByRole("region", { name: "Agent is waiting" });
+    const stepper = await screen.findByRole("region", { name: "Waiting on you" });
     expect(within(stepper).getByText("Push the branch?")).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "Message text" })).toBeNull();
 
@@ -57,7 +57,7 @@ describe("a pi node's dialog cards", () => {
   it("leave the composer alone when the node waits on nothing", async () => {
     openThread([]);
     await screen.findByRole("textbox", { name: "Message text" });
-    expect(screen.queryByRole("region", { name: "Agent is waiting" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Waiting on you" })).toBeNull();
   });
 });
 
@@ -101,7 +101,7 @@ function openApprovals(approvals: ApprovalCard[]) {
   return app;
 }
 
-const stepper = () => screen.findByRole("region", { name: "Agent is waiting" });
+const stepper = () => screen.findByRole("region", { name: "Waiting on you" });
 const markers = () => screen.findByRole("list", { name: "Waiting on you" });
 
 describe("decision mode", () => {
