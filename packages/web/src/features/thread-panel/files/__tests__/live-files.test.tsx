@@ -13,7 +13,7 @@ const patchOf = (...names: string[]) =>
     .join("");
 
 let patch = "";
-const asked = vi.fn(() => Promise.resolve(Response.json({ patch })));
+const asked = vi.fn<() => Promise<Response>>(() => Promise.resolve(Response.json({ patch })));
 
 beforeEach(() => {
   vi.useFakeTimers();
