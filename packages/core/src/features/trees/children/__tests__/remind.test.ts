@@ -170,6 +170,11 @@ describe("a restarted server", () => {
       expect(attached).toEqual(expect.arrayContaining([sessionOf("a"), sessionOf("talk")]));
     });
     await eventually(() => expect(reminders("a")).toBe(1));
-    expect(messagesTo(fx, child("talk").id)).toHaveLength(1);
+    // Both were cut off, so both go on first; only `a` owes a report.
+    expect(messagesTo(fx, child("a").id)[1]).toContain("Go on where you were");
+    expect(messagesTo(fx, child("talk").id)).toEqual([
+      "Do talk.",
+      expect.stringContaining("Go on where you were"),
+    ]);
   });
 });

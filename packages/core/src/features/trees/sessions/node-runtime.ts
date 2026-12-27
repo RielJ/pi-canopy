@@ -43,8 +43,9 @@ import { createSuggestTagsTool } from "../tags/suggest-tags";
 import { createToolCalls } from "../tools/tool-calls";
 import { type NodeToolSet, toolNamesFor } from "../tools/tool-list";
 import type { Worktrees } from "../worktrees/worktrees";
+import { createCutTurns } from "./cut-turns";
 import { createNodeFolders, type NodeFolders } from "./node-folders";
-import { createNodeOutbox, isFromUser, type NodeOutbox } from "./node-outbox";
+import { createNodeOutbox, isFromUser, isResume, type NodeOutbox } from "./node-outbox";
 import { createNodeSessions, type NodeSessions } from "./node-sessions";
 import { createSessionSleep, type SessionSleep } from "./session-sleep";
 
@@ -155,11 +156,19 @@ export function createNodeRuntime({
       // Before `wentQuiet` below, which can land the node's work.
       snapshots.onEvent(threadId, event);
       if (event.type === "toolCallEnded") reads.called(threadId, event.call);
-      const lastTurn = lastTurnAfter(thread.lastTurn, event, { isFromUser, now });
+      const lastTurn = lastTurnAfter(thread.lastTurn, event, { isFromUser, isResume, now });
+      const isCut =
+        event.type === "turnEnded" &&
+        event.outcome.kind === "failed" &&
+        event.outcome.cut === "process";
       // Not for an archived node: Your turn does not show it, and a record change makes the cleanup
       // remove its folder right when archiving stops its turn, before the user can unarchive it.
       if (lastTurn !== thread.lastTurn && !thread.archived) {
-        records.updateThread({ id: threadId, patch: { lastTurn } });
+        // Together: nobody is told of a failed turn that goes on.
+        records.batch(() => {
+          records.updateThread({ id: threadId, patch: { lastTurn } });
+          if (isCut) cutTurns.cutOff(threadId);
+        });
       }
       if (event.type === "turnStarted") notes.setAborted(threadId, false);
       if (event.type === "turnEnded") {
@@ -172,6 +181,8 @@ export function createNodeRuntime({
         // What the folder holds now is the node's own work, not a person's (CL-4).
         worktrees.touch(threadId);
         scheduler.wentQuiet(threadId);
+        // Sends what `cutOff` posted.
+        if (isCut) scheduler.kick(thread.treeId);
       }
       // No `touch`: a compaction writes nothing to the folder, so what changed there is a person's.
       if (event.type === "compactionEnded") scheduler.wentQuiet(threadId);
@@ -193,6 +204,7 @@ export function createNodeRuntime({
   });
   const sleep = createSessionSleep({ records, sessions, outbox, waits, log, now });
   const notes = createChildNotes({ store, outbox, now });
+  const cutTurns = createCutTurns({ records, outbox, sessions, notes, waits, log, now });
   const editing = createEditing({
     store,
     records,
@@ -217,6 +229,7 @@ export function createNodeRuntime({
   });
   const landing = createChildLanding({ records, worktrees, folders, reads, snapshots });
   const scheduler = createChildScheduler({
+    cutTurns,
     editing,
     limitOf,
     owns,

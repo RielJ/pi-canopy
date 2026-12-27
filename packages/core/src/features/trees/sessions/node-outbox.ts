@@ -46,6 +46,11 @@ export const isFromUser = (requestId: string): boolean =>
   !requestId.startsWith(REQUEST_PREFIX) ||
   USER_WORDS.some((prefix) => requestId.startsWith(prefix));
 
+/** Starts the key of a message that lets a cut turn go on (`cut-turns.ts`). */
+export const RESUME_PREFIX = "resume:";
+export const isResume = (requestId: string): boolean =>
+  requestId.startsWith(REQUEST_PREFIX + RESUME_PREFIX);
+
 /** The key a stored message was posted under. Undefined for a message the user typed. */
 export const outboxKeyOf = (requestId: string): string | undefined =>
   requestId.startsWith(REQUEST_PREFIX) ? requestId.slice(REQUEST_PREFIX.length) : undefined;

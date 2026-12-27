@@ -4,6 +4,7 @@ import type { ScriptedStep } from "../../port/contract-fixture";
 import { EventLog } from "../../port/event-log";
 import type { SessionGuard } from "../../port/harness";
 import { RequestIdSchema } from "../../port/ids";
+import { PiHarness } from "../pi-harness";
 import { disposePiFixtures, piContractFixture } from "./pi-contract-fixture";
 
 /** Each test starts real host processes. */
@@ -55,6 +56,31 @@ it("tells a turn its step limit ended from one that was stopped", async () => {
   await stopped.harness.abort({ sessionId: stopped.sessionId });
   expect(await stopped.log.waitFor("turnEnded")).toMatchObject({ outcome: { kind: "aborted" } });
 });
+
+it.each(["SIGTERM", "SIGKILL"] as const)(
+  "tells a turn its host's %s cut off, and the session runs on at once",
+  async (signal) => {
+    const { fixture, harness, sessionId, log } = await running([text("a"), HOLD]);
+    await log.waitFor("textDelta");
+    if (!(harness instanceof PiHarness)) throw new Error("not pi");
+    const [host] = (await harness.hosts()).list();
+    if (host === undefined) throw new Error("no host");
+    process.kill(host.record.pid, signal);
+    expect(await log.waitFor("turnEnded")).toMatchObject({
+      outcome: { kind: "failed", cut: "process" },
+    });
+
+    fixture.script([{ steps: [text("b")], usage: null }]);
+    const next = new EventLog({ harness, sessionId });
+    await harness.deliver({
+      sessionId,
+      requestId: RequestIdSchema.parse("r2"),
+      parts: [{ type: "text", markdown: "go on" }],
+      whenBusy: "followUp",
+    });
+    expect(await next.waitFor("turnEnded")).toMatchObject({ outcome: { kind: "completed" } });
+  },
+);
 
 it("runs past 30 steps without a limit", async () => {
   const steps = Array.from({ length: 35 }, (_, at) => [text(`step ${at}`), CALL]).flat();
