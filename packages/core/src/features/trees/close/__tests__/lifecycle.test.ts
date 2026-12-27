@@ -298,10 +298,10 @@ describe("POST /roots/:id/merge-feature", () => {
   it("merges while the project folder holds shared files whose ignore file is gone", async () => {
     const treeId = await createTree();
     await featureWorktree(treeId, { "a.ts": "a\n" }, true);
-    await repo.write(".canopy/shared/ab12/x.sh", "x\n");
+    await repo.write(".pi/canopy/shared/ab12/x.sh", "x\n");
     const res = await call(`/roots/${treeId}/merge-feature`, { requestId: nextRequest() });
     expect(MergeFeatureResultSchema.parse(res.json).result).toBe("merged");
-    expect(existsSync(join(repo.path, ".canopy/shared/ab12/x.sh"))).toBe(true);
+    expect(existsSync(join(repo.path, ".pi/canopy/shared/ab12/x.sh"))).toBe(true);
   });
 
   it("lands what came after a merge, also on lines the merge changed", async () => {

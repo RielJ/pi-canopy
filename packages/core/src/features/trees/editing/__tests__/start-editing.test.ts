@@ -73,7 +73,7 @@ describe("start_editing", () => {
     expect(session().sessionId).not.toBe(before.sessionId);
     expect(session().cwd).toBe(worktreePath);
     expect(session().systemPrompt).toContain("You build.");
-    expect(session().systemPrompt).toContain(join(worktreePath, ".canopy/tmp"));
+    expect(session().systemPrompt).toContain(join(worktreePath, ".pi/canopy/tmp"));
     expect(messages()[1]).toContain(`You are now in your own worktree \`${worktreePath}\``);
 
     await writeFile(join(worktreePath, "a.txt"), "a\n");

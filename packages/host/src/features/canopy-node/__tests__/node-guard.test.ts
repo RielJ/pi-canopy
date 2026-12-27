@@ -274,7 +274,7 @@ describe("checkToolCall", () => {
     mkdirSync(join(worktree, "src"), { recursive: true });
     mkdirSync(elsewhere);
     execFileSync("git", ["init", "--quiet"], { cwd: worktree });
-    const scratch = join(worktree, ".canopy", "tmp");
+    const scratch = join(worktree, ".pi/canopy", "tmp");
     symlinkSync(elsewhere, join(outside, "leaves-temp"));
     afterAll(() => rmSync(cache, { recursive: true, force: true }));
 
@@ -297,7 +297,7 @@ describe("checkToolCall", () => {
       ["edit_many", { files: [{ path: "src/a.ts" }, { path: "/var/tmp/x" }] }],
       ["service", { action: "start", command: "x", cwd: outside }],
     ])("refuses %s of %j and names the scratch folder, which works", async (toolName, input) => {
-      rmSync(join(worktree, ".canopy"), { recursive: true, force: true });
+      rmSync(join(worktree, ".pi/canopy"), { recursive: true, force: true });
       expect(await checkIn(toolName, input)).toEqual(pointer);
       const retry = join(scratch, "x.sh");
       expect(await checkIn("write", { path: retry })).toEqual({ kind: "allowed" });
@@ -387,10 +387,10 @@ describe("checkToolCall", () => {
     });
 
     it("asks when the scratch folder cannot be used", async () => {
-      rmSync(join(worktree, ".canopy"), { recursive: true, force: true });
-      writeFileSync(join(worktree, ".canopy"), "mine");
+      rmSync(join(worktree, ".pi/canopy"), { recursive: true, force: true });
+      writeFileSync(join(worktree, ".pi/canopy"), "mine");
       expect((await checkIn("write", { path: "/tmp/x" })).kind).toBe("ask");
-      rmSync(join(worktree, ".canopy"));
+      rmSync(join(worktree, ".pi/canopy"));
     });
 
     it("asks in temp folders as before for a server that sends no folders", async () => {
@@ -408,11 +408,11 @@ describe("checkToolCall", () => {
     const project = join(place, "project");
     const worktree = join(place, "worktree");
     const elsewhere = join(place, "elsewhere");
-    const all = join(project, ".canopy/shared");
+    const all = join(project, ".pi/canopy/shared");
     for (const folder of [project, worktree, elsewhere]) mkdirSync(folder);
     execFileSync("git", ["init", "--quiet"], { cwd: project });
     afterAll(() => rmSync(place, { recursive: true, force: true }));
-    beforeEach(() => rmSync(join(project, ".canopy"), { recursive: true, force: true }));
+    beforeEach(() => rmSync(join(project, ".pi"), { recursive: true, force: true }));
 
     const checkIn = (toolName: string, path: string, extra: Partial<NodePolicy> = {}) =>
       checkToolCall({
@@ -480,7 +480,7 @@ describe("checkToolCall", () => {
       }
     });
 
-    it.each([".canopy", ".canopy/shared", ".canopy/shared/mine"])(
+    it.each([".pi", ".pi/canopy", ".pi/canopy/shared", ".pi/canopy/shared/mine"])(
       "opens nothing through %s when it is a link",
       async (link) => {
         mkdirSync(join(elsewhere, "shared/mine"), { recursive: true });

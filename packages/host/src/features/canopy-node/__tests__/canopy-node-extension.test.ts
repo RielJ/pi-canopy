@@ -353,13 +353,13 @@ describe("canopy-node", () => {
       calls: [{ name, arguments: args, id }],
     });
     h.provider.push(
-      call("b1", "bash", { command: "echo 1 > .canopy/tmp/first" }),
+      call("b1", "bash", { command: "echo 1 > .pi/canopy/tmp/first" }),
       call("b2", "bash", {
-        command: "rm -rf .canopy && mkdir -p .canopy/tmp && echo 2 > .canopy/tmp/b",
+        command: "rm -rf .pi/canopy && mkdir -p .pi/canopy/tmp && echo 2 > .pi/canopy/tmp/b",
       }),
       call("b3", "bash", { command: "git add -A && git clean -fdxq" }),
-      call("w1", "write", { path: ".canopy/tmp/w", content: "w" }),
-      call("w2", "write", { path: ".canopy/shared/mine/w", content: "w" }),
+      call("w1", "write", { path: ".pi/canopy/tmp/w", content: "w" }),
+      call("w2", "write", { path: ".pi/canopy/shared/mine/w", content: "w" }),
       { kind: "text", text: "ok" },
     );
     await h.registry.prompt({ sessionKey: "pt_8", text: "go" });
@@ -371,8 +371,8 @@ describe("canopy-node", () => {
       false,
       false,
     ]);
-    expect(existsSync(join(cwd, ".canopy/tmp/w"))).toBe(true);
-    expect(existsSync(join(cwd, ".canopy/shared/mine/w"))).toBe(true);
+    expect(existsSync(join(cwd, ".pi/canopy/tmp/w"))).toBe(true);
+    expect(existsSync(join(cwd, ".pi/canopy/shared/mine/w"))).toBe(true);
     expect(git("status", "--porcelain", "--untracked-files=all")).toBe("");
     expect(sendHook.mock.calls.filter(([params]) => params.hook === "wrote")).toEqual([]);
   });

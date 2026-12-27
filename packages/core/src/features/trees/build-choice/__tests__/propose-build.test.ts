@@ -84,10 +84,10 @@ describe("propose_build", () => {
     await answer({ kind: "build", choice: "project_folder" });
     await eventually(() => expect(last()).toContain("chose the project folder"));
     expect(choice()).toBe("project_folder");
-    const scratch = join(before.cwd, ".canopy/tmp", shortThreadId(fx.headId));
+    const scratch = join(before.cwd, ".pi/canopy/tmp", shortThreadId(fx.headId));
     expect(last()).toContain(`temporary files in \`${scratch}\``);
     expect(existsSync(scratch)).toBe(true);
-    const shared = join(before.cwd, ".canopy/shared", shortThreadId(fx.headId));
+    const shared = join(before.cwd, ".pi/canopy/shared", shortThreadId(fx.headId));
     expect(last()).toContain(`another node needs in \`${shared}\``);
     expect(existsSync(shared)).toBe(true);
     expect(session()).toMatchObject({
@@ -137,7 +137,7 @@ describe("propose_build", () => {
     expect(session().guard).toMatchObject({ folder: head?.worktreePath, writes: true });
     expect(choice()).toBe("own_worktree");
     const prompt = fx.fake.store.sessions.get(session().sessionId)?.systemPrompt;
-    expect(prompt).toContain(join(head?.worktreePath ?? "", ".canopy/tmp"));
+    expect(prompt).toContain(join(head?.worktreePath ?? "", ".pi/canopy/tmp"));
   });
 
   it("lets the user choose again when git gives the head no worktree", async () => {

@@ -88,14 +88,14 @@ describe("the project folder before a worktree is cut", () => {
   });
 
   it("neither lists nor commits canopy's own folders when their ignore files are gone", async () => {
-    await fx.repo.write(".canopy/shared/ab12/x.sh", "x\n");
-    await fx.repo.write(".canopy/tmp/ab12/y", "y\n");
+    await fx.repo.write(".pi/canopy/shared/ab12/x.sh", "x\n");
+    await fx.repo.write(".pi/canopy/tmp/ab12/y", "y\n");
     expect(await checkout()).toMatchObject({ files: [], total: 0 });
 
     await fx.repo.write("draft.txt", "x\n");
     const { version } = await checkout();
     for (const area of ["shared", "tmp"]) {
-      await rm(join(fx.repo.path, ".canopy", area, ".gitignore"));
+      await rm(join(fx.repo.path, ".pi/canopy", area, ".gitignore"));
     }
     await build({ kind: "commit", message: "wip", seen: version });
     expect(git("show", "--name-only", "--format=", "HEAD")).toBe("draft.txt");

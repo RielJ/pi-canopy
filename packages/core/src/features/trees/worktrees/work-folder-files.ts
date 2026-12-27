@@ -5,7 +5,7 @@
 import { chmod, lstat, readdir, readFile, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  CANOPY_FOLDER,
+  canopyLevels,
   type WorkFolder,
   workFolderPath,
 } from "@pi-canopy/shared/work-folders/work-folders";
@@ -30,7 +30,7 @@ export async function makeDeletable(folder: string): Promise<void> {
   }
 }
 
-/** Removes the area and `.canopy` when nothing else is in them. */
+/** Removes the area, `.pi/canopy` and `.pi`, each only when nothing else is in it. */
 async function removeEmpty({ checkout, area }: Pick<WorkFolder, "checkout" | "area">) {
   const areaPath = workFolderPath({ checkout, area });
   const left = await readdir(areaPath);
@@ -43,7 +43,7 @@ async function removeEmpty({ checkout, area }: Pick<WorkFolder, "checkout" | "ar
   }
   try {
     await rmdir(areaPath);
-    await rmdir(join(checkout, CANOPY_FOLDER));
+    for (const level of canopyLevels(checkout).toReversed()) await rmdir(level);
   } catch {
     // Something is in it, perhaps a folder another session just made: that one needs the ignore file.
     await ensureWorkFolder({ checkout, area }, { create: false });

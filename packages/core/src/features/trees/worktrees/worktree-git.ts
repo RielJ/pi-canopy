@@ -139,8 +139,8 @@ async function isSameFile(a: string, b: string): Promise<boolean> {
 /**
  * Ignored secret files (`.env`, keys) that would be lost with the folder: git deletes ignored files
  * without a word, even without `--force`. One the checkout has an identical copy of is not listed,
- * nor is one inside a folder that is ignored as a whole, such as `node_modules`. Of `.canopy`, only
- * the node's temporary files are left out.
+ * nor is one inside a folder that is ignored as a whole, such as `node_modules`. Of `.pi/canopy`,
+ * only the node's temporary files are left out.
  */
 export async function unsavedSecrets(input: {
   readonly repoPath: string;
@@ -152,7 +152,7 @@ export async function unsavedSecrets(input: {
   const files = new Set<string>();
   for (const args of [
     [...ignored, "--directory"],
-    // `--directory` can name `.canopy/` alone, with a secret file inside.
+    // `--directory` can name `.pi/` alone, with a secret file inside `.pi/canopy`.
     [...ignored, "--", CANOPY_FOLDER, ...(hasScratch ? [`:(exclude)${CANOPY_FOLDER}/tmp`] : [])],
   ]) {
     const listed = await runGit({ cwd: path, args });
