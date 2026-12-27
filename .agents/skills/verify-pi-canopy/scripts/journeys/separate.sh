@@ -51,6 +51,19 @@ journey_separate() {
     shot 03-strip
   fi
 
+  # Its own work is done, so the starter waits; it is not the reader's turn.
+  if need strip waiting; then
+    if wait_js 'document.body.innerText.includes("Waiting 0/2")' 45; then
+      record waiting PASS "Waiting 0/2"
+    else
+      record waiting FAIL "page: $(js 'document.body.innerText.slice(0, 500)' 2>/dev/null)"
+    fi
+    shot 03b-waiting
+    ab open "$ORIGIN/p/$PROJECT_ID" >/dev/null
+    wait_jsf 'return document.querySelectorAll(".react-flow__node").length >= 3;' 20 || true
+    shot 03c-tree-page
+  fi
+
   # 3. Search is merged on its own, and the starting session hears it.
   if need strip merged; then
     ab open "$ORIGIN$search" >/dev/null
@@ -138,5 +151,23 @@ journey_separate() {
     fi
     transcript_shown
     shot 10-closed
+  fi
+
+  # 6. The Tree page leaves all three out, until it is asked for finished sessions.
+  if need closed tree-page; then
+    local cards='document.querySelectorAll(".react-flow__node").length' all="" left=""
+    ab open "$ORIGIN/p/$PROJECT_ID?showMerged=true" >/dev/null
+    wait_js "$cards >= 3" 20 || true
+    sleep 1
+    all="$(js "$cards")"
+    shot 11-tree-page-finished
+    ab open "$ORIGIN/p/$PROJECT_ID" >/dev/null
+    if wait_js "/All roots \\(\\d+\\)/.test(document.body.innerText) && $cards <= $all - 3" 20; then
+      left="$(js "$cards")"
+      record tree-page PASS "$left cards, $all with finished sessions"
+    else
+      record tree-page FAIL "$(js "$cards") cards, $all with finished sessions"
+    fi
+    shot 12-tree-page
   fi
 }
