@@ -6,10 +6,10 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import type { SessionEvent } from "@/features/protocol/messages";
 import { SCRIPTED_MODEL_REF } from "@/features/testing/scripted-provider";
 import { createTestHost, type TestHost } from "@/features/testing/test-host";
-import { MachineSlots, type ReleaseSlot, slotCount } from "../machine-slots";
+import { type HeldSlots, MachineSlots, slotCount } from "../machine-slots";
 
 let agentDir: string;
-let taken: ReleaseSlot[] = [];
+let taken: HeldSlots[] = [];
 let h: TestHost;
 const slots = () => new MachineSlots({ dir: join(agentDir, "state", "canopy-slots"), pollMs: 10 });
 
@@ -27,13 +27,13 @@ beforeEach(async () => {
     model: SCRIPTED_MODEL_REF,
   });
   for (let slot = 0; slot < slotCount(); slot += 1) {
-    const release = await slots().take({ maxWaitMs: 0 });
-    if (release !== undefined) taken.push(release);
+    const held = await slots().take({ maxWaitMs: 0 });
+    if (held !== undefined) taken.push(held);
   }
 });
 afterEach(async () => {
   await h.dispose();
-  await Promise.all(taken.map((release) => release()));
+  await Promise.all(taken.map((held) => held.release()));
   taken = [];
   rmSync(agentDir, { recursive: true, force: true });
 });
@@ -58,18 +58,26 @@ it("a heavy command waits while the machine is full, and gives its slot back", a
   await run("true || tsc; echo it ran");
   await pause(300);
   expect(ended()).toEqual([]);
-  await taken.pop()?.();
+  await taken.pop()?.release();
   await h.waitForEvent((event) => typeOf(event) === "agent_settled");
   expect(JSON.stringify(ended())).toContain("it ran");
   const again = await slots().take({ maxWaitMs: 2_000 });
   expect(again).toBeDefined();
-  await again?.();
+  await again?.release();
 });
 
 it("a light command does not wait", async () => {
   await run("echo it ran");
   await h.waitForEvent((event) => typeOf(event) === "agent_settled");
   expect(JSON.stringify(ended())).toContain("it ran");
+});
+
+it("a node is told not to ask for a quiet machine", async () => {
+  await run("echo it ran");
+  await h.waitForEvent((event) => typeOf(event) === "agent_settled");
+  expect(JSON.stringify(h.provider.requests)).toContain(
+    "Never ask the user or another node for a quiet",
+  );
 });
 
 it("a stopped run stops waiting and never runs the command", async () => {
