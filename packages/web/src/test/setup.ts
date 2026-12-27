@@ -13,6 +13,8 @@ window.scrollTo = () => {};
 Element.prototype.scrollTo = () => {};
 // Nor `scrollIntoView`; the outline keeps its marked entry in view with it.
 Element.prototype.scrollIntoView = () => {};
+// Nor an element's `scrollBy`; the transcript wraps the one its list scrolls with.
+Element.prototype.scrollBy = () => {};
 // Nor pointer capture; Radix Select calls it when a pointer opens the list.
 Element.prototype.hasPointerCapture = () => false;
 Element.prototype.releasePointerCapture = () => {};

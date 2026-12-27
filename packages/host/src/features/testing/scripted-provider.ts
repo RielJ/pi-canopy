@@ -33,7 +33,14 @@ export interface ScriptedUsage {
 }
 
 export type ScriptStep =
-  | { kind: "text"; text: string; usage?: Partial<ScriptedUsage>; delayMs?: number }
+  | {
+      kind: "text";
+      text: string;
+      usage?: Partial<ScriptedUsage>;
+      delayMs?: number;
+      /** Wait this long after every 8 characters, so the text grows on screen. */
+      chunkDelayMs?: number;
+    }
   | {
       kind: "tools";
       calls: { name: string; arguments: JsonObject; id?: string }[];
@@ -183,6 +190,9 @@ export class ScriptedProvider {
               delta: chunk,
               partial: snapshot(message),
             });
+            if (step.kind === "text" && step.chunkDelayMs && !options?.signal?.aborted) {
+              await sleep(step.chunkDelayMs, options?.signal);
+            }
           }
           stream.push({
             type: "text_end",

@@ -29,6 +29,11 @@ beforeEach(() => {
     return 0;
   });
   Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+  // `scrollTo(800)` below puts the list's end at the window's bottom: the page's own end, 9200.
+  Object.defineProperty(document.documentElement, "scrollHeight", {
+    configurable: true,
+    value: 10_000,
+  });
   // The page opens scrolled to its end; `scrollTo` below scrolls up from there.
   Object.defineProperty(window, "scrollY", { configurable: true, writable: true, value: 10_000 });
 });
@@ -198,6 +203,62 @@ describe("useWindowFollow in the chat card (lg+)", () => {
     // Rows above the old view render as the reader moves up, which resizes the content.
     act(() => resize?.());
     expect(scroller.scrollTop).toBe(3100);
+  });
+
+  it("lets go on a few px up, and follows again once the reader is back at the end", () => {
+    const scroller = card();
+    composer(scroller);
+    render(<List nav={createTranscriptNav()} scroller={scroller} />);
+    scroller.scrollTop = 3200;
+    scrollCard(scroller, 746);
+
+    // A trackpad's small step: the end is still within 32 px when the next line arrives.
+    readerInput();
+    scroller.scrollTop = 3197;
+    scrollCard(scroller, 749);
+    act(() => resize?.());
+    expect(scroller.scrollTop).toBe(3197);
+
+    scroller.scrollTop = 3200;
+    scrollCard(scroller, 746);
+    scroller.scrollTop = 3100;
+    act(() => resize?.());
+    expect(scroller.scrollTop).toBe(3200);
+  });
+
+  it("lets go on a small step up in the same frame as its own scroll to the end", () => {
+    const scroller = card();
+    composer(scroller);
+    scroller.scrollTop = 3170;
+    render(<List nav={createTranscriptNav()} scroller={scroller} />);
+    readerInput();
+    // One scroll event reports both: the follow to 3200, then the reader's 3 px.
+    act(() => resize?.());
+    scroller.scrollTop = 3197;
+    scrollCard(scroller, 749);
+    act(() => resize?.());
+    expect(scroller.scrollTop).toBe(3197);
+  });
+
+  it("measures the end against an open card, which takes the composer's place", () => {
+    const nav = createTranscriptNav();
+    const scroller = card();
+    const bar = document.createElement("div");
+    bar.setAttribute("data-composer-slot", "");
+    bar.dataset.testid = "composer";
+    scroller.append(bar);
+    boxes.set("composer", { top: 660, bottom: 900 });
+    scroller.scrollTop = 3200;
+    render(<List nav={nav} scroller={scroller} />);
+    readerInput();
+    scroller.scrollTop = 3000;
+    scrollCard(scroller, 860);
+    // Back down, but still 100 px short of the end: the rest is under the card.
+    scroller.scrollTop = 3100;
+    scrollCard(scroller, 760);
+    act(() => resize?.());
+    expect(scroller.scrollTop).toBe(3100);
+    expect(nav.store.getState().atBottom).toBe(false);
   });
 
   it("stays stuck when the list's end moves down without the reader scrolling up", () => {

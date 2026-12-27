@@ -96,6 +96,7 @@ Run named journeys. Never improvise a browser session for something a journey co
 | `restart`     | Server stops  | `pair`, `add-project`, `approval` (a write outside the project folder asks on a card), `run-restart` (a running turn goes on in the open page after `SIGUSR2`), `run-crash` (the same after `SIGKILL`), `approval-kept` (the card still waits, and approving it runs the call) |
 | `always-allow` | Always allow | `pair`, `add-project`, `card` (a read outside the worktree names the folder it would allow), `always` (one answer lets the next read there run without a card), `settings` and `remove` (the folder is listed, and can be removed) (`journeys/always-allow.sh`) |
 | `session`     | A session     | `pair`, `add-project`, `commands` (`/` lists the extension's command, `/model` and `/compact`), `command-dialog` (the command asks on a card, and Yes lets it go on), `compact`, `model`, `move-to-worktree` (⋯ moves the session to a worktree; it keeps its messages and answers there) |
+| `scroll`      | A session     | `pair`, `add-project`, `history` (a long session), then real wheel steps up, 3 to 120 px each, that must stay where the reader left them: `finished`, `opening`, `card` (a card in place of the composer), `streaming` (the text never jumps back) and `panes`; `opens-at-end`, `follows` and `follows-again` check the end still holds (`journeys/scroll.sh`; wheel input comes from `wheel.ts`) |
 
 - No name runs `core`. Several names run in one instance; each journey starts a new browser and
   pairs it with a fresh link.

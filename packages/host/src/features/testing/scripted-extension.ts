@@ -15,6 +15,7 @@ import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { BACKGROUND_TASK, registerScriptedPlanMulti } from "./scripted-background-run";
 import { ScriptedProvider, type ScriptStep } from "./scripted-provider";
+import { SCROLL_SCENARIOS } from "./scripted-scroll";
 import { treeScenario } from "./scripted-tree";
 
 export const PROBE_OUTPUT = "PROBE OUTPUT";
@@ -23,6 +24,7 @@ export const PICK_OPTIONS = ["red", "blue"];
 export const CONFIRM_TITLE = "Delete the scratch file?";
 
 export const SCENARIOS: Readonly<Record<string, readonly ScriptStep[]>> = {
+  ...SCROLL_SCENARIOS,
   "say hello": [{ kind: "text", text: "Hello from the script." }],
   "use the probe": [
     { kind: "tools", calls: [{ name: "probe", arguments: {}, id: "call_probe" }] },

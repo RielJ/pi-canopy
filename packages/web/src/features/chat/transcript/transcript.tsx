@@ -465,7 +465,7 @@ export function Transcript({
   const list = useRef<HTMLDivElement>(null);
   const scroller = useAttachedScroller(nav);
   const scrolledIn = scroller ?? null;
-  useWindowFollow(list, nav, scrolledIn);
+  const itemSize = useWindowFollow(list, nav, scrolledIn);
   // Each plan renders as a card at its `propose_threads` call (W12.2).
   const plans = useStore(sync.store, (state) => state.plans);
   usePlanAnchor({ rows, plans, nav, hash, scroller: scrolledIn });
@@ -549,6 +549,7 @@ export function Transcript({
                     components={COMPONENTS}
                     computeItemKey={itemKey}
                     itemContent={renderItem}
+                    itemSize={itemSize}
                     initialTopMostItemIndex={{ index: "LAST", align: "end" }}
                     increaseViewportBy={{ top: 600, bottom: 600 }}
                   />

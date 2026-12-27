@@ -1,5 +1,6 @@
 import { isInOtherPane } from "@/features/panes/pane";
-import { useEffect, type RefObject } from "react";
+import { useEffect, useMemo, type RefObject } from "react";
+import { createRowGrowth } from "./row-growth";
 import {
   maxScrollTop,
   readableBottom,
@@ -10,7 +11,7 @@ import {
 } from "./scroller";
 import { HEADING_REACHED_PX, MARKDOWN_HEADINGS, type TranscriptNav } from "./transcript-nav";
 
-/** How far below the composer's top the list may end and still count as "at the bottom". */
+/** How far below the composer's top the list may end when a scroll down is back "at the bottom". */
 const AT_BOTTOM_PX = 32;
 
 /** What a reader scrolls with: wheel, finger, the scrollbar (or a button that jumps), keys. */
@@ -50,12 +51,15 @@ function placeIn(
  * 75 px. Rendered rows (with Virtuoso's 600 px overscan) are not what is on screen, so the top row
  * is read from the DOM. `use-stick-to-bottom` only drives element scrollers, not the window, and
  * the same code must serve both, hence this hook.
+ *
+ * Returns the list's `itemSize`, which keeps rows that grow on screen from moving the reader.
  */
 export function useWindowFollow(
   list: RefObject<HTMLElement | null>,
   nav: TranscriptNav | null,
   scroller: Scroller = null,
-) {
+): (row: HTMLElement) => number {
+  const growth = useMemo(() => createRowGrowth(scroller), [scroller]);
   useEffect(() => {
     // Start stuck: Virtuoso opens at the last row, and the first resize takes the scroller's end.
     let stuck = true;
@@ -76,19 +80,31 @@ export function useWindowFollow(
       // view's bottom, a reader had to scroll up the composer's height in one go, and every row
       // that rendered on the way snapped them back. Only a scroll up lets go, and only the reader's
       // own or a jump to a row: Virtuoso's opening jumps go both ways and can leave the list's
-      // end under the composer.
+      // end under the composer. Any such scroll up lets go, however small: a trackpad moves a few
+      // px between two lines of a reply, so a distance to cover first would hold the reader here.
       const top = scrollTopOf(scroller);
       const end = list.current?.getBoundingClientRect().bottom;
-      if (end !== undefined && end - readableBottom(scroller) <= AT_BOTTOM_PX) stuck = true;
-      else if (top < lastTop && (readerMoved || nav?.store.getState().hasJumped === true)) {
-        stuck = false;
-      }
+      const isNearEnd = end !== undefined && end - readableBottom(scroller) <= AT_BOTTOM_PX;
+      // Content that shrinks also moves the view up, but leaves it exactly at the end.
+      if (Math.abs(maxScrollTop(scroller) - top) <= 1) stuck = true;
+      else if (top < lastTop) {
+        if (readerMoved || nav?.store.getState().hasJumped === true) stuck = false;
+        else if (isNearEnd) stuck = true;
+      } else if (top > lastTop && isNearEnd) stuck = true;
       lastTop = top;
       if (frame === 0) frame = requestAnimationFrame(report);
     };
-    const onResize = () => {
-      if (stuck) scrollToTop(scroller, maxScrollTop(scroller));
+    // One scroll event can report a scroll of ours and the reader's together. Only the reader's part
+    // may count, so `lastTop` takes ours at once.
+    const onMoved = () => {
+      lastTop = scrollTopOf(scroller);
     };
+    const onResize = () => {
+      if (!stuck) return;
+      scrollToTop(scroller, maxScrollTop(scroller));
+      onMoved();
+    };
+    const detachGrowth = growth.attach(onMoved);
     const target = scroller ?? window;
     target.addEventListener("scroll", onScroll, { passive: true });
     const listening = { passive: true, capture: true };
@@ -102,10 +118,12 @@ export function useWindowFollow(
       for (const child of scroller.children) observer?.observe(child);
     }
     return () => {
+      detachGrowth();
       target.removeEventListener("scroll", onScroll);
       for (const type of READER_INPUT) window.removeEventListener(type, onInput, listening);
       observer?.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [list, nav, scroller]);
+  }, [list, nav, scroller, growth]);
+  return growth.itemSize;
 }

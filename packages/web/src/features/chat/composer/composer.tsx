@@ -184,7 +184,10 @@ export function ChatDropzone({
         </div>
       ) : null}
       {instead !== undefined ? (
-        <div className="sticky bottom-0 z-10 mt-auto bg-background px-[env(safe-area-inset-left)] pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div
+          data-composer-slot
+          className="sticky bottom-0 z-10 mt-auto bg-background px-[env(safe-area-inset-left)] pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        >
           {above}
           <div className="mx-auto w-full max-w-3xl px-4">{instead}</div>
         </div>
