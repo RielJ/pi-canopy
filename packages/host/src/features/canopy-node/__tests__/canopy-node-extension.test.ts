@@ -80,7 +80,6 @@ const policy =
     readable: [],
     readTools: ["read"],
     commands: [],
-    maxTurns: 30,
     hiddenTools: [],
     ...extra,
   });
@@ -252,6 +251,20 @@ describe("canopy-node", () => {
     await h.registry.prompt({ sessionKey: "pt_4", text: "loop" });
     await settledRuns(h, "pt_4", 1);
     expect(h.provider.requests).toHaveLength(2);
+  });
+
+  it("does not limit the turns of a run without maxTurns", async () => {
+    const h = await host();
+    // Through the schema, as a policy arrives from the server.
+    await openNode(h, "pt_4", { policy: (cwd) => NodePolicy.parse(policy()(cwd)) });
+    let left = 40;
+    h.provider.fallback = () =>
+      left-- > 0
+        ? { kind: "tools", calls: [{ name: "ls", arguments: {} }] }
+        : { kind: "text", text: "done" };
+    await h.registry.prompt({ sessionKey: "pt_4", text: "a long task" });
+    await settledRuns(h, "pt_4", 1);
+    expect(h.provider.requests).toHaveLength(41);
   });
 
   it("sends no cache-warming requests while a node idles", { timeout: 15_000 }, async () => {
