@@ -14,6 +14,8 @@ export type TreeEdge = Pick<WireEdge, "id" | "kind" | "source" | "target">;
  *   status chip counts the wait instead ("Waiting n/m").
  * - Any other node keeps its fork parent.
  *
+ * A session that another one started has a parent edge from its starter, in another root.
+ *
  * Only shown dependencies in the node's own root count. Bad data can hold a cycle; a candidate
  * already on the current walk is skipped, so the result is always a forest.
  */
@@ -34,10 +36,10 @@ export function treeEdges({
   const forkParent = new Map<string, TreeEdge>();
   const waitsOn = new Map<string, TreeEdge[]>();
   for (const edge of edges) {
-    if (!sameRoot(edge)) continue;
     if (edge.kind === "parent") {
+      if (!rootOf.has(edge.source) || !rootOf.has(edge.target)) continue;
       if (!forkParent.has(edge.target)) forkParent.set(edge.target, edge);
-    } else {
+    } else if (sameRoot(edge)) {
       waitsOn.set(edge.target, [...(waitsOn.get(edge.target) ?? []), edge]);
     }
   }

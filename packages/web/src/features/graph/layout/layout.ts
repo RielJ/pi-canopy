@@ -64,9 +64,9 @@ export type LayoutEdge = Pick<WireEdge, "id" | "kind" | "source" | "target">;
 
 /**
  * Lay out every root as its own ELK tree, then place the roots side by side in the order they
- * first appear in `nodes`. The tree is `treeEdges`: a node that waits on another hangs under
- * it, any other node under its fork parent (thread-structure FR-G1). Edges that cross roots
- * take no part. A node whose parent is not shown starts a tree of its own.
+ * first appear in `nodes`. A root that hangs under a node of another root is laid out with it. The tree is `treeEdges`: a node that waits on another hangs under
+ * it, any other node under its fork parent (thread-structure FR-G1). Dependencies that
+ * cross roots take no part. A node whose parent is not shown starts a tree of its own.
  */
 export async function layoutGraph({
   elk,
@@ -78,26 +78,44 @@ export async function layoutGraph({
   edges: Iterable<LayoutEdge>;
 }): Promise<LayoutResult> {
   const started = performance.now();
-  const roots = new Map<string, { children: ElkNode[]; edges: ElkExtendedEdge[] }>();
   const rootOf = new Map<string, string>();
-  for (const node of nodes) {
-    rootOf.set(node.id, node.rootId);
-    let root = roots.get(node.rootId);
-    if (root === undefined) {
-      root = { children: [], edges: [] };
-      roots.set(node.rootId, root);
-    }
-    root.children.push({ id: node.id, width: CARD_WIDTH, height: CARD_HEIGHT });
-  }
+  for (const node of nodes) rootOf.set(node.id, node.rootId);
   const tree = treeEdges({
     nodes: [...rootOf].map(([id, rootId]) => ({ id, rootId })),
     edges,
   });
   const parentOf = new Map<string, string>();
+  /** The root each root hangs under. */
+  const rootAbove = new Map<string, string>();
   for (const edge of tree) {
     parentOf.set(edge.target, edge.source);
-    const rootId = rootOf.get(edge.target) ?? "";
-    roots.get(rootId)?.edges.push({ id: edge.id, sources: [edge.source], targets: [edge.target] });
+    const [above, own] = [rootOf.get(edge.source), rootOf.get(edge.target)];
+    if (above !== undefined && own !== undefined && above !== own) rootAbove.set(own, above);
+  }
+  const topRoot = (rootId: string): string => {
+    const seen = new Set<string>();
+    let top = rootId;
+    for (let above = rootAbove.get(top); above !== undefined && !seen.has(above);) {
+      seen.add(top);
+      top = above;
+      above = rootAbove.get(top);
+    }
+    return top;
+  };
+
+  const roots = new Map<string, { children: ElkNode[]; edges: ElkExtendedEdge[] }>();
+  for (const [id, rootId] of rootOf) {
+    const top = topRoot(rootId);
+    let root = roots.get(top);
+    if (root === undefined) {
+      root = { children: [], edges: [] };
+      roots.set(top, root);
+    }
+    root.children.push({ id, width: CARD_WIDTH, height: CARD_HEIGHT });
+  }
+  for (const edge of tree) {
+    const top = topRoot(rootOf.get(edge.target) ?? "");
+    roots.get(top)?.edges.push({ id: edge.id, sources: [edge.source], targets: [edge.target] });
   }
 
   const laidOut = await Promise.all(

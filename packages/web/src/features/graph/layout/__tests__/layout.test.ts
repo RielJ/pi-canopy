@@ -2,6 +2,7 @@ import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
 import { graphEdge, graphNode, growRootGraph } from "@/mocks/graph-mock";
 import { CARD_HEIGHT, CARD_WIDTH, ROOT_GAP, ROW_GAP, layoutGraph } from "../layout";
+import { startedEdges } from "../started-by";
 
 // The bundled build runs ELK on this thread; the app runs the same code in a Web Worker.
 const elk = new ELK();
@@ -53,6 +54,35 @@ describe("layoutGraph", () => {
     expect(b.y).toBeGreaterThanOrEqual(a.y + CARD_HEIGHT);
     expect(c.y).toBeGreaterThanOrEqual(a.y + CARD_HEIGHT);
     expect(Math.abs(b.x - c.x)).toBeGreaterThanOrEqual(CARD_WIDTH);
+  });
+
+  it("puts the sessions a session started in the row below it", async () => {
+    const nodes = [
+      graphNode("started-1", { rootId: "started-1" }),
+      graphNode("starter", { rootId: "starter" }),
+      graphNode("started-2", { rootId: "started-2" }),
+      graphNode("agent", { rootId: "started-2", parentId: "started-2" }),
+    ];
+    const started = new Map([
+      ["started-1", "starter"],
+      ["started-2", "starter"],
+    ]);
+    const edges = [graphEdge("parent", "started-2", "agent"), ...startedEdges(started)];
+    const { positions, tree } = await layoutGraph({ elk, nodes, edges });
+    const row = (id: string) => (positions.get(id)?.y ?? Number.NaN) / (CARD_HEIGHT + ROW_GAP);
+    expect(["starter", "started-1", "started-2", "agent"].map(row)).toEqual([0, 1, 1, 2]);
+    expect(tree).toHaveLength(3);
+    expect(overlapping(positions)).toEqual([]);
+  });
+
+  it("keeps a started session on its own when its starter is not shown", async () => {
+    const { positions, tree } = await layoutGraph({
+      elk,
+      nodes: [graphNode("started", { rootId: "started" })],
+      edges: startedEdges(new Map([["started", "gone"]])),
+    });
+    expect(positions.get("started")).toEqual({ x: 0, y: 0 });
+    expect(tree).toEqual([]);
   });
 
   it("lays each root out on its own, side by side in first-seen order", async () => {
