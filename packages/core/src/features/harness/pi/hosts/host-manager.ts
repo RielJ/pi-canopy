@@ -3,12 +3,13 @@
  * the manager reattaches to the live ones and clears the files of dead ones. It places sessions on
  * hosts (see `Placement`), stops hosts that hold none, pins each host to the release snapshot it
  * started with, and drains hosts on an older release when `pi update` changes `current-version`
- * (SP10).
+ * (SP10), and hosts on older canopy code after an update of canopy.
  */
 import { randomBytes } from "node:crypto";
 import { type FSWatcher, watch } from "node:fs";
 import { join } from "node:path";
 import type { HostRecord } from "@pi-canopy/host/protocol/host-record";
+import { hostCodeId } from "@pi-canopy/host/protocol/host-code";
 import type { HostClass } from "@pi-canopy/host/protocol/messages";
 import {
   defaultAgentDir,
@@ -63,6 +64,8 @@ export interface HostManagerOptions {
   emptyHostMs?: number;
   /** Tests: pick the release without reading `agentDir`. */
   resolveRelease?: () => ReleaseChoice;
+  /** Tests: the code new hosts run, without an edit to it. */
+  hostCode?: () => Promise<string>;
 }
 
 /** Where new hosts load pi from: a snapshot folder, or the SDK the host package ships. */
@@ -81,6 +84,8 @@ export class HostManager {
   private readonly stops = new Map<string, NodeJS.Timeout>();
   private readonly lock = createKeyedLock();
   private target: Target | undefined;
+  /** The code a host started now would run. */
+  private code: string | undefined;
   private watcher: FSWatcher | undefined;
 
   constructor(private readonly options: HostManagerOptions) {}
@@ -116,17 +121,26 @@ export class HostManager {
 
   /**
    * Resolves the release new hosts use, snapshotting it when it is new, drains hosts on another
-   * release and deletes snapshots no host uses.
+   * release or on other canopy code, and deletes snapshots no host uses.
    */
   async checkRelease(): Promise<void> {
     await this.lock("hosts", async () => {
       this.target = await this.targetFor(this.choose());
+      const code = await this.currentCode();
       for (const host of this.hosts.values()) {
-        if (host.draining || host.releaseDir === this.target.releaseDir) continue;
-        this.options.log.info(
-          { hostId: host.hostId, from: host.releaseDir ?? "bundled", to: this.target.label },
-          "draining host on an older pi release",
-        );
+        if (host.draining) continue;
+        const { hostId } = host;
+        if (host.releaseDir !== this.target.releaseDir) {
+          this.options.log.info(
+            { hostId, from: host.releaseDir ?? "bundled", to: this.target.label },
+            "draining host on an older pi release",
+          );
+        } else if (host.code === "never") {
+          this.options.log.info(
+            { hostId, from: host.code ?? "unknown", to: code, sessions: host.sessionCount },
+            "draining host on older canopy code",
+          );
+        } else continue;
         await host
           .drain()
           .catch((error: unknown) =>
@@ -138,8 +152,8 @@ export class HostManager {
   }
 
   /**
-   * The host to open `sessionKey` on: a running host of that placement on the current release with
-   * room, or a new one. Counts the session against the host until `releaseSession`, so call that
+   * The host to open `sessionKey` on: a running host of that placement on the current release and
+   * code with room, or a new one. Counts the session against the host until `releaseSession`, so call that
    * when `session.open` fails too: a host the manager thinks holds sessions is reported lost if it
    * exits.
    */
@@ -149,13 +163,15 @@ export class HostManager {
     return this.lock("hosts", async () => {
       const target = this.target ?? (await this.targetFor(this.choose()));
       this.target = target;
+      // Read again each time: under `just dev` an edit to host code does not restart the server.
+      const code = await this.currentCode();
       const host =
         [...this.hosts.values()].find(
           (candidate) =>
             !candidate.draining &&
             candidate.releaseDir === target.releaseDir &&
             this.hasRoom(candidate, placement),
-        ) ?? (await this.spawn(placement, target));
+        ) ?? (await this.spawn(placement, target, code));
       host.reserve(sessionKey);
       this.keep(host.hostId);
       return host;
@@ -247,6 +263,17 @@ export class HostManager {
     return this.options.resolveRelease?.() ?? resolveRelease(this.options.agentDir);
   }
 
+  /** The last known id when the files cannot be read: an update can replace them right now. */
+  private async currentCode(): Promise<string> {
+    try {
+      this.code = await (this.options.hostCode ?? hostCodeId)();
+    } catch (error) {
+      if (this.code === undefined) throw error;
+      this.options.log.warn({ err: error }, "cannot read the host's code");
+    }
+    return this.code;
+  }
+
   private async targetFor(choice: ReleaseChoice): Promise<Target> {
     if (choice.source === "bundled") {
       return {
@@ -264,7 +291,7 @@ export class HostManager {
     return { choice, release: snapshot, releaseDir: snapshot, label: choice.version };
   }
 
-  private async spawn(placement: Placement, target: Target): Promise<HostClient> {
+  private async spawn(placement: Placement, target: Target, code: string): Promise<HostClient> {
     const hostClass: HostClass = placement === "shared" ? "tree" : "interactive";
     const prefix = placement === "own" ? OWN_HOST_PREFIX : `${hostClass}-`;
     const hostId = `${prefix}${randomBytes(4).toString("hex")}`;
@@ -274,6 +301,7 @@ export class HostManager {
       dataDir: this.options.dataDir,
       logsDir: this.options.logsDir,
       release: target.release,
+      code,
       env: this.options.env ?? process.env,
     });
     this.options.log.info({ hostId, hostClass, pid: record.pid, pi: target.label }, "host started");

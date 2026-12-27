@@ -15,6 +15,8 @@ export const HostRecord = z.object({
   hostId: z.string().min(1),
   hostClass: HostClass,
   protocolVersion: z.int().positive(),
+  /** The canopy code it runs (`host-code.ts`). A host from before this field has none. */
+  code: z.string().min(1).optional(),
   pid: z.int().positive(),
   /** The host's process group; the host is its leader (spawned `detached`). */
   pgid: z.int().positive(),

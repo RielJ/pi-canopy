@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import semver from "semver";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -21,6 +23,17 @@ describe("host package boundary", () => {
     );
     const names = [...Object.keys(pkg.dependencies), ...Object.keys(pkg.devDependencies)];
     expect(names).not.toContain("@pi-canopy/core");
+  });
+
+  it("imports no workspace package, whose changes the host's code id would miss", () => {
+    const src = fileURLToPath(new URL("../", import.meta.url));
+    const importing = readdirSync(src, { recursive: true, encoding: "utf8" })
+      .filter((path) => path.endsWith(".ts") && !path.includes("__tests__"))
+      .filter((path) =>
+        /(?:from|import)\s*\(?\s*["']@pi-canopy\//.test(readFileSync(join(src, path), "utf8")),
+      );
+    // Add the package to `features/protocol/host-code.ts` before allowing one here.
+    expect(importing).toEqual([]);
   });
 
   it("pins the bundled pi SDK to a release in the tested range", () => {

@@ -30,6 +30,8 @@ export interface SpawnHostOptions {
   logsDir: string;
   /** A snapshot folder, `"bundled"`, or omitted to let the host resolve the user's release. */
   release?: string;
+  /** The id of the host code it starts from (`hostCodeId`). */
+  code: string;
   /** The host's environment before its own launch variables; the host sanitizes it. */
   env: NodeJS.ProcessEnv;
   readyTimeoutMs?: number;
@@ -49,6 +51,7 @@ export async function spawnHost(options: SpawnHostOptions): Promise<HostRecord> 
     hostId: options.hostId,
     hostClass: options.hostClass,
     dataDir: options.dataDir,
+    code: options.code,
     ...(options.release ? { release: options.release } : {}),
   });
   mkdirSync(options.logsDir, { recursive: true });

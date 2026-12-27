@@ -82,6 +82,11 @@ export class HostClient {
     return this.record.pi.releaseDir;
   }
 
+  /** The canopy code the host runs; `undefined` for a host from before hosts recorded it. */
+  get code(): string | undefined {
+    return this.record.code;
+  }
+
   get draining(): boolean {
     return this.drainingFlag;
   }

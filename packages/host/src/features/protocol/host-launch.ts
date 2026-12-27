@@ -21,12 +21,14 @@ export function multiRunsDir(dataDir: string): string {
 /**
  * `release`: a release folder (the server's snapshot under `<dataDir>/pi-runtime/`), `"bundled"`
  * for the SDK this package ships, or omitted to let the host resolve the user's release itself.
+ * `code`: the id of this code (`hostCodeId`), which the host puts in its record.
  */
 export function hostLaunch(options: {
   hostId: string;
   hostClass: HostClass;
   dataDir: string;
   release?: string;
+  code?: string;
 }): HostLaunch {
   const main = fileURLToPath(new URL("../../app/main.ts", import.meta.url));
   return {
@@ -41,6 +43,7 @@ export function hostLaunch(options: {
       "--data-dir",
       options.dataDir,
       ...(options.release ? ["--release", options.release] : []),
+      ...(options.code ? ["--code", options.code] : []),
     ],
     env: {
       // superpowers keeps only its newest 20 runs in this dir, shared with the terminal's pi

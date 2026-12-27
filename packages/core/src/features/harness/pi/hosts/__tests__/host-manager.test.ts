@@ -2,11 +2,12 @@
  * Real host processes against a throwaway agent dir (never `~/.pi`) with the scripted model as a
  * user extension, so sessions run offline.
  */
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { HostRecord } from "@pi-canopy/host/protocol/host-record";
+import { hostCodeId } from "@pi-canopy/host/protocol/host-code";
+import { HostRecord, hostRecordPath } from "@pi-canopy/host/protocol/host-record";
 import type { SessionEvent } from "@pi-canopy/host/protocol/messages";
 import type { ReleaseChoice } from "@pi-canopy/host/protocol/release";
 import { afterEach, describe, expect, it } from "vitest";
@@ -29,7 +30,10 @@ interface Fixture {
   events: SessionEvent[];
   lost: Array<{ hostId: string; reason: HostLostReason; sessionKeys: string[] }>;
   release: { current: ReleaseChoice };
-  manager(options?: { readonly emptyHostMs?: number }): HostManager;
+  manager(options?: {
+    readonly emptyHostMs?: number;
+    readonly hostCode?: () => Promise<string>;
+  }): HostManager;
 }
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -213,6 +217,77 @@ describe("HostManager", () => {
     // The drained interactive host still serves its open session.
     expect(manager.hostFor("node:head")?.hostId).toBe(interactive.hostId);
   }, 120_000);
+
+  it("keeps a session on a host with older code, and gives that host no other", async () => {
+    const f = fixture();
+    const first = f.manager({ hostCode: async () => "old" });
+    await first.start();
+    const old = await openSession(f, first, "node:a");
+    expect(readHostRecords(f.dataDir).records[0]?.code).toBe("old");
+    first.detach();
+
+    // The server is updated, and restarts.
+    const second = f.manager({ hostCode: async () => "new" });
+    await second.start();
+    const kept = second.hostFor("node:a");
+    expect(kept?.hello.pid).toBe(old.hello.pid);
+    expect(kept?.draining).toBe(true);
+    const next = await openSession(f, second, "node:b");
+    expect(next.hostId).not.toBe(old.hostId);
+    expect(next.code).toBe("new");
+
+    // The old host still runs its session's work, over another restart too.
+    second.detach();
+    const third = f.manager({ hostCode: async () => "new" });
+    await third.start();
+    expect(third.hostFor("node:b")?.draining).toBe(false);
+    const host = third.hostFor("node:a");
+    expect(host?.hello.pid).toBe(old.hello.pid);
+    await host?.connection.request("session.prompt", {
+      sessionKey: "node:a",
+      requestId: "p1",
+      text: "hi",
+    });
+    await waitFor("agent_end", () => f.events.find((e) => e.event.type === "agent_end"));
+
+    // It sleeps: the old host exits, and the session wakes on the new one.
+    await host?.connection.request("session.close", { sessionKey: "node:a", requestId: "c1" });
+    third.releaseSession("node:a");
+    await waitFor("old host gone", () =>
+      third.list().some((h) => h.hostId === old.hostId) ? undefined : true,
+    );
+    expect((await third.acquire("shared", "node:a")).hostId).toBe(next.hostId);
+    expect(f.lost).toEqual([]);
+  }, 90_000);
+
+  it("drains a host whose record names no code", async () => {
+    const f = fixture();
+    const first = f.manager();
+    await first.start();
+    const old = await openSession(f, first, "node:a");
+    first.detach();
+    const path = hostRecordPath(f.dataDir, old.hostId);
+    const { code, ...before } = HostRecord.parse(JSON.parse(readFileSync(path, "utf8")));
+    expect(code).toBe(await hostCodeId());
+    writeFileSync(path, JSON.stringify(before));
+
+    const second = f.manager();
+    await second.start();
+    expect(second.hostFor("node:a")?.draining).toBe(true);
+    expect((await second.acquire("shared", "node:b")).hostId).not.toBe(old.hostId);
+  }, 90_000);
+
+  it("starts a new host once the host code is edited, without a restart", async () => {
+    const f = fixture();
+    let code = "one";
+    const manager = f.manager({ hostCode: async () => code });
+    await manager.start();
+    const before = await openSession(f, manager, "node:a");
+    expect((await manager.acquire("shared", "node:b")).hostId).toBe(before.hostId);
+    code = "two";
+    expect((await manager.acquire("shared", "node:c")).hostId).not.toBe(before.hostId);
+    expect(manager.hostFor("node:a")?.hostId).toBe(before.hostId);
+  }, 90_000);
 
   it("gives each own session a host no other session gets, also after a restart", async () => {
     const f = fixture();

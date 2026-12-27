@@ -2,10 +2,12 @@
  * Host process entry. The server starts it detached, in its own process group:
  *
  *   bun packages/host/src/app/main.ts --id <id> --class <tree|interactive> --data-dir <dir>
- *     [--release <releaseDir|bundled>] [--orphan-check-ms <ms>] [--server-away-ms <ms>]
+ *     [--release <releaseDir|bundled>] [--code <id>] [--orphan-check-ms <ms>]
+ *     [--server-away-ms <ms>]
  *
  * `--release` is the server's pick (a snapshot under `<dataDir>/pi-runtime/`); without it the
- * host resolves the user's installed release itself.
+ * host resolves the user's installed release itself. `--code` names the code this host runs, for
+ * its record (`host-code.ts`).
  *
  * It sanitizes the environment, loads pi, serves `<dataDir>/hosts/<id>.sock`, writes
  * `<dataDir>/hosts/<id>.json` and cleans both up on SIGTERM, SIGINT or `host.shutdown`, or when no
@@ -30,6 +32,7 @@ const { values } = parseArgs({
     class: { type: "string" },
     "data-dir": { type: "string" },
     release: { type: "string" },
+    code: { type: "string" },
     "orphan-check-ms": { type: "string" },
     "server-away-ms": { type: "string" },
   },
@@ -41,6 +44,7 @@ await main({
   hostClass: values.class,
   dataDir: values["data-dir"],
   release: values.release,
+  code: values.code,
   orphanCheckMs: milliseconds(values["orphan-check-ms"]),
   serverAwayMs: milliseconds(values["server-away-ms"]),
 });
@@ -57,6 +61,7 @@ async function main(args: {
   hostClass?: string;
   dataDir?: string;
   release?: string;
+  code?: string;
   orphanCheckMs?: number;
   serverAwayMs?: number;
 }): Promise<void> {
@@ -161,6 +166,7 @@ async function main(args: {
     hostId,
     hostClass,
     protocolVersion: HOST_PROTOCOL_VERSION,
+    ...(args.code === undefined ? {} : { code: args.code }),
     pid: process.pid,
     pgid: processGroupOf(process.pid),
     socket: socketPath,
