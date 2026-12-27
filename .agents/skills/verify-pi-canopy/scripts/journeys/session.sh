@@ -13,6 +13,93 @@ type_slash() {
     ab press Backspace >/dev/null && wait_js "$DRAFT === ''" 5 && ab keyboard type "$1" >/dev/null
 }
 
+# What an open menu, sheet or dialog can leave behind on the page: `faults` lists it, empty when the
+# page is free. Overlays render at the end of <body>, outside the chat that opened them.
+OVERLAYLIB='
+const OVERLAYS = "[role=menu], [role=dialog], [role=alertdialog], [data-slot$=-overlay], [data-radix-popper-content-wrapper]";
+const openOverlays = () => all(OVERLAYS).filter((e) => e.checkVisibility({ visibilityProperty: true }));
+const shownChat = () => all("[data-chat-pane]").find((e) => e.checkVisibility());
+const faults = () => {
+  const found = openOverlays().map((e) => "on screen: " + (e.getAttribute("role") ?? e.dataset.slot ?? "popper") + " " + txt(e).slice(0, 40));
+  const body = getComputedStyle(document.body);
+  if (body.pointerEvents === "none") found.push("body takes no taps");
+  if (document.body.hasAttribute("data-scroll-locked") || body.overflowY === "hidden") found.push("scroll locked");
+  for (let e = shownChat() ?? document.querySelector("main"); e; e = e.parentElement) {
+    if (e.inert || e.getAttribute("aria-hidden") === "true") found.push("page hidden from readers at " + e.tagName);
+  }
+  const focused = document.activeElement;
+  if (focused && focused !== document.body && !focused.checkVisibility()) found.push("focus on a hidden " + focused.tagName);
+  return found.join("; ");
+};
+'
+
+# leaves_no_overlay NAME OPEN: records overlay-NAME. On a phone: chat B, the list, chat A; OPEN (a
+# function) opens something there; then the browser's Back twice, to the list and to B, and A again
+# from the list. Nothing of the overlay may be left anywhere, and A must still take text.
+leaves_no_overlay() {
+  local step="overlay-$1" at_list at_b at_a typed back="/$RANDOM"
+  ab open "$ORIGIN$CHAT_B" >/dev/null
+  wait_jsf "$OVERLAYLIB return !!shownChat();" 15 || true
+  to_session_list && open_row "$CHAT_A" || { record "$step" FAIL "cannot reach chat A: a fault of the journey"; return; }
+  "$2" || true
+  if ! wait_jsf "$OVERLAYLIB return openOverlays().length > 0;" 5; then
+    record "$step" FAIL "it did not open"
+    return
+  fi
+  sleep 0.5
+  shot "$step-open"
+  ab back >/dev/null
+  wait_js 'location.pathname.endsWith("/terminal")' 10 || true
+  sleep 0.7
+  at_list="$(jsf "$OVERLAYLIB return faults();")"
+  ab back >/dev/null
+  wait_js "location.pathname === $(json "$CHAT_B")" 10 || true
+  sleep 0.7
+  at_b="$(jsf "$OVERLAYLIB return faults();")"
+  shot "$step-left"
+  to_session_list && open_row "$CHAT_A" || true
+  sleep 0.7
+  at_a="$(jsf "$OVERLAYLIB return faults();")"
+  shot "$step-back"
+  # A real tap and real keys: a trap or a lock would take them.
+  click_el "$OVERLAYLIB return all('textarea[aria-label=\"Message text\"]', shownChat())[0];" || true
+  ab keyboard type "$back" >/dev/null
+  typed="$(jsf "$OVERLAYLIB const box = all('textarea[aria-label=\"Message text\"]', shownChat())[0]; return !!box && box === document.activeElement && box.value.includes('$back');")"
+  if [[ -z "$at_list$at_b$at_a" && "$typed" == true ]]; then
+    record "$step" PASS "gone at the list, in the other chat and back in this one, which takes text"
+  else
+    record "$step" FAIL "list: ${at_list:-ok}; other chat: ${at_b:-ok}; back: ${at_a:-ok}; takes text: $typed"
+  fi
+}
+
+# to_session_list, open_row PATH: by the links a reader taps, so the app stays loaded.
+to_session_list() {
+  click_el "$OVERLAYLIB return all('a', shownChat()).find((a) => txt(a) === 'Sessions');" &&
+    wait_js 'location.pathname.endsWith("/terminal")' 10
+}
+open_row() {
+  local path
+  path="$(json "$1")"
+  wait_jsf "return all('nav[aria-label=Sessions] a').some((a) => a.pathname === $path);" 10 &&
+    click_el "return all('nav[aria-label=Sessions] a').find((a) => a.pathname === $path);" &&
+    wait_jsf "$OVERLAYLIB return location.pathname === $path && !!shownChat() && !!all('[data-row-key]', shownChat())[0];" 15
+}
+
+open_message_menu() { click_el "$OVERLAYLIB return all('button[aria-label=\"Message actions\"]', shownChat()).find((b) => b.checkVisibility());"; }
+open_title_menu() { click_el "$OVERLAYLIB return all('h1 button', shownChat())[0];"; }
+open_outline_sheet() { click_el "$OVERLAYLIB return all('button[aria-label=Outline]', shownChat()).find((b) => b.checkVisibility());"; }
+open_actions_menu() { click_el "$OVERLAYLIB return all('button[aria-label=\"Thread actions\"]', shownChat())[0];"; }
+open_fork_sheet() {
+  open_actions_menu && wait_jsf 'return all("[role=menuitem]").some((e) => txt(e) === "Fork conversation");' 5 &&
+    click_el 'return all("[role=menuitem]").find((e) => txt(e) === "Fork conversation");' &&
+    wait_jsf 'return !!dialog("Fork conversation");' 5
+}
+open_lineage_panel() {
+  open_actions_menu && wait_jsf 'return all("[role=menuitem]").some((e) => txt(e).startsWith("Lineage"));' 5 &&
+    click_el 'return all("[role=menuitem]").find((e) => txt(e).startsWith("Lineage"));' &&
+    wait_js '!!document.querySelector("[role=dialog]")' 5
+}
+
 journey_session() {
   local stepper='document.querySelector("[data-role=card-stepper]")'
   ensure_paired
@@ -95,5 +182,23 @@ journey_session() {
       record move-to-worktree FAIL "worktrees $before -> $after; $(jsf 'return flat().slice(-300);' 2>/dev/null)"
     fi
     shot 07-moved
+  fi
+
+  # 6. On a phone the chats visited last stay mounted. What was open in one stays behind with it.
+  if need commands overlays; then
+    CHAT_A="$(js 'location.pathname')"
+    if new_chat "the other chat"; then
+      CHAT_B="$(js 'location.pathname')"
+      ab set viewport 390 844 >/dev/null
+      leaves_no_overlay message-menu open_message_menu
+      leaves_no_overlay title-menu open_title_menu
+      leaves_no_overlay outline-sheet open_outline_sheet
+      leaves_no_overlay actions-menu open_actions_menu
+      leaves_no_overlay fork-sheet open_fork_sheet
+      leaves_no_overlay lineage-panel open_lineage_panel
+      ab set viewport 1280 900 >/dev/null
+    else
+      record overlays FAIL "no second chat"
+    fi
   fi
 }

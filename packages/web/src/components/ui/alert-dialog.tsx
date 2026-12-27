@@ -2,12 +2,21 @@
 
 import * as React from "react";
 import { cn } from "cn";
+import { useCloseOnHide } from "@/lib/hideable";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
 
 function AlertDialog({ ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Root>) {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
+  const { key, onOpenChange } = useCloseOnHide(props);
+  return (
+    <AlertDialogPrimitive.Root
+      key={key}
+      data-slot="alert-dialog"
+      {...props}
+      onOpenChange={onOpenChange}
+    />
+  );
 }
 
 function AlertDialogTrigger({

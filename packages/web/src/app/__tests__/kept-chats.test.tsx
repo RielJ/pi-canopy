@@ -110,6 +110,20 @@ it("leaves a hidden chat without live updates, keys or focus", async () => {
   expect(messageBox(head)).not.toBeVisible();
 });
 
+it.each(["the list", "another chat"])("closes a menu left open in a chat for %s", async (place) => {
+  const user = userEvent.setup();
+  const { visit, toList } = await open();
+  const chat = await visit("t-router");
+  await user.click(await within(chat).findByRole("button", { name: "Thread actions" }));
+  expect(await screen.findByRole("menu")).toBeVisible();
+
+  if (place === "the list") await toList();
+  else await visit("t-auth");
+  expect(await visit("t-router")).toBe(chat);
+  expect(document.querySelector("[role=menu]")).toBeNull();
+  expect(document.body.style.pointerEvents).not.toBe("none");
+});
+
 it("lets go of a hidden chat whose thread is gone from the open ones", async () => {
   const { app, visit } = await open();
   const head = shown();

@@ -10,9 +10,9 @@ import { SessionsHome } from "@/features/sessions/sessions-home";
 import { SessionsLayout } from "@/features/sessions/sessions-layout";
 import { ShellIdSchema } from "@pi-canopy/shared/shells/shell";
 import { useNextRows } from "@/features/sync/sync-provider";
+import { Hideable } from "@/lib/hideable";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { getRouteApi, useMatch, useNavigate, useParams } from "@tanstack/react-router";
-import { Activity } from "react";
 import { toast } from "sonner";
 
 const route = getRouteApi("/app/p/$projectId/sessions");
@@ -93,9 +93,9 @@ function Sessions({ projectId }: { projectId: string }) {
     >
       {/* On a phone the list covers the last chats, which stay mounted for the way back. */}
       {layout !== undefined && (shows || kept.length > 0) ? (
-        <Activity mode={shows ? "visible" : "hidden"}>
+        <Hideable isShown={shows}>
           <PanesView layout={layout} panes={panes} kept={kept} isShown={shows} />
-        </Activity>
+        </Hideable>
       ) : null}
       {shows ? null : isAll ? (
         <AllSessions projectId={projectId} />

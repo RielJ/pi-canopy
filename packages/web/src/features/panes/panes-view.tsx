@@ -3,6 +3,7 @@ import { useThreadFacts } from "@/features/chat/header/thread-facts";
 import { FRAME_HEIGHT, LEFT_COLUMN_QUERY } from "@/features/chat/page-frame";
 import { NewSession } from "@/features/sessions/new-session";
 import { ShellPage } from "@/features/shells/shell-page";
+import { Hideable } from "@/lib/hideable";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import { useNavigate, useParams } from "@tanstack/react-router";
@@ -250,8 +251,9 @@ type KeptThreadProps = {
 
 /**
  * A chat that stays mounted while another page shows. Hidden, its effects are off: no
- * subscription, no key handler, no scrolling. It is not the focused pane either, so nothing in the
- * URL is for it. It then renders once more, and not again until it shows.
+ * subscription, no key handler, no scrolling, and its open menus and sheets close. It is not the
+ * focused pane either, so nothing in the URL is for it. It then renders once more, and not again
+ * until it shows.
  */
 const KeptThread = memo(
   function KeptThread({ content, pane, isShown, onMoved, onArchived }: KeptThreadProps) {
@@ -269,7 +271,7 @@ const KeptThread = memo(
       [content.rootId],
     );
     return (
-      <Activity mode={isShown ? "visible" : "hidden"}>
+      <Hideable isShown={isShown}>
         <PaneContext value={isShown ? pane : hidden}>
           <ThreadPane
             content={content}
@@ -278,7 +280,7 @@ const KeptThread = memo(
             onArchived={onArchived}
           />
         </PaneContext>
-      </Activity>
+      </Hideable>
     );
   },
   (before, after) => !before.isShown && !after.isShown,
