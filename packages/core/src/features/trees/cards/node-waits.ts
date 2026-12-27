@@ -26,6 +26,8 @@ export type WaitBadges = Pick<TreeNode, "approvals" | "ask">;
 
 export interface NodeWaits {
   isParked(threadId: ThreadId): boolean;
+  /** Whether the user must act before it goes on. One that waits only on nodes can still answer. */
+  isOnUser(threadId: ThreadId): boolean;
   waitOf(threadId: ThreadId): NodeWait | undefined;
   /** The open cards the node's page shows, oldest first. */
   cardsOf(threadId: ThreadId): DecisionCard[];
@@ -77,6 +79,8 @@ export function createNodeWaits({
 
   return {
     isParked: (threadId) => cards.hasOpen(threadId) || asks.hasOpen(threadId),
+    isOnUser: (threadId) =>
+      cards.hasOpen(threadId) || openAsks(threadId).some(({ to }) => to === null),
     waitOf(threadId) {
       const asked = openAsks(threadId);
       const onNode = nodeWait(threadId, asked);

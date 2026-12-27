@@ -113,10 +113,50 @@ describe("ask", () => {
     );
   });
 
-  it("skips a node that waits itself, so two nodes never wait on each other", async () => {
+  it("reaches a node that waits on another node, which stays parked after its reply", async () => {
+    const [a, b] = await start("a", "b");
+    if (a === undefined || b === undefined) throw new Error("no children");
+    // The head and b hold the turn of the question they get.
+    fx.fake.script([HELD, HELD]);
+    await call(b.id, "report", { text: "Done." });
+    await eventually(() => expect(messagesTo(fx, fx.headId).join()).toContain("Done."));
+    await ask(b.id, "parent");
+    release("b");
+    await ask(a.id, "b");
+    expect(askCard(a.id).toTitle).toBe("b");
+    await eventually(() => expect(last(b.id)).toContain(askCard(a.id).askId));
+    const reply = { askId: askCard(a.id).askId, answer: "8080" };
+    expect(await call(b.id, "reply", reply)).toMatchObject({ kind: "ok" });
+    release("b");
+    await eventually(() => expect(node("b").lastTurn?.state.kind).toBe("completed"));
+    await fx.nodes.scheduler.stop();
+    expect(node("b").lifecycle).toBe("active");
+    expect(fx.nodes.waits.isParked(b.id)).toBe(true);
+    expect(messagesTo(fx, b.id)).toHaveLength(2);
+  });
+
+  it("lets two nodes that ask each other both answer, without the user", async () => {
     const [a, b] = await start("a", "b");
     if (a === undefined || b === undefined) throw new Error("no children");
     await ask(a.id, "b");
+    await ask(b.id, "a");
+    const [fromA, fromB] = [askCard(a.id), askCard(b.id)];
+    expect([fromA.toTitle, fromB.toTitle]).toEqual(["b", "a"]);
+    await call(b.id, "reply", { askId: fromA.askId, answer: "for a" });
+    expect(fx.nodes.waits.isParked(b.id)).toBe(true);
+    await call(a.id, "reply", { askId: fromB.askId, answer: "for b" });
+    release("a");
+    release("b");
+    await eventually(() => expect(messagesTo(fx, a.id).join()).toContain("for a"));
+    await eventually(() => expect(messagesTo(fx, b.id).join()).toContain("for b"));
+    expect(fx.nodes.waits.cardsOf(a.id)).toEqual([]);
+    expect(fx.nodes.waits.cardsOf(b.id)).toEqual([]);
+  });
+
+  it("skips a node that waits for the user", async () => {
+    const [a, b] = await start("a", "b");
+    if (a === undefined || b === undefined) throw new Error("no children");
+    await ask(a.id, "you");
     await ask(b.id, "a");
     expect(askCard(b.id).toTitle).toBe(fx.records.getThread(fx.headId)?.title);
     expect(await status(b.id)).toEqual({ kind: "waiting_on_parent", handedOverFrom: "a" });
@@ -148,6 +188,21 @@ describe("an unanswered ask", () => {
       expect(messagesTo(fx, id).join()).toContain("The user answered your question"),
     );
     expect(messagesTo(fx, id).join()).not.toContain("9090");
+  });
+
+  it("goes to the user after a reminder also when the node that owes it waits on a node", async () => {
+    const [a, b] = await start("a", "b");
+    if (a === undefined || b === undefined) throw new Error("no children");
+    // The head holds b's question, so b waits on a node all along.
+    fx.fake.script([HELD]);
+    await ask(b.id, "parent");
+    await eventually(() => expect(messagesTo(fx, fx.headId).join()).toContain(askCard(b.id).askId));
+    await ask(a.id, "b");
+    release("b");
+    await eventually(() => expect(askCard(a.id).toTitle).toBe("you"));
+    expect(askCard(a.id).meantFor).toBe("b");
+    expect(messagesTo(fx, b.id).filter((text) => text.includes("still wait for"))).toHaveLength(1);
+    expect(askCard(b.id).toTitle).toBe(fx.records.getThread(fx.headId)?.title);
   });
 
   it("survives a restart: the head is still reminded, and its reply arrives", async () => {

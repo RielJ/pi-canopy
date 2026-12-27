@@ -1,9 +1,10 @@
 /**
  * Where a question goes and how its answer comes back.
  *
- * - A node that cannot answer is skipped: one that is not running yet, is done or dropped, or is
- *   parked itself. The question goes to its parent instead, and past the head to the user. So no two
- *   nodes wait on each other.
+ * - A node that cannot answer is skipped: one that is not running yet, is done or dropped, or waits
+ *   for the user. The question goes to its parent instead, and past the head to the user.
+ * - A node that waits only on other nodes is asked, and stays parked while it answers. So two nodes
+ *   can wait on each other; the next rule ends that when one does not reply.
  * - The node that got it is reminded once when it goes quiet without a reply; the next time, the
  *   question moves to the user.
  * - The user can answer any open ask. The first answer wins.
@@ -70,7 +71,7 @@ export function createAsks({
 }: {
   records: Pick<ThreadRecords, "batch" | "getThread" | "getTree">;
   store: AskStore;
-  waits: Pick<NodeWaits, "isParked">;
+  waits: Pick<NodeWaits, "isOnUser">;
   outbox: Pick<NodeOutbox, "isPending" | "post">;
   sessions: Pick<NodeSessions, "isQuiet">;
   notes: Pick<ChildNotes, "count">;
@@ -87,7 +88,7 @@ export function createAsks({
     for (let at = start; at !== null;) {
       const thread = records.getThread(at);
       if (thread === undefined) return null;
-      if (at !== askerId && thread.lifecycle === "active" && !waits.isParked(at)) return at;
+      if (at !== askerId && thread.lifecycle === "active" && !waits.isOnUser(at)) return at;
       at = thread.parentId;
     }
     return null;
@@ -188,7 +189,7 @@ export function createAsks({
       const owed = (): readonly StoredAsk[] => {
         const thread = records.getThread(threadId);
         if (thread === undefined || records.getTree(thread.treeId)?.closed !== null) return [];
-        if (outbox.isPending(threadId) || waits.isParked(threadId)) return [];
+        if (outbox.isPending(threadId) || waits.isOnUser(threadId)) return [];
         return store.openTo(threadId);
       };
       if (owed().length === 0) return "open";
