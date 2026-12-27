@@ -34,7 +34,7 @@ export interface NodeWaits {
 }
 
 export const askCard = (
-  { id, question, kind, to }: StoredAsk,
+  { id, question, kind, to, handedFrom }: StoredAsk,
   titleOf: (id: ThreadId) => string,
 ): DecisionCard => ({
   kind: "ask",
@@ -43,6 +43,7 @@ export const askCard = (
   question,
   askKind: kind,
   toTitle: to === null ? "you" : titleOf(to),
+  ...(to === null && handedFrom !== null ? { meantFor: titleOf(handedFrom) } : {}),
 });
 
 export function createNodeWaits({

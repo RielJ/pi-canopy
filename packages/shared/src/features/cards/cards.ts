@@ -25,6 +25,8 @@ export const AskCardSchema = z.object({
   askKind: AskKindSchema,
   /** The node that answers now. */
   toTitle: z.string(),
+  /** The title of the node the question was meant for, when it went to the user instead. */
+  meantFor: z.string().optional(),
 });
 export type AskCard = z.infer<typeof AskCardSchema>;
 
