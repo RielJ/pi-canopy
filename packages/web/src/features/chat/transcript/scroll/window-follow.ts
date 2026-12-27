@@ -1,5 +1,6 @@
 import { isInOtherPane } from "@/features/panes/pane";
 import { useEffect, useMemo, type RefObject } from "react";
+import { createOpening } from "./opening";
 import { createRowGrowth } from "./row-growth";
 import {
   maxScrollTop,
@@ -92,6 +93,7 @@ export function useWindowFollow(
         else if (isNearEnd) stuck = true;
       } else if (top > lastTop && isNearEnd) stuck = true;
       lastTop = top;
+      opening.show();
       if (frame === 0) frame = requestAnimationFrame(report);
     };
     // One scroll event can report a scroll of ours and the reader's together. Only the reader's part
@@ -104,6 +106,12 @@ export function useWindowFollow(
       scrollToTop(scroller, maxScrollTop(scroller));
       onMoved();
     };
+    const opening = createOpening(
+      scroller,
+      () => list.current,
+      () => stuck && !readerMoved && nav?.store.getState().hasJumped !== true,
+    );
+    const detachOpening = opening.attach(onMoved);
     const detachGrowth = growth.attach(onMoved);
     const target = scroller ?? window;
     target.addEventListener("scroll", onScroll, { passive: true });
@@ -119,6 +127,7 @@ export function useWindowFollow(
     }
     return () => {
       detachGrowth();
+      detachOpening();
       target.removeEventListener("scroll", onScroll);
       for (const type of READER_INPUT) window.removeEventListener(type, onInput, listening);
       observer?.disconnect();
