@@ -53,10 +53,14 @@ describe("add a branch", () => {
   it("starts with the user's brief: discuss in its parent's folder, build in its own", async () => {
     const talk = add("talk");
     const code = add("code", { mode: "build" });
-    await vi.waitFor(() => {
-      expect(messagesTo(fx, talk)).toEqual(["Do talk."]);
-      expect(messagesTo(fx, code)).toEqual(["Do code."]);
-    });
+    // Longer than the default 1 s: the worktree alone can take that long on a busy machine.
+    await vi.waitFor(
+      () => {
+        expect(messagesTo(fx, talk)).toEqual(["Do talk."]);
+        expect(messagesTo(fx, code)).toEqual(["Do code."]);
+      },
+      { timeout: 4000 },
+    );
     expect(thread(talk)).toMatchObject({
       parentId: fx.headId,
       role: "discuss",

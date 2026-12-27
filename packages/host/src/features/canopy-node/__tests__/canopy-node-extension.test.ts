@@ -59,8 +59,13 @@ const settled = (key: string) => (event: SessionEvent) =>
   event.sessionKey === key && inner(event)["type"] === "agent_settled";
 
 /** Waits for the session's `n`th settled run. */
-function settledRuns(h: TestHost, key: string, n: number): Promise<SessionEvent> {
-  return h.waitForEvent(() => h.events.filter(settled(key)).length >= n);
+function settledRuns(
+  h: TestHost,
+  key: string,
+  n: number,
+  timeoutMs?: number,
+): Promise<SessionEvent> {
+  return h.waitForEvent(() => h.events.filter(settled(key)).length >= n, timeoutMs);
 }
 
 function toolResults(h: TestHost, key: string): { isError: unknown; text: string }[] {
@@ -253,7 +258,8 @@ describe("canopy-node", () => {
     expect(h.provider.requests).toHaveLength(2);
   });
 
-  it("does not limit the turns of a run without maxTurns", async () => {
+  // 41 turns take up to 17 s on a busy machine.
+  it("does not limit the turns of a run without maxTurns", { timeout: 40_000 }, async () => {
     const h = await host();
     // Through the schema, as a policy arrives from the server.
     await openNode(h, "pt_4", { policy: (cwd) => NodePolicy.parse(policy()(cwd)) });
@@ -263,7 +269,7 @@ describe("canopy-node", () => {
         ? { kind: "tools", calls: [{ name: "ls", arguments: {} }] }
         : { kind: "text", text: "done" };
     await h.registry.prompt({ sessionKey: "pt_4", text: "a long task" });
-    await settledRuns(h, "pt_4", 1);
+    await settledRuns(h, "pt_4", 1, 30_000);
     expect(h.provider.requests).toHaveLength(41);
   });
 
