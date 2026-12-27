@@ -13,6 +13,7 @@ import type { TranscriptEntry } from "@/features/harness/port/transcript";
 import type { NodeWaits } from "../cards/node-waits";
 import type { ChildNotes } from "../children/child-notes";
 import { isAwaited } from "../children/child-state";
+import type { Editing } from "../editing/start-editing";
 import { canopyNote, nodeName } from "../messages/node-texts";
 import type { LastTurn } from "../records/last-turn";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
@@ -45,6 +46,7 @@ export function createCutTurns({
   sessions,
   notes,
   waits,
+  editing,
   log,
   now,
 }: {
@@ -53,6 +55,7 @@ export function createCutTurns({
   sessions: Pick<NodeSessions, "ensureSession" | "isHeld">;
   notes: Pick<ChildNotes, "count" | "send">;
   waits: Pick<NodeWaits, "isParked">;
+  editing: Pick<Editing, "isPending">;
   log: Logger;
   now: () => number;
 }): CutTurns {
@@ -65,6 +68,8 @@ export function createCutTurns({
     if (thread.archived || thread.sessionId === null) return undefined;
     if (records.getTree(thread.treeId)?.closed !== null) return undefined;
     if (outbox.isPending(threadId) || waits.isParked(threadId)) return undefined;
+    // Its move needs a quiet node, and tells it to go on in the new folder.
+    if (editing.isPending(threadId)) return undefined;
     return { ...thread, lastTurn: thread.lastTurn };
   }
 

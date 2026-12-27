@@ -204,7 +204,6 @@ export function createNodeRuntime({
   });
   const sleep = createSessionSleep({ records, sessions, outbox, waits, log, now });
   const notes = createChildNotes({ store, outbox, now });
-  const cutTurns = createCutTurns({ records, outbox, sessions, notes, waits, log, now });
   const editing = createEditing({
     store,
     records,
@@ -218,6 +217,7 @@ export function createNodeRuntime({
     log,
     now,
   });
+  const cutTurns = createCutTurns({ records, outbox, sessions, notes, waits, editing, log, now });
   const asks = createAsks({
     records,
     store: askStore,

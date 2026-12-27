@@ -112,6 +112,18 @@ describe("start_editing", () => {
     expect(session().cwd).toBe(cut);
   });
 
+  it("moves a node whose process stopped before its turn ended", async () => {
+    await boot([turn(call("start_editing"), HOLD), turn(HOLD)]);
+    await eventually(() => expect(child().worktreePath).not.toBeNull());
+    await pause();
+    const old = session().sessionId;
+    await fx.fake.cut({ sessionId: old, by: "process" });
+    await eventually(() => expect(messages()).toHaveLength(2));
+    expect(messages()[1]).toContain("You are now in your own worktree");
+    expect(child().role).toBe("build");
+    expect(session().sessionId).not.toBe(old);
+  });
+
   it("does not restart a node the user stopped", async () => {
     await boot([turn(call("start_editing"), HOLD)]);
     await eventually(() => expect(child().worktreePath).not.toBeNull());
