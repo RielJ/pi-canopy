@@ -5,6 +5,9 @@ import type { SessionGuard } from "../../port/harness";
 
 type NodePolicy = NonNullable<ParamsIn<typeof ServerToHost, "session.open">["policy"]>;
 
+/** A run has no turn limit. Sent, not left out: hosts from before 2026-12-28 fill in 30. */
+const NO_TURN_LIMIT = Number.MAX_SAFE_INTEGER;
+
 export function nodePolicy({
   guard,
   cwd,
@@ -25,6 +28,7 @@ export function nodePolicy({
 }): NodePolicy {
   return {
     root: guard.folder,
+    maxTurns: NO_TURN_LIMIT,
     writes: guard.writes,
     ...(guard.writeRefusal === undefined ? {} : { writeRefusal: guard.writeRefusal }),
     // Of the agent folder only the skills: the folder itself holds credentials.
