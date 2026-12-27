@@ -1,4 +1,4 @@
-/** `search_tasks`, `link_blocker`, `update_task` and `take_task` on a server with the fake harness. */
+/** The task tools but `file_task`, on a server with the fake harness. */
 import { join } from "node:path";
 import { ProjectResponseSchema } from "@pi-canopy/shared/projects/project-requests";
 import type { TaskRow } from "@pi-canopy/shared/tasks/task";
@@ -76,6 +76,7 @@ describe("task tools", () => {
             "link_blocker",
             "update_task",
             "take_task",
+            "close_task",
           ]),
         );
       }
@@ -186,5 +187,42 @@ describe("task tools", () => {
     expect(taskNow(mine.id)).toEqual(taken);
     expect(code(second.slug)).toBe("has_task");
     expect(code(mine.slug, other)).toBe("task_taken");
+  });
+
+  it("close_task marks a task Done with its note, also one another thread took", async () => {
+    const task = createTask("First task");
+    const next = createTask("Second task");
+    expect(run("link_blocker", { task: next.slug, blockedBy: task.slug }).kind).toBe("ok");
+    const holder = await startThread({ app });
+    expect(run("take_task", { task: task.slug }, { threadId: holder }).kind).toBe("ok");
+
+    const args = { task: task.slug, note: "Fixed in abc1234; the new test passes." };
+    const closed = run("close_task", args, { callId: "close" });
+    expect(closed).toEqual({ kind: "ok", text: `Closed ${task.slug} as done.` });
+    const body = "First task\n\n**Closed by an agent:** Fixed in abc1234; the new test passes.";
+    expect(taskNow(task.id)).toMatchObject({ state: "done", takenBy: holder, body });
+    expect(taskNow(next.id).state).toBe("ready");
+
+    // Closing it again adds no second note.
+    expect(run("close_task", args).text).toBe(`${task.slug} is already done.`);
+    expect(taskNow(task.id).body).toBe(body);
+
+    // The user's reopening survives the replay.
+    service().reopen({ requestId: nextRequestId(), taskId: task.id });
+    expect(run("close_task", args, { callId: "close" })).toEqual(closed);
+    expect(taskNow(task.id).closed).toBeNull();
+  });
+
+  it("close_task refuses a dropped task, another project's task and an empty note", async () => {
+    const dropped = createTask("Dropped task");
+    service().close({ requestId: nextRequestId(), taskId: dropped.id, closed: "dropped" });
+    const foreign = createTask("Elsewhere task", await otherProject());
+    expect(run("close_task", { task: dropped.slug, note: "Fixed" }).text).toMatch(/^task_closed: /);
+    expect(run("close_task", { task: foreign.slug, note: "Fixed" }).text).toMatch(
+      /^unknown_task: /,
+    );
+    expect(taskNow(dropped.id).closed).toBe("dropped");
+    expect(taskNow(foreign.id).closed).toBeNull();
+    expect(() => run("close_task", { task: dropped.slug, note: " " })).toThrow(/note/);
   });
 });

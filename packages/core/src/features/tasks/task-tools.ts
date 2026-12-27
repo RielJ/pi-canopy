@@ -1,7 +1,7 @@
 /**
- * `search_tasks`, `link_blocker`, `update_task` and `take_task` (tracker spec FR-A1, FR-A3, FR-A4,
- * FR-G1): a node works with the tasks of its tree's project, by slug. A failure's text is
- * `<code>: <message>`, so the agent can recover. `file_task` is in `file-task-tool.ts`.
+ * `search_tasks`, `link_blocker`, `update_task`, `take_task` and `close_task` (tracker spec FR-A1,
+ * FR-A3, FR-A4, FR-G1): a node works with the tasks of its tree's project, by slug. A failure's
+ * text is `<code>: <message>`, so the agent can recover. `file_task` is in `file-task-tool.ts`.
  */
 import { TagListInputSchema } from "@pi-canopy/shared/keys";
 import {
@@ -48,6 +48,16 @@ const UpdateArgsSchema = z
 
 const TakeArgsSchema = z.strictObject({ task: TaskSlugSchema });
 
+const CloseArgsSchema = z.strictObject({
+  task: TaskSlugSchema,
+  note: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .describe("What finished it and how you checked, with the commit. Saved on the task."),
+});
+
 const failed = ({ code, message }: TaskFailure): ToolOutcome => toolError(`${code}: ${message}`);
 
 function refLine(ref: TaskRef): string {
@@ -55,7 +65,8 @@ function refLine(ref: TaskRef): string {
   return `- ${ref.slug} [${ref.kind}, ${ref.state}${unblocks}]: ${ref.title}`;
 }
 
-export type TaskToolName = "search_tasks" | "link_blocker" | "update_task" | "take_task";
+export type TaskToolName =
+  "search_tasks" | "link_blocker" | "update_task" | "take_task" | "close_task";
 
 export function createTaskTools(deps: TaskToolDeps): Readonly<Record<TaskToolName, SyncNodeTool>> {
   return {
@@ -125,6 +136,27 @@ export function createTaskTools(deps: TaskToolDeps): Readonly<Record<TaskToolNam
         const taken = service.takeTask({ taskId: task.id, threadId });
         if (taken.kind === "error") return failed(taken);
         return toolText(`This thread has taken ${taken.task.slug}.`);
+      },
+    }),
+
+    close_task: defineNodeTool({
+      name: "close_task",
+      description:
+        "Mark a task of this project (by slug) as done, also one another thread has taken. Only " +
+        "when its work is finished and checked; tasks that wait on it can then start. If you " +
+        "think a task should be dropped instead, tell the user.",
+      args: CloseArgsSchema,
+      execute({ task: slug, note }, { threadId, key }) {
+        const caller = taskCaller(deps, threadId);
+        if (!caller.ok) return caller.refused;
+        const { service, projectId } = caller;
+        const closed = service.finishBySlug({ requestId: `tool:${key}`, projectId, slug, note });
+        if (closed.kind === "error") return failed(closed);
+        return toolText(
+          closed.kind === "already_done"
+            ? `${slug} is already done.`
+            : `Closed ${closed.task.slug} as done.`,
+        );
       },
     }),
   };

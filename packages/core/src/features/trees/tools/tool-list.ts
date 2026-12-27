@@ -27,7 +27,8 @@ export type NodeToolName =
   | "search_tasks"
   | "link_blocker"
   | "update_task"
-  | "take_task";
+  | "take_task"
+  | "close_task";
 
 export type NodeToolSet = Readonly<Record<NodeToolName, NodeTool>>;
 
@@ -43,6 +44,7 @@ const SHARED: readonly NodeToolName[] = [
   "link_blocker",
   "update_task",
   "take_task",
+  "close_task",
 ];
 
 /** The user's own conversation: where to build, what to start, and when all of it is finished. */

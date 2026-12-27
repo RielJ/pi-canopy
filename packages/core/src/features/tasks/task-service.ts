@@ -109,6 +109,13 @@ export type TaskService = {
     slug: string;
     blockedBySlug: string;
   }): { readonly kind: "ok"; readonly task: TaskRow; readonly blocker: TaskRow } | TaskFailure;
+  /** `close_task`: marks `slug` of `projectId` Done and adds `note` to its body. */
+  finishBySlug(input: {
+    requestId: string;
+    projectId: string;
+    slug: string;
+    note: string;
+  }): TaskResult | { readonly kind: "already_done" };
   /** FR-T3: `threadId` takes `taskId`. `task_taken` names the thread holding it. */
   takeTask(input: { taskId: string; threadId: string }): TaskResult;
   /** Whether a new thread of `projectId` could take `taskId` now. Takes nothing. */
@@ -170,6 +177,11 @@ export function taskRef(row: TaskRow): TaskRef {
 /** The footer `file_task` appends to the body of a task filed as distinct (FR-A2). */
 export function distinctFooter(reason: string): string {
   return `\n\n_Filed as distinct: ${reason}_`;
+}
+
+/** What `close_task` appends to the body, so the user can check why an agent closed the task. */
+export function closedFooter(note: string): string {
+  return `\n\n**Closed by an agent:** ${note}`;
 }
 
 /** A `/skill:name` reference: the token is not part of a task's name. */
@@ -532,6 +544,20 @@ export function createTaskService({
       const blockerRow = store.row(blocker.id);
       if (blockerRow === undefined) return fail("not_found", "The blocker task is gone");
       return { kind: "ok", task: result.task, blocker: blockerRow };
+    },
+
+    finishBySlug({ requestId, projectId, slug, note }) {
+      const replay = store.replay(requestId);
+      if (replay !== undefined) return rowOf(replay.taskId);
+      const task = store.list(projectId).find((one) => one.slug === slug);
+      if (task === undefined) return fail("unknown_task", `No task with slug ${slug}`);
+      if (task.closed === "done") return { kind: "already_done" };
+      if (task.closed !== null) return fail("task_closed", `Task ${slug} is ${task.closed}`);
+      return update(requestId, task.id, (current) => ({
+        ...current,
+        body: `${current.body}${closedFooter(note)}`,
+        closed: "done",
+      }));
     },
 
     checkTake({ taskId, projectId }) {
