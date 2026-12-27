@@ -57,6 +57,11 @@ export type SyncClient = {
   thread(id: string): ThreadSync;
   /** Subscribe `sync`'s topic (ref-counted per thread id); returns its release. */
   retain(sync: ThreadSync): () => void;
+  /**
+   * Load a thread that is about to be opened, and keep it like a visited one. Resolves once it is
+   * loaded or failed; at once if it is in memory.
+   */
+  warm(id: string): Promise<void>;
   /** `thread` plus `retain`. */
   subscribeThread(id: string): ThreadSubscription;
   /**
@@ -339,6 +344,24 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     };
   }
 
+  function warm(id: string): Promise<void> {
+    const sync = thread(id);
+    const isSettled = () => {
+      const { loaded, error } = sync.store.getState();
+      return loaded || error !== undefined;
+    };
+    if (isSettled()) return Promise.resolve();
+    const release = retain(sync);
+    return new Promise((resolve) => {
+      const stop = sync.store.subscribe(() => {
+        if (!isSettled()) return;
+        stop();
+        release();
+        resolve();
+      });
+    });
+  }
+
   function graph(rootId: string | undefined, projectId?: string): GraphSync {
     const key = graphKey(rootId, projectId);
     let sync = knownGraphs.get(key);
@@ -398,6 +421,7 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     state,
     thread,
     retain,
+    warm,
     subscribeTasks,
     subscribeThread(id) {
       const sync = thread(id);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { whenIdle } from "../layout-prewarm";
+import { whenIdle } from "../when-idle";
 
 describe("whenIdle", () => {
   afterEach(() => {

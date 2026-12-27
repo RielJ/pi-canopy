@@ -353,6 +353,23 @@ describe("sync client", () => {
     await vi.waitFor(() => expect(second.thread.store.getState().header?.title).toBe("Renamed"));
   });
 
+  it("warms a thread once: loads it, lets go of it and keeps it for the visit", async () => {
+    const { client, connections } = start();
+    await vi.waitFor(() => expect(client.state.getState().status).toBe("open"));
+    const warmed = client.warm("t1");
+    await vi.waitFor(() => expect(connections[0]?.messages).toHaveLength(1));
+    connections[0]?.send(snapshotMessage("t1", threadView({ entries: [] })));
+    await warmed;
+    await client.warm("t1");
+    expect(client.thread("t1").store.getState().loaded).toBe(true);
+    await vi.waitFor(() =>
+      expect(connections[0]?.messages.map(({ type }) => type)).toEqual([
+        "subscribe",
+        "unsubscribe",
+      ]),
+    );
+  });
+
   it("forgets the oldest released threads past the limit, and never a subscribed one", () => {
     const { client } = start();
     const visit = (id: string) => {
