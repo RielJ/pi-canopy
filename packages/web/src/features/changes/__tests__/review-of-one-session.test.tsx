@@ -49,17 +49,31 @@ const ROOT: RootSummary = {
   },
 };
 
-it("approves the changes of a session that builds without agents", async () => {
+function openChanges(root: RootSummary) {
   server = renderApp({
     path: `/r/${ID}/t/${ID}?changes=all`,
     api: {
       signedIn: true,
-      roots: [ROOT],
+      roots: [root],
       threads: [SESSION],
       threadViews: { [ID]: threadView({ entries: [userEntry(1, "build search")] }) },
     },
   }).server;
-  const dialog = await screen.findByRole("dialog");
+  return screen.findByRole("dialog");
+}
+
+it("approves the changes of a session that builds without agents", async () => {
+  const dialog = await openChanges(ROOT);
   await userEvent.click(await within(dialog).findByRole("button", { name: "Approve" }));
   expect(await within(dialog).findByRole("button", { name: "Graft into main" })).toBeEnabled();
+});
+
+it("offers neither Approve nor Graft on a branch without commits", async () => {
+  if (ROOT.feature === undefined) throw new Error("no feature");
+  const dialog = await openChanges({ ...ROOT, feature: { ...ROOT.feature, isEmpty: true } });
+  // Approve shows up only once the changes load, so give it the whole lookup time to appear.
+  await expect(within(dialog).findByRole("button", { name: "Approve" })).rejects.toThrow(
+    /Unable to find/,
+  );
+  expect(within(dialog).queryByRole("button", { name: /Graft/ })).not.toBeInTheDocument();
 });

@@ -286,11 +286,20 @@ describe("HEAD-led feature root bar (thread-structure FR-L4)", () => {
     ).toBeInTheDocument();
   });
 
+  it("offers no Graft and calls nothing completed on a branch without commits", async () => {
+    openHeadLed({ isEmpty: true });
+    const bar = await strip();
+    expect(await bar.findByText("This branch has no commits yet.")).toBeInTheDocument();
+    expect(bar.queryByText(/Every node is completed/)).not.toBeInTheDocument();
+    expect(bar.queryByRole("button", { name: /Graft/ })).not.toBeInTheDocument();
+  });
+
   it("keeps the HEAD's summary when a finished feature has no commits", async () => {
     openHeadLed({ isEmpty: true, doneSummary: SUMMARY });
     const bar = await strip();
     expect(await bar.findByText("This branch has no commits yet.")).toBeInTheDocument();
     expect(bar.getByText("The HEAD marked the feature done.")).toBeInTheDocument();
+    expect(bar.queryByRole("button", { name: /Graft/ })).not.toBeInTheDocument();
   });
 
   it("shows the HEAD's summary next to Graft into main once it is done", async () => {

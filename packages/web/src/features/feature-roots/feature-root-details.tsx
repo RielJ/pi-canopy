@@ -188,17 +188,24 @@ function MergeStateBody({
           </p>
         );
       }
+      // Nothing to graft, so no button, and no claim that the work is finished.
+      if (feature.isEmpty) {
+        return (
+          <>
+            <p className="text-muted-foreground">This branch has no commits yet.</p>
+            {feature.lead === "head" && feature.doneSummary !== undefined ? (
+              <HeadLedReady base={baseName(feature)} summary={feature.doneSummary} />
+            ) : null}
+          </>
+        );
+      }
       return (
         <>
-          {feature.isEmpty ? (
-            <p className="text-muted-foreground">This branch has no commits yet.</p>
-          ) : null}
           {feature.lead === "head" ? (
             <HeadLedReady base={baseName(feature)} summary={feature.doneSummary} />
           ) : (
             <p className="text-muted-foreground">
-              Every node is completed.
-              {feature.isEmpty ? null : ` Not merged into ${baseName(feature)} yet.`}
+              Every node is completed. Not merged into {baseName(feature)} yet.
             </p>
           )}
           <GraftUnlessProposing rootId={rootId}>

@@ -56,7 +56,8 @@ export function useReview({
     });
 
   return {
-    view,
+    // A branch without commits has nothing to approve or graft.
+    view: feature?.isEmpty ? undefined : view,
     base,
     approve,
     graft,
