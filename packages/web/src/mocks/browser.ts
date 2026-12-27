@@ -8,6 +8,7 @@ import { fileHandlers } from "./file-handlers";
 import { fileLinkTranscripts } from "./file-link-transcripts";
 import { mockScenarios, sampleData, withTaskScenario } from "./fixtures";
 import { createMockApi, type MockApiOptions } from "./handlers";
+import { sampleNeedsYou } from "./needs-you-mock";
 import { outsideReadTranscripts } from "./outside-read-mock";
 import { planTranscripts } from "./plan-transcripts";
 import { polyglotRoot } from "./polyglot-mock";
@@ -50,6 +51,7 @@ function devMockOptions(now: number): MockApiOptions {
   if (scenarios.feature === "sample" && !featureSeedsItself) seedFeatureRoots(data, now);
   return {
     ...data,
+    needsYou: sampleNeedsYou(now),
     threadPlans: plans.threadPlans,
     backgroundRuns: bgRuns?.backgroundRuns,
     memberFiles: bgRuns?.memberFiles,

@@ -52,6 +52,8 @@ import { plansHandlers } from "./plans-mock";
 import { approvalHandlers, withApprovals, type ApprovalCall } from "./approval-mock";
 import { askHandlers, withAsks, type AskAnswerCall } from "./ask-mock";
 import type { OpenAskView } from "@pi-canopy/shared/canopy-tools/messaging";
+import type { NeedsYouView } from "@pi-canopy/shared/needs-you/needs-you";
+import { withAskAnswered } from "./needs-you-mock";
 import { outsideReadHandlers, type OutsideReadCall } from "./outside-read-mock";
 import { projectSetupHandlers } from "./project-setup-mock";
 import { settingsHandlers } from "./settings-mock";
@@ -176,6 +178,8 @@ export interface MockApiOptions
   threads?: ChatListItem[];
   /** The open ask between nodes of each parked thread, by thread id (C5b). */
   asks?: Record<string, OpenAskView>;
+  /** What waits on the user, by the thread whose page shows it; sent on subscribe. */
+  needsYou?: Record<string, NeedsYouView>;
   /** Artificial latency in ms, so dev shows loading states. */
   latencyMs?: number;
   /** The `thread.snapshot` body per thread id, sent on subscribe (see `@/mocks/thread-fixtures`). */
@@ -335,6 +339,8 @@ export interface MockApi {
       askCalls: AskAnswerCall[];
       /** Open asks between nodes, by asking thread id; the graph carries them on each node. */
       asks: Map<string, OpenAskView>;
+      /** What waits on the user, by the thread whose page shows it. */
+      needsYou: Record<string, NeedsYouView>;
       /** Build sends waiting in the queue, by thread id (see `./build-queue-mock`). */
       queuedBuilds: Map<string, QueuedSend>;
       /** When true, `POST /api/threads/:id/messages` answers 500 (after recording the request). */
@@ -426,6 +432,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     approvalCalls: [],
     askCalls: [],
     asks: new Map(Object.entries(options.asks ?? {})),
+    needsYou: { ...options.needsYou },
     queuedBuilds: new Map(),
     failSends: false,
     patches: [],
@@ -773,6 +780,10 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           );
           socket.send(forksMessage(state, subscription.id));
           socket.send(plansMessage(subscription.id));
+          const needsYou = state.needsYou[subscription.id];
+          if (needsYou !== undefined) {
+            socket.send({ type: "thread.needsYou", id: subscription.id, view: needsYou });
+          }
         }
       });
     }),
@@ -1235,6 +1246,22 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       calls: state.askCalls,
       asks: state.asks,
       wait,
+      answerForUser: ({ askId, answer, threadId }) => {
+        const views = withAskAnswered(state.needsYou, {
+          askId,
+          answer,
+          from: threadId,
+          at: Date.now(),
+        });
+        if (views === undefined) return false;
+        state.needsYou = views;
+        for (const [id, view] of Object.entries(views)) {
+          state.sockets
+            .filter((s) => s.subscribed.has(id))
+            .forEach((s) => s.send({ type: "thread.needsYou", id, view }));
+        }
+        return true;
+      },
       onAnswered: (threadId) => {
         const rootId = state.threads.find((t) => t.id === threadId)?.rootId;
         if (rootId !== undefined) pushRootGraph(rootId);

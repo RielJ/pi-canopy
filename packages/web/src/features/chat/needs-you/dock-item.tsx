@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { OptionToggles } from "../decisions/select-answer";
 import { clockTime } from "@/lib/clock-time";
 import { alwaysAllows, GRANTS, ToolSummary } from "../approvals/approval-card";
+import { AnswerMyselfButton, AnswerMyselfField, useFocusAfterToggle } from "../asks/answer-myself";
 import { Markdown } from "../content/markdown";
 import { type DockCard, type DockItem, readyAnswer } from "./drafts";
 
@@ -26,13 +27,18 @@ export function DockItemView({
   const isApproval = card.kind === "approval";
   const Icon = isApproval ? ShieldAlertIcon : MessageCircleQuestionIcon;
   const isReady = readyAnswer(draftProps.draft) !== undefined;
+  const isHandedOver = card.kind === "ask" && card.meantFor !== undefined;
   return (
     <li data-role="needs-you-item" className="flex min-w-0 flex-col gap-2 p-3">
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Icon aria-hidden className="size-3.5 shrink-0" />
-        <span>{isApproval ? "Approval" : "Question"}</span>
-        <span className="tabular-nums">· {clockTime(askedAt)}</span>
-        <span className="ml-auto flex items-center gap-1">
+        {isHandedOver ? (
+          <span className="min-w-0 wrap-anywhere">Question from {node.title}</span>
+        ) : (
+          <span>{isApproval ? "Approval" : "Question"}</span>
+        )}
+        <span className="shrink-0 tabular-nums">· {clockTime(askedAt)}</span>
+        <span className="ml-auto flex shrink-0 items-center gap-1">
           {isReady ? <CheckIcon aria-hidden className="size-3.5" /> : null}
           {isReady ? "Ready" : "Not answered"}
         </span>
@@ -50,11 +56,13 @@ export function DockItemView({
 function ItemBody({ card, title, ...props }: DraftProps & { card: DockCard; title: string }) {
   switch (card.kind) {
     case "ask":
-      return (
+      return card.meantFor === undefined ? (
         <>
           <Markdown text={card.question} />
           <TextDraft label={`Your answer for ${title}`} {...props} />
         </>
+      ) : (
+        <HandedOverDraft question={card.question} meantFor={card.meantFor} {...props} />
       );
     case "approval":
       return <ApprovalDraft card={card} title={title} {...props} />;
@@ -65,6 +73,48 @@ function ItemBody({ card, title, ...props }: DraftProps & { card: DockCard; titl
       return exhaustive;
     }
   }
+}
+
+/**
+ * A question the user got because the agent it was meant for can't answer. The input is open while
+ * there is a draft, also an empty one, so it stays open when the dock hides it for a while.
+ */
+function HandedOverDraft({
+  question,
+  meantFor,
+  draft,
+  busy,
+  onDraft,
+}: DraftProps & { question: string; meantFor: string }) {
+  const { takesFocus, toggled } = useFocusAfterToggle();
+  const toggle = (next: CardAnswer | undefined) => {
+    toggled();
+    onDraft(next);
+  };
+  return (
+    <>
+      <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        <p className="min-w-0 wrap-anywhere">Meant for {meantFor}, which can't answer now</p>
+        {draft === undefined ? (
+          <AnswerMyselfButton
+            takesFocus={takesFocus}
+            onClick={() => toggle({ kind: "text", text: "" })}
+          />
+        ) : null}
+      </div>
+      <Markdown text={question} />
+      {draft === undefined ? null : (
+        <AnswerMyselfField
+          agentTitle={meantFor}
+          value={draft.kind === "text" ? draft.text : ""}
+          busy={busy}
+          takesFocus={takesFocus}
+          onChange={(text) => onDraft({ kind: "text", text })}
+          onCancel={() => toggle(undefined)}
+        />
+      )}
+    </>
+  );
 }
 
 function PromptDraft({ prompt, draft, busy, onDraft }: DraftProps & { prompt: CardPrompt }) {

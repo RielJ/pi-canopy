@@ -105,8 +105,15 @@ function questionOf(card: AnsweredNeedsYouItem["card"]): string {
   }
 }
 
-/** What the question came with: an approval's command, a choice's options. */
+/** What the question came with: the agent it was meant for, an approval's command, a choice's options. */
 function CardDetail({ card }: { card: AnsweredNeedsYouItem["card"] }) {
+  if (card.kind === "ask" && card.meantFor !== undefined) {
+    return (
+      <p className="text-xs wrap-anywhere text-muted-foreground">
+        Meant for {card.meantFor}, which couldn't answer
+      </p>
+    );
+  }
   if (card.kind === "approval" && card.detail !== "") {
     return (
       <pre className="max-h-40 overflow-auto rounded-md bg-muted px-2.5 py-1.5 font-mono text-xs wrap-anywhere whitespace-pre-wrap">

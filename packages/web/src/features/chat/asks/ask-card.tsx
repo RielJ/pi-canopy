@@ -1,13 +1,13 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { Textarea } from "@/components/ui/textarea";
 import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import type { NodeAsk } from "@pi-canopy/shared/tree/tree";
 import { useMutation } from "@tanstack/react-query";
 import { MessageCircleQuestionIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Markdown } from "../content/markdown";
+import { AnswerMyselfButton, AnswerMyselfField, useFocusAfterToggle } from "./answer-myself";
 
 /**
  * POST /threads/:id/ask-answer. The server answers 202 and the graph drops the card once the asker
@@ -38,6 +38,11 @@ export function AskCard({
 }) {
   const labelId = useId();
   const [isAnswering, setIsAnswering] = useState(false);
+  const { takesFocus, toggled } = useFocusAfterToggle();
+  const toggle = (next: boolean) => {
+    toggled();
+    setIsAnswering(next);
+  };
   return (
     <section
       aria-labelledby={labelId}
@@ -53,15 +58,7 @@ export function AskCard({
           · the agent answers
         </p>
         {isAnswering ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className="ml-auto shrink-0 text-muted-foreground"
-            onClick={() => setIsAnswering(true)}
-          >
-            Answer it myself
-          </Button>
+          <AnswerMyselfButton takesFocus={takesFocus} onClick={() => toggle(true)} />
         )}
       </header>
       <div className="max-h-[20dvh] overflow-y-auto border-t px-3 py-2">
@@ -72,7 +69,7 @@ export function AskCard({
           threadId={threadId}
           ask={ask}
           onAnswered={onAnswered}
-          onCancel={() => setIsAnswering(false)}
+          onCancel={() => toggle(false)}
         />
       ) : null}
     </section>
@@ -90,11 +87,7 @@ function AnswerForm({
   onAnswered: () => void;
   onCancel: () => void;
 }) {
-  const answerId = useId();
   const [answer, setAnswer] = useState("");
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  // The user just asked for this input, so typing goes to it.
-  useEffect(() => inputRef.current?.focus(), []);
   const send = useAnswerAsk(threadId, ask.askId);
   const busy = send.isPending || send.isSuccess;
   const text = answer.trim();
@@ -108,38 +101,25 @@ function AnswerForm({
         send.mutate(text);
       }}
     >
-      <label htmlFor={answerId} className="text-xs text-muted-foreground wrap-anywhere">
-        Your answer, in place of {ask.toTitle}
-      </label>
-      <Textarea
-        id={answerId}
-        ref={inputRef}
+      <AnswerMyselfField
+        agentTitle={ask.toTitle}
         value={answer}
-        disabled={busy}
-        className="max-h-40"
-        onChange={(event) => setAnswer(event.target.value)}
+        busy={busy}
+        takesFocus
+        submit={
+          <Button
+            type="submit"
+            size="sm"
+            disabled={busy || text === ""}
+            className="h-9 pointer-coarse:h-11"
+          >
+            {busy ? <Spinner data-icon="inline-start" /> : null}
+            Send my answer
+          </Button>
+        }
+        onChange={setAnswer}
+        onCancel={onCancel}
       />
-      <div className="flex items-center gap-2">
-        <Button
-          type="submit"
-          size="sm"
-          disabled={busy || text === ""}
-          className="h-9 pointer-coarse:h-11"
-        >
-          {busy ? <Spinner data-icon="inline-start" /> : null}
-          Send my answer
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={busy}
-          className="h-9 pointer-coarse:h-11"
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
-      </div>
       {send.isError ? (
         <p role="alert" className="text-xs text-destructive wrap-anywhere">
           {`Couldn't send your answer. ${errorMessage(send.error)}`}
