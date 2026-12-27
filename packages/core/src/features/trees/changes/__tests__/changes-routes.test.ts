@@ -68,7 +68,7 @@ it("shows a node's changes while it runs, after, and once its folder is gone", a
 
 it("groups a head's changes by node, in tree order", async () => {
   await working("a");
-  fx.child("lead", { role: "lead" });
+  fx.child("lead", { role: "lead", mode: "discuss" });
   await working("below", { parentId: "lead" });
   const dropped = await working("dropped");
   expect(existsSync(dropped)).toBe(true);
