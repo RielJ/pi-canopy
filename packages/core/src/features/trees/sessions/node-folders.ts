@@ -28,6 +28,8 @@ export interface NodeFolders {
   above(thread: Pick<ThreadRecord, "parentId">): Promise<Result<FolderAbove | undefined, string>>;
   /** The folder the node works in, created when it owns one and it is missing. */
   folderOf(thread: ThreadRecord, repo: Repo): Promise<Result<string, string>>;
+  /** The same folder without creating it: a finished node's can be gone. */
+  recordedFolderOf(thread: ThreadRecord, repo: Repo): string;
 }
 
 /** The worktree a node owns; null when it works in an ancestor's folder or the repo. */
@@ -55,7 +57,7 @@ export function createNodeFolders({
   worktrees,
 }: {
   records: Pick<ThreadRecords, "getThread">;
-  worktrees: Pick<Worktrees, "ensure">;
+  worktrees: Pick<Worktrees, "ensure" | "recordOf">;
 }): NodeFolders {
   const parentOf = (thread: Pick<ThreadRecord, "parentId">): ThreadRecord | undefined =>
     thread.parentId === null ? undefined : records.getThread(thread.parentId);
@@ -73,6 +75,13 @@ export function createNodeFolders({
 
   return {
     above,
+    recordedFolderOf(thread, repo) {
+      const owner = folderOwner(thread, records);
+      const kind = owner === undefined ? null : ownWorktree(owner);
+      if (owner === undefined || kind === null) return repo.path;
+      const recorded = worktrees.recordOf({ threadId: owner.id, kind })?.path;
+      return owner.worktreePath ?? recorded ?? repo.path;
+    },
     async folderOf(thread, repo) {
       const kind = ownWorktree(thread);
       // A folder still on record is there: Close and cleanup clear the path when they remove one.
