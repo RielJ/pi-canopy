@@ -31,6 +31,7 @@ export function askHandlers({
   asks,
   wait,
   onAnswered,
+  answerForUser,
 }: {
   /** Every valid request, in order. */
   calls: AskAnswerCall[];
@@ -39,6 +40,8 @@ export function askHandlers({
   wait: () => Promise<void>;
   /** Runs after an ask closes, with the asking thread's id. */
   onAnswered: (threadId: string) => void;
+  /** Answers a question that went to the user; false when none is open with that id. */
+  answerForUser: (call: AskAnswerCall) => boolean;
 }) {
   return [
     mockContractRoute("answerAsk", async ({ body, params }) => {
@@ -46,6 +49,7 @@ export function askHandlers({
       const threadId = String(params.id);
       calls.push({ ...body, threadId });
       if (asks.get(threadId)?.askId !== body.askId) {
+        if (answerForUser({ ...body, threadId })) return { ok: true };
         return mockError({ status: 409, code: "conflict", message: "That ask is no longer open" });
       }
       asks.delete(threadId);
