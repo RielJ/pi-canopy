@@ -203,7 +203,7 @@ export function sessionGroups(
   for (const siblings of agentsBelow.values()) {
     siblings.sort(
       (a, b) =>
-        a.shortId.localeCompare(b.shortId, undefined, { numeric: true }) ||
+        (a.number ?? Infinity) - (b.number ?? Infinity) ||
         (byAge.get(a.id) ?? 0) - (byAge.get(b.id) ?? 0),
     );
   }

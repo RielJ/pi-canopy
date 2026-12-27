@@ -29,10 +29,10 @@ const NEEDS = { kind: "needs_you", cause: "ask_user" } as const;
 const PROJECT = [
   session("quick", { lastActivityAt: 5 }),
   session("web", { lastActivityAt: 1 }),
-  thread("c-list", { status: { kind: "waiting_on_sibling" } }),
-  thread("a-router", { status: { kind: "building" } }),
-  thread("a1-cookies", { parentId: "a-router", status: NEEDS, lastActivityAt: 9 }),
-  thread("b-mock", { lifecycle: "completed", status: { kind: "done" } }),
+  thread("c-list", { number: 4, status: { kind: "waiting_on_sibling" } }),
+  thread("a-router", { number: 2, status: { kind: "building" } }),
+  thread("a1-cookies", { number: 5, parentId: "a-router", status: NEEDS, lastActivityAt: 9 }),
+  thread("b-mock", { number: 3, lifecycle: "completed", status: { kind: "done" } }),
 ];
 
 function groups(
@@ -70,6 +70,19 @@ const drawn = (list: readonly SessionGroup[]) =>
   );
 
 describe("sessionGroups", () => {
+  it("lists a session's nodes by number, whatever their ids and activity", () => {
+    const list = groups(
+      [
+        session("web", { number: 1 }),
+        thread("a", { number: 10, lastActivityAt: 9 }),
+        thread("z", { number: 2 }),
+        thread("m", { number: 3, lastActivityAt: 5 }),
+      ],
+      { currentId: "web" },
+    );
+    expect(drawn(list)).toEqual([["web", "├ z", "├ m", "└ a"]]);
+  });
+
   it("leaves out a closed session", () => {
     const closed = { rootId: "old", outcome: "abandoned", reason: null, at: 1 } as const;
     expect(drawn(groups([session("quick"), session("old", { closed })]))).toEqual([["quick"]]);
