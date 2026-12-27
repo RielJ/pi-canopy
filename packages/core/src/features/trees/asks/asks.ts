@@ -8,6 +8,7 @@
  * - The node that got it is reminded once when it goes quiet without a reply; the next time, the
  *   question moves to the user.
  * - The user can answer any open ask. The first answer wins.
+ * - A question that moved on, was answered or ended is taken back from a node it did not reach yet.
  */
 import type { AskKind } from "@pi-canopy/shared/cards/cards";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
@@ -72,7 +73,7 @@ export function createAsks({
   records: Pick<ThreadRecords, "batch" | "getThread" | "getTree">;
   store: AskStore;
   waits: Pick<NodeWaits, "isOnUser">;
-  outbox: Pick<NodeOutbox, "isPending" | "post">;
+  outbox: Pick<NodeOutbox, "isPending" | "post" | "withdraw">;
   sessions: Pick<NodeSessions, "isQuiet">;
   notes: Pick<ChildNotes, "count">;
   /** The node waits for one thing less. */
@@ -94,11 +95,18 @@ export function createAsks({
     return null;
   }
 
+  const questionKey = (askId: string, to: ThreadId): string => `ask:${askId}:${to}`;
+
+  /** Takes the question back from the node in `to`, when it did not reach that one yet. */
+  function takeBack({ id, to }: StoredAsk): void {
+    if (to !== null) outbox.withdraw(questionKey(id, to));
+  }
+
   /** Tells the node in `to` about the question. The user sees it as a card. */
   function deliver(ask: StoredAsk): void {
     if (ask.to === null) return;
     outbox.post({
-      key: `ask:${ask.id}:${ask.to}`,
+      key: questionKey(ask.id, ask.to),
       threadId: ask.to,
       text: questionText({
         from: refOf(ask.threadId),
@@ -110,6 +118,7 @@ export function createAsks({
   }
 
   function close(ask: StoredAsk, args: { answer: string; by: ThreadId | null; from: ThreadId }) {
+    takeBack(ask);
     store.answer({ id: ask.id, ...args });
     outbox.post({
       key: `ask-answer:${ask.id}`,
@@ -171,10 +180,15 @@ export function createAsks({
     },
 
     dropped(ids) {
-      for (const id of ids) store.withdraw(id);
+      for (const id of ids) {
+        for (const ask of store.list({ threadId: id }))
+          if (ask.state.kind === "open") takeBack(ask);
+        store.withdraw(id);
+      }
       for (const id of ids) {
         for (const ask of store.openTo(id)) {
           const to = answererFrom(id, ask.threadId);
+          takeBack(ask);
           store.move(ask.id, { to, handedFrom: ask.handedFrom ?? id });
           const moved = store.get(ask.id);
           if (moved !== undefined) deliver(moved);
@@ -202,6 +216,7 @@ export function createAsks({
         const remind: StoredAsk[] = [];
         for (const ask of owed()) {
           if (ask.isReminded || isStopped) {
+            takeBack(ask);
             store.move(ask.id, { to: null, handedFrom: ask.handedFrom ?? threadId });
           } else {
             store.setReminded(ask.id);

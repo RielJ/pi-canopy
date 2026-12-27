@@ -269,6 +269,44 @@ describe("an unanswered ask", () => {
     await eventually(() => expect(messagesTo(fx, fx.headId).join()).toContain(askId));
   });
 
+  it.each([
+    [
+      "moved to the user",
+      async (_asker: string, busy: string) => {
+        await fx.nodes.sessions.stopRun(busy);
+        await eventually(() => expect(askCard(node("a").id).toTitle).toBe("you"));
+      },
+    ],
+    [
+      "was answered",
+      async (asker: string) => {
+        const { askId } = askCard(asker);
+        fx.nodes.asks.answerAsUser({ askId, answer: "8080", from: asker });
+      },
+    ],
+    [
+      "ended with the node that asked",
+      async (asker: string) => {
+        fx.records.batch(() => fx.nodes.endWaits([asker]));
+      },
+    ],
+  ])("does not reach a busy node after it %s", async (_name, end) => {
+    const [a, b] = await start("a", "b");
+    if (a === undefined || b === undefined) throw new Error("no children");
+    await ask(a.id, "b");
+    const { askId } = askCard(a.id);
+    await fx.nodes.outbox.flush(fx.headId);
+    expect(fx.nodes.outbox.isPending(b.id)).toBe(true);
+    await end(a.id, b.id);
+    expect(fx.nodes.outbox.isPending(b.id)).toBe(false);
+    // Before the turn ends, or b is reminded to report first.
+    fx.nodes.outbox.post({ key: "next", threadId: b.id, text: "Next." });
+    await fx.nodes.outbox.flush(fx.headId);
+    release("b");
+    await eventually(() => expect(messagesTo(fx, b.id).join()).toContain("Next."));
+    expect(messagesTo(fx, b.id).join()).not.toContain(askId);
+  });
+
   it("goes straight to the user when the user stopped the node that owes it", async () => {
     const [a, b] = await start("a", "b");
     if (a === undefined || b === undefined || b.sessionId === null) throw new Error("no children");

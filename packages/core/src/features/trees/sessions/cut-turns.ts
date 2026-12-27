@@ -31,6 +31,8 @@ export interface CutTurns {
   recover(treeId: TreeId): Promise<void>;
   /** Stops the node's turn with `abort`, and also when that turn was cut off and is to go on. */
   stop(threadId: ThreadId, abort: () => Promise<void>): Promise<void>;
+  /** Whether a `stop` of the node is on its way: a turn that ends now was stopped by it. */
+  isStopping(threadId: ThreadId): boolean;
 }
 
 /** The last turn did not end, as far as the records say. */
@@ -60,7 +62,7 @@ export function createCutTurns({
   now,
 }: {
   records: ThreadRecords;
-  outbox: Pick<NodeOutbox, "cancelResume" | "isPending" | "post">;
+  outbox: Pick<NodeOutbox, "cancelResume" | "holdBack" | "isPending" | "post">;
   sessions: Pick<NodeSessions, "ensureSession" | "isHeld">;
   notes: Pick<ChildNotes, "count" | "send" | "setAborted">;
   waits: Pick<NodeWaits, "isParked">;
@@ -70,6 +72,8 @@ export function createCutTurns({
   log: Logger;
   now: () => number;
 }): CutTurns {
+  const stopping = new Set<ThreadId>();
+
   /** The node, unless something else wakes it (a waiting message, an answer) or nothing should. */
   function resumable(threadId: ThreadId): (ThreadRecord & { lastTurn: LastTurn }) | undefined {
     const thread = records.getThread(threadId);
@@ -189,7 +193,11 @@ export function createCutTurns({
       const thread = records.getThread(threadId);
       if (thread === undefined || (!isTakenBack && !isUnended(thread.lastTurn))) return false;
       // The stop of a closed tree is not the user's Stop of the node (F93).
-      if (records.getTree(thread.treeId)?.closed === null) notes.setAborted(threadId, true);
+      if (records.getTree(thread.treeId)?.closed === null) {
+        notes.setAborted(threadId, true);
+        // On record before the abort: a server that stops here must not start the node again.
+        if (!isTakenBack) outbox.holdBack(threadId);
+      }
       if (isTakenBack) endAsAborted(thread);
       return isTakenBack;
     });
@@ -209,9 +217,15 @@ export function createCutTurns({
     cutOff,
     async stop(threadId, abort) {
       const isTakenBack = takeBack(threadId);
-      await abort();
+      stopping.add(threadId);
+      try {
+        await abort();
+      } finally {
+        stopping.delete(threadId);
+      }
       if (endUnheard(threadId) || isTakenBack) wentQuiet(threadId);
     },
+    isStopping: (threadId) => stopping.has(threadId),
     async recover(treeId) {
       for (const { id } of records.listThreads({ treeId })) {
         try {

@@ -1375,6 +1375,30 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
     });
 
     describe("required: followUp", () => {
+      it("onlyWhenFree refuses a message during a turn, and takes the same one after it", async () => {
+        const session = await open(make);
+        await holdTurn(session, "r1");
+        const message = {
+          sessionId: session.sessionId,
+          requestId: request("r2"),
+          parts: say("later"),
+          whenBusy: "followUp",
+          onlyWhenFree: true,
+        } as const;
+        expect(await session.harness.deliver(message)).toEqual({
+          ok: true,
+          value: { kind: "busy" },
+        });
+        session.fixture.script([textTurn("done")]);
+        session.fixture.release({ sessionId: session.sessionId });
+        await session.log.waitFor("turnEnded");
+        expect(session.log.ofType("turnStarted")).toHaveLength(1);
+        expect(await session.harness.deliver(message)).toMatchObject({
+          ok: true,
+          value: { kind: "started" },
+        });
+      });
+
       it("followUp waits for the running turn, then starts its own, once", async () => {
         const session = await open(make);
         const first = await holdTurn(session, "r1");

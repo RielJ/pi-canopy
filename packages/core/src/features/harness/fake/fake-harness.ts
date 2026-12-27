@@ -491,6 +491,7 @@ export class FakeHarness implements Harness {
     live.isAsleep = false;
     const { delivered } = live.record;
     if (delivered.has(delivery.requestId)) return ok({ kind: "duplicate" });
+    if (live.turn && delivery.onlyWhenFree === true) return ok({ kind: "busy" });
     const outcome = await this.apply(live, delivery);
     delivered.set(delivery.requestId, outcome);
     return ok(outcome);

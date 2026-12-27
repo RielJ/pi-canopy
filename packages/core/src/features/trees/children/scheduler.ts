@@ -146,7 +146,12 @@ export function createChildScheduler(
       for (const tree of records.listTrees()) if (tree.closed === null) kick(tree.id);
     },
     alone,
-    wentQuiet: (threadId) => inBackground(() => settle(threadId)),
+    wentQuiet: (threadId) =>
+      inBackground(async () => {
+        // First: a node that gets a message now is not quiet.
+        await outbox.turnEnded(threadId);
+        await settle(threadId);
+      }),
     start() {
       unsubscribe ??= records.onChange((change) => {
         if (change.kind === "tree") kick(change.id);
