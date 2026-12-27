@@ -57,6 +57,7 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
   let lock: DataDirLock;
   let fake: FakeHarness;
   let headId: string;
+  let records: ReturnType<ReturnType<typeof createTreesFeature>["parts"]>["records"];
   let shortId: string;
   let projectName: string;
   let repoDir: string;
@@ -116,6 +117,7 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
       log: pino({ level: "silent" }),
       webDistDir: join(dir, "web-dist"),
     });
+    records = trees.parts().records;
     await server.listen();
     // `server.json` is what the script reads to find the port.
     lock = await acquireDataDirLock({ dataDir, port, release: null });
@@ -219,6 +221,33 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
     expect(stdout).toContain("status: needs_you (turn_finished)");
     expect(stdout).toContain("---\nSecond reply.");
   });
+
+  it("wait: a node canopy starts later is not finished; one the user must start is", async () => {
+    const child = { treeId: headId, parentId: headId, kind: "fork", mode: "build" } as const;
+    // Started, and never reports: it holds the one behind it.
+    records.createThread({
+      ...child,
+      id: "blocker",
+      title: "Blocker",
+      lifecycle: "active",
+      brief: "Hold.",
+    });
+    records.createThread({
+      ...child,
+      id: "later",
+      title: "Later",
+      lifecycle: "draft",
+      brief: "Do it later.",
+      dependsOn: ["blocker"],
+    });
+    records.createThread({ ...child, id: "mine", title: "Mine", lifecycle: "draft" });
+    const later = await canopy("wait", "later", "--timeout", "1");
+    expect(later.code).toBe(1);
+    expect(later.stderr).toBe("canopy: timed out after 1s; still waiting_on_sibling\n");
+    const mine = await canopy("wait", "mine", "--timeout", "20");
+    expect(mine.code).toBe(0);
+    expect(mine.stdout).toContain("status: idle");
+  }, 40_000);
 
   it("wait: a node with a run in progress is busy until the timeout", async () => {
     const sent = await canopy("send", headId, "Hold on");

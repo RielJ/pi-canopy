@@ -287,6 +287,14 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     );
   });
 
+  it("does not count siblings that are all done: it waits for a free place", () => {
+    const card = contentCard({
+      node: graphNode("n", { status: { kind: "waiting_on_sibling" } }),
+      wait: { settled: 3, total: 3 },
+    });
+    expect(card).toHaveTextContent("Waiting to start");
+  });
+
   it("names what a parent waits on, not only a sibling wait", () => {
     const card = contentCard({
       node: graphNode("n", { status: { kind: "waiting", settled: 0, total: 1 } }),
@@ -297,7 +305,7 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
 
   it("keeps the plain label when the names are not known", () => {
     const card = contentCard({ node: graphNode("n", { status: { kind: "waiting_on_sibling" } }) });
-    expect(card).toHaveTextContent("Waiting on sibling");
+    expect(card).toHaveTextContent("Waiting to start");
   });
 
   it("shows a parent's done count in the pill and how many children need you", () => {

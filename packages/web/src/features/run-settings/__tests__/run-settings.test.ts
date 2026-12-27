@@ -155,6 +155,8 @@ describe("submitPlan", () => {
       { kind: "queued", position: 1 },
       { kind: "needs_you", cause: "ask_user" },
       { kind: "ready" },
+      // Canopy starts it later; "Start." is refused while a dependency is open.
+      { kind: "waiting_on_sibling" },
     ] as const) {
       expect(submitPlan({ ...current, status }, draft)).toEqual({
         kind: "save",

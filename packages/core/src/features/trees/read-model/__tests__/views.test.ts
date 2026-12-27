@@ -28,6 +28,17 @@ describe("threadStatus", () => {
     });
     expect(threadStatus({ thread, activity: idle })).toEqual({ kind: "idle" });
   });
+
+  it("says a draft waits to start only when nothing more urgent holds", () => {
+    const draft = { ...thread, lifecycle: "draft" as const };
+    const status = (fields: Partial<Parameters<typeof threadStatus>[0]>) =>
+      threadStatus({ thread: draft, activity: idle, waitsToStart: true, ...fields }).kind;
+    expect(status({})).toBe("waiting_on_sibling");
+    expect(status({ waitsToStart: false })).toBe("idle");
+    expect(status({ activity: running })).toBe("discussing");
+    expect(status({ thread: { ...draft, archived: true } })).toBe("archived");
+    expect(status({ thread: { ...draft, lifecycle: "dropped" } })).toBe("dropped");
+  });
 });
 
 describe("treeNode", () => {
