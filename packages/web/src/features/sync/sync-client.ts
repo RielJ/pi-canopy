@@ -111,6 +111,12 @@ function applyThreadMessage(sync: ThreadSync, message: ThreadContractMessage): v
   }
 }
 
+/**
+ * Threads kept in memory after their last release, so going back to one draws it at once. The
+ * snapshot that answers the new subscribe then replaces whatever changed meanwhile.
+ */
+export const KEPT_THREADS = 12;
+
 /** Close codes after which reconnecting cannot help (see `WS_CLOSE`). */
 const TERMINAL_CODES: ReadonlySet<number> = new Set([
   WS_CLOSE.unauthorized,
@@ -131,7 +137,7 @@ export function defaultSyncUrl(): string {
  */
 export function createSyncClient(options: SyncClientOptions): SyncClient {
   const state = createStore<SyncState>()(() => ({ status: "connecting", error: undefined }));
-  /** Thread stores by id; a store outlives a quick release and retain (React StrictMode). */
+  /** Thread stores by id: the subscribed ones and the last {@link KEPT_THREADS} released. */
   const known = new Map<string, ThreadSync>();
   /** Subscribed thread ids and their reference counts. */
   const retained = new Map<string, number>();
@@ -302,6 +308,17 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     return sync;
   }
 
+  /** Keep a released store as the newest, and forget the oldest past the limit. */
+  function keepReleased(sync: ThreadSync): void {
+    known.delete(sync.id);
+    const { loaded, error } = sync.store.getState();
+    // An unloaded or failed one has nothing worth showing: the next visit starts clean.
+    if (!loaded || error !== undefined) return;
+    known.set(sync.id, sync);
+    const released = [...known.keys()].filter((id) => !retained.has(id));
+    for (const id of released.slice(0, -KEPT_THREADS)) known.delete(id);
+  }
+
   function retain(sync: ThreadSync): () => void {
     known.set(sync.id, sync);
     const refs = (retained.get(sync.id) ?? 0) + 1;
@@ -317,7 +334,7 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
         return;
       }
       retained.delete(sync.id);
-      known.delete(sync.id);
+      keepReleased(sync);
       send({ type: "unsubscribe", subscription: { topic: "thread", id: sync.id } });
     };
   }

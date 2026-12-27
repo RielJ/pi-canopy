@@ -102,6 +102,29 @@ describe("thread store", () => {
     expect(rows[0]).toBe(first);
   });
 
+  it("keeps unchanged rows across a snapshot, and the whole list when nothing changed", () => {
+    const sync = snapshot([user(1), user(2)]);
+    const before = sync.store.getState();
+    const again = (rows: TranscriptRow[]) =>
+      sync.applySnapshot({
+        header: threadHeader("t1"),
+        rows,
+        composer: { ...COMPOSER },
+        cards: [],
+        forks: [],
+        plans: [],
+      });
+    again([user(1), user(2)]);
+    expect(sync.store.getState().rows).toBe(before.rows);
+    expect(sync.store.getState().composer).toBe(before.composer);
+
+    const edited: UserRow = { ...user(2), parts: [{ type: "text", markdown: "edited" }] };
+    again([user(1), edited, user(3)]);
+    const { rows } = sync.store.getState();
+    expect(rows).toEqual([user(1), edited, user(3)]);
+    expect(rows[0]).toBe(before.rows[0]);
+  });
+
   it("appends streamed text to the live row without touching rows", () => {
     const sync = snapshot([user(1), live(2)]);
     const { rows } = sync.store.getState();

@@ -7,7 +7,12 @@ import { QueryClient } from "@tanstack/react-query";
 import { ws } from "msw";
 import { setupServer } from "msw/node";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createSyncClient, type SyncClient, type SyncClientOptions } from "../sync-client";
+import {
+  createSyncClient,
+  KEPT_THREADS,
+  type SyncClient,
+  type SyncClientOptions,
+} from "../sync-client";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
 
 const URL = "ws://sync.test/ws";
@@ -324,6 +329,43 @@ describe("sync client", () => {
         { type: "subscribe", subscription: { topic: "projects" } },
       ]),
     );
+  });
+
+  it("shows a released thread from memory, then takes the snapshot of the new subscribe", async () => {
+    const { client, connections } = start();
+    const first = client.subscribeThread("t1");
+    await vi.waitFor(() => expect(connections[0]?.messages).toHaveLength(1));
+    const snapshot = snapshotMessage("t1", threadView({ entries: [] }));
+    connections[0]?.send(snapshot);
+    await vi.waitFor(() => expect(first.thread.store.getState().loaded).toBe(true));
+    first.release();
+
+    const second = client.subscribeThread("t1");
+    expect(second.thread.store.getState().loaded).toBe(true);
+    await vi.waitFor(() =>
+      expect(connections[0]?.messages.map(({ type }) => type)).toEqual([
+        "subscribe",
+        "unsubscribe",
+        "subscribe",
+      ]),
+    );
+    connections[0]?.send({ ...snapshot, header: { ...snapshot.header, title: "Renamed" } });
+    await vi.waitFor(() => expect(second.thread.store.getState().header?.title).toBe("Renamed"));
+  });
+
+  it("forgets the oldest released threads past the limit, and never a subscribed one", () => {
+    const { client } = start();
+    const visit = (id: string) => {
+      const subscription = client.subscribeThread(id);
+      subscription.thread.applySnapshot(snapshotMessage(id, threadView({ entries: [] })));
+      return subscription;
+    };
+    const open = visit("open");
+    const visits = Array.from({ length: KEPT_THREADS + 1 }, (_, n) => visit(`t${n}`));
+    for (const { release } of visits) release();
+    expect(client.thread("open")).toBe(open.thread);
+    expect(client.thread("t1")).toBe(visits[1]?.thread);
+    expect(client.thread("t0")).not.toBe(visits[0]?.thread);
   });
 
   it("unsubscribes when the last reference is released", async () => {
