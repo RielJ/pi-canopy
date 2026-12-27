@@ -6,6 +6,7 @@ import type { GraphSync } from "@/features/sync/graph-store";
 import { useGraphState } from "@/features/sync/sync-provider";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
+import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
 import { activeFilterCount, type ThreadFilter } from "../filter/filter";
 import { NoThreadsMatch, NoThreadsYet } from "../graph-empty";
 import { threadAriaLabel, threadFooter, unblocksCount } from "../canvas/thread-card";
@@ -43,6 +44,7 @@ export function ThreadList({
   graph,
   filter,
   hiddenRoots = NO_ROOTS,
+  started = NONE_STARTED,
   onClearFilter,
   onCreateRoot,
 }: {
@@ -50,6 +52,8 @@ export function ThreadList({
   filter: ThreadFilter;
   /** Roots whose threads are left out (archived, merged). */
   hiddenRoots?: ReadonlySet<string>;
+  /** Sessions shown under the one that started them. */
+  started?: StartedBy;
   onClearFilter?: () => void;
   /** The empty list's action. */
   onCreateRoot?: () => void;
@@ -74,7 +78,10 @@ export function ThreadList({
           ),
     [allEdges, nodes, hiddenRoots],
   );
-  const rows = useMemo(() => threadListRows(nodes, edges.values(), filter), [nodes, edges, filter]);
+  const rows = useMemo(
+    () => threadListRows(nodes, edges.values(), filter, started),
+    [nodes, edges, filter, started],
+  );
   const [activeId, setActiveId] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
 

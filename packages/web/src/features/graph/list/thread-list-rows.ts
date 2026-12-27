@@ -1,4 +1,5 @@
 import type { TreeEdge, TreeNode } from "@pi-canopy/shared/tree/tree";
+import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
 import { matchesFilter, type ThreadFilter } from "../filter/filter";
 
 /** One row of the list view (W8, §8): a thread, its depth in the tree, and what it waits on. */
@@ -14,13 +15,18 @@ export type ThreadListRow = {
 /**
  * The list view's rows: every thread that matches the filter, plus each ancestor that places one
  * in the tree, depth first in store order (heads first, then each child under its parent). With
- * no filter, that is every thread. A thread whose parent is not in the graph starts its own tree.
+ * no filter, that is every thread. A session another one started is under its starter. A thread whose parent is not in the graph starts its own tree.
  */
 export function threadListRows(
   nodes: ReadonlyMap<string, TreeNode>,
   edges: Iterable<TreeEdge>,
   filter: ThreadFilter,
+  started: StartedBy = NONE_STARTED,
 ): ThreadListRow[] {
+  const parentOf = (node: TreeNode): TreeNode | undefined => {
+    const id = node.parentId ?? started.get(node.id);
+    return id === undefined ? undefined : nodes.get(id);
+  };
   const matched = new Set<string>();
   const shown = new Set<string>();
   for (const node of nodes.values()) {
@@ -29,7 +35,7 @@ export function threadListRows(
     let current: TreeNode | undefined = node;
     while (current !== undefined && !shown.has(current.id)) {
       shown.add(current.id);
-      current = current.parentId === null ? undefined : nodes.get(current.parentId);
+      current = parentOf(current);
     }
   }
 
@@ -37,7 +43,7 @@ export function threadListRows(
   const tops: TreeNode[] = [];
   for (const node of nodes.values()) {
     if (!shown.has(node.id)) continue;
-    const parent = node.parentId === null ? undefined : nodes.get(node.parentId);
+    const parent = parentOf(node);
     if (parent === undefined) tops.push(node);
     else children.set(parent.id, [...(children.get(parent.id) ?? []), node]);
   }

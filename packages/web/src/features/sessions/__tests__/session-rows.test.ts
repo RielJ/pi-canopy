@@ -1,13 +1,7 @@
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
 import { describe, expect, it } from "vitest";
 import { type Shell, ShellSchema } from "@pi-canopy/shared/shells/shell";
-import {
-  neighboursOf,
-  sessionGroups,
-  type FoldChoices,
-  type ListRow,
-  type SessionGroup,
-} from "../session-rows";
+import { neighboursOf, sessionGroups, type ListRow, type SessionGroup } from "../session-rows";
 
 const thread = (id: string, overrides: Partial<ChatRow> = {}): ChatRow => ({
   id,
@@ -43,13 +37,9 @@ const PROJECT = [
 
 function groups(
   threads: readonly ChatRow[],
-  {
-    currentId,
-    folds = new Map(),
-    shells,
-  }: { currentId?: string; folds?: FoldChoices; shells?: readonly Shell[] } = {},
+  { currentId, folds = new Map(), ...options }: Partial<Parameters<typeof sessionGroups>[1]> = {},
 ) {
-  return sessionGroups(threads, { currentId, folds, shells });
+  return sessionGroups(threads, { currentId, folds, ...options });
 }
 
 const shell = (id: string, threadId: string | null): Shell =>
@@ -163,6 +153,116 @@ describe("sessionGroups", () => {
       thread("under-old", { rootId: "old", archivedAncestor: { id: "old", title: "old" } }),
     ];
     expect(drawn(groups(threads, { currentId: "web" }))).toEqual([["web", "└ orphan"]]);
+  });
+});
+
+describe("sessions that a session started", () => {
+  const agentOf = (rootId: string, id: string, overrides: Partial<ChatRow> = {}) =>
+    thread(id, { rootId, parentId: rootId, ...overrides });
+  const THREADS = [
+    session("starter", { lastActivityAt: 1 }),
+    agentOf("starter", "planner", { lifecycle: "completed", status: { kind: "done" } }),
+    session("late", { lastActivityAt: 9, status: NEEDS }),
+    session("keys", { status: { kind: "building" } }),
+    agentOf("keys", "k1"),
+    session("other", { lastActivityAt: 5 }),
+  ];
+  const started = new Map([
+    ["late", "starter"],
+    ["keys", "starter"],
+  ]);
+
+  it("shows them below their starter, open by default, with their own agents folded", () => {
+    const list = groups(THREADS, { started });
+    expect(drawn(list)).toEqual([["starter", "├ planner", "├ late", "└ keys"], ["other"]]);
+    const rows = list.flatMap(threadRows);
+    expect(rows.map((row) => [row.thread.id, row.isSession, row.isOpen, row.note?.text])).toEqual([
+      ["starter", true, true, "1/1 done"],
+      ["planner", false, undefined, undefined],
+      ["late", true, undefined, "Your turn"],
+      ["keys", true, false, "0/1 done"],
+      ["other", true, undefined, undefined],
+    ]);
+  });
+
+  it("opens the one on screen, with its agents and shells in it", () => {
+    const shells = [shell("dev", "starter"), shell("on-keys", "keys")];
+    expect(drawn(groups(THREADS, { started, shells, currentId: "k1" }))[0]).toEqual([
+      "starter",
+      "├ planner",
+      "├ dev",
+      "├ late",
+      "└ keys",
+      "  ├ k1",
+      "  └ on-keys",
+    ]);
+  });
+
+  it("shows one below the agent that started it, and opens the way to it", () => {
+    const byAgent = new Map([["late", "planner"]]);
+    expect(drawn(groups(THREADS, { started: byAgent }))[0]).toEqual([
+      "starter",
+      "└ planner",
+      "  └ late",
+    ]);
+  });
+
+  it("puts their most urgent state on a folded starter", () => {
+    const [first] = groups(THREADS, { started, folds: new Map([["starter", false]]) });
+    expect(first?.rows).toMatchObject([{ isOpen: false, tone: "attention" }]);
+  });
+
+  it("shows one on its own when its starter is closed, archived or not in the list", () => {
+    const closed = { rootId: "starter", outcome: "done", reason: null, at: 1 } as const;
+    const late = session("late");
+    for (const threads of [
+      [session("starter", { closed }), late],
+      [session("starter", { archived: true }), late],
+      [late],
+    ]) {
+      expect(drawn(groups(threads, { started }))).toEqual([["late"]]);
+    }
+    // The agent is here, its session is not.
+    const stray = [agentOf("gone", "stray"), late];
+    expect(drawn(groups(stray, { started: new Map([["late", "stray"]]) }))).toEqual([["late"]]);
+  });
+
+  it("keeps every session when bad data goes in a circle", () => {
+    const idsIn = (threads: readonly ChatRow[], circle: ReadonlyMap<string, string>) =>
+      groups(threads, { started: circle })
+        .flatMap(({ rows }) => rows.map(idOf))
+        .toSorted();
+    const abc = [session("a"), session("b"), session("c")];
+    const loop = new Map([
+      ["a", "b"],
+      ["b", "c"],
+      ["c", "a"],
+    ]);
+    expect(idsIn(abc, loop)).toEqual(["a", "b", "c"]);
+    expect(idsIn([session("a")], new Map([["a", "a"]]))).toEqual(["a"]);
+    const own = [session("a"), agentOf("a", "a1")];
+    expect(
+      groups(own, { started: new Map([["a", "a1"]]), currentId: "a" }).flatMap(threadRows),
+    ).toHaveLength(2);
+  });
+
+  it("shows each session in exactly one of Active and Done", () => {
+    const split = (doneIds: readonly string[]) => {
+      const done = new Set(doneIds);
+      const shells = [shell("dev", null), shell("on-late", "late")];
+      const of = (showsDone: boolean) =>
+        drawn(groups(THREADS, { started, shells, isListed: (id) => done.has(id) === showsDone }));
+      return { active: of(false), done: of(true) };
+    };
+    expect(split(["late"])).toEqual({
+      active: [["other"], ["starter", "├ planner", "└ keys"], ["dev"]],
+      done: [["late"]],
+    });
+    expect(split(["starter"])).toEqual({
+      active: [["late"], ["other"], ["keys"], ["dev"]],
+      done: [["starter"]],
+    });
+    expect(split(["starter", "late"]).done).toEqual([["starter", "├ planner", "└ late"]]);
   });
 });
 

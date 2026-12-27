@@ -77,3 +77,14 @@ describe("threadListRows", () => {
     expect(rows[1999]?.depth).toBe(1999);
   });
 });
+
+it("puts a session below the one that started it", () => {
+  const all = new Map(
+    ["started", "starter"].map((id) => [id, graphNode(id, { rootId: id })] as const),
+  );
+  const rows = threadListRows(all, [], {}, new Map([["started", "starter"]]));
+  expect(rows.map(({ node, depth }) => [node.id, depth])).toEqual([
+    ["starter", 0],
+    ["started", 1],
+  ]);
+});

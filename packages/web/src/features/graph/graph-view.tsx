@@ -43,7 +43,15 @@ import { GraphFilter } from "./filter/graph-filter";
 import { GraphViewToggle } from "./toolbar/graph-view-toggle";
 import { HeaderSlot } from "@/lib/header-slot";
 import { GraphToolbar } from "./toolbar/graph-toolbar";
+import { useFreshRoots } from "@/features/threads/fresh-roots";
 import { useRoots } from "@/features/threads/queries";
+import { useKeptValue } from "@/lib/use-kept-value";
+import {
+  NONE_STARTED,
+  startedBy,
+  startedEdges,
+  type StartedBy,
+} from "@/features/threads/started-by";
 import { hiddenRootIds, pickerRoots } from "./toolbar/put-away-roots";
 import { useActiveProject } from "@/features/projects/active-project";
 import { CardTasksContext, useCardTasks } from "./canvas/card-task";
@@ -73,6 +81,7 @@ export function GraphView({ rootId, search = {} }: GraphViewProps) {
   const navigate = useNavigate();
   const graph = useGraphSubscription(rootId);
   const roots = useRoots();
+  useFreshRoots();
   // Tracker FR-G2: cards read their task's kind and "unblocks N" from the live task list, through
   // one `tasks` topic subscription for the whole page.
   const { projectId } = useActiveProject();
@@ -97,10 +106,11 @@ export function GraphView({ rootId, search = {} }: GraphViewProps) {
     () => pickerRoots(roots.data, { showMerged }),
     [roots.data, showMerged],
   );
-  const hiddenRoots = useMemo(
-    () => hiddenRootIds(roots.data, rootId, { showMerged }),
-    [roots.data, rootId, showMerged],
-  );
+  // Both are layout inputs: a refetch that changes neither must not run the layout again.
+  const nextHidden = hiddenRootIds(roots.data, rootId, { showMerged });
+  const hiddenRoots = useKeptValue(nextHidden, [...nextHidden].join(" "));
+  const nextStarted = startedBy(roots.data);
+  const started = useKeptValue(nextStarted, [...nextStarted].flat().join(" "));
   const rootMissing =
     rootId !== undefined &&
     graphLoaded &&
@@ -181,6 +191,7 @@ export function GraphView({ rootId, search = {} }: GraphViewProps) {
             graph={graph}
             filter={filter}
             hiddenRoots={hiddenRoots}
+            started={started}
             onClearFilter={() => setFilter({})}
             onCreateRoot={createRoot}
           />
@@ -193,6 +204,7 @@ export function GraphView({ rootId, search = {} }: GraphViewProps) {
                 graph={graph}
                 filter={filter}
                 hiddenRoots={hiddenRoots}
+                started={started}
                 onClearFilter={() => setFilter({})}
                 onCreateRoot={createRoot}
                 focus={focus}
@@ -228,6 +240,7 @@ export function GraphCanvas({
   graph,
   filter = NO_FILTER,
   hiddenRoots = NO_ROOTS,
+  started = NONE_STARTED,
   onClearFilter,
   onCreateRoot,
   focus,
@@ -240,6 +253,8 @@ export function GraphCanvas({
   filter?: ThreadFilter;
   /** Roots whose threads are left out of the layout (archived, merged). */
   hiddenRoots?: ReadonlySet<string>;
+  /** Sessions drawn under the one that started them. */
+  started?: StartedBy;
   onClearFilter?: () => void;
   /** The empty graph's action. */
   onCreateRoot?: () => void;
@@ -276,7 +291,7 @@ export function GraphCanvas({
     const nodes = [...state.nodes.values()].filter((node) => shown(node.id));
     // The graph is a tree (thread-structure FR-G1): a node that waits on one sibling hangs under
     // it, else under its fork parent. Layout picks that tree, and only its edges are drawn.
-    const links = [...state.edges.values()].filter(
+    const links = [...state.edges.values(), ...startedEdges(started)].filter(
       (edge) => shown(edge.source) && shown(edge.target),
     );
     void layoutGraph({ elk: layoutEngine(), nodes, edges: links }).then((result) => {
@@ -298,7 +313,7 @@ export function GraphCanvas({
       current = false;
     };
     // `kept` is read through `keep`; it is here so a change to the kept set reruns the layout.
-  }, [graph, loaded, topology, hideSettled, kept, hiddenRoots]);
+  }, [graph, loaded, topology, hideSettled, kept, hiddenRoots, started]);
 
   if (error !== undefined) {
     return (
