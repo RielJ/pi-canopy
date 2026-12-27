@@ -57,6 +57,20 @@ describe("AC-P1 wrong-project redirect (F47)", () => {
     expect(readLastProjectId()).toBe("p-canopy");
   });
 
+  it("opens a session from this project's list at once, without the every-project list", async () => {
+    const app = renderApp({
+      path: inProject("/terminal/all"),
+      api: { signedIn: true, ...sampleData(Date.now()) },
+    });
+    server = app.server;
+    holdAllRoots(app);
+    await screen.findByRole("list", { name: "All sessions" });
+    await app.router.navigate({ to: inProject("/r/root-canopy/t/root-canopy") });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "pi-canopy web shell" }),
+    ).toBeInTheDocument();
+  });
+
   it("renders pages without a root at once, without the every-project list", async () => {
     const app = renderApp({
       path: inProject("/terminal/all"),
