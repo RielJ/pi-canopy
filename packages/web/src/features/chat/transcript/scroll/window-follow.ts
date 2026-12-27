@@ -93,7 +93,7 @@ export function useWindowFollow(
         else if (isNearEnd) stuck = true;
       } else if (top > lastTop && isNearEnd) stuck = true;
       lastTop = top;
-      opening.check();
+      opening.show();
       if (frame === 0) frame = requestAnimationFrame(report);
     };
     // One scroll event can report a scroll of ours and the reader's together. Only the reader's part
@@ -102,7 +102,6 @@ export function useWindowFollow(
       lastTop = scrollTopOf(scroller);
     };
     const onResize = () => {
-      opening.check();
       if (!stuck) return;
       scrollToTop(scroller, maxScrollTop(scroller));
       onMoved();
