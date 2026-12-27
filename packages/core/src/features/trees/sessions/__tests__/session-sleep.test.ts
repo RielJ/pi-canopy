@@ -114,22 +114,27 @@ it("a working agent keeps the sessions above it awake, and an idle head does not
   expect([await isAwake(fx.headId), await isAwake(agent)]).toEqual([true, true]);
 });
 
-it("messages sent at 25 different points of a sleep all arrive once", async () => {
-  const texts = Array.from({ length: 25 }, (_, index) => `message ${index}`);
-  await say("hello");
-  for (const [index, text] of texts.entries()) {
+// 25 sleeps and wakes take 4 to 10 s on a busy machine.
+it(
+  "messages sent at 25 different points of a sleep all arrive once",
+  { timeout: 30_000 },
+  async () => {
+    const texts = Array.from({ length: 25 }, (_, index) => `message ${index}`);
+    await say("hello");
+    for (const [index, text] of texts.entries()) {
+      await quiet(fx.headId);
+      await after(0);
+      fx.clock.now += SLEEP_AFTER_MS;
+      const sendLater = async () => {
+        for (let tick = 0; tick < index; tick += 1) await Promise.resolve();
+        await say(text);
+      };
+      await Promise.all([fx.nodes.sleep.sweep(), sendLater()]);
+    }
     await quiet(fx.headId);
-    await after(0);
-    fx.clock.now += SLEEP_AFTER_MS;
-    const sendLater = async () => {
-      for (let tick = 0; tick < index; tick += 1) await Promise.resolve();
-      await say(text);
-    };
-    await Promise.all([fx.nodes.sleep.sweep(), sendLater()]);
-  }
-  await quiet(fx.headId);
-  expect(messagesTo(fx, fx.headId)).toEqual(["hello", ...texts]);
-});
+    expect(messagesTo(fx, fx.headId)).toEqual(["hello", ...texts]);
+  },
+);
 
 it("shows a session as asleep, then as waking until it has the message", async () => {
   const sleep = async () => (await fx.nodes.sessions.sleepState(fx.headId)) ?? "awake";

@@ -50,8 +50,11 @@ function finish(title: string): void {
   fx.nodes.scheduler.kick(fx.headId);
 }
 
+// Longer than the default 1 s: starting several agents at once takes that long on a busy machine.
 const started = (title: string) =>
-  vi.waitFor(() => expect(messagesTo(fx, child(title).id)).toEqual([`Do ${title}.`]));
+  vi.waitFor(() => expect(messagesTo(fx, child(title).id)).toEqual([`Do ${title}.`]), {
+    timeout: 4000,
+  });
 
 describe("propose_children", () => {
   it("creates the records and starts the ones with nothing to wait for", async () => {
