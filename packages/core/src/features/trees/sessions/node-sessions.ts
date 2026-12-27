@@ -3,6 +3,7 @@
  * of its role. Tool handlers are closures, so every attach passes them again. `node-folders.ts` says
  * where a session runs.
  */
+import { ensureWorkFolder } from "@pi-canopy/host/protocol/work-folders";
 import type { HarnessId } from "@pi-canopy/shared/harness";
 import type { SessionSleepState } from "@pi-canopy/shared/threads/thread-summary";
 import type { ThreadId } from "@pi-canopy/shared/keys";
@@ -343,6 +344,25 @@ export function createNodeSessions({
       buildChoice: node.isHead ? (records.getTree(node.threadId)?.buildChoice ?? null) : null,
     });
 
+  /**
+   * Makes the node's folder for temporary files. The node can have deleted it, and a session from
+   * before the folder existed has none. A node works without one, so a failure is only logged.
+   */
+  async function makeScratch(thread: ThreadRecord): Promise<void> {
+    const tree = records.getTree(thread.treeId);
+    if (tree === undefined) return;
+    const { id: threadId } = thread;
+    const folder = await folders.folderOf(thread, tree.repo);
+    if (!folder.ok) return;
+    const isHead = thread.parentId === null;
+    const { scratch } = guardOf({ threadId, isHead, folder: folder.value, repo: tree.repo });
+    if (scratch === undefined) return;
+    const made = await ensureWorkFolder({ ...scratch, area: "tmp" }, { create: true });
+    if (made.kind === "failed") {
+      log.warn({ threadId, problem: made.message }, "a node has no folder for temporary files");
+    }
+  }
+
   const notesOn = ({ cwd, repo }: { cwd: string; repo: Repo }): string[] =>
     folderNotes({ checks: checksOf(repo.path), setupProblem: worktrees.setupProblemAt(cwd) });
 
@@ -470,6 +490,7 @@ export function createNodeSessions({
     // Read now: the settings can change while the session opens.
     const thread = records.getThread(threadId);
     if (thread === undefined) return session;
+    await makeScratch(thread);
     const set = await applyTo(session.value, settingsOf(thread));
     return set.ok ? session : set;
   }

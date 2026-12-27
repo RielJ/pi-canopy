@@ -1,5 +1,5 @@
 /** Where a node's session runs, which prompt and tools it gets, and how it is attached again. */
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Harness } from "@/features/harness/port/harness";
@@ -7,6 +7,7 @@ import { runGit } from "@/lib/git/run-git";
 import type { RunSettings } from "../../records/run-settings";
 import type { ThreadRole } from "../../roles/roles";
 import { toolNamesFor } from "../../tools/tool-list";
+import { shortThreadId } from "../../worktrees/worktrees";
 import { createNodeFixture, type NodeFixture, toolNames } from "./node-testing";
 
 let fx: NodeFixture;
@@ -245,6 +246,60 @@ describe("ensureSession", () => {
   });
 });
 
+describe("a node's folder for temporary files", () => {
+  /** Opens the node's session for a turn; returns the folder it works in. */
+  async function turn(threadId: string, nodes = fx.nodes): Promise<string> {
+    const session = await nodes.sessions.sessionForTurn(threadId);
+    if (!session.ok) throw new Error(session.error.message);
+    return fx.records.getThread(threadId)?.worktreePath ?? fx.repo.path;
+  }
+  const status = async (cwd: string): Promise<string> => {
+    const args = ["status", "--porcelain", "--untracked-files=all"];
+    const result = await runGit({ cwd, args });
+    if (result.kind !== "ok") throw new Error("git status failed");
+    return result.stdout;
+  };
+
+  it("is there at every turn, also when it was deleted and after a restart", async () => {
+    addChild("t-build", "build");
+    const folder = await turn("t-build");
+    const scratch = join(folder, ".canopy/tmp");
+    expect(existsSync(scratch)).toBe(true);
+
+    rmSync(join(folder, ".canopy"), { recursive: true });
+    await turn("t-build");
+    writeFileSync(join(scratch, "x"), "x");
+    expect(await status(folder)).toBe("");
+
+    // As for a session from before the folder existed.
+    rmSync(join(folder, ".canopy"), { recursive: true });
+    const { nodes } = await fx.restart();
+    await turn("t-build", nodes);
+    expect(existsSync(scratch)).toBe(true);
+  });
+
+  it("is the head's own in the project folder, and a node that only reads has none", async () => {
+    fx.records.updateThread({ id: fx.headId, patch: { mode: "discuss" } });
+    await turn(fx.headId);
+    expect(existsSync(join(fx.repo.path, ".canopy"))).toBe(false);
+
+    fx.records.updateTree({ id: fx.headId, patch: { buildChoice: "project_folder" } });
+    await turn(fx.headId);
+    const name = shortThreadId(fx.headId);
+    expect(existsSync(join(fx.repo.path, ".canopy/tmp", name))).toBe(true);
+    expect(await status(fx.repo.path)).toBe("");
+  });
+
+  it("does not stop a session when it cannot be made", async () => {
+    addChild("t-build", "build");
+    const folder = await turn("t-build");
+    rmSync(join(folder, ".canopy"), { recursive: true });
+    writeFileSync(join(folder, ".canopy"), "mine");
+    await turn("t-build");
+    expect(readFileSync(join(folder, ".canopy"), "utf8")).toBe("mine");
+  });
+});
+
 describe("the guard of a session", () => {
   /** What the harness was last told the node's calls may touch. */
   const guardOf = (id: string, fake = fx.fake) => {
@@ -257,6 +312,7 @@ describe("the guard of a session", () => {
       folder: record?.path,
       writes: true,
       git: { branch: record?.branch, baseBranch: "main" },
+      scratch: { checkout: record?.path },
     };
   };
   const headFolder = () => fx.records.getThread(fx.headId)?.worktreePath;
