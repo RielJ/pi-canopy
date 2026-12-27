@@ -8,8 +8,10 @@ DRAFT='document.querySelector("textarea[aria-label=\"Message text\"]")?.value'
 
 # type_slash TEXT: type TEXT with real keys, so the list opens as it does for a user.
 type_slash() {
-  # `fill ""` leaves the old draft in place, so clear it with keys.
-  ab find label "Message text" click >/dev/null && ab press Meta+a >/dev/null &&
+  # `fill ""` leaves the old draft in place, so select it and press Backspace. Not with Meta+a: on
+  # macOS that key opens the About This Mac window on the user's screen, and selects nothing.
+  ab find label "Message text" click >/dev/null &&
+    ab eval 'document.querySelector("textarea[aria-label=\"Message text\"]").select()' >/dev/null &&
     ab press Backspace >/dev/null && wait_js "$DRAFT === ''" 5 && ab keyboard type "$1" >/dev/null
 }
 
