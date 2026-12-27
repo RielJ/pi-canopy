@@ -16,15 +16,18 @@
  * - Any other tool with a path writes: refused when `writes` is false, refused for the worktree's
  *   `.git`, and asks outside `root`. A write to a temp folder is refused, and names the node's own
  *   folder for temporary files, when it has one.
- * - `policy.folders.shared` opens the project's shared files to every node's reads, and the folder of
- *   the node's own tree to its writes. A write to another tree's folder asks, also inside `root`.
+ * - `policy.folders.shared` names the project folder. Every node may read there. A node that writes
+ *   may write the project's notes (`project-notes.ts`) and in the shared folder of its own tree. A
+ *   write to another tree's folder asks, also inside `root`, and so does one to the project's code.
  * - Every string under a command-like key (`command`, `cmd`, `script`) runs through
  *   `policy.commands`; the first matching rule blocks or asks. With `policy.git`, each command
  *   also runs through the git guard: a push or leaving the node's branch blocks, remote and
  *   worktree changes ask. When `writes` is false, a command that changes files is refused too
  *   (`shell-writes.ts`).
  */
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { isProjectNote } from "./project-notes";
 import { checkBuildCommand } from "./push-guard";
 import { shellWrite } from "./shell-writes";
 import { tempFolders } from "./temp-folders";
@@ -196,6 +199,7 @@ export async function checkToolCall(args: {
         ...(await Promise.all(policy.readable.map(realFolder))),
         ...temps,
         ...(shared === undefined ? [] : [shared.all]),
+        ...(shared?.project === undefined ? [] : [shared.project]),
       ]
     : [];
   let decision: GuardDecision = asked;
@@ -223,6 +227,8 @@ function checkRead(root: string, readable: readonly string[], target: string): G
 }
 
 type SharedFolders = {
+  /** The project folder. Undefined when the home folder is in it: that opens far more than a project. */
+  readonly project: string | undefined;
   /** The shared files of every tree of the project. */
   readonly all: string;
   /** Those of the node's own tree. */
@@ -238,6 +244,7 @@ async function sharedFolders(policy: NodePolicy): Promise<SharedFolders | undefi
   if (place === undefined) return undefined;
   const checkout = await realFolder(place.checkout);
   return {
+    project: inside(checkout, await realFolder(homedir())) ? undefined : checkout,
     all: workFolderPath({ checkout, area: "shared" }),
     own:
       place.name === undefined
@@ -282,6 +289,9 @@ async function checkWrite({
       : { kind: "ask", reason: `writes ${target}, which canopy cannot use for shared files` };
   }
   if (inside(root, target)) return ALLOWED;
+  if (shared?.project !== undefined && (await isProjectNote(shared.project, target))) {
+    return ALLOWED;
+  }
   const place = policy.folders?.scratch;
   if (place !== undefined && temps.some((folder) => inside(folder, target))) {
     // One that cannot be used is no place to send the node to.
