@@ -3,7 +3,7 @@
  * `http://127.0.0.1:7420`) only reaches the server's own machine, so a phone that scans its QR
  * code gets nowhere. An unspecified bind address (`0.0.0.0`, `[::]`) is not a host a phone can
  * open either. Anything else (a LAN address, a Tailscale name, an https `publicUrl`) counts as
- * reachable; this does not probe the network.
+ * reachable; this does not probe the network (`check-address.ts` does).
  */
 export function isReachableOrigin(origin: string): boolean {
   // `URL` normalises the host: lowercase, IPv4 shorthand (`127.1`) to dotted quads, IPv6 to its

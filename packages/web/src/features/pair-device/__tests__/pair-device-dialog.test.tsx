@@ -92,6 +92,29 @@ describe("PairDeviceDialog", () => {
     expect(within(dialog).getByRole("button", { name: "Copy" })).toBeTruthy();
   });
 
+  it.each([
+    ["no_answer", "Nothing answered."],
+    ["other_server", "Something answered, but it wasn't this server."],
+  ] as const)("warns below the QR code when the address check says %s", async (address, found) => {
+    renderDialog({ pairLink: { address, localOrigin: "http://127.0.0.1:7555" } });
+    const dialog = await open();
+    const warning = await within(dialog).findByRole("alert");
+    expect(warning).toHaveTextContent("This link may not open on your phone.");
+    expect(warning).toHaveTextContent(
+      `Canopy tried ${window.location.origin} from the computer it runs on. ${found}`,
+    );
+    expect(warning).toHaveTextContent("leads to http://127.0.0.1:7555.");
+    expect(warning).not.toHaveTextContent("ott=");
+    expect(within(dialog).getByRole("img", { name: "QR code for the pairing link" })).toBeTruthy();
+  });
+
+  it("shows the QR code while the address check still runs", async () => {
+    renderDialog({ pairLink: { address: "pending" } });
+    const dialog = await open();
+    await within(dialog).findByRole("img", { name: "QR code for the pairing link" });
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
   it("fades the QR code at expiry and mints again from New link", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
     const state = renderDialog();

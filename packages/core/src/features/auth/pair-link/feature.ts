@@ -6,14 +6,17 @@
  * The link is a credential until used or expired. It goes into the response body only: no log
  * line here names it, nothing on the `/api` path logs bodies, and `Cache-Control: no-store` keeps
  * it out of HTTP caches.
+ *
+ * `GET /pair-links/address`: whether the link's origin leads to this server (`check-address.ts`).
  */
-import type { PairLinkView } from "@pi-canopy/shared/devices/pairing";
+import type { PairAddressCheck, PairLinkView } from "@pi-canopy/shared/devices/pairing";
 import { contractRoutes } from "@pi-canopy/shared/routes";
 import { appOrigin, localOrigin } from "@/app/config";
 import type { ApiEnv, ServerFeature } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
 import type { CanopyAuth } from "../create-auth";
 import type { PairingLink } from "../owner";
+import { checkAddress } from "./check-address";
 import { mintPairLink } from "./pair-link";
 import { isReachableOrigin } from "./reachable";
 
@@ -51,6 +54,16 @@ export function createPairLinkFeature(options: PairLinkFeatureOptions = {}): Ser
             // Not the link's origin: behind a loopback `publicUrl` that is the proxy, not the server.
             localOrigin: localOrigin({ network, ...port }),
           } satisfies PairLinkView;
+        },
+      );
+      registerRoute<typeof contractRoutes.checkPairAddress, ApiEnv>(
+        api,
+        contractRoutes.checkPairAddress,
+        async ({ context }) => {
+          const port = listenedPort === undefined ? {} : { port: listenedPort };
+          const origin = appOrigin({ network, ...port });
+          context.header("Cache-Control", "no-store");
+          return { origin, result: await checkAddress({ origin }) } satisfies PairAddressCheck;
         },
       );
     },

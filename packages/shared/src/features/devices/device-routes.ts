@@ -1,5 +1,5 @@
 import { AckResponseSchema, type ContractRoute, RequestOnlySchema } from "../route";
-import { PairLinkViewSchema } from "./pairing";
+import { PairAddressCheckSchema, PairLinkViewSchema } from "./pairing";
 import { RestartStatusResponseSchema, UpdateStatusSchema } from "./server-update";
 import { DeviceParamsSchema, SetDeviceShellsRequestSchema, ThisDeviceSchema } from "./shell-access";
 
@@ -10,6 +10,12 @@ export const deviceRoutes = {
     path: "/pair-links",
     body: RequestOnlySchema,
     response: PairLinkViewSchema,
+  },
+  /** Apart from the mint, so a slow address never holds up the QR code. */
+  checkPairAddress: {
+    method: "GET",
+    path: "/pair-links/address",
+    response: PairAddressCheckSchema,
   },
   thisDevice: {
     method: "GET",

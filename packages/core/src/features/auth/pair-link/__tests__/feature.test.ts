@@ -7,6 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  PairAddressCheckSchema,
   PAIRING_TOKEN_MINUTES,
   type PairLinkView,
   PairLinkViewSchema,
@@ -91,6 +92,27 @@ function expectNotLogged(url: string): void {
     expect(log).not.toContain(secret);
   }
 }
+
+describe("GET /api/pair-links/address", () => {
+  it("is 401 without a session", async () => {
+    const server = await boot();
+    expect((await server.app.request(`${TEST_ORIGIN}/api/pair-links/address`)).status).toBe(401);
+  });
+
+  it("finds the server that listens at the link's origin", async () => {
+    const server = await boot({ port: 0 });
+    const { port } = await server.listen();
+    const { token } = await pair(server);
+    const origin = `http://127.0.0.1:${port}`;
+    const res = await fetch(`${origin}/api/pair-links/address`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(PairAddressCheckSchema.parse(await res.json())).toEqual({
+      origin,
+      result: "this_server",
+    });
+  });
+});
 
 describe("POST /api/pair-links", () => {
   it("is 401 without a session", async () => {

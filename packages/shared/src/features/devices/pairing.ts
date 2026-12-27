@@ -29,6 +29,20 @@ export const PairLinkViewSchema = z.object({
 });
 export type PairLinkView = z.infer<typeof PairLinkViewSchema>;
 
+/**
+ * What answered at the pairing link's origin when the server asked from its own machine. It says
+ * nothing about the phone's network: a Tailscale address can answer here and not there.
+ */
+export const PairAddressResultSchema = z.enum(["this_server", "other_server", "no_answer"]);
+export type PairAddressResult = z.infer<typeof PairAddressResultSchema>;
+
+export const PairAddressCheckSchema = z.object({
+  /** The pairing link's origin, without the link. */
+  origin: z.url(),
+  result: PairAddressResultSchema,
+});
+export type PairAddressCheck = z.infer<typeof PairAddressCheckSchema>;
+
 /** One signed-in device, as the Devices section lists it. */
 export const DeviceSessionSchema = z.object({
   id: z.string(),

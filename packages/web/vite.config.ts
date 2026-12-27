@@ -114,6 +114,8 @@ export default defineConfig({
     // The browser sends the Vite origin, so the dev proxy presents the server's. Dev only.
     proxy: {
       "/api": { target: SERVER_ORIGIN, headers: { origin: SERVER_ORIGIN } },
+      // Pair a device asks its link's address which server answers.
+      "/healthz": { target: SERVER_ORIGIN },
       "/ws": { target: SERVER_ORIGIN, ws: true, headers: { origin: SERVER_ORIGIN } },
     },
   },
