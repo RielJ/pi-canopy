@@ -1,5 +1,5 @@
 import { isInOtherPane } from "@/features/panes/pane";
-import { useEffect, useMemo, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { createRowGrowth } from "./row-growth";
 import {
   maxScrollTop,
@@ -10,9 +10,19 @@ import {
   type Scroller,
 } from "./scroller";
 import { HEADING_REACHED_PX, MARKDOWN_HEADINGS, type TranscriptNav } from "./transcript-nav";
+import { setWindowRestored } from "./window-restored";
 
 /** How far below the composer's top the list may end when a scroll down is back "at the bottom". */
 const AT_BOTTOM_PX = 32;
+
+/** Where the reader is, kept while the chat is hidden: then its scroller shows something else. */
+type Place = {
+  readonly scroller: Scroller;
+  /** Held at the end. */
+  stuck: boolean;
+  top: number;
+  isHidden: boolean;
+};
 
 /** What a reader scrolls with: wheel, finger, the scrollbar (or a button that jumps), keys. */
 const READER_INPUT = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
@@ -52,6 +62,8 @@ function placeIn(
  * is read from the DOM. `use-stick-to-bottom` only drives element scrollers, not the window, and
  * the same code must serve both, hence this hook.
  *
+ * A chat that was hidden (`<Activity>`) shows again where its reader left it.
+ *
  * Returns the list's `itemSize`, which keeps rows that grow on screen from moving the reader.
  */
 export function useWindowFollow(
@@ -60,22 +72,43 @@ export function useWindowFollow(
   scroller: Scroller = null,
 ): (row: HTMLElement) => number {
   const growth = useMemo(() => createRowGrowth(scroller), [scroller]);
-  useEffect(() => {
+  const kept = useRef<Place | null>(null);
+  // A layout effect: the place is back before the chat is painted, and is kept before it is hidden.
+  useLayoutEffect(() => {
+    const left = kept.current;
     // Start stuck: Virtuoso opens at the last row, and the first resize takes the scroller's end.
-    let stuck = true;
+    const place: Place =
+      left?.scroller === scroller ? left : { scroller, stuck: true, top: 0, isHidden: false };
+    kept.current = place;
+    if (place.isHidden) {
+      place.isHidden = false;
+      scrollToTop(scroller, place.stuck ? maxScrollTop(scroller) : place.top);
+      if (scroller === null) setWindowRestored(true);
+    }
+    return () => {
+      place.isHidden = true;
+      setWindowRestored(false);
+    };
+  }, [scroller]);
+  useEffect(() => {
+    const place = kept.current;
+    if (place === null) return;
     // Virtuoso scrolls by itself while it opens, also up: that must not count as the reader leaving.
     let readerMoved = false;
     const onInput = (event: Event) => {
       if (!isInOtherPane(event.target, list.current)) readerMoved = true;
     };
-    let lastTop = scrollTopOf(scroller);
+    place.top = scrollTopOf(scroller);
     let frame = 0;
     const report = () => {
       frame = 0;
       const element = list.current;
-      if (element !== null) nav?.store.setState({ atBottom: stuck, ...placeIn(element, scroller) });
+      if (element !== null)
+        nav?.store.setState({ atBottom: place.stuck, ...placeIn(element, scroller) });
     };
     const onScroll = () => {
+      // The page that covers this chat moves the window before these listeners are gone.
+      if (place.isHidden) return;
       // The list ends at the sticky composer's top, not the view's bottom: measured against the
       // view's bottom, a reader had to scroll up the composer's height in one go, and every row
       // that rendered on the way snapped them back. Only a scroll up lets go, and only the reader's
@@ -86,21 +119,28 @@ export function useWindowFollow(
       const end = list.current?.getBoundingClientRect().bottom;
       const isNearEnd = end !== undefined && end - readableBottom(scroller) <= AT_BOTTOM_PX;
       // Content that shrinks also moves the view up, but leaves it exactly at the end.
-      if (Math.abs(maxScrollTop(scroller) - top) <= 1) stuck = true;
-      else if (top < lastTop) {
-        if (readerMoved || nav?.store.getState().hasJumped === true) stuck = false;
-        else if (isNearEnd) stuck = true;
-      } else if (top > lastTop && isNearEnd) stuck = true;
-      lastTop = top;
+      if (Math.abs(maxScrollTop(scroller) - top) <= 1) place.stuck = true;
+      else if (top < place.top) {
+        if (readerMoved || nav?.store.getState().hasJumped === true) place.stuck = false;
+        else if (isNearEnd) place.stuck = true;
+      } else if (top > place.top && isNearEnd) place.stuck = true;
+      place.top = top;
       if (frame === 0) frame = requestAnimationFrame(report);
     };
     // One scroll event can report a scroll of ours and the reader's together. Only the reader's part
-    // may count, so `lastTop` takes ours at once.
+    // may count, so `place.top` takes ours at once.
     const onMoved = () => {
-      lastTop = scrollTopOf(scroller);
+      if (!place.isHidden) place.top = scrollTopOf(scroller);
     };
     const onResize = () => {
-      if (!stuck) return;
+      if (!place.stuck || place.isHidden) return;
+      // On a busy page the content can grow after the reader scrolled up but before that scroll's
+      // event: scrolling to the end now would undo it, and the event would then find us at the end.
+      const top = scrollTopOf(scroller);
+      if (readerMoved && top < place.top && maxScrollTop(scroller) - top > 1) {
+        place.stuck = false;
+        return;
+      }
       scrollToTop(scroller, maxScrollTop(scroller));
       onMoved();
     };

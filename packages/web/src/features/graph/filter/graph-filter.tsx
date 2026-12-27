@@ -159,9 +159,9 @@ function FilterForm({
       </div>
       <div className="flex items-center justify-between gap-3">
         <Label htmlFor={`${ids}-merged`} className="flex-col items-start gap-0.5">
-          Show merged features
+          Show finished sessions
           <span className="text-xs font-normal text-muted-foreground">
-            Feature trees already merged into base
+            Merged into the base branch, or closed
           </span>
         </Label>
         <Switch

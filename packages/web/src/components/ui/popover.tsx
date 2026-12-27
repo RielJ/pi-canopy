@@ -2,10 +2,14 @@
 
 import * as React from "react";
 import { cn } from "cn";
+import { useCloseOnHide } from "@/lib/hideable";
 import { Popover as PopoverPrimitive } from "radix-ui";
 
 function Popover({ ...props }: React.ComponentProps<typeof PopoverPrimitive.Root>) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />;
+  const { key, onOpenChange } = useCloseOnHide(props);
+  return (
+    <PopoverPrimitive.Root key={key} data-slot="popover" {...props} onOpenChange={onOpenChange} />
+  );
 }
 
 function PopoverTrigger({ ...props }: React.ComponentProps<typeof PopoverPrimitive.Trigger>) {

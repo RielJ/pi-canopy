@@ -117,3 +117,59 @@ it("a canopy tool called before the new server attached the session runs once it
   await vi.waitFor(async () => expect(await transcript()).toContain("noted"), 20_000);
   expect(ran).toHaveLength(1);
 });
+
+it("an idle session gets the new server's tools and process with its next message (F238, F239)", async () => {
+  const fixture = piContractFixture();
+  const ran: string[] = [];
+  const note: CanopyTool = {
+    name: "note",
+    description: "Takes a note.",
+    parameters: { type: "object", properties: {} },
+    async execute({ callId }) {
+      ran.push(callId);
+      return { kind: "ok", text: "noted" };
+    },
+  };
+  const before = fixture.harness;
+  const guard = writesIn(fixture.cwd);
+  const started = await before.start({
+    cwd: fixture.cwd,
+    systemPrompt: "Be brief.",
+    tools: [],
+    guard,
+    process: "shared",
+  });
+  if (!started.ok) throw new Error(started.error.reason);
+  const sessionId = started.value;
+  const first = {
+    sessionId,
+    requestId: RequestIdSchema.parse("r1"),
+    parts: [{ type: "text", markdown: "go" }],
+    whenBusy: "followUp",
+  } as const;
+  fixture.script([{ steps: [{ kind: "text", text: "one" }], usage: null }]);
+  const firstLog = new EventLog({ harness: before, sessionId });
+  await before.deliver(first);
+  await firstLog.waitFor("turnEnded");
+
+  const after = await fixture.restart();
+  await after.attach({ sessionId, tools: [note], guard, process: "shared" });
+  // A message the server before this one delivered is still known.
+  expect(await after.deliver(first)).toEqual({ ok: true, value: { kind: "duplicate" } });
+  fixture.script([
+    {
+      steps: [
+        { kind: "toolCall", name: "note", toolKind: "other", paths: [], args: {}, output: "" },
+      ],
+      usage: null,
+    },
+  ]);
+  const log = new EventLog({ harness: after, sessionId });
+  await after.deliver({ ...first, requestId: RequestIdSchema.parse("r2") });
+  expect((await log.waitFor("turnEnded")).outcome).toEqual({ kind: "completed" });
+  expect(ran).toHaveLength(1);
+  const transcript = await after.transcript({ sessionId });
+  expect(transcript.ok && transcript.value.filter((entry) => entry.kind === "user")).toHaveLength(
+    2,
+  );
+});

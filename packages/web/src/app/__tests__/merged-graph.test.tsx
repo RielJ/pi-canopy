@@ -68,6 +68,13 @@ const MERGED = featureRoot("shipped", "Paging older entries", {
   cleanup: "done",
 });
 
+/** Closed as done after its merge: the server then sends no feature. */
+const CLOSED: RootSummary = {
+  ...featureRoot("over", "Late input", {}),
+  feature: undefined,
+  closed: { rootId: "over", outcome: "done", reason: null, at: NOW },
+};
+
 async function pickerOptions(): Promise<string[]> {
   const trigger = await screen.findByRole("combobox", { name: "Root" });
   await userEvent.click(trigger);
@@ -88,7 +95,18 @@ describe("Merged features are put away on the Graph", () => {
     expect(options.some((o) => o.startsWith("Paging older entries"))).toBe(false);
   });
 
-  it("brings it back with Show merged features", async () => {
+  it("leaves closed sessions out, and offers them when nothing else is there", async () => {
+    server = renderApp({
+      path: inProject("/"),
+      api: { signedIn: true, roots: [CLOSED] },
+    }).server;
+    const trigger = await screen.findByRole("combobox", { name: "Root" });
+    await waitFor(() => expect(trigger).toHaveTextContent("All roots (0)"));
+    await userEvent.click(await screen.findByRole("button", { name: "Show finished sessions" }));
+    await waitFor(() => expect(trigger).toHaveTextContent("All roots (1)"));
+  });
+
+  it("brings it back with Show finished sessions", async () => {
     server = renderApp({
       path: inProject("/?showMerged=true"),
       api: { signedIn: true, roots: [LIVE, MERGED] },

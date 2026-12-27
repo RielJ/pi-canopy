@@ -99,8 +99,8 @@ export function GraphView({ rootId, search = {} }: GraphViewProps) {
   const nodes = useGraphState(graph, (s) => s.nodes);
   // FR-11a: the tag filter offers every tag on this graph's threads.
   const tags = useMemo(() => tagOptions([...nodes.values()]), [nodes]);
-  // Archived trees and merged features are put away: none is a picker entry or a tree on All roots. "Show merged features" brings
-  // merged features back. The open root always shows.
+  // Archived, merged and closed trees are put away: none is a picker entry or a tree on All roots.
+  // "Show finished sessions" brings merged and closed ones back. The open root always shows.
   const showMerged = search.showMerged === true;
   const graphRoots = useMemo(
     () => pickerRoots(roots.data, { showMerged }),
@@ -157,6 +157,11 @@ export function GraphView({ rootId, search = {} }: GraphViewProps) {
   // The new-root dialog lives in the toolbar; the empty graph opens it too.
   const [creating, setCreating] = useState(false);
   const createRoot = () => setCreating(true);
+  const hasOnlyFinished =
+    graphRoots?.length === 0 && (pickerRoots(roots.data, { showMerged: true })?.length ?? 0) > 0;
+  const showFinished = hasOnlyFinished
+    ? () => setSearch({ ...search, showMerged: true })
+    : undefined;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 py-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))]">
@@ -194,6 +199,7 @@ export function GraphView({ rootId, search = {} }: GraphViewProps) {
             started={started}
             onClearFilter={() => setFilter({})}
             onCreateRoot={createRoot}
+            onShowFinished={showFinished}
           />
         ) : (
           <CardTasksContext value={cardTasks}>
@@ -207,6 +213,7 @@ export function GraphView({ rootId, search = {} }: GraphViewProps) {
                 started={started}
                 onClearFilter={() => setFilter({})}
                 onCreateRoot={createRoot}
+                onShowFinished={showFinished}
                 focus={focus}
                 onClearFocus={() => setSearch({ ...search, focus: undefined })}
                 onOpenThread={(node) =>
@@ -243,6 +250,7 @@ export function GraphCanvas({
   started = NONE_STARTED,
   onClearFilter,
   onCreateRoot,
+  onShowFinished,
   focus,
   onClearFocus,
   onOpenThread,
@@ -251,13 +259,15 @@ export function GraphCanvas({
   graph: GraphSync;
   /** Dims the cards that don't match; "Hide settled" also removes settled threads (W8). */
   filter?: ThreadFilter;
-  /** Roots whose threads are left out of the layout (archived, merged). */
+  /** Roots whose threads are left out of the layout (archived, merged, closed). */
   hiddenRoots?: ReadonlySet<string>;
   /** Sessions drawn under the one that started them. */
   started?: StartedBy;
   onClearFilter?: () => void;
   /** The empty graph's action. */
   onCreateRoot?: () => void;
+  /** Set when only finished sessions are left out of an empty graph. */
+  onShowFinished?: () => void;
   /** A thread id: fit its ancestors and descendants and dim the rest (W8 "Lineage & graph"). */
   focus?: string;
   onClearFocus?: () => void;
@@ -332,7 +342,9 @@ export function GraphCanvas({
     );
   }
   if (!anyMatch) return <NoThreadsMatch onClear={onClearFilter} />;
-  if (layout.positions.size === 0) return <NoThreadsYet onCreateRoot={onCreateRoot} />;
+  if (layout.positions.size === 0) {
+    return <NoThreadsYet onCreateRoot={onCreateRoot} onShowFinished={onShowFinished} />;
+  }
   return (
     <ReactFlowProvider>
       <Canvas

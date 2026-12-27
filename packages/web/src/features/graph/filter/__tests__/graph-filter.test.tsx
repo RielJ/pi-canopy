@@ -54,7 +54,7 @@ describe("GraphFilter", () => {
     await user.click(screen.getByRole("switch", { name: /Hide settled/ }));
     expect(last()?.hideSettled).toBe(true);
     expect(screen.getByRole("button", { name: "Filter threads, 5 active" })).toHaveTextContent("5");
-    await user.click(screen.getByRole("switch", { name: /Show merged features/ }));
+    await user.click(screen.getByRole("switch", { name: /Show finished sessions/ }));
     expect(last()?.showMerged).toBe(true);
     expect(screen.getByRole("button", { name: "Filter threads, 6 active" })).toBeInTheDocument();
   });

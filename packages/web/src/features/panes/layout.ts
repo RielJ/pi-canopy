@@ -17,6 +17,7 @@ const PaneContentSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("shell"), shellId: ShellIdSchema }),
 ]);
 export type PaneContent = z.infer<typeof PaneContentSchema>;
+export type ThreadContent = Extract<PaneContent, { kind: "thread" }>;
 
 const PaneItemSchema = z.object({ id: z.string().min(1), content: PaneContentSchema });
 export type PaneItem = z.infer<typeof PaneItemSchema>;

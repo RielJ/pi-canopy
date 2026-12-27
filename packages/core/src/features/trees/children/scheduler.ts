@@ -42,7 +42,7 @@ export function createChildScheduler(
   deps: SettleDeps & {
     readonly outbox: NodeOutbox;
     readonly cutTurns: Pick<CutTurns, "recover">;
-    readonly sessions: Pick<NodeSessions, "ensureSession" | "isHeld" | "isQuiet">;
+    readonly sessions: Pick<NodeSessions, "attachHeld" | "ensureSession" | "isQuiet">;
     readonly editing: Pick<Editing, "isPending" | "moveIfPending">;
     readonly owns: Pick<OwnsCheck, "check">;
     readonly asks: Pick<Asks, "chaseWhenQuiet" | "owesAnswer">;
@@ -131,8 +131,7 @@ export function createChildScheduler(
       // Without a session it is not started; the outbox does that with its brief.
       if (sessionId === null) continue;
       const awaited = isStarted(thread) && reportedAt === null;
-      if (!awaited && !(await sessions.isHeld(id))) continue;
-      const session = await sessions.ensureSession(id);
+      const session = awaited ? await sessions.ensureSession(id) : await sessions.attachHeld(id);
       if (!session.ok) {
         log.warn({ threadId: id, problem: session.error.message }, "a node did not reattach");
       }

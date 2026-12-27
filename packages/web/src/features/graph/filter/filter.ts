@@ -83,7 +83,7 @@ export type ThreadFilter = {
   readonly hideSettled?: boolean;
   /** Tags (FR-11a); a thread matches when it has any of them. */
   readonly tag?: readonly string[];
-  /** Show merged feature trees on All roots and in the root picker; they are put away by default. */
+  /** Show merged and closed trees on All roots and in the root picker; they are put away by default. */
   readonly showMerged?: boolean;
 };
 

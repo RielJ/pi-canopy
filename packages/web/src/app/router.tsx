@@ -1,5 +1,6 @@
 import { AuthGate } from "@/features/auth/auth-gate";
 import { PairPage } from "@/features/auth/pair-page";
+import { takeWindowRestored } from "@/features/chat/transcript/scroll/window-restored";
 import type { StatusGroup } from "@/features/graph/filter/filter";
 import type { GraphSearch } from "@/features/graph/search";
 import { validateAllSessionsSearch } from "@/features/sessions/all/all-rows";
@@ -342,7 +343,8 @@ export function createAppRouter({
     basepath: import.meta.env.BASE_URL,
     defaultPreload: "intent",
     defaultPendingComponent: RoutePending,
-    scrollRestoration: true,
+    // Asked once a page has rendered. A chat that was kept is back at its reader's place already.
+    scrollRestoration: () => !takeWindowRestored(),
   });
 }
 

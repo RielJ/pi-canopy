@@ -185,7 +185,11 @@ describe("thread header", () => {
     );
     await pushGraph(app, nodes, 3);
     expect(await screen.findByText("6df2a91")).toBeVisible();
-    expect(screen.getByTitle("Discuss · parallel")).toBeVisible();
+    // The chats walked through stay mounted, hidden: only this one's chip shows.
+    const chips = screen.getAllByTitle("Discuss · parallel");
+    const shown = chips.filter((chip) => chip.closest('[style*="display: none"]') === null);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Thread path" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Done/ })).toBeNull();
   });

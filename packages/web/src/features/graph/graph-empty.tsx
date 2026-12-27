@@ -9,21 +9,39 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 
-/** The canvas and the list both show these. `onCreateRoot` adds the one action: a new root. */
-export function NoThreadsYet({ onCreateRoot }: { onCreateRoot?: () => void }) {
+/**
+ * The canvas and the list both show these. `onCreateRoot` adds a new root; `onShowFinished` is there
+ * when finished sessions are all there is.
+ */
+export function NoThreadsYet({
+  onCreateRoot,
+  onShowFinished,
+}: {
+  onCreateRoot?: () => void;
+  onShowFinished?: () => void;
+}) {
   return (
     <Empty className="min-h-0 flex-1">
       <EmptyHeader>
         <EmptyMedia>
           <Sapling />
         </EmptyMedia>
-        <EmptyTitle>No threads yet</EmptyTitle>
-        <EmptyDescription>Start a root; the threads you fork from it appear here.</EmptyDescription>
+        <EmptyTitle>{onShowFinished === undefined ? "No threads yet" : "Nothing open"}</EmptyTitle>
+        <EmptyDescription>
+          {onShowFinished === undefined
+            ? "Start a root; the threads you fork from it appear here."
+            : "Every session here is merged or closed."}
+        </EmptyDescription>
       </EmptyHeader>
       {onCreateRoot === undefined ? null : (
         <Button type="button" variant="outline" onClick={onCreateRoot}>
           <PlusIcon data-icon="inline-start" />
           Plant a root
+        </Button>
+      )}
+      {onShowFinished === undefined ? null : (
+        <Button type="button" variant="ghost" onClick={onShowFinished}>
+          Show finished sessions
         </Button>
       )}
     </Empty>

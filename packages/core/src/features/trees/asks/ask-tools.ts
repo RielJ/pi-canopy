@@ -5,6 +5,7 @@
 import {
   ASK_TOOL_NAME,
   AskArgsSchema,
+  askSentText,
   REPLY_TOOL_NAME,
   ReplyArgsSchema,
   WITHDRAW_QUESTION_TOOL_NAME,
@@ -99,10 +100,9 @@ export function createAskTools({
           : targetOf({ records, asker, ref: to });
         if (!target.ok) return toolError(target.error);
         const ask = asks.send({ threadId: asker.id, to: target.value, kind, question });
-        const answerer =
-          ask.to === null ? "the user" : `"${records.getThread(ask.to)?.title ?? ask.to}"`;
+        const sentTo = ask.to === null ? null : (records.getThread(ask.to)?.title ?? ask.to);
         return {
-          ...toolText(`The question (id \`${ask.id}\`) was sent to ${answerer}. ${END_YOUR_TURN}`),
+          ...toolText(`${askSentText({ id: ask.id, to: sentTo })}${END_YOUR_TURN}`),
           afterCommit: async () => kick(asker.treeId),
         };
       },

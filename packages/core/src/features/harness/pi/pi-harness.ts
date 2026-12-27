@@ -194,7 +194,14 @@ interface LiveSession {
   isStopping: boolean;
   /** Set while a session is taken back from its host: until it resolves, the turn is not known. */
   adopting: Promise<void> | undefined;
-  open: { readonly host: HostClient; readonly unregister: () => void } | undefined;
+  open:
+    | {
+        readonly host: HostClient;
+        readonly unregister: () => void;
+        /** Taken over as a server before this one opened it: with that server's tools. */
+        readonly isTakenOver: boolean;
+      }
+    | undefined;
 }
 
 interface Compaction {
@@ -671,9 +678,20 @@ export class PiHarness implements Harness {
   }
 
   async deliver(delivery: Delivery): Promise<Result<DeliveryOutcome, UnknownSession>> {
+    await this.closeOutdated(delivery.sessionId);
     return this.whileOpen(delivery.sessionId, (live, connection) =>
       this.deliverTo(live, connection, delivery),
     );
+  }
+
+  /**
+   * Closes an idle session that has an older server's tools or runs older host code, so the next
+   * call opens it with today's. One that works stays as it is until it is idle.
+   */
+  private async closeOutdated(sessionId: SessionId): Promise<void> {
+    const open = this.known(sessionId)?.open;
+    if (open === undefined || !(open.isTakenOver || open.host.draining)) return;
+    await this.sleep({ sessionId });
   }
 
   private async deliverTo(
@@ -950,7 +968,11 @@ export class PiHarness implements Harness {
       const saved = await readSessionFile(live.ref.file);
       const adopted = createDeferred<void>();
       live.adopting = adopted.promise;
-      live.open = { host: holder, unregister: this.register(live, saved.entries) };
+      live.open = {
+        host: holder,
+        unregister: this.register(live, saved.entries),
+        isTakenOver: true,
+      };
       try {
         await this.adopt(live, holder);
       } finally {
@@ -1116,7 +1138,7 @@ export class PiHarness implements Harness {
       for (const warning of opened.warnings) {
         this.options.log.warn({ key: live.ref.key, warning }, "pi session warning");
       }
-      live.open = { host, unregister };
+      live.open = { host, unregister, isTakenOver: false };
       this.setStatus(live, "idle");
       return opened.file;
     } catch (error) {

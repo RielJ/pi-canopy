@@ -1,4 +1,5 @@
 import { createContext, use } from "react";
+import { CHAT_PANE_ATTRIBUTE } from "@/features/panes/pane";
 import { chatHeaderHeight, topBarsBottom } from "../../header/top-bars";
 
 /**
@@ -18,9 +19,12 @@ export function useScroller(): Scroller | undefined {
   return use(ScrollerContext);
 }
 
-/** Where to look up the chat's own parts: other chats can be on screen beside a card. */
+/**
+ * Where to look up the chat's own parts: other chats can be on screen beside a card, or hidden
+ * after the one the window scrolls.
+ */
 export function chatRoot(scroller: Scroller): ParentNode {
-  return scroller ?? document;
+  return scroller ?? document.querySelector(`[${CHAT_PANE_ATTRIBUTE}]`) ?? document;
 }
 
 /** Where the scroller's top edge is, in viewport pixels: the window's is under the app header. */
