@@ -31,7 +31,7 @@ import type { NeedsYou } from "../needs-you/needs-you";
 import { firstLine, nextRows } from "../next/next-rows";
 import type { PullRecords } from "../pulls/pull-records";
 import type { NodeSessions } from "../sessions/node-sessions";
-import { startedSessions } from "../build-choice/started-sessions";
+import { countStarted, type StartedCount, startedSessions } from "../build-choice/started-sessions";
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
 import type { ReviewApprovals } from "../review/review-approvals";
 import { reviewView } from "../review/review-view";
@@ -185,10 +185,42 @@ export function createReadModel({
     tree.closed === null &&
     (isAwaited(thread) || openDeps(thread, records).length > 0);
 
-  const statusOf = (thread: ThreadRecord, tree: TreeRecord, activity: SessionActivity) =>
+  const isMerged = async (tree: TreeRecord): Promise<boolean> =>
+    (await featureMerge?.(tree))?.mergeState === "merged";
+
+  /**
+   * The sessions a head waits for once its turn finished. Undefined when none is open, or when the
+   * summary it proposed waits for the user.
+   */
+  const openStarted = async (
+    head: ThreadRecord,
+    tree: TreeRecord,
+  ): Promise<StartedCount | undefined> => {
+    if (head.parentId !== null || tree.closed !== null) return undefined;
+    if (head.lastTurn?.state.kind !== "completed" || head.pendingCompletion !== null) {
+      return undefined;
+    }
+    const started = await Promise.all(
+      records.listTrees({ driverId: head.id }).map(async (one) => ({
+        tree: one,
+        isArchived: records.getThread(one.id)?.archived !== false,
+        isMerged: await isMerged(one),
+      })),
+    );
+    const count = countStarted(started);
+    return count.settled < count.total ? count : undefined;
+  };
+
+  const statusOf = (
+    thread: ThreadRecord,
+    tree: TreeRecord,
+    activity: SessionActivity,
+    started?: StartedCount,
+  ) =>
     threadStatus({
       thread,
       activity,
+      started,
       wait: waits?.waitOf(thread.id),
       turn:
         tree.closed === null
@@ -248,7 +280,7 @@ export function createReadModel({
         const tree = treeOf(thread.treeId);
         if (tree === undefined) return undefined;
         const activity = await activityOf(thread, tree);
-        const status = statusOf(thread, tree, activity);
+        const status = statusOf(thread, tree, activity, await openStarted(thread, tree));
         const mayRest = activity.kind === "idle" && thread.lifecycle === "active";
         const sleep = mayRest && !thread.archived ? await sleepOf?.(thread.id) : undefined;
         return {
@@ -280,7 +312,7 @@ export function createReadModel({
         nodes: (await summaries(records.listThreads({ treeId: tree.id }))).map(
           ({ summary }) => summary,
         ),
-        isMerged: (await featureMerge?.(tree))?.mergeState === "merged",
+        isMerged: await isMerged(tree),
       })),
     );
     const isOpen = records.getTree(head.treeId)?.closed === null;

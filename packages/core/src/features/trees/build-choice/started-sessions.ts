@@ -33,11 +33,29 @@ function statusOf({ tree, nodes, isMerged }: StartedTree, own: ThreadStatus): Th
 }
 
 /** Leaves out abandoned sessions, and those the user archived. */
+const isCounted = (tree: TreeRecord, isArchived: boolean): boolean =>
+  !isArchived && tree.closed?.outcome !== "abandoned";
+
+export type StartedCount = { readonly settled: number; readonly total: number };
+
+/** How many of the sessions that `startedSessions` shows are merged or closed. */
+export function countStarted(
+  started: readonly {
+    readonly tree: TreeRecord;
+    readonly isArchived: boolean;
+    readonly isMerged: boolean;
+  }[],
+): StartedCount {
+  const counted = started.filter(({ tree, isArchived }) => isCounted(tree, isArchived));
+  const settled = counted.filter(({ tree, isMerged }) => isMerged || tree.closed !== null);
+  return { settled: settled.length, total: counted.length };
+}
+
 export function startedSessions(started: readonly StartedTree[]): StartedSession[] {
   return started.flatMap((entry) => {
     const { tree, nodes } = entry;
     const head = nodes.find(({ id }) => id === tree.id);
-    if (head === undefined || tree.closed?.outcome === "abandoned") return [];
+    if (head === undefined || !isCounted(tree, false)) return [];
     return [
       { rootId: tree.id, headId: head.id, title: tree.title, status: statusOf(entry, head.status) },
     ];

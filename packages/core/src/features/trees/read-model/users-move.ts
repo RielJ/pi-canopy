@@ -31,7 +31,9 @@ export function turnResult(
   const state = thread.lastTurn?.state;
   if (state === undefined || thread.lifecycle !== "active") return undefined;
   if (state.kind === "failed") return { kind: "failed", reason: state.message };
-  return state.kind === "completed" && isUsersMove(thread, hasOpenChildren)
+  // The user confirms the summary it proposed, whoever started the turn.
+  const isProposed = thread.pendingCompletion !== null;
+  return state.kind === "completed" && (isProposed || isUsersMove(thread, hasOpenChildren))
     ? { kind: "finished" }
     : undefined;
 }

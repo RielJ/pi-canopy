@@ -99,7 +99,8 @@ export function startSessions({
         .join(
           ", ",
         )}. They answer to the user, not to you. You get a message when one is merged or ` +
-        "closed. Do not build their work here. End your turn now.",
+        "closed. Do not build their work here. While they are open, ask the user with `ask_user`: " +
+        'a question in plain text does not show as "Your turn". End your turn now.',
     ),
   });
   return started.map(({ id }) => id);

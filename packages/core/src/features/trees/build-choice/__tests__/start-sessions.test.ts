@@ -70,6 +70,7 @@ describe("separate sessions", () => {
     expect(fx.records.getThread(id)).toMatchObject({ mode: "build", parentId: null });
     expect(fx.records.getTree(fx.headId)?.buildChoice).toBe("separate");
     await eventually(() => expect(last()).toContain('"Export"'));
+    expect(last()).toContain("`ask_user`");
     expect(fx.records.getThread(fx.headId)?.mode).toBe("discuss");
   });
 
