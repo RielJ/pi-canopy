@@ -438,7 +438,7 @@ describe("checkToolCall", () => {
       expect(status.toString()).toBe("");
     });
 
-    it("takes reads anywhere in the project folder, and writes in the folders of its .pi", async () => {
+    it("takes reads anywhere in the project folder, and writes to its code and notes", async () => {
       for (const path of [join(project, "src/a.ts"), join(project, ".pi/settings.json"), project]) {
         expect({ path, kind: (await checkIn("read", path)).kind }).toEqual({
           path,
@@ -446,18 +446,22 @@ describe("checkToolCall", () => {
         });
         expect((await checkIn("read", path, reads)).kind).toBe("allowed");
       }
-      const note = join(project, ".pi/overlap/new/a.spec.md");
-      expect(await checkIn("write", note)).toEqual({ kind: "allowed" });
-      expect((await checkIn("write", note, reads)).kind).toBe("blocked");
+      for (const name of [".pi/overlap/new/a.spec.md", "src/a.ts", ".gitignore"]) {
+        const path = join(project, name);
+        expect({ path, ...(await checkIn("write", path)) }).toEqual({ path, kind: "allowed" });
+        expect((await checkIn("write", path, reads)).kind).toBe("blocked");
+      }
     });
 
-    it("asks for a write to what pi loads, and to another checkout in .pi", async () => {
+    it("asks for a write to git's folder, to what pi loads, and to another checkout", async () => {
       const other = join(project, ".pi/git-worktrees/other");
       mkdirSync(join(other, "src"), { recursive: true });
       writeFileSync(join(other, ".git"), "gitdir: x");
       mkdirSync(join(project, ".pi/overlap"));
       symlinkSync(elsewhere, join(project, ".pi/overlap/link"));
       for (const path of [
+        project,
+        join(project, ".git/hooks/pre-commit"),
         join(project, ".pi"),
         join(project, ".pi/settings.json"),
         join(project, ".pi/check.json"),
@@ -468,7 +472,8 @@ describe("checkToolCall", () => {
         join(project, ".pi/canopy/tmp/other/x"),
         join(other, "src/a.ts"),
         join(project, ".pi/overlap/link/x"),
-        join(project, ".pi/overlap/../../src/a.ts"),
+        join(project, "src/../.pi/settings.json"),
+        join(project, "packages/a/.pi/settings.json"),
       ]) {
         expect({ path, kind: (await checkIn("write", path)).kind }).toEqual({ path, kind: "ask" });
       }
@@ -481,7 +486,7 @@ describe("checkToolCall", () => {
       expect((await checkIn("write", path, extra)).kind).toBe("ask");
     });
 
-    it("asks for a write to everything else in the project folder", async () => {
+    it("asks for a write to the shared files of other trees", async () => {
       mkdirSync(join(all, "mine"), { recursive: true });
       symlinkSync(elsewhere, join(all, "mine/link"));
       for (const path of [
@@ -491,7 +496,6 @@ describe("checkToolCall", () => {
         all,
         `${all}/mine/../../x`,
         join(all, "mine/link/x"),
-        join(project, "src/a.ts"),
       ]) {
         expect({ path, kind: (await checkIn("write", path)).kind }).toEqual({ path, kind: "ask" });
       }

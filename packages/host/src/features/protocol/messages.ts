@@ -134,7 +134,7 @@ export const NodePolicy = z.object({
       /**
        * In the project folder, `checkout`, so it can lie outside `root`. Every node may read the
        * project folder. A node that writes may also write in the shared folder `name`, its own
-       * tree's, and the project's notes (`canopy-node/project-notes.ts`).
+       * tree's, and the project's code and notes (`canopy-node/project-writes.ts`).
        */
       shared: WorkFolderPlace.optional(),
     })

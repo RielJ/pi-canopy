@@ -17,8 +17,8 @@
  *   `.git`, and asks outside `root`. A write to a temp folder is refused, and names the node's own
  *   folder for temporary files, when it has one.
  * - `policy.folders.shared` names the project folder. Every node may read there. A node that writes
- *   may write the project's notes (`project-notes.ts`) and in the shared folder of its own tree. A
- *   write to another tree's folder asks, also inside `root`, and so does one to the project's code.
+ *   may write the project's code and notes (`project-writes.ts`) and in the shared folder of its own
+ *   tree. A write to another tree's folder asks, also inside `root`.
  * - Every string under a command-like key (`command`, `cmd`, `script`) runs through
  *   `policy.commands`; the first matching rule blocks or asks. With `policy.git`, each command
  *   also runs through the git guard: a push or leaving the node's branch blocks, remote and
@@ -27,7 +27,7 @@
  */
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { isProjectNote } from "./project-notes";
+import { isProjectWrite } from "./project-writes";
 import { checkBuildCommand } from "./push-guard";
 import { shellWrite } from "./shell-writes";
 import { tempFolders } from "./temp-folders";
@@ -289,7 +289,7 @@ async function checkWrite({
       : { kind: "ask", reason: `writes ${target}, which canopy cannot use for shared files` };
   }
   if (inside(root, target)) return ALLOWED;
-  if (shared?.project !== undefined && (await isProjectNote(shared.project, target))) {
+  if (shared?.project !== undefined && (await isProjectWrite(shared.project, target))) {
     return ALLOWED;
   }
   const place = policy.folders?.scratch;
