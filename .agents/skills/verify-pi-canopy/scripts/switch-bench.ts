@@ -2,7 +2,7 @@
  * Times switches between sessions, agents and shells in a phone-sized page. Run by switch-bench.sh.
  *
  *   bun switch-bench.ts <browser CDP url> <origin> <repo> <results.json>
- *     [--runs N] [--cache cold|warm] [--settle MS] [--trace]
+ *     [--runs N] [--cache cold|warm] [--settle MS] [--trace] [--profile]
  *
  * A time runs from the finger touching the row (it stays down `HOLD_MS`) to the first frame after
  * the newest text of the target is inside the viewport and not hidden.
@@ -18,7 +18,8 @@
  * bytes but not its round trips. Opening a connection costs nothing extra, so TLS is not counted.
  *
  * `--cache cold` clears the HTTP cache before each run, as after an update. `--settle` is how long
- * the reader looks at the list before a tap.
+ * the reader looks at the list before a tap. `--profile` writes a CPU profile of each switch of the
+ * last run beside the results; it slows that run down.
  */
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -40,6 +41,7 @@ const { values: options, positionals } = parseArgs({
     cache: { type: "string", default: "cold" },
     settle: { type: "string", default: "2000" },
     trace: { type: "boolean", default: false },
+    profile: { type: "boolean", default: false },
   },
 });
 const [cdpUrl, origin, repo, resultsFile] = positionals;
@@ -384,7 +386,12 @@ listeners.add(({ method, params }) => {
 const listLink = (href: string) => `nav[aria-label="Sessions"] a[href*="${href}"]`;
 const SWITCHER = 'nav[aria-label="Agents in this session"]';
 
-async function tap(link: string, scope: string, text: string): Promise<{ ms: number; shift: number }> {
+async function tap(
+  link: string,
+  scope: string,
+  text: string,
+  profileFile?: string,
+): Promise<{ ms: number; shift: number }> {
   await until(`document.querySelector(${JSON.stringify(link)})`, link);
   const { x, y } = await js<{ x: number; y: number }>(`(() => {
     const el = document.querySelector(${JSON.stringify(link)});
@@ -394,6 +401,7 @@ async function tap(link: string, scope: string, text: string): Promise<{ ms: num
   })()`);
   await Bun.sleep(settleMs);
   await js(`window.__shift = 0; window.__arm(document.querySelector(${JSON.stringify(link)}).pathname, ${JSON.stringify(scope)}, ${JSON.stringify(text)})`);
+  if (profileFile !== undefined) await page("Profiler.start");
   traffic = [];
   tapAt = Date.now();
   const points = [{ x, y }];
@@ -402,6 +410,10 @@ async function tap(link: string, scope: string, text: string): Promise<{ ms: num
   await page("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await until("window.__shown !== undefined", `${text} after a tap on ${link}`);
   const ms = await js<number>("window.__shown");
+  if (profileFile !== undefined) {
+    const { profile } = await page<{ profile: object }>("Profiler.stop");
+    writeFileSync(profileFile, JSON.stringify(profile));
+  }
   // Late requests and shifts belong to this switch too.
   await Bun.sleep(1000);
   return { ms: Math.round(ms), shift: await js<number>("window.__shift") };
@@ -438,6 +450,7 @@ const steps: readonly { kind?: Kind; link: string; scope: string; text: string; 
   { kind: "shell back", link: shellLink, scope: ".xterm-rows", text: "SHELL-READY-42" },
 ];
 
+if (options.profile) await page("Profiler.enable");
 for (let run = 1; run <= Number(options.runs); run += 1) {
   await emulate(false);
   await page("Page.navigate", { url: "about:blank" });
@@ -446,7 +459,9 @@ for (let run = 1; run <= Number(options.runs); run += 1) {
   await page("Page.navigate", { url: `${slowOrigin}/p/${project.id}/terminal` });
   await until(`document.querySelector(${JSON.stringify(shellLink)})`, "the session list");
   for (const { kind, link, scope, text, stay } of steps) {
-    const { ms, shift } = await tap(link, scope, text);
+    const isProfiled = options.profile && kind !== undefined && run === Number(options.runs);
+    const profileFile = `${resultsFile}.${kind?.replace(" ", "-")}.cpuprofile`;
+    const { ms, shift } = await tap(link, scope, text, isProfiled ? profileFile : undefined);
     if (kind !== undefined) {
       if (options.trace) print(`${kind}: ${ms} ms`);
       times.get(kind)!.push(ms);
