@@ -1,3 +1,4 @@
+import { askSentText } from "@pi-canopy/shared/canopy-tools/messaging";
 import { finishedCall, toolCall } from "@/mocks/row-builder";
 import type { ToolCallView } from "@pi-canopy/shared/transcript/transcript-parts";
 import { describe, expect, it } from "vitest";
@@ -28,6 +29,14 @@ describe("nodeMessageOf", () => {
       answer: "Under docs/guide.",
       answeredBy: { kind: "node", shortId: "84a3", title: "Docs", fromRecords: false },
     });
+  });
+
+  it("names who the question went to, not who it was addressed to (F236)", () => {
+    const ask = call("ask", { to: "parent", kind: "brief", question: "Which one?" });
+    const went = (to: string | null) =>
+      nodeMessageOf(answered(ask, `${askSentText({ id: "ask-1", to })}End your turn now.`));
+    expect(went(null)).toEqual({ label: "Asked you", text: "Which one?" });
+    expect(went('Lead "A". Next')).toEqual({ label: 'Asked Lead "A". Next', text: "Which one?" });
   });
 
   it("reads who answered from the header of the result", () => {

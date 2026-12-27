@@ -28,6 +28,7 @@ import { type SlashCommands, useSkillPicker } from "./skill-picker";
 import { START_MESSAGE, StartAnywayDialog } from "./start-anyway-dialog";
 import { WhenBusyToggle } from "./when-busy-toggle";
 import { composerPlaceholder } from "../header/thread-header";
+import { useComposerHeight } from "../transcript/scroll/composer-height";
 import type { WhenBusy } from "@pi-canopy/shared/threads/message-requests";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 
@@ -167,6 +168,8 @@ export function ChatDropzone({
     noDrag: instead !== undefined,
   });
 
+  const slotRef = useComposerHeight();
+
   return (
     <div {...getRootProps({ className: "relative flex min-w-0 flex-1 flex-col" })}>
       <input {...getInputProps({ "aria-label": "Image files" })} />
@@ -185,6 +188,7 @@ export function ChatDropzone({
       ) : null}
       {instead !== undefined ? (
         <div
+          ref={slotRef}
           data-composer-slot
           className="sticky bottom-0 z-10 mt-auto bg-background px-[env(safe-area-inset-left)] pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         >
@@ -407,6 +411,8 @@ function Composer({
     submit();
   };
 
+  const formRef = useComposerHeight();
+
   const error =
     draft.error ??
     (send.isError && apiErrorCode(send.error) !== "waiting_on_sibling"
@@ -416,6 +422,7 @@ function Composer({
 
   return (
     <form
+      ref={formRef}
       aria-label="Message"
       // `mt-auto` pins the composer to the bottom of a short chat; `sticky` keeps it there in a
       // long one. The side padding sits inside the chat column (`px-4`), so the composer's edges

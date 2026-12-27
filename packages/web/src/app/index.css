@@ -91,6 +91,28 @@
   --color-code: var(--code);
 }
 
+/* The chat column's scrollbar ends above the composer, which sticks to the column's bottom. Only the
+   `::-webkit-scrollbar` parts can do that, and browsers ignore them unless the standard properties
+   are `auto`. Firefox has no such parts and keeps the standard thin bar. */
+@utility chat-scrollbar {
+  @supports selector(::-webkit-scrollbar) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+    &::-webkit-scrollbar {
+      width: 8px;
+    }
+    &::-webkit-scrollbar-track {
+      margin-bottom: var(--composer-h, 0px);
+    }
+    &::-webkit-scrollbar-thumb {
+      border: 1px solid transparent;
+      border-radius: 9999px;
+      background-clip: padding-box;
+      background-color: color-mix(in oklch, var(--foreground) 16%, transparent);
+    }
+  }
+}
+
 /* Type roles. Use these instead of restating the classes, so one role looks the same everywhere. */
 /* A small muted label over a group of rows or fields ("Threads", "Blocked by", "Run settings"). */
 @utility section-label {

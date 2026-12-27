@@ -106,6 +106,12 @@ export interface NodeSessions {
    */
   ensureSession(threadId: ThreadId): Promise<Result<NodeSession, SessionFailure>>;
   /**
+   * Attaches a session the harness still holds after a restart, so it is heard and can sleep. Does
+   * not make the node's folder: a finished node's was removed, and nothing needs it until its next
+   * message.
+   */
+  attachHeld(threadId: ThreadId): Promise<Result<void, SessionFailure>>;
+  /**
    * `ensureSession` for work that starts a turn: the session also has the node's model and thinking
    * level, which can have changed on the node or on the head it inherits them from. What the harness
    * cannot change applies from the next session.
@@ -229,7 +235,7 @@ export function createNodeSessions({
   worktrees: Pick<Worktrees, "ensure" | "recordOf" | "setupProblemAt">;
   /** The check commands of the project at `repoPath`. */
   checksOf?: ((repoPath: string) => CheckCommands | undefined) | undefined;
-  folders: Pick<NodeFolders, "folderOf">;
+  folders: Pick<NodeFolders, "folderOf" | "recordedFolderOf">;
   toolsFor: (node: NodeIdentity, harness: Harness) => readonly CanopyTool[];
   log: Logger;
   /** Every event of a session this module started or attached. */
@@ -238,6 +244,7 @@ export function createNodeSessions({
   aroundStop?: (threadId: ThreadId, abort: () => Promise<void>) => Promise<void>;
 }): NodeSessions {
   const pending = new Map<ThreadId, Promise<Result<NodeSession, SessionFailure>>>();
+  const attachingHeld = new Map<ThreadId, Promise<Result<NodeSession, SessionFailure>>>();
   const watched = new Map<
     SessionId,
     { readonly threadId: ThreadId; readonly harness: Harness; readonly unsubscribe: Unsubscribe }
@@ -465,7 +472,10 @@ export function createNodeSessions({
     return kind === null ? undefined : taskStartInstructions(kind);
   };
 
-  async function ensure(threadId: ThreadId): Promise<Result<NodeSession, SessionFailure>> {
+  async function ensure(
+    threadId: ThreadId,
+    { makesFolder }: { readonly makesFolder: boolean },
+  ): Promise<Result<NodeSession, SessionFailure>> {
     const thread = records.getThread(threadId);
     const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
     if (thread === undefined || tree === undefined) {
@@ -473,7 +483,9 @@ export function createNodeSessions({
     }
     const harness = harnessOf(tree.harness);
     if (!harness.ok) return harness;
-    const cwd = await folders.folderOf(thread, tree.repo);
+    const cwd = makesFolder
+      ? await folders.folderOf(thread, tree.repo)
+      : ok(folders.recordedFolderOf(thread, tree.repo));
     if (!cwd.ok) return err({ kind: "worktree_failed", message: cwd.error });
     const who = { threadId, role: thread.role, isHead: thread.parentId === null };
 
@@ -511,9 +523,28 @@ export function createNodeSessions({
   function ensureSession(threadId: ThreadId): Promise<Result<NodeSession, SessionFailure>> {
     const running = pending.get(threadId);
     if (running !== undefined) return running;
-    const next = ensure(threadId).finally(() => pending.delete(threadId));
+    // One attach at a time; the one that waits then makes the folder.
+    const attaching = attachingHeld.get(threadId) ?? Promise.resolve();
+    const next = attaching
+      .then(() => ensure(threadId, { makesFolder: true }))
+      .finally(() => pending.delete(threadId));
     pending.set(threadId, next);
     return next;
+  }
+
+  async function attachHeld(threadId: ThreadId): Promise<Result<void, SessionFailure>> {
+    const running = pending.get(threadId) ?? attachingHeld.get(threadId);
+    if (running !== undefined) {
+      const session = await running;
+      return session.ok ? ok(undefined) : session;
+    }
+    if (!(await isHeld(threadId)) || pending.has(threadId)) return ok(undefined);
+    const next = ensure(threadId, { makesFolder: false }).finally(() =>
+      attachingHeld.delete(threadId),
+    );
+    attachingHeld.set(threadId, next);
+    const session = await next;
+    return session.ok ? ok(undefined) : session;
   }
 
   async function sessionForTurn(threadId: ThreadId): Promise<Result<NodeSession, SessionFailure>> {
@@ -529,6 +560,7 @@ export function createNodeSessions({
 
   return {
     ensureSession,
+    attachHeld,
     sessionForTurn,
 
     async forkSession({ source, node, cwd, at }) {

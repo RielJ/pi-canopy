@@ -1,4 +1,5 @@
 /** A child that reports is done once its turn, its background work and its own children are. */
+import { existsSync } from "node:fs";
 import type { JsonObject } from "@pi-canopy/shared/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScriptedStep, ScriptedTurn } from "@/features/harness/port/contract-fixture";
@@ -194,5 +195,32 @@ describe("report", () => {
     const after = await fx.restart();
     after.nodes.start();
     await becomes("a", "completed");
+  });
+
+  it("does not make a finished child's removed worktree again after a restart (F232)", async () => {
+    fx.fake.script([turn(report("Done."))]);
+    await propose([{ title: "a", brief: "Do a.", mode: "build", owns: ["a"] }]);
+    await becomes("a", "completed");
+    const { id, worktreePath: path } = child("a");
+    if (path === null) throw new Error("a has no worktree");
+    await fx.nodes.stop();
+    // As the cleanup leaves it, while the harness still holds the session.
+    fx.repo.git("worktree", "remove", "--force", path);
+    fx.worktreeRecords.markRemoved({ threadId: id, kind: "edit", at: fx.clock.now });
+    fx.records.updateThread({ id, patch: { worktreePath: null } });
+
+    const after = await fx.restart();
+    vi.spyOn(after.fake, "isHeld").mockResolvedValue(true);
+    after.nodes.start();
+    // Attached, so it can be put to sleep.
+    await vi.waitFor(() => expect(after.nodes.sessions.attached()).toContain(id));
+    await pause();
+    expect(child("a").worktreePath).toBeNull();
+    expect(existsSync(path)).toBe(false);
+
+    // Its next message needs the folder.
+    expect((await after.nodes.sessions.sessionForTurn(id)).ok).toBe(true);
+    expect(child("a").worktreePath).toBe(path);
+    expect(existsSync(path)).toBe(true);
   });
 });
