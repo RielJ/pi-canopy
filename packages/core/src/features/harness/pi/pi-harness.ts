@@ -104,6 +104,7 @@ import { BackgroundRuns } from "./background/background-runs";
 import { PiEventMapper } from "./events/event-mapper";
 import { HeldApprovals } from "./guard/held-approvals";
 import { nodePolicy } from "./guard/node-policy";
+import { oldHostReadFolders } from "./guard/old-host-reads";
 import { checkInstalled, checkLoggedIn } from "./health";
 import { HostClient } from "./hosts/host-client";
 import { HostManager, type HostLostReason } from "./hosts/host-manager";
@@ -1195,6 +1196,8 @@ export class PiHarness implements Harness {
     signal: AbortSignal,
   ): Promise<ApprovalDecision> {
     await live.adopting;
+    const readFolders =
+      request.readFolders ?? (await oldHostReadFolders({ request, cwd: live.cwd }));
     const turnId = live.mapper?.turnId;
     if (turnId === undefined || live.isStopping) {
       return { kind: "deny", reason: `${request.reason}; no one can approve it now` };
@@ -1213,7 +1216,7 @@ export class PiHarness implements Harness {
       turnId,
       call: { ...call, status: "waiting" },
       reason: request.reason,
-      ...(request.readFolders === undefined ? {} : { readFolders: request.readFolders }),
+      ...(readFolders === undefined ? {} : { readFolders }),
     } as const;
     const decision = live.approvals.hold(event, signal);
     this.emit(live, event);

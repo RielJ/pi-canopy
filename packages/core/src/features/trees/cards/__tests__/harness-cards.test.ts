@@ -1,5 +1,6 @@
 /** A harness's own asks and approvals as cards, on the fake harness. */
 import type { CardAnswer } from "@pi-canopy/shared/cards/cards";
+import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScriptedStep } from "@/features/harness/port/contract-fixture";
 import { TurnIdSchema } from "@/features/harness/port/ids";
@@ -10,6 +11,7 @@ import {
   type NodeFixture,
 } from "../../sessions/__tests__/node-testing";
 import { createCardStore } from "../card-store";
+import { createHarnessCards } from "../harness-cards";
 
 const ASK: ScriptedStep = { kind: "ask", question: "Which port?", options: ["80", "8080"] };
 const RUN: ScriptedStep[] = [
@@ -239,6 +241,73 @@ describe("a read outside the worktree", () => {
     await expect(answer(id, always)).rejects.toMatchObject({ status: 409 });
     await expect(answer(id, { ...always, approve: false })).rejects.toMatchObject({ status: 400 });
     expect(cards()).toHaveLength(1);
+  });
+
+  /** The head's call waits on a card that names no folder; `again` is the harness's next ask. */
+  async function heldWithoutFolders() {
+    const id = await hold({ kind: "requireApproval" }, ...READ.slice(1));
+    const store = createCardStore({ store: fx.store, records: fx.records });
+    const card = store.get(id)?.card;
+    const purpose = store.get(id)?.purpose;
+    if (card?.kind !== "approval" || purpose?.kind !== "harnessApproval") {
+      throw new Error("no approval");
+    }
+    expect(card.readFolders).toBeUndefined();
+    const harnessCards = createHarnessCards({
+      cards: store,
+      answers: fx.nodes.answers,
+      opened: () => {},
+      records: fx.records,
+      sessions: fx.nodes.sessions,
+      allowedReads: { covers: (_, folders) => folders.every((folder) => allowed.has(folder)) },
+      log: pino({ level: "silent" }),
+    });
+    const { sessionId: heldBy, turnId, callId } = purpose;
+    const call = toolCall();
+    if (call?.type !== "toolCall") throw new Error("no call");
+    const again = () =>
+      harnessCards.onEvent(fx.headId, {
+        type: "approvalRequested",
+        sessionId: heldBy,
+        turnId,
+        call: { ...call, id: callId },
+        readFolders: ["/docs"],
+      });
+    return { id, store, again };
+  }
+
+  it("offers the folder on the open card of a call that asks again with one", async () => {
+    const { id, again } = await heldWithoutFolders();
+    again();
+    expect(cards()).toMatchObject([{ id, readFolders: ["/docs"] }]);
+    expect(await answer(id, always)).toMatchObject({ delivery: "now" });
+    await eventually(() => expect(toolCall()).toMatchObject({ status: "done" }));
+    expect([...allowed]).toEqual(["/docs"]);
+  });
+
+  it("answers the open card when the call asks again and the folder is allowed", async () => {
+    const { id, store, again } = await heldWithoutFolders();
+    allowed.add("/docs");
+    again();
+    await eventually(() => expect(toolCall()).toMatchObject({ status: "done" }));
+    expect(store.get(id)?.state).toMatchObject({
+      kind: "answered",
+      answer: { kind: "approval", approve: true },
+    });
+  });
+
+  it("keeps a denial when the call asks again and the folder is allowed", async () => {
+    const { id, again } = await heldWithoutFolders();
+    const { toolApprovals } = fx.fake.capabilities;
+    if (!toolApprovals.on) throw new Error("no approvals");
+    vi.spyOn(toolApprovals, "resolveApproval").mockResolvedValueOnce({
+      ok: false,
+      error: { kind: "not_pending" },
+    });
+    await answer(id, { kind: "approval", approve: false });
+    allowed.add("/docs");
+    again();
+    await eventually(() => expect(toolCall()).toMatchObject({ status: "error" }));
   });
 
   it("has nothing to always allow on any other call", async () => {

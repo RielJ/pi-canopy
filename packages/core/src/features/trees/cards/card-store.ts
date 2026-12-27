@@ -79,6 +79,12 @@ export type CardContent =
   | Omit<Extract<AnswerableCard, { kind: "build" }>, "id" | "key" | "createdAt">
   | Omit<Extract<AnswerableCard, { kind: "approval" }>, "id" | "key">;
 
+/** The tool call an approval card asks about. */
+export type HeldCall = Pick<
+  Extract<CardPurpose, { kind: "harnessApproval" }>,
+  "sessionId" | "turnId" | "callId"
+>;
+
 export type CardScope = { readonly threadId: ThreadId } | { readonly treeId: TreeId };
 
 export interface CardStore {
@@ -89,6 +95,10 @@ export interface CardStore {
     readonly content: CardContent;
     readonly purpose: CardPurpose;
   }): CardId | undefined;
+  /** The approval card of a call, whatever its state. */
+  ofCall(threadId: ThreadId, call: HeldCall): StoredCard | undefined;
+  /** Lets an open approval card offer "Always allow" for these folders. */
+  offerReadFolders(id: CardId, readFolders: readonly string[]): void;
   /** Undefined for a Terminal tab's card too. */
   get(id: CardId): StoredCard | undefined;
   /** Oldest first, withdrawn cards included. */
@@ -159,6 +169,20 @@ export function createCardStore({
   now?: () => Ts;
 }): CardStore {
   const { db } = store;
+  const list: CardStore["list"] = (scope) => {
+    const rows =
+      "threadId" in scope
+        ? db
+            .prepare("SELECT * FROM cards WHERE thread_id = ? ORDER BY created_at, rowid")
+            .all(scope.threadId)
+        : db
+            .prepare(
+              `SELECT cards.* FROM cards JOIN threads ON threads.id = cards.thread_id
+               WHERE threads.tree_id = ? ORDER BY cards.created_at, cards.rowid`,
+            )
+            .all(scope.treeId);
+    return rows.map((row) => CardRowSchema.parse(row));
+  };
   return {
     open({ threadId, sourceKey, content, purpose }) {
       const id = randomUUID();
@@ -177,24 +201,28 @@ export function createCardStore({
       records.touch(threadId);
       return id;
     },
+    ofCall: (threadId, { sessionId, turnId, callId }) =>
+      list({ threadId }).find(
+        ({ purpose }) =>
+          purpose.kind === "harnessApproval" &&
+          purpose.sessionId === sessionId &&
+          purpose.turnId === turnId &&
+          purpose.callId === callId,
+      ),
+    offerReadFolders(id, readFolders) {
+      const row = db
+        .prepare(
+          `UPDATE cards SET card = json_set(card, '$.readFolders', json(?))
+           WHERE id = ? AND state = 'open' AND card ->> '$.kind' = 'approval' RETURNING thread_id`,
+        )
+        .get(JSON.stringify(readFolders), id);
+      if (row !== undefined) records.touch(ThreadIdSchema.parse(row["thread_id"]));
+    },
     get(id) {
       const row = db.prepare("SELECT * FROM cards WHERE id = ? AND thread_id IS NOT NULL").get(id);
       return row === undefined ? undefined : CardRowSchema.parse(row);
     },
-    list(scope) {
-      const rows =
-        "threadId" in scope
-          ? db
-              .prepare("SELECT * FROM cards WHERE thread_id = ? ORDER BY created_at, rowid")
-              .all(scope.threadId)
-          : db
-              .prepare(
-                `SELECT cards.* FROM cards JOIN threads ON threads.id = cards.thread_id
-                 WHERE threads.tree_id = ? ORDER BY cards.created_at, cards.rowid`,
-              )
-              .all(scope.treeId);
-      return rows.map((row) => CardRowSchema.parse(row));
-    },
+    list,
     hasOpen: (threadId) =>
       db
         .prepare("SELECT 1 FROM cards WHERE thread_id = ? AND state = 'open' LIMIT 1")

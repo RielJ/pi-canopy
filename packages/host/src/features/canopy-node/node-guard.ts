@@ -20,13 +20,18 @@
  *   worktree changes ask. When `writes` is false, a command that changes files is refused too
  *   (`shell-writes.ts`).
  */
-import { realpath, stat } from "node:fs/promises";
-import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import { checkBuildCommand } from "./push-guard";
 import { shellWrite } from "./shell-writes";
 import type { NodePolicy } from "@/features/protocol/messages";
+import {
+  inside,
+  outsideReadReason,
+  readFolder,
+  realFolder,
+  realTarget,
+  toolTargetPath,
+} from "@/features/protocol/tool-paths";
 
 export type GuardDecision =
   | { readonly kind: "allowed" }
@@ -63,7 +68,6 @@ const COMMAND_KEYS = new Set(["command", "cmd", "script"]);
 const COMMAND_PATH_START = /(?<![^\s'"`=:,@(){}<>|;&])(?:\/|~(?=\/|$|[\s'"`;|&<>()]))/g;
 /** A path up to the next space or operator; `\ ` is part of it. */
 const UNQUOTED_PATH = /(?:\\.|[^\s'"`;|&<>()\\])+/y;
-const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 
 /** The path and command strings in a tool's arguments, at any depth. */
 export function toolArguments(input: unknown): { paths: string[]; commands: string[] } {
@@ -82,47 +86,6 @@ export function toolArguments(input: unknown): { paths: string[]; commands: stri
   };
   visit(input, undefined);
   return { paths, commands };
-}
-
-/** The absolute path a tool would touch, before symlinks. */
-export function toolTargetPath(cwd: string, raw: string): string {
-  let path = raw.replace(UNICODE_SPACES, " ");
-  if (path.startsWith("@")) path = path.slice(1);
-  if (path === "~") path = homedir();
-  else if (path.startsWith("~/")) path = join(homedir(), path.slice(2));
-  else if (path.startsWith("file://")) {
-    try {
-      path = fileURLToPath(path);
-    } catch {
-      // As pi does: a malformed URL stays an ordinary path.
-    }
-  }
-  return resolve(cwd, path);
-}
-
-/** `path` with symlinks resolved through its deepest existing ancestor. */
-async function realTarget(path: string): Promise<string> {
-  const rest: string[] = [];
-  let current = path;
-  for (;;) {
-    try {
-      return join(await realpath(current), ...rest);
-    } catch {
-      const parent = dirname(current);
-      if (parent === current) return path;
-      rest.unshift(basename(current));
-      current = parent;
-    }
-  }
-}
-
-function inside(folder: string, path: string): boolean {
-  const rel = relative(folder, path);
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-}
-
-async function realFolder(path: string): Promise<string> {
-  return realTarget(resolve(path));
 }
 
 /**
@@ -237,23 +200,9 @@ export async function checkToolCall(args: {
     : decision;
 }
 
-/**
- * What to allow so that `target` can be read: its folder. Never the home folder or one above it: a
- * file there is allowed alone, and the folder itself not at all (undefined).
- */
-async function readFolder(target: string): Promise<string | undefined> {
-  const isFolder = await stat(target).then(
-    (found) => found.isDirectory(),
-    () => false,
-  );
-  const folder = isFolder ? target : dirname(target);
-  if (!inside(folder, await realFolder(homedir()))) return folder;
-  return isFolder ? undefined : target;
-}
-
 function checkRead(root: string, readable: readonly string[], target: string): GuardDecision {
   if (inside(root, target) || readable.some((folder) => inside(folder, target))) return ALLOWED;
-  return { kind: "ask", reason: `reads ${target}, outside the node's worktree` };
+  return { kind: "ask", reason: outsideReadReason(target) };
 }
 
 function writeRefused(policy: NodePolicy, what: string): GuardDecision {

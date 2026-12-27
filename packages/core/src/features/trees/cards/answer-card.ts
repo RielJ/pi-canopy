@@ -24,7 +24,7 @@ import { canopyNote, cardAnswersText } from "../messages/node-texts";
 import type { ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { HeldAnswer, NodeSessions } from "../sessions/node-sessions";
-import type { CardDelivery, CardPurpose, CardStore, StoredCard } from "./card-store";
+import type { CardDelivery, CardStore, HeldCall, StoredCard } from "./card-store";
 import type { AllowedReads } from "./harness-cards";
 
 export interface CardAnswers {
@@ -44,13 +44,7 @@ export interface CardAnswers {
    * The harness asks again about a call that has a card, as pi does after a server restart. An
    * answer given in between reached nobody, so the call gets it now.
    */
-  askedAgain(
-    threadId: ThreadId,
-    call: Pick<
-      Extract<CardPurpose, { kind: "harnessApproval" }>,
-      "sessionId" | "turnId" | "callId"
-    >,
-  ): void;
+  askedAgain(threadId: ThreadId, call: HeldCall): void;
   /** Withdraws the cards the harness held in the turn that ended. */
   turnEnded(threadId: ThreadId, event: Extract<HarnessEvent, { type: "turnEnded" }>): void;
 }
@@ -394,18 +388,11 @@ export function createCardAnswers({
       return buildChoices.checkout(found.threadId);
     },
 
-    askedAgain(threadId, { sessionId, turnId, callId }) {
-      const stored = cards
-        .list({ threadId })
-        .find(
-          ({ purpose }) =>
-            purpose.kind === "harnessApproval" &&
-            purpose.sessionId === sessionId &&
-            purpose.turnId === turnId &&
-            purpose.callId === callId,
-        );
+    askedAgain(threadId, call) {
+      const stored = cards.ofCall(threadId, call);
       if (stored?.state.kind !== "answered") return;
       handOver(stored, stored.state.answer).catch((err: unknown) => {
+        const { callId } = call;
         log.warn({ err, threadId, callId }, "a call that asked again did not get its answer");
       });
     },
