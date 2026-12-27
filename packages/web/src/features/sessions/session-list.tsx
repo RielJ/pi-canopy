@@ -314,7 +314,7 @@ export function SessionRowView({
         <button
           type="button"
           aria-expanded={isOpen}
-          aria-label={`Agents of ${thread.title}`}
+          aria-label={`${row.holds} of ${thread.title}`}
           onClick={() => onFold(!isOpen)}
           // Above the row's link; on touch the target grows past its 20 px without moving anything.
           className="relative z-10 flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-3.5"
