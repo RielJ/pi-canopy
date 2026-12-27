@@ -13,6 +13,8 @@
  *   Before a call that can write runs, the node's folders for temporary and shared files are made
  *   when they are gone; after it, their `.gitignore` is put back (`work-folders.ts`): a command can
  *   delete both.
+ *   A heavy command then waits for one of the machine's slots, and one that clashes with others for
+ *   its turn (`machine-load/`).
  * - `tool_result` → on a run the server set `watchWrites`, the paths the call changed go to the
  *   `wrote` hook (`write-watch.ts`); its warning is appended to the result. Nothing is blocked.
  * - `turn_end` → the run aborts after `maxTurns` turns.
@@ -33,6 +35,10 @@ import { resolve } from "node:path";
 import type { NodePolicy } from "@/features/protocol/messages";
 import { type WorkFolder, workFolderPath } from "@pi-canopy/shared/work-folders/work-folders";
 import { ensureWorkFolder } from "./work-folder-disk";
+import { type ShellCall, takeTurns } from "@/features/machine-load/clashing-commands";
+import { isHeavyCommand } from "@/features/machine-load/heavy-commands";
+import type { MachineSlots } from "@/features/machine-load/machine-slots";
+import { NodeLoad } from "@/features/machine-load/node-load";
 import { callHook, type HookCall, type SendHook } from "./hook-calls";
 import { checkToolCall } from "./node-guard";
 import { inside } from "./temp-folders";
@@ -45,6 +51,8 @@ export interface CanopyNodeOptions {
   /** The policy now in effect (`session.setPolicy` replaces it); none: calls go unchecked. */
   policy: () => NodePolicy | undefined;
   sendHook: SendHook;
+  /** Limits heavy and clashing commands across the machine; none: every command runs at once. */
+  machine?: { slots: MachineSlots; piCheck: string; sessionKey: string };
   /** The worktree's git status, for the `wrote` hook; tests pass a fake. */
   status?: ReadStatus;
 }
@@ -52,6 +60,9 @@ export interface CanopyNodeOptions {
 export function canopyNodeExtension(options: CanopyNodeOptions): InlineExtension {
   return { name: "canopy-node", factory: (pi) => register(pi, options) };
 }
+
+/** A wait shorter than this is not worth telling the model about. */
+const TOLD_WAIT_MS = 5_000;
 
 function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
   const hook = (call: HookCall, ctx: ExtensionContext) =>
@@ -96,6 +107,43 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
   const isInOwnFolder = (path: string): boolean =>
     ownFolders().some((folder) => inside(workFolderPath(folder), resolve(options.cwd, path)));
 
+  const { machine } = options;
+  const load = machine === undefined ? undefined : new NodeLoad({ slots: machine.slots });
+  const waits = new Map<string, number>();
+  /** The last step before a call runs: changes a `bash` call's input in place, as pi expects. */
+  const limitLoad = async (
+    event: { toolCallId: string; toolName: string; input: Record<string, unknown> },
+    signal: AbortSignal | undefined,
+  ) => {
+    if (machine === undefined || load === undefined) return;
+    const { command, timeout } = event.input;
+    const isShell = event.toolName === "bash" && typeof command === "string";
+    // The user's `check` tool runs the project's type checks, linters and tests.
+    if (isShell ? isHeavyCommand(command) : event.toolName === "check") {
+      const waited = await load.start(event.toolCallId, signal);
+      if (waited >= TOLD_WAIT_MS) waits.set(event.toolCallId, waited);
+    }
+    if (!isShell) return;
+    const call: ShellCall = {
+      command,
+      ...(typeof timeout === "number" ? { timeout } : {}),
+    };
+    const next =
+      (await takeTurns(call, {
+        piCheck: machine.piCheck,
+        cwd: options.cwd,
+        sessionKey: machine.sessionKey,
+      })) ?? call;
+    event.input["command"] = await load.tracked(event.toolCallId, next.command);
+    if (next.timeout !== undefined) event.input["timeout"] = next.timeout;
+  };
+  // Also ends calls that were stopped or blocked before they ran, which have no `tool_result`.
+  pi.on("tool_execution_end", async (event) => {
+    waits.delete(event.toolCallId);
+    await load?.end(event.toolCallId);
+  });
+  pi.on("session_shutdown", () => load?.close());
+
   /** Set per run by the server's `before_agent_start` reply. */
   let watching = false;
 
@@ -124,7 +172,8 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
 
   pi.on("tool_call", async (event, ctx) => {
     /** Runs once the call is let through, so a blocked call takes no status. */
-    const watch = async () => {
+    const letThrough = async () => {
+      await limitLoad(event, ctx.signal);
       await keepOwnFolders(event.toolName, { create: true });
       if (!watching) return;
       await writes.before({
@@ -135,7 +184,7 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
     };
     const policy = options.policy();
     if (policy === undefined) {
-      await watch();
+      await letThrough();
       return undefined;
     }
     const decision = await checkToolCall({
@@ -145,23 +194,25 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
       input: event.input,
     });
     if (decision.kind === "allowed") {
-      await watch();
+      await letThrough();
       return undefined;
     }
     if (decision.kind === "blocked") return { block: true, reason: decision.reason };
-    const reply = await hook(
-      {
-        hook: "approval",
-        toolName: event.toolName,
-        toolCallId: event.toolCallId,
-        reason: decision.reason,
-        ...(decision.readFolders === undefined ? {} : { readFolders: [...decision.readFolders] }),
-        input: event.input,
-      },
-      ctx,
-    );
+    const ask = () =>
+      hook(
+        {
+          hook: "approval",
+          toolName: event.toolName,
+          toolCallId: event.toolCallId,
+          reason: decision.reason,
+          ...(decision.readFolders === undefined ? {} : { readFolders: [...decision.readFolders] }),
+          input: event.input,
+        },
+        ctx,
+      );
+    const reply = await (load === undefined ? ask() : load.idle(ctx.signal, ask));
     if (reply?.approved === true) {
-      await watch();
+      await letThrough();
       return undefined;
     }
     return { block: true, reason: reply?.blockReason ?? `${decision.reason}; not allowed` };
@@ -169,6 +220,25 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
 
   pi.on("tool_result", async (event, ctx) => {
     await keepOwnFolders(event.toolName, { create: false });
+    const notes: string[] = [];
+    const waited = waits.get(event.toolCallId);
+    if (waited !== undefined) {
+      notes.push(
+        `Canopy held this call for ${Math.round(waited / 1000)} s before it started: other nodes were running heavy commands.`,
+      );
+    }
+    const warning = await writeWarning(event, ctx);
+    if (warning) notes.push(warning);
+    if (notes.length === 0) return undefined;
+    return {
+      content: [...event.content, { type: "text", text: `\n\n${notes.join("\n\n")}` }],
+    };
+  });
+
+  const writeWarning = async (
+    event: { toolCallId: string; toolName: string; input: Record<string, unknown> },
+    ctx: ExtensionContext,
+  ): Promise<string | undefined> => {
     if (!watching) return undefined;
     const changed = await writes.after({
       toolCallId: event.toolCallId,
@@ -178,9 +248,8 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
     const paths = changed.filter((path) => !isInOwnFolder(path));
     if (paths.length === 0) return undefined;
     const reply = await hook({ hook: "wrote", toolCallId: event.toolCallId, paths }, ctx);
-    if (!reply?.warning) return undefined;
-    return { content: [...event.content, { type: "text", text: `\n\n${reply.warning}` }] };
-  });
+    return reply?.warning;
+  };
 
   let turns = 0;
   pi.on("agent_start", () => {

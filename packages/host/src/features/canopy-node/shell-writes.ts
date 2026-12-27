@@ -75,7 +75,7 @@ function isScratch(raw: string): boolean {
  * The command with each line break and backtick outside quotes as `;`: `shell-quote` reads a line
  * break as a space. The bodies of here-documents are dropped, since they are data.
  */
-function asOneLine(command: string): string {
+export function asOneLine(command: string): string {
   const script = command.replace(
     /(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[ \t]*\3(?=\n|$)/g,
     "$1",
