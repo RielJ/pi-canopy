@@ -131,12 +131,12 @@ const BY_PREFIX: readonly (readonly [string, readonly ScriptStep[]])[] = [
       say("Done."),
     ],
   ],
-  ['[report from "Look" (', [say("Tree done: a.txt and b.txt landed. All done.")]],
-  ['[report from "Write a" (', [say("Noted.")]],
+  ['[report from #3 "Look" (', [say("Tree done: a.txt and b.txt landed. All done.")]],
+  ['[report from #2 "Write a" (', [say("Noted.")]],
 ];
 
 /** Canopy puts the reports a node waited for below its brief. */
-const REPORTS_BELOW_BRIEF = "\n\n[canopy] What the nodes you waited for reported:";
+const REPORTS_BELOW_BRIEF = "\n\n[canopy] What the nodes you build on reported:";
 
 /** The steps for a node whose newest prompt is `text`, if a tree journey scripted it. */
 export function treeScenario(text: string): readonly ScriptStep[] | undefined {

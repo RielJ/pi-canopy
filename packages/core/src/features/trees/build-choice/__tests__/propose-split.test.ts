@@ -130,11 +130,17 @@ describe("a split the head proposes", () => {
     await eventually(() => expect(tree()?.buildChoice).toBe("own_worktree"));
     await eventually(() => expect(fx.records.getThread(fx.headId)?.mode).toBe("build"));
 
-    await propose([agent("b")]);
-    expect(openCards()).toMatchObject([{ options: ["split"], split: { movesSession: false } }]);
+    await propose([agent("b", { buildsOn: ["a"] })]);
+    expect(openCards()).toMatchObject([
+      {
+        options: ["split"],
+        split: { movesSession: false, agents: [{ title: "b", buildsOn: ["a"] }] },
+      },
+    ]);
+    // The user can take a link off: only the model's own call must say where a child belongs.
     await answer(split([agent("b")], { dontAskAgain: true }));
 
-    expect(await propose([agent("c")])).toMatchObject({
+    expect(await propose([agent("c", { buildsOn: [] })])).toMatchObject({
       kind: "ok",
       text: expect.stringContaining("Added 1 child"),
     });

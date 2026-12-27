@@ -95,8 +95,10 @@ export type ThreadRecord = {
   readonly messageCount: number;
   /** Null until its first turn starts. */
   readonly lastTurn: LastTurn | null;
-  /** In order. Threads of the same tree. */
+  /** What must be done before it starts. In order. Threads of the same tree. */
   readonly dependsOn: readonly ThreadId[];
+  /** What it continues without waiting for it. In order, and none of `dependsOn`. */
+  readonly buildsOn: readonly ThreadId[];
   /** Children start in this order, unique in the tree. 0 for a thread nobody proposed. */
   readonly order: number;
   /** Repository path prefixes a build child was given to change. Stored, not enforced. */
@@ -137,6 +139,7 @@ export type NewThread = Pick<
       | "worktreePath"
       | "sessionId"
       | "dependsOn"
+      | "buildsOn"
       | "order"
       | "owns"
       | "forkAnchor"
@@ -179,6 +182,7 @@ export type ThreadPatch = Partial<
     | "messageCount"
     | "lastTurn"
     | "dependsOn"
+    | "buildsOn"
     | "owns"
     | "reportedAt"
     | "report"
@@ -339,14 +343,19 @@ const ThreadRowSchema = z.object({
   last_activity_at: z.number(),
 });
 
-const DepRowSchema = z.object({ depends_on: z.string().min(1) });
+const DepRowSchema = z.object({
+  depends_on: z.string().min(1),
+  holds: z.union([z.literal(0), z.literal(1)]),
+});
 
 function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
   const row = ThreadRowSchema.parse(raw);
   const deps = db
-    .prepare("SELECT depends_on FROM thread_deps WHERE thread_id = ? ORDER BY position")
+    .prepare("SELECT depends_on, holds FROM thread_deps WHERE thread_id = ? ORDER BY position")
     .all(row.id)
-    .map((dep) => DepRowSchema.parse(dep).depends_on);
+    .map((dep) => DepRowSchema.parse(dep));
+  const linked = (holds: 0 | 1) =>
+    deps.filter((dep) => dep.holds === holds).map((dep) => dep.depends_on);
   return {
     id: row.id,
     treeId: row.tree_id,
@@ -368,7 +377,8 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     sessionId: row.session_id,
     messageCount: row.message_count,
     lastTurn: row.last_turn,
-    dependsOn: deps,
+    dependsOn: linked(1),
+    buildsOn: linked(0),
     order: row.child_order,
     owns: row.owns,
     reportedAt: row.reported_at,
@@ -382,15 +392,22 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
   };
 }
 
-function writeDeps(db: DatabaseSync, id: ThreadId, deps: readonly ThreadId[]): void {
+function writeDeps(
+  db: DatabaseSync,
+  id: ThreadId,
+  { dependsOn, buildsOn }: Pick<ThreadRecord, "dependsOn" | "buildsOn">,
+): void {
   db.prepare("DELETE FROM thread_deps WHERE thread_id = ?").run(id);
   const insert = db.prepare(
-    "INSERT INTO thread_deps (thread_id, depends_on, position) VALUES (?, ?, ?)",
+    "INSERT INTO thread_deps (thread_id, depends_on, position, holds) VALUES (?, ?, ?, ?)",
   );
-  [...new Set(deps)].forEach((dep, position) => insert.run(id, dep, position));
+  const holding = new Set(dependsOn);
+  [...new Set([...dependsOn, ...buildsOn])].forEach((dep, position) =>
+    insert.run(id, dep, position, holding.has(dep) ? 1 : 0),
+  );
 }
 
-/** Each patch field and its column. `dependsOn` lives in `thread_deps`. */
+/** Each patch field and its column. `dependsOn` and `buildsOn` live in `thread_deps`. */
 const THREAD_COLUMNS = [
   ["parentId", "parent_id"],
   ["title", "title"],
@@ -413,7 +430,10 @@ const THREAD_COLUMNS = [
   ["pendingCompletion", "pending_completion"],
   ["completionDismissedAt", "completion_dismissed_at"],
   ["lastActivityAt", "last_activity_at"],
-] as const satisfies readonly (readonly [Exclude<keyof ThreadPatch, "dependsOn">, string])[];
+] as const satisfies readonly (readonly [
+  Exclude<keyof ThreadPatch, "dependsOn" | "buildsOn">,
+  string,
+])[];
 
 /** Booleans as 0/1, lists and objects as JSON text. */
 function columnValue(value: string | number | boolean | object | null): SQLInputValue {
@@ -490,7 +510,8 @@ export function createThreadRecords({
       thread.newTaskKind ?? null,
       thread.treeId,
     );
-    if (thread.dependsOn !== undefined) writeDeps(db, thread.id, thread.dependsOn);
+    const { dependsOn = [], buildsOn = [] } = thread;
+    writeDeps(db, thread.id, { dependsOn, buildsOn });
   };
 
   return {
@@ -650,7 +671,10 @@ export function createThreadRecords({
         if (patch.title !== undefined) {
           db.prepare("UPDATE threads SET title_is_placeholder = 0 WHERE id = ?").run(id);
         }
-        if (patch.dependsOn !== undefined) writeDeps(db, id, patch.dependsOn);
+        if (patch.dependsOn !== undefined || patch.buildsOn !== undefined) {
+          const { dependsOn = before.dependsOn, buildsOn = before.buildsOn } = patch;
+          writeDeps(db, id, { dependsOn, buildsOn });
+        }
         const event = workEventOf(before.lifecycle, patch.lifecycle ?? before.lifecycle);
         if (event !== undefined) onWork?.({ threadId: id, event });
         return mustThread(id);

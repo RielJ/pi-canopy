@@ -49,14 +49,14 @@ export const leadNote = (args: {
 export const reportText = (from: NodeRef, text: string): string =>
   `[report from ${nodeName(from)}]\n\n${text}`;
 
-/** A brief, and below it what the nodes it waited for reported. */
+/** A brief, and below it what the nodes it waited for or builds on reported. */
 export const briefText = (
   brief: string,
   reports: readonly { readonly from: NodeRef; readonly text: string }[],
 ): string =>
   reports.length === 0
     ? brief
-    : `${brief}\n\n${canopyNote("What the nodes you waited for reported:")}\n\n${reports
+    : `${brief}\n\n${canopyNote("What the nodes you build on reported:")}\n\n${reports
         .map(({ from, text }) => `${nodeName(from)}:\n\n${text}`)
         .join("\n\n")}`;
 

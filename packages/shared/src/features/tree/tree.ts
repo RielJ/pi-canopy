@@ -88,10 +88,13 @@ export const TreeNodeSchema = ThreadSummarySchema.extend({
 });
 export type TreeNode = z.infer<typeof TreeNodeSchema>;
 
-/** `parent` (solid, parent to child) or `dependency` (dashed, dependency to dependent). */
+/**
+ * `parent` (parent to child), `dependency` (from what a node waits for), or `builds_on` (from what
+ * it continues without waiting).
+ */
 export const TreeEdgeSchema = z.object({
   id: z.string().min(1),
-  kind: z.enum(["parent", "dependency"]),
+  kind: z.enum(["parent", "dependency", "builds_on"]),
   source: ThreadIdSchema,
   target: ThreadIdSchema,
 });

@@ -36,6 +36,14 @@ const ProposedChildSchema = z.strictObject({
     .describe(
       "Children you added in earlier calls that must be done first, by number (#3) or exact title.",
     ),
+  buildsOn: z
+    .array(Title)
+    .optional()
+    .describe(
+      "Children you added in earlier calls that this one continues, fixes or checks, done ones too, " +
+        "by number (#3) or exact title. It does not wait for them. From your second call on, give " +
+        "this or a dependency; [] means new work that continues none of them.",
+    ),
   owns: z
     .array(OwnedPathSchema)
     .optional()
@@ -103,7 +111,17 @@ export const UpdateNodeArgsSchema = z
     dependsOn: z
       .array(NodeRef)
       .optional()
-      .describe("Every node it waits for, replacing the old list. [] waits for none."),
+      .describe(
+        "Every node it waits for, replacing the old list. [] waits for none. A node you take out " +
+          "stays in buildsOn.",
+      ),
+    buildsOn: z
+      .array(NodeRef)
+      .optional()
+      .describe(
+        "Every sibling it continues without waiting, replacing the old list. A started node takes " +
+          "it too: it only changes its place in the tree.",
+      ),
     owns: z
       .array(OwnedPathSchema)
       .min(1)
@@ -111,8 +129,8 @@ export const UpdateNodeArgsSchema = z
       .describe("Repository paths to add to what a Build node owns."),
   })
   .refine(
-    ({ title, brief, dependsOn, owns }) =>
-      [title, brief, dependsOn, owns].some((field) => field !== undefined),
-    { message: "Give at least one of title, brief, dependsOn, owns" },
+    ({ title, brief, dependsOn, buildsOn, owns }) =>
+      [title, brief, dependsOn, buildsOn, owns].some((field) => field !== undefined),
+    { message: "Give at least one of title, brief, dependsOn, buildsOn, owns" },
   );
 export type UpdateNodeArgs = z.output<typeof UpdateNodeArgsSchema>;

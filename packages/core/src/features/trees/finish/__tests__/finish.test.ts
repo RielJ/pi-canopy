@@ -70,7 +70,7 @@ describe("complete", () => {
     await headHears("Reply of a.");
     await eventually(() =>
       expect(fx.messages("b")).toContain(
-        'Do b.\n\n[canopy] What the nodes you waited for reported:\n\n"a" (a):\n\nReply of a.',
+        'Do b.\n\n[canopy] What the nodes you build on reported:\n\n#2 "a" (a):\n\nReply of a.',
       ),
     );
     await eventually(() => expect(existsSync(path)).toBe(false));

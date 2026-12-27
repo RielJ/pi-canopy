@@ -35,7 +35,7 @@ export function openDeps(
 
 /**
  * Marks one draft started and posts its brief, whatever it waits for, with the reports of the nodes
- * it waited for that are done. Runs inside a batch.
+ * it waited for or builds on that are done. Runs inside a batch.
  */
 export function startChild(
   {
@@ -49,7 +49,7 @@ export function startChild(
 ): void {
   records.updateThread({ id: child.id, patch: { lifecycle: "active" } });
   if (child.brief !== null) {
-    const reports = child.dependsOn.flatMap((id) => {
+    const reports = [...child.dependsOn, ...child.buildsOn].flatMap((id) => {
       const from = records.getThread(id);
       if (from === undefined || from.report === null || from.lifecycle !== "completed") return [];
       return [{ from, text: from.report }];

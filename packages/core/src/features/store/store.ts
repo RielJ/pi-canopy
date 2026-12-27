@@ -840,6 +840,14 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // 1: the node waits for the other one before it starts. 0: it only builds on it.
+    id: 45,
+    name: "thread_deps_holds",
+    up: (db) => {
+      db.exec("ALTER TABLE thread_deps ADD COLUMN holds INTEGER NOT NULL DEFAULT 1");
+    },
+  },
 ];
 
 export class MigrationError extends Error {

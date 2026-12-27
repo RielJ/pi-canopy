@@ -6,7 +6,7 @@
 import type { BuildChoices } from "../build-choice/propose-build";
 import type { ThreadRecords } from "../records/thread-records";
 import { defineLoadingTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
-import { addChildren, checkChildren } from "./add-children";
+import { addChildren, askPlace, checkChildren } from "./add-children";
 import { ProposeChildrenArgsSchema, ProposeProfiledChildrenArgsSchema } from "./child-args";
 import type { ChildSettings } from "./child-settings";
 import type { ChildScheduler } from "./scheduler";
@@ -43,6 +43,8 @@ export function createProposeChildrenTool({
     execute({ children, reason }, { threadId, key }, { runSettings, profiles }) {
       const checked = checkChildren({ records, editorId: threadId, children });
       if (!checked.ok) return toolError(checked.error);
+      const place = askPlace(checked.value.mine, children);
+      if (place !== undefined) return toolError(place);
       const asked = buildChoices.askSplit({
         threadId,
         key,

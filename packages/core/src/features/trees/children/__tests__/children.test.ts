@@ -332,6 +332,61 @@ describe("move_node", () => {
   });
 });
 
+describe("what a child builds on", () => {
+  const buildsOn = (title: string) =>
+    child(title).buildsOn.map((id) => fx.records.getThread(id)?.title);
+
+  it("asks what each child of a later call continues, and adds nothing until it knows", async () => {
+    fx.fake.script([HELD, HELD]);
+    await call("propose_children", { children: [talk("a")] });
+    const refused = await call("propose_children", { children: [talk("b")] });
+    expect(refused).toEqual({
+      kind: "error",
+      text:
+        'You already have children, so say where "b" belongs: `buildsOn` with the earlier ' +
+        "children it continues, or [] when it is new work.",
+    });
+    expect(fx.records.listThreads({ treeId: fx.headId })).toHaveLength(2);
+
+    await call("propose_children", { children: [talk("b", { buildsOn: [] })] });
+    expect(buildsOn("b")).toEqual([]);
+    await started("b");
+  });
+
+  it("starts a follow-up of a node that still runs at once", async () => {
+    fx.fake.script([HELD, HELD]);
+    await call("propose_children", { children: [talk("a")] });
+    const result = await call("propose_children", { children: [talk("b", { buildsOn: ["#2"] })] });
+    expect(result.text).toContain('- #3 "b": started');
+    expect(child("b").dependsOn).toEqual([]);
+    expect(buildsOn("b")).toEqual(["a"]);
+    expect((await call("list_nodes", {})).text).toContain("builds on #2");
+  });
+
+  it("gives a follow-up the report of the done node it continues", async () => {
+    fx.fake.script([HELD, HELD]);
+    await call("propose_children", { children: [talk("a")] });
+    fx.records.updateThread({ id: child("a").id, patch: { report: "Did a." } });
+    finish("a");
+    await call("propose_children", { children: [talk("b", { buildsOn: ["a"] })] });
+    await vi.waitFor(() =>
+      expect(messagesTo(fx, child("b").id)).toEqual([expect.stringContaining("Did a.")]),
+    );
+  });
+
+  it("keeps a node's place when it no longer waits, until buildsOn says otherwise", async () => {
+    fx.fake.script([HELD, HELD]);
+    await call("propose_children", { children: [talk("a"), talk("b", { dependsOn: [0] })] });
+    await call("update_node", { threadId: "b", dependsOn: [] });
+    expect(child("b").dependsOn).toEqual([]);
+    expect(buildsOn("b")).toEqual(["a"]);
+    // It started, and its place can still change.
+    const result = await call("update_node", { threadId: "b", buildsOn: [] });
+    expect(result.text).toBe('Updated "b": buildsOn.');
+    expect(buildsOn("b")).toEqual([]);
+  });
+});
+
 describe("update_node", () => {
   it("changes a waiting node and starts it when nothing holds it any more", async () => {
     fx.fake.script([HELD, HELD]);

@@ -19,6 +19,8 @@ export const SplitAgentSchema = z.object({
   dependsOn: z.array(z.int().min(0)).optional(),
   /** Agents of earlier splits that must be done first. */
   dependsOnTitles: z.array(Name).optional(),
+  /** Agents of earlier splits it continues without waiting for them. */
+  buildsOn: z.array(Name).optional(),
   owns: z.array(OwnedPathSchema).optional(),
   /** `provider/id`. Absent: the profile's model, else the session's. */
   model: Name.optional(),

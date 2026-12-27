@@ -156,8 +156,8 @@ export function createWorktrees({
   }
 
   /**
-   * The commit an `edit` worktree starts from: `base` with the work of the node's done
-   * dependencies. That is already there when they landed on `base`, and not below a head without a
+   * The commit an `edit` worktree starts from: `base` with the work of the done nodes it
+   * waited for or builds on. That is already there when they landed on `base`, and not below a head without a
    * branch, or when the folder above had uncommitted changes.
    */
   async function withDependencies(args: {
@@ -169,7 +169,8 @@ export function createWorktrees({
     const { threadId, kind, repoPath, base } = args;
     if (kind !== "edit") return { sha: base };
     const titles = new Map<string, string>();
-    for (const id of records.getThread(threadId)?.dependsOn ?? []) {
+    const node = records.getThread(threadId);
+    for (const id of [...(node?.dependsOn ?? []), ...(node?.buildsOn ?? [])]) {
       const dep = records.getThread(id);
       if (dep?.lifecycle !== "completed") continue;
       for (const { branch, title } of branchesWithWorkOf(dep)) titles.set(branch, title);

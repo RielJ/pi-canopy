@@ -22,7 +22,12 @@ const LEADING =
   "You lead. Do small work yourself. Split larger work with `propose_children`: give each child " +
   "a brief that stands alone (goal, acceptance bar, what is out of scope, context), and make a " +
   "child wait only for the children whose result it needs. Then end your turn: each child's " +
-  "report arrives as a message. Check a report before you build on it.";
+  "report arrives as a message. Check a report before you build on it.\n\n" +
+  "Keep the tree readable: the user follows the work by what is under what. Make a child a lead " +
+  "when its part takes several nodes, such as a build and then its checks and fixes, so they go " +
+  "below it and not beside it. Give more work to a child that is not done with `update_node`. For " +
+  "more work on one that is done, add a child that names it in `buildsOn`. To start a waiting " +
+  "child early, take the wait out of `dependsOn`: it keeps its place.";
 
 const ROLE_TEXT: Record<ThreadRole, string> = {
   lead: LEADING,

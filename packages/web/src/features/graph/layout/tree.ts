@@ -7,9 +7,10 @@ export type TreeEdge = Pick<WireEdge, "id" | "kind" | "source" | "target">;
  * The tree the graph lays out and draws: one edge into each node that has a parent on screen
  * (thread-structure FR-G1).
  *
- * - A node that waits on siblings (same fork parent) hangs under the deepest of them, or the last
- *   made of several in one row. So work reads top to bottom, and the path back to the HEAD still
- *   runs through the shared parent. `sideEdges` has the lines to the others.
+ * - A node that waits on siblings (same fork parent), or builds on them without waiting, hangs
+ *   under the deepest of them, or the last made of several in one row. So work reads top to
+ *   bottom, and the path back to the HEAD still runs through the shared parent. `sideEdges` has
+ *   the lines to the others.
  * - Any other node keeps its fork parent.
  *
  * A session that another one started has a parent edge from its starter, in another root.
@@ -73,7 +74,7 @@ export function treeEdges({
   return tree;
 }
 
-/** The waits `tree` does not show: not the ones a node's path back to the HEAD runs through. */
+/** The links `tree` does not show: not the ones a node's path back to the HEAD runs through. */
 export function sideEdges({
   nodes,
   edges,

@@ -22,6 +22,7 @@ export const THREAD: ThreadRecord = {
   messageCount: 0,
   lastTurn: null,
   dependsOn: [],
+  buildsOn: [],
   order: 0,
   owns: [],
   reportedAt: null,

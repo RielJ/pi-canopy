@@ -6,6 +6,7 @@ import type { RunSettings } from "../records/run-settings";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { ThreadRole } from "../roles/roles";
 import type { ProposedChild } from "./child-args";
+import { isAwaited } from "./child-state";
 import type { ChildScheduler } from "./scheduler";
 import { type Found, readSubtree, type Subtree } from "./subtree";
 
@@ -73,13 +74,37 @@ export function checkChildren({
     if (outside !== undefined) {
       return refuse(`"${child.title}": this call has no child at index ${outside}.`);
     }
-    const unknown = child.dependsOnTitles?.find((ref) => childByRef(mine, ref) === undefined);
+    const unknown = [...(child.dependsOnTitles ?? []), ...(child.buildsOn ?? [])].find(
+      (ref) => childByRef(mine, ref) === undefined,
+    );
     if (unknown !== undefined) {
       return refuse(`"${child.title}": none of your earlier children is "${unknown}".`);
     }
   }
   const order = creationOrder(children);
   return order.ok ? { ok: true, value: { tree: tree.value, mine, order: order.value } } : order;
+}
+
+/**
+ * Asks where the children that name no other child belong, once the editor has children. Only for
+ * the model's own call: the user can take a link off in the split card.
+ */
+export function askPlace(
+  mine: readonly ThreadRecord[],
+  children: readonly ProposedChild[],
+): string | undefined {
+  if (!mine.some((node) => isAwaited(node) && node.lifecycle !== "dropped")) return undefined;
+  const loose = children.filter(
+    ({ dependsOn = [], dependsOnTitles = [], buildsOn }) =>
+      buildsOn === undefined && dependsOn.length + dependsOnTitles.length === 0,
+  );
+  if (loose.length === 0) return undefined;
+  const isOne = loose.length === 1;
+  return (
+    `You already have children, so say where ${loose.map(({ title }) => `"${title}"`).join(", ")} ` +
+    `${isOne ? "belongs" : "belong"}: \`buildsOn\` with the earlier children ` +
+    `${isOne ? "it continues" : "each continues"}, or [] when it is new work.`
+  );
 }
 
 /**
@@ -129,6 +154,7 @@ export function addChildren({
         ...(child.dependsOnTitles ?? []).flatMap((ref) => childByRef(mine, ref)?.id ?? []),
         ...(child.dependsOn ?? []).flatMap(idAt),
       ],
+      buildsOn: (child.buildsOn ?? []).flatMap((ref) => childByRef(mine, ref)?.id ?? []),
     });
     next += 1;
   }

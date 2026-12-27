@@ -14,7 +14,8 @@ export function createListNodesTool({
   return defineNodeTool({
     name: "list_nodes",
     description:
-      "List the nodes below you as a tree: number, title, state and what each waits for.",
+      "List the nodes below you as a tree: number, title, state, and what each waits for and " +
+      "builds on.",
     args: z.strictObject({}),
     execute(_args, { threadId }) {
       const me = records.getThread(threadId);
@@ -28,7 +29,13 @@ export function createListNodesTool({
           const dep = byId.get(id);
           return dep !== undefined && isOpen(dep) ? [`#${dep.number}`] : [];
         });
-        const suffix = waits.length > 0 ? `, waits on ${waits.join(", ")}` : "";
+        const builtOn = thread.buildsOn.flatMap((id) => {
+          const node = byId.get(id);
+          return node === undefined ? [] : [`#${node.number}`];
+        });
+        const suffix =
+          (waits.length > 0 ? `, waits on ${waits.join(", ")}` : "") +
+          (builtOn.length > 0 ? `, builds on ${builtOn.join(", ")}` : "");
         return `- ${nodeLabel(thread)} [${stateName(thread)}${suffix}]`;
       };
       const below = (parentId: ThreadId, depth: number): string[] =>

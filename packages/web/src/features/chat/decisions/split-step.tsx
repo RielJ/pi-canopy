@@ -41,7 +41,7 @@ function AgentRow({
   onEdit: () => void;
   onRemove: () => void;
 }) {
-  const { title, brief, mode, lead, profile, skills = [], owns = [] } = agent;
+  const { title, brief, mode, lead, profile, skills = [], owns = [], buildsOn = [] } = agent;
   return (
     <>
       <div className="flex min-w-0 items-start gap-1">
@@ -83,7 +83,7 @@ function AgentRow({
         {model === undefined ? null : <Badge variant="outline">{model}</Badge>}
         {profile === undefined ? null : <Badge variant="outline">{profile}</Badge>}
       </div>
-      {owns.length + waits.length + skills.length === 0 ? null : (
+      {owns.length + waits.length + buildsOn.length + skills.length === 0 ? null : (
         <dl className="flex flex-col gap-1 text-xs">
           {owns.length === 0 ? null : (
             <Fact label="Owns">
@@ -91,6 +91,7 @@ function AgentRow({
             </Fact>
           )}
           {waits.length === 0 ? null : <Fact label="Waits for">{waits.join(", ")}</Fact>}
+          {buildsOn.length === 0 ? null : <Fact label="Builds on">{buildsOn.join(", ")}</Fact>}
           {skills.length === 0 ? null : <Fact label="Skills">{skills.join(", ")}</Fact>}
         </dl>
       )}

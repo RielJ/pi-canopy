@@ -189,6 +189,25 @@ describe("the worktree of a node that depends on a lead", () => {
     expect(existsSync(join(made.path, "gone.txt"))).toBe(false);
   });
 
+  it("starts with the work of the done node it continues, and not of one that still runs", async () => {
+    add("one", fx.headId, { role: "build", order: 1 });
+    add("runs", fx.headId, { role: "build", order: 2 });
+    await commitIn("one", "one.txt", "1\n");
+    await commitIn("runs", "runs.txt", "2\n");
+    fx.records.updateThread({ id: "runs", patch: { lifecycle: "active" } });
+    add("next", fx.headId, {
+      role: "build",
+      order: 3,
+      lifecycle: "active",
+      buildsOn: ["one", "runs"],
+    });
+
+    const made = await ensureNext();
+    if (made.kind !== "ready") throw new Error(made.message);
+    expect(existsSync(join(made.path, "one.txt"))).toBe(true);
+    expect(existsSync(join(made.path, "runs.txt"))).toBe(false);
+  });
+
   it("starts with the own work of leads that build, and what was done below them before", async () => {
     add("lead", fx.headId, { role: "lead", mode: "build" });
     add("early", "lead", { role: "build", order: 1 });

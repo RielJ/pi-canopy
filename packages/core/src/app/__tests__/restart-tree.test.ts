@@ -32,7 +32,7 @@ const REPORT: ScriptedStep = {
   args: { text: "Did it." },
   output: "",
 };
-const REPORTED = `[report from "a" (${CHILD})]\n\nDid it.`;
+const REPORTED = `[report from #2 "a" (${CHILD})]\n\nDid it.`;
 
 let fx: WorktreeFixture;
 let pi: ReturnType<typeof piContractFixture>;

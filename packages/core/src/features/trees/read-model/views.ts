@@ -238,7 +238,7 @@ export function treeEdge(args: {
   return { id: `${kind}:${source}:${target}`, kind, source, target };
 }
 
-/** A tree's edges: parent to child, and dependency to the thread that depends on it. */
+/** A tree's edges: parent to child, and to a thread from each one it waits for or builds on. */
 export function treeEdges(threads: readonly ThreadRecord[]): TreeEdge[] {
   const ids = new Set(threads.map((thread) => thread.id));
   return threads.flatMap((thread) => [
@@ -248,6 +248,9 @@ export function treeEdges(threads: readonly ThreadRecord[]): TreeEdge[] {
     ...thread.dependsOn
       .filter((id) => ids.has(id))
       .map((id) => treeEdge({ kind: "dependency", source: id, target: thread.id })),
+    ...thread.buildsOn
+      .filter((id) => ids.has(id))
+      .map((id) => treeEdge({ kind: "builds_on", source: id, target: thread.id })),
   ]);
 }
 

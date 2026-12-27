@@ -44,13 +44,13 @@ describe("treeEdges", () => {
     expect(sideEdges({ nodes, edges, tree }).map((edge) => edge.source)).toEqual(["other"]);
   });
 
-  it("puts a node that waits on several siblings of one row under the last", () => {
+  it("puts a node that waits on or builds on several siblings of one row under the last", () => {
     const nodes = ["head", "a", "b", "c"].map((id) =>
       graphNode(id, { parentId: id === "head" ? null : "head" }),
     );
     const edges = [
       ...["a", "b", "c"].map((id) => graphEdge("parent", "head", id)),
-      graphEdge("dependency", "b", "c"),
+      graphEdge("builds_on", "b", "c"),
       graphEdge("dependency", "a", "c"),
     ];
     expect(parentOf(treeEdges({ nodes, edges })).c).toBe("b");

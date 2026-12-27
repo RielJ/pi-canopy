@@ -39,7 +39,7 @@ function idOf(title: string): string {
 /** Adds a child whose first turn is `turn`, and waits until that turn runs. */
 async function add(parentId: string, title: string, turn = HELD, more: JsonObject = {}) {
   fx.fake.script([turn]);
-  const children = [{ title, brief: `Do ${title}.`, mode: "discuss", ...more }];
+  const children = [{ title, brief: `Do ${title}.`, mode: "discuss", buildsOn: [], ...more }];
   await call(parentId, "propose_children", { children });
   await vi.waitFor(() => expect(messagesTo(fx, idOf(title))).toHaveLength(1), { timeout: 5000 });
   return idOf(title);
