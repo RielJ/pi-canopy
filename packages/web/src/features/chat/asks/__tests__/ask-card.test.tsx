@@ -33,7 +33,7 @@ function open(ask: OpenAskView) {
 }
 
 async function card() {
-  return within(await screen.findByRole("region", { name: /Waiting on Port the docs/ }));
+  return within(await screen.findByRole("region", { name: /Question for Port the docs/ }));
 }
 
 describe("an open ask between nodes", () => {
@@ -44,18 +44,33 @@ describe("an open ask between nodes", () => {
     expect(pending.getAllByText(/^(colors|spacing)$/)).toHaveLength(2);
   });
 
-  it("shows who it waits on and the question", async () => {
+  it("shows the question with no input, and never asks the user", async () => {
     open(ASK);
     const pending = await card();
     expect(pending.getByText(ASK.question)).toBeInTheDocument();
-    expect(pending.getByRole("button", { name: "Answer" })).toBeDisabled();
+    expect(pending.queryByRole("textbox")).toBeNull();
+    // The user's own composer stays, and nothing says it waits on them.
+    expect(screen.getByRole("textbox", { name: "Message text" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Waiting on you" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Waiting on you" })).toBeNull();
+  });
+
+  it("opens the input on Answer it myself, and Cancel closes it", async () => {
+    open(ASK);
+    const pending = await card();
+    await userEvent.click(pending.getByRole("button", { name: "Answer it myself" }));
+    expect(pending.getByRole("textbox", { name: /Your answer/ })).toHaveFocus();
+    expect(pending.getByRole("button", { name: "Send my answer" })).toBeDisabled();
+    await userEvent.click(pending.getByRole("button", { name: "Cancel" }));
+    expect(pending.queryByRole("textbox")).toBeNull();
   });
 
   it("posts the user's answer, and the card leaves once the ask closes", async () => {
     const app = open(ASK);
     const pending = await card();
+    await userEvent.click(pending.getByRole("button", { name: "Answer it myself" }));
     await userEvent.type(pending.getByRole("textbox", { name: /Your answer/ }), "Use --color-*.");
-    await userEvent.click(pending.getByRole("button", { name: "Answer" }));
+    await userEvent.click(pending.getByRole("button", { name: "Send my answer" }));
     await waitFor(() =>
       expect(app.mock.state.askCalls).toEqual([
         expect.objectContaining({ threadId: THREAD, askId: ASK.askId, answer: "Use --color-*." }),
@@ -63,7 +78,7 @@ describe("an open ask between nodes", () => {
     );
     await waitFor(() =>
       expect(
-        screen.queryByRole("region", { name: /Waiting on Port the docs/ }),
+        screen.queryByRole("region", { name: /Question for Port the docs/ }),
       ).not.toBeInTheDocument(),
     );
   });

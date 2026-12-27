@@ -12,6 +12,8 @@ import {
   type RouteFixture,
   turn,
 } from "../../__tests__/route-testing";
+import { ensureWorkFolder } from "../../worktrees/work-folder-disk";
+import { shortThreadId } from "../../worktrees/worktrees";
 
 let fx: RouteFixture;
 afterEach(() => fx.close());
@@ -91,6 +93,17 @@ it("deletes the tree with its head", async () => {
   expect(fx.records.listThreads({ archived: true })).toEqual([]);
   expect(existsSync(path)).toBe(false);
   expect(await git(fx.repo.path, "show", `${branch}:a.txt`)).toBe("a");
+});
+
+it("deletes the head's temporary files and the tree's shared files with the tree", async () => {
+  fx = await createRouteFixture();
+  const place = { checkout: fx.repo.path, name: shortThreadId(fx.headId) };
+  for (const area of ["tmp", "shared"] as const) {
+    const made = await ensureWorkFolder({ ...place, area }, { create: true });
+    if (made.kind !== "ready") throw new Error("no folder");
+  }
+  expect((await remove(fx.headId, "Port it")).status).toBe(200);
+  expect(existsSync(join(fx.repo.path, ".canopy"))).toBe(false);
 });
 
 it("starts the sibling that waited for the node", async () => {

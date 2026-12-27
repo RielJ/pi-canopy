@@ -27,7 +27,7 @@ export function answerableCards(cards: readonly DecisionCard[]): AnswerableCard[
 }
 
 /**
- * The stepper's frame in place of the composer: "Agent is waiting · 1 of 3", Skip for now and
+ * The stepper's frame in place of the composer: "Waiting on you · 1 of 3", Skip for now and
  * Write instead, then the current item's body.
  */
 export function StepperFrame({
@@ -54,7 +54,7 @@ export function StepperFrame({
       <header className="flex min-w-0 items-center gap-2 border-b px-3 py-1.5 text-xs">
         <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-status-attention" />
         <span id={labelId} className="font-medium text-status-attention">
-          Agent is waiting
+          Waiting on you
         </span>
         {total > 1 ? (
           <span className="text-muted-foreground tabular-nums">

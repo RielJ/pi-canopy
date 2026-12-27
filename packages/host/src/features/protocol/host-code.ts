@@ -15,10 +15,10 @@ import { fileURLToPath } from "node:url";
 const REPO = fileURLToPath(new URL("../../../../../", import.meta.url));
 
 /**
- * What a host process loads: its source, and the dependencies it installs. It imports no other
- * workspace package (`package-boundary.test.ts` holds it to that).
+ * What a host process loads: its source, the one shared folder it imports
+ * (`package-boundary.test.ts` holds it to that), and the dependencies it installs.
  */
-const FOLDERS = ["packages/host/src", "patches"];
+const FOLDERS = ["packages/host/src", "packages/shared/src/features/work-folders", "patches"];
 const FILES = ["packages/host/package.json", "bun.lock"];
 
 /** The id of the host code in the repo or release at `root`, by default the one this runs from. */

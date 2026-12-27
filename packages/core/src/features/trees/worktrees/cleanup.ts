@@ -18,15 +18,28 @@
  *   own, and not while the server that made it still runs: its thread may be about to be written;
  * - anything else is removed with `git worktree remove` (CL-1). The branch stays.
  *
+ * A head that worked in the user's project folder has a folder for temporary files there. That goes
+ * too once the head is settled or its tree is closed, with the same wait for a turn, background work
+ * or a shell. The files a tree's nodes share are there too: they go once the tree is closed or every
+ * node of it is settled, and no node of it still runs. Nothing else in the project folder is touched.
+ *
  * It runs when a thread record changes, after a landing (`settle`), and from `sweep` at startup
  * (CL-5). A node that waits is checked again every `retryMs`, because the end of a background run
  * changes no record.
  */
 import { stat } from "node:fs/promises";
-import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
+import { workFolderPath } from "@pi-canopy/shared/work-folders/work-folders";
 import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import { entryAt } from "./work-folder-disk";
+import {
+  projectScratchOf,
+  removeProjectScratch,
+  removeTreeShared,
+  treeShared,
+} from "./scratch-folder";
 import {
   commitsOnNoBranch,
   commitsSince,
@@ -41,16 +54,23 @@ import type { WorktreeKind, WorktreeRecord, WorktreeRecords } from "./worktree-r
 
 export type CleanupOutcome = {
   readonly threadId: ThreadId;
-  readonly kind: WorktreeKind;
+  /**
+   * `projectScratch`: a head's temporary files in the project folder. `treeShared`: the files its
+   * tree's nodes share.
+   */
+  readonly kind: WorktreeKind | "projectScratch" | "treeShared";
   readonly outcome: "removed" | "kept" | "waiting" | "skipped" | "failed";
   /** Why a folder was kept, is waiting, or failed; where the work of a removed one is. */
   readonly reason?: string;
 };
 
 export interface WorktreeCleanup {
-  /** Applies the rules to every active worktree of one thread. */
+  /**
+   * Applies the rules to every active worktree of one thread, and for a head to its project scratch
+   * and its tree's shared files.
+   */
   settle(threadId: ThreadId): Promise<CleanupOutcome[]>;
-  /** The startup sweep: every active worktree whose thread is settled or gone (CL-5). */
+  /** The startup sweep: `settle` for every thread that can have something to remove (CL-5). */
   sweep(): Promise<CleanupOutcome[]>;
   /**
    * Runs `work` while none of the threads is being checked. For work that makes a settled thread
@@ -106,8 +126,8 @@ export function createWorktreeCleanup({
   /** How often a waiting worktree is checked again. */
   retryMs?: number;
 }): WorktreeCleanup {
-  /** One check at a time per thread. */
-  const chains = new Map<ThreadId, Promise<unknown>>();
+  /** One check at a time per thread, and one removal at a time of a tree's shared files. */
+  const chains = new Map<string, Promise<unknown>>();
   const waiting = new Set<ThreadId>();
   const startedAt = now();
   let timer: NodeJS.Timeout | undefined;
@@ -219,6 +239,83 @@ export function createWorktreeCleanup({
       : { ...outcome, reason: `its uncommitted files are on ${branch}, in ${shelved.wip}` };
   }
 
+  const isDone = (threadId: ThreadId): boolean => {
+    const thread = records.getThread(threadId);
+    if (thread === undefined) return false;
+    return isSettled(thread) || (records.getTree(thread.treeId)?.closed ?? null) !== null;
+  };
+
+  /** Undefined: there is nothing to remove. */
+  async function evaluateProjectScratch(threadId: ThreadId): Promise<CleanupOutcome | undefined> {
+    const kind = "projectScratch";
+    const place = projectScratchOf(records, threadId);
+    if (place === undefined || !isDone(threadId)) return undefined;
+    if ((await entryAt(workFolderPath({ ...place, area: "tmp" }))) !== "folder") return undefined;
+    const thread = records.getThread(threadId);
+    const tree = thread === undefined ? undefined : records.getTree(thread.treeId);
+    const work = await workOf(thread, tree?.harness ?? "");
+    if (work === "unknown") {
+      const reason = "its harness is not loaded, so it may still run";
+      return { threadId, kind, outcome: "skipped", reason };
+    }
+    if (work === "busy") {
+      return { threadId, kind, outcome: "waiting", reason: "the node is still running" };
+    }
+    if (shells?.isOpenIn(place.checkout) === true) {
+      return { threadId, kind, outcome: "waiting", reason: "a shell is open in it" };
+    }
+    // Reopened while the harness was asked.
+    if (!isDone(threadId)) return undefined;
+    return (await removeProjectScratch(place)) ? { threadId, kind, outcome: "removed" } : undefined;
+  }
+
+  const isTreeDone = (treeId: TreeId): boolean => {
+    const tree = records.getTree(treeId);
+    if (tree === undefined) return false;
+    return tree.closed !== null || records.listThreads({ treeId, archived: true }).every(isSettled);
+  };
+
+  /** Undefined: there is nothing to remove. A head has its tree's id. */
+  async function evaluateTreeShared(threadId: ThreadId): Promise<CleanupOutcome | undefined> {
+    const kind = "treeShared";
+    const tree = records.getTree(threadId);
+    if (tree === undefined || !isTreeDone(tree.id)) return undefined;
+    const { path: checkout } = tree.repo;
+    const place = treeShared(checkout, tree.id);
+    const path = workFolderPath({ ...place, area: "shared" });
+    if ((await entryAt(path)) !== "folder") return undefined;
+    const waits = (reason: string): CleanupOutcome => ({
+      threadId,
+      kind,
+      outcome: "waiting",
+      reason,
+    });
+    for (const thread of records.listThreads({ treeId: tree.id, archived: true })) {
+      const work = await workOf(thread, tree.harness);
+      if (work === "unknown") {
+        const reason = "its harness is not loaded, so a node may still run";
+        return { threadId, kind, outcome: "skipped", reason };
+      }
+      if (work === "busy") return waits(`${thread.id} is still running`);
+    }
+    const folders = [
+      path,
+      ...worktrees
+        .list({ treeId: tree.id, all: true })
+        .filter(({ removedAt }) => removedAt === null)
+        .map((record) => record.path),
+      ...(tree.buildChoice === "project_folder" ? [checkout] : []),
+    ];
+    if (folders.some((folder) => shells?.isOpenIn(folder) === true)) {
+      return waits("a shell of the tree is open");
+    }
+    return inTurn(sharedLock(tree.id), async () => {
+      // A node was reopened while the harness was asked.
+      if (!isTreeDone(tree.id)) return undefined;
+      return (await removeTreeShared(place)) ? { threadId, kind, outcome: "removed" } : undefined;
+    });
+  }
+
   function keep({ threadId, kind, path }: WorktreeRecord, reason: string): CleanupOutcome {
     worktrees.markKept({ threadId, kind, reason });
     log.info({ threadId, kind, path, reason }, "worktree kept");
@@ -246,22 +343,33 @@ export function createWorktreeCleanup({
     timer.unref();
   }
 
-  function inTurn<T>(threadId: ThreadId, run: () => Promise<T>): Promise<T> {
-    const previous = chains.get(threadId) ?? Promise.resolve();
+  function inTurn<T>(key: string, run: () => Promise<T>): Promise<T> {
+    const previous = chains.get(key) ?? Promise.resolve();
     const next = previous.then(run, run);
-    chains.set(threadId, next);
+    chains.set(key, next);
     const settled = (): void => {
-      if (chains.get(threadId) === next) chains.delete(threadId);
+      if (chains.get(key) === next) chains.delete(key);
     };
     void next.then(settled, settled);
     return next;
   }
 
-  async function whileIdle<T>(
-    [first, ...rest]: readonly ThreadId[],
+  /**
+   * A node that reopens is not always the head, whose check removes the shared files. Always taken
+   * after the locks of threads, so two callers never wait for each other.
+   */
+  const sharedLock = (treeId: TreeId): string => `shared:${treeId}`;
+
+  async function holding<T>(
+    [first, ...rest]: readonly string[],
     work: () => T | Promise<T>,
   ): Promise<T> {
-    return first === undefined ? work() : inTurn(first, () => whileIdle(rest, work));
+    return first === undefined ? work() : inTurn(first, () => holding(rest, work));
+  }
+
+  function whileIdle<T>(threadIds: readonly ThreadId[], work: () => T | Promise<T>): Promise<T> {
+    const trees = new Set(threadIds.flatMap((id) => records.getThread(id)?.treeId ?? []));
+    return holding([...threadIds, ...[...trees].toSorted().map(sharedLock)], work);
   }
 
   function settle(threadId: ThreadId): Promise<CleanupOutcome[]> {
@@ -276,6 +384,19 @@ export function createWorktreeCleanup({
           const reason = err instanceof Error ? err.message : String(err);
           log.warn({ err, threadId, kind: record.kind }, "worktree cleanup failed");
           outcomes.push({ threadId, kind: record.kind, outcome: "failed", reason });
+        }
+      }
+      for (const [kind, evaluateFolder] of [
+        ["projectScratch", evaluateProjectScratch],
+        ["treeShared", evaluateTreeShared],
+      ] as const) {
+        try {
+          const outcome = await evaluateFolder(threadId);
+          if (outcome !== undefined) outcomes.push(outcome);
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          log.warn({ err, threadId, kind }, "removing a folder in the project folder failed");
+          outcomes.push({ threadId, kind, outcome: "failed", reason });
         }
       }
       if (outcomes.some((outcome) => outcome.outcome === "waiting")) {
@@ -297,12 +418,25 @@ export function createWorktreeCleanup({
     start() {
       if (unsubscribe !== undefined || stopped) return;
       unsubscribe = records.onChange((change) => {
-        if (change.kind !== "thread") return;
-        if (worktrees.list({ threadId: change.id }).length > 0) void settle(change.id);
+        // A tree has the id of its head, and closing it changes only the tree.
+        const hasWorktree =
+          change.kind === "thread" && worktrees.list({ threadId: change.id }).length > 0;
+        const isDoneHead = records.getThread(change.id)?.parentId === null && isDone(change.id);
+        if (hasWorktree || isDoneHead) void settle(change.id);
+        // Any node can be the last one that settles, or that is deleted.
+        const treeId = change.kind === "tree" ? change.id : records.getThread(change.id)?.treeId;
+        if (treeId === undefined || (treeId === change.id && isDoneHead)) return;
+        if (isTreeDone(treeId)) void settle(treeId);
       });
     },
     async sweep() {
-      const threadIds = [...new Set(worktrees.list().map((record) => record.threadId))];
+      const heads = records
+        .listThreads({ archived: true })
+        .filter((each) => each.parentId === null);
+      const threadIds = new Set([
+        ...worktrees.list().map((record) => record.threadId),
+        ...heads.map(({ id }) => id).filter(isDone),
+      ]);
       const outcomes: CleanupOutcome[] = [];
       for (const threadId of threadIds) outcomes.push(...(await settle(threadId)));
       return outcomes;

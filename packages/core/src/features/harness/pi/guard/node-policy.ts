@@ -36,6 +36,10 @@ export function nodePolicy({
       runtimeDir,
     ],
     protected: [...protectedPaths, join(agentDir, "auth.json")],
+    folders: {
+      ...(guard.scratch === undefined ? {} : { scratch: guard.scratch }),
+      ...(guard.shared === undefined ? {} : { shared: guard.shared }),
+    },
     ...(guard.git === undefined
       ? {}
       : { git: { nodeBranch: guard.git.branch, baseBranch: guard.git.baseBranch } }),

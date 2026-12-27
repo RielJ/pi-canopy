@@ -23,6 +23,12 @@ import { createGraft, type Graft } from "../graft/graft";
 import { createGraftRecords } from "../graft/graft-records";
 import type { ThreadRecords } from "../records/thread-records";
 import { createWorktreeCleanup, type WorktreeCleanup } from "../worktrees/cleanup";
+import {
+  projectScratchOf,
+  removeProjectScratch,
+  removeTreeShared,
+  treeShared,
+} from "../worktrees/scratch-folder";
 import { type FolderShells, type Shelved, shelveWorktrees } from "../worktrees/shelve-worktrees";
 import { createWorktreeRecords } from "../worktrees/worktree-records";
 import { createWorktrees, type Worktrees } from "../worktrees/worktrees";
@@ -38,7 +44,8 @@ export type TreeLifecycle = {
   readonly featureMerge: ReadFeatureMerge;
   /**
    * Commits what is uncommitted in the nodes' worktrees and removes the folders, also those kept
-   * for a person's edits. The branches stay.
+   * for a person's edits. The branches stay. With a head go its temporary files in the project
+   * folder and its tree's shared files: once the records are deleted, cleanup no longer finds them.
    */
   shelve(threadIds: readonly ThreadId[]): Promise<Shelved>;
   /** Starts cleanup on record changes and runs the startup sweep (CL-5). Resolves after it. */
@@ -131,15 +138,27 @@ export function createTreeLifecycle({
       now,
     }),
     featureMerge: createReadFeatureMerge({ worktrees: worktreeRecords, grafts }),
-    shelve: (threadIds) =>
-      shelveWorktrees(
+    async shelve(threadIds) {
+      for (const threadId of threadIds) {
+        const place = projectScratchOf(records, threadId);
+        if (place === undefined) continue;
+        try {
+          await removeProjectScratch(place);
+          // Only a head has a place, and it has its tree's id.
+          await removeTreeShared(treeShared(place.checkout, threadId));
+        } catch (err) {
+          log.warn({ err, threadId }, "removing a head's files in the project folder failed");
+        }
+      }
+      return shelveWorktrees(
         { records, worktrees: worktreeRecords, shells, now },
         threadIds.flatMap((threadId) =>
           worktreeRecords
             .list({ threadId, all: true })
             .filter(({ removedAt }) => removedAt === null),
         ),
-      ),
+      );
+    },
     async start() {
       cleanup.start();
       const outcomes = await cleanup.sweep();

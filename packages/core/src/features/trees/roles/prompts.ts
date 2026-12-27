@@ -1,4 +1,5 @@
 /** The system prompt each role starts with. The brief and the tools carry the rest. */
+import type { WorkFolderPaths } from "../worktrees/scratch-folder";
 import type { ThreadRole } from "./roles";
 
 const TREE =
@@ -40,19 +41,41 @@ const HEAD_PLACE =
   "user wants several features that can each be merged on their own, call `start_sessions`: each " +
   "gets a session of its own, and you hear when one is finished.";
 
+const temporaryFiles = (path: string): string =>
+  `Put temporary files in \`${path}\`, not in \`/tmp\`. Git ignores that folder, and canopy ` +
+  "deletes it when your work is finished.";
+
+const sharedFiles = (path: string): string =>
+  `Put a file that another node needs in \`${path}\`, under a name that says what it is, and give ` +
+  "its full path in your message or report to that node. Canopy deletes that folder when the whole " +
+  "tree is finished, so commit a file that must outlive the tree. A script there that imports " +
+  "project code by relative path gets the main checkout's code: let it take the folder to work on " +
+  "as an argument, or use the current folder.";
+
+/** Where a node that writes puts files that are not the project's. */
+export function workFolderTexts({ scratch, shared }: WorkFolderPaths): string[] {
+  return [
+    ...(scratch === undefined ? [] : [temporaryFiles(scratch)]),
+    ...(shared === undefined ? [] : [sharedFiles(shared)]),
+  ];
+}
+
 export function systemPromptFor({
   role,
   isHead,
+  folders = {},
   extraInstructions,
 }: {
   readonly role: ThreadRole;
   /** The tree's head has no parent: it answers to the user. */
   readonly isHead: boolean;
+  /** The node's folders for files that are not the project's; none when it may not write. */
+  readonly folders?: WorkFolderPaths;
   /** The user's own, from the node's settings. */
   readonly extraInstructions?: string | undefined;
 }): string {
   const place = isHead ? HEAD_PLACE : REPORTING;
   const extra =
     extraInstructions === undefined ? [] : [`Instructions from the user:\n\n${extraInstructions}`];
-  return [TREE, ROLE_TEXT[role], ASKING, place, ...extra].join("\n\n");
+  return [TREE, ROLE_TEXT[role], ASKING, place, ...workFolderTexts(folders), ...extra].join("\n\n");
 }

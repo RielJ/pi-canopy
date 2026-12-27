@@ -14,8 +14,9 @@
  * it builds; it is not a security boundary.
  */
 import { tmpdir } from "node:os";
-import { basename, normalize } from "node:path";
+import { basename, normalize, resolve } from "node:path";
 import { parse } from "shell-quote";
+import { tempFolders } from "./temp-folders";
 
 const MAX_DEPTH = 8;
 
@@ -61,12 +62,13 @@ const GIT_OPTIONS_WITH_VALUE = new Set(["-C", "-c", "--git-dir", "--work-tree"])
 const PACKAGE_MANAGERS = new Set(["npm", "pnpm", "yarn", "bun"]);
 const PACKAGE_CHANGES = new Set(["add", "ci", "i", "install", "remove", "uninstall", "update"]);
 
-const TEMP_FOLDERS = [tmpdir(), "/tmp", "/private/tmp", "/var/tmp", "$TMPDIR", "${TMPDIR}"];
-
 /** True for a path a node may write without changing the project. */
 function isScratch(raw: string): boolean {
   const path = normalize(raw);
-  return path.startsWith("/dev/") || TEMP_FOLDERS.some((folder) => path.startsWith(`${folder}/`));
+  if (path.startsWith("/dev/")) return true;
+  const folders = tempFolders();
+  const names = folders.includes(resolve(tmpdir())) ? ["$TMPDIR", "${TMPDIR}"] : [];
+  return [...folders, ...names].some((folder) => path.startsWith(`${folder}/`));
 }
 
 /**

@@ -5,6 +5,7 @@
  * The server imports this file as source (`@pi-canopy/host/protocol/messages`), so it uses
  * relative imports only: `@/` would resolve against the server (`bun lint` enforces this).
  */
+import { WorkFolderPlace } from "@pi-canopy/shared/work-folders/work-folders";
 import { z } from "zod";
 import { DenyEntrySchema } from "./deny-defaults";
 
@@ -120,6 +121,23 @@ export const NodePolicy = z.object({
    * one. Added within protocol 3: a host older than it ignores the field.
    */
   protected: z.array(z.string().min(1)).optional(),
+  /**
+   * The node's folders for its own files (shared's `work-folders.ts`). When this is set, the
+   * machine's temp folders are open to reads, and a write there is refused with a pointer to
+   * `scratch`. Added within protocol 3: a host older than it ignores the field, and without it temp folders are
+   * like any other path outside `root`.
+   */
+  folders: z
+    .object({
+      /** For temporary files, inside `root`. Absent for a node that only reads. */
+      scratch: WorkFolderPlace.optional(),
+      /**
+       * In the project folder, so it can lie outside `root`: every node may read what is shared
+       * there. A node that writes may also write in the folder `name`, its own tree's.
+       */
+      shared: WorkFolderPlace.optional(),
+    })
+    .optional(),
   /** Tools that only read; their paths check against `root` plus `readable`. */
   readTools: z
     .array(z.string().min(1))

@@ -25,14 +25,16 @@ describe("host package boundary", () => {
     expect(names).not.toContain("@pi-canopy/core");
   });
 
-  it("imports no workspace package, whose changes the host's code id would miss", () => {
+  it("imports only workspace code that the host's code id covers", () => {
     const src = fileURLToPath(new URL("../", import.meta.url));
     const importing = readdirSync(src, { recursive: true, encoding: "utf8" })
       .filter((path) => path.endsWith(".ts") && !path.includes("__tests__"))
       .filter((path) =>
-        /(?:from|import)\s*\(?\s*["']@pi-canopy\//.test(readFileSync(join(src, path), "utf8")),
+        /(?:from|import)\s*\(?\s*["']@pi-canopy\/(?!shared\/work-folders\/)/.test(
+          readFileSync(join(src, path), "utf8"),
+        ),
       );
-    // Add the package to `features/protocol/host-code.ts` before allowing one here.
+    // Add the folder to `features/protocol/host-code.ts` before allowing one here.
     expect(importing).toEqual([]);
   });
 

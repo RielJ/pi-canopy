@@ -1,8 +1,9 @@
 /** What a node's tool calls may touch, from the folder it works in and whose folder that is. */
-import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import type { SessionGuard } from "@/features/harness/port/harness";
 import type { BuildChoice } from "../records/thread-records";
+import { projectScratch, treeShared } from "../worktrees/scratch-folder";
 import type { Worktrees } from "../worktrees/worktrees";
 
 function headRefusal(choice: BuildChoice | null): string {
@@ -17,6 +18,7 @@ function headRefusal(choice: BuildChoice | null): string {
 export function guardFor({
   worktrees,
   threadId,
+  treeId,
   isHead,
   folder,
   repo,
@@ -24,13 +26,15 @@ export function guardFor({
 }: {
   readonly worktrees: Pick<Worktrees, "recordOf">;
   readonly threadId: ThreadId;
+  readonly treeId: TreeId;
   readonly isHead: boolean;
   /** Where the session works. */
   readonly folder: string;
-  readonly repo: Pick<Repo, "baseBranch">;
+  readonly repo: Pick<Repo, "baseBranch" | "path">;
   /** The tree's. */
   readonly buildChoice: BuildChoice | null;
 }): SessionGuard {
+  const shared = treeShared(repo.path, treeId);
   const own = worktrees.recordOf({ threadId, kind: isHead ? "build" : "edit" });
   // A node that asked for a worktree has one on record before it moves there.
   if (own !== undefined && own.path === folder && own.branch !== null) {
@@ -38,13 +42,15 @@ export function guardFor({
       folder,
       writes: true,
       git: { branch: own.branch, baseBranch: repo.baseBranch },
+      scratch: { checkout: folder },
+      shared,
     };
   }
   if (!isHead) {
     // A guest in the folder of a node above it.
-    return { folder, writes: false, writeRefusal: "Call `start_editing` first" };
+    return { folder, writes: false, writeRefusal: "Call `start_editing` first", shared };
   }
   return buildChoice === "project_folder"
-    ? { folder, writes: true }
-    : { folder, writes: false, writeRefusal: headRefusal(buildChoice) };
+    ? { folder, writes: true, scratch: projectScratch(folder, threadId), shared }
+    : { folder, writes: false, writeRefusal: headRefusal(buildChoice), shared };
 }

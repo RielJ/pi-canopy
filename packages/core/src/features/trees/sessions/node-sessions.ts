@@ -5,7 +5,7 @@
  */
 import type { HarnessId } from "@pi-canopy/shared/harness";
 import type { SessionSleepState } from "@pi-canopy/shared/threads/thread-summary";
-import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { CheckCommands } from "@pi-canopy/shared/project-setup/project-setup";
 import type { Repo, ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
@@ -30,6 +30,8 @@ import { startAsTexts } from "../roles/start-as";
 import { folderNotes } from "./folder-notes";
 import type { ThreadRole } from "../roles/roles";
 import { discardWorktree } from "../worktrees/discard-worktree";
+import { usableFolders } from "../worktrees/scratch-folder";
+import { ensureWorkFolder } from "../worktrees/work-folder-disk";
 import type { Worktrees } from "../worktrees/worktrees";
 import { type NodeFolders, ownWorktree } from "./node-folders";
 import { guardFor } from "./node-guard";
@@ -335,32 +337,70 @@ export function createNodeSessions({
 
   /** A head has its tree's id. A tree that is not saved yet has no build choice. */
   const guardOf = (
-    node: Pick<Parameters<typeof guardFor>[0], "threadId" | "isHead" | "folder" | "repo">,
+    node: Pick<Parameters<typeof guardFor>[0], "threadId" | "isHead" | "folder" | "repo"> & {
+      /** For a child that is not saved yet. */
+      readonly treeId?: TreeId;
+    },
   ): SessionGuard =>
     guardFor({
       ...node,
+      treeId: node.isHead
+        ? node.threadId
+        : (node.treeId ?? records.getThread(node.threadId)?.treeId ?? node.threadId),
       worktrees,
       buildChoice: node.isHead ? (records.getTree(node.threadId)?.buildChoice ?? null) : null,
     });
 
+  /**
+   * Makes the folders for temporary and shared files of a node that writes. The node can have
+   * deleted them, and a session from before they existed has none. A node works without them, so a
+   * failure is only logged.
+   */
+  async function makeWorkFolders(thread: ThreadRecord): Promise<void> {
+    const tree = records.getTree(thread.treeId);
+    if (tree === undefined) return;
+    const { id: threadId } = thread;
+    const folder = await folders.folderOf(thread, tree.repo);
+    if (!folder.ok) return;
+    const isHead = thread.parentId === null;
+    const guard = guardOf({ threadId, isHead, folder: folder.value, repo: tree.repo });
+    if (!guard.writes) return;
+    for (const [area, place] of [
+      ["tmp", guard.scratch],
+      ["shared", guard.shared],
+    ] as const) {
+      if (place === undefined) continue;
+      const made = await ensureWorkFolder({ ...place, area }, { create: true });
+      if (made.kind === "failed") {
+        log.warn({ threadId, area, problem: made.message }, "a node has no folder for its files");
+      }
+    }
+  }
+
   const notesOn = ({ cwd, repo }: { cwd: string; repo: Repo }): string[] =>
     folderNotes({ checks: checksOf(repo.path), setupProblem: worktrees.setupProblemAt(cwd) });
 
-  const promptFor = ({
+  const promptFor = async ({
     who,
+    guard,
     settings: { extraInstructions, startAs },
     cwd,
     repo,
     startInstructions,
   }: {
     readonly who: NodeIdentity;
+    readonly guard: SessionGuard;
     readonly settings: RunSettings;
     readonly cwd: string;
     readonly repo: Repo;
     readonly startInstructions: string | undefined;
-  }): string =>
+  }): Promise<string> =>
     [
-      systemPromptFor({ ...who, extraInstructions }),
+      systemPromptFor({
+        ...who,
+        extraInstructions,
+        folders: await usableFolders(guard),
+      }),
       ...startAsTexts({ startAs, cwd, repoPath: repo.path }),
       ...notesOn({ cwd, repo }),
       ...(startInstructions === undefined ? [] : [startInstructions]),
@@ -377,11 +417,12 @@ export function createNodeSessions({
   ): Promise<Result<NodeSession, SessionFailure>> {
     const { harness, cwd, repo, settings, startInstructions, ...who } = node;
     const { model } = settings;
+    const guard = guardOf({ ...who, folder: cwd, repo });
     const started = await harness.start({
       cwd,
-      systemPrompt: promptFor({ who, settings, cwd, repo, startInstructions }),
+      systemPrompt: await promptFor({ who, guard, settings, cwd, repo, startInstructions }),
       tools: toolsFor(who, harness),
-      guard: guardOf({ ...who, folder: cwd, repo }),
+      guard,
       process: processOf(who),
       ...(model === undefined ? {} : { model }),
     });
@@ -470,6 +511,7 @@ export function createNodeSessions({
     // Read now: the settings can change while the session opens.
     const thread = records.getThread(threadId);
     if (thread === undefined) return session;
+    await makeWorkFolders(thread);
     const set = await applyTo(session.value, settingsOf(thread));
     return set.ok ? session : set;
   }
@@ -491,11 +533,13 @@ export function createNodeSessions({
       if (thread === undefined || tree === undefined) {
         return err({ kind: "no_thread", message: `No thread ${source}.` });
       }
+      const guard = guardOf({ ...node, treeId: tree.id, folder: cwd, repo: tree.repo });
       const forked = await fork.fork({
         sessionId,
         cwd,
-        systemPrompt: promptFor({
+        systemPrompt: await promptFor({
           who: node,
+          guard,
           settings: settingsOf(thread),
           cwd,
           repo: tree.repo,
@@ -503,7 +547,7 @@ export function createNodeSessions({
           startInstructions: startInstructionsOf(node.threadId),
         }),
         tools: toolsFor(node, harness),
-        guard: guardOf({ ...node, folder: cwd, repo: tree.repo }),
+        guard,
         process: processOf(node),
         ...(at === undefined ? {} : { at }),
       });

@@ -1,31 +1,31 @@
 /**
- * Decision mode (option1-rewrite.md, "Decision mode", slice 42c): what a thread's agent waits on,
- * as one list the stepper walks. Three sources block the agent: the node's ask to another node,
- * its tool calls waiting for approval, and the thread's prompts. The approvals and prompts are the
- * thread's answerable cards (`state.cards`); the graph node's `approvals` is only a badge (id,
- * tool, reason) and carries no command, so it is not read here. Pure functions; the stepper and
- * the markers draw what these return.
+ * Decision mode (option1-rewrite.md, "Decision mode", slice 42c): what a thread's agent needs
+ * from the user, as one list the stepper walks: its tool calls waiting for approval, and the
+ * thread's prompts. Both are the thread's answerable cards (`state.cards`); the graph node's
+ * `approvals` is only a badge (id, tool, reason) and carries no command, so it is not read here.
+ * An ask to another node is not in the list, because that node answers it, not the user. Pure
+ * functions; the stepper and the markers draw what these return.
  */
 import type { AnswerableCard, ApprovalCard, PromptCard } from "@pi-canopy/shared/cards/cards";
 import type { NodeAsk } from "@pi-canopy/shared/tree/tree";
 
+/** Something only the user can answer. */
 export type DecisionItem =
-  | { kind: "ask"; key: string; ask: NodeAsk }
   | { kind: "approval"; key: string; approval: ApprovalCard }
   | { kind: "card"; key: string; card: PromptCard };
 
-/** Oldest source first: the ask, then approvals by card id, then dialogs by card id. */
-export function decisionItems({
-  ask,
-  cards,
-}: {
-  ask: NodeAsk | undefined;
-  cards: readonly AnswerableCard[];
-}): DecisionItem[] {
+/** A question another node answers, unless the user answers it first. */
+export type AskItem = { kind: "ask"; key: string; ask: NodeAsk };
+
+export function askItem(ask: NodeAsk): AskItem {
+  return { kind: "ask", key: `ask:${ask.askId}`, ask };
+}
+
+/** Approvals by card id, then dialogs by card id. */
+export function decisionItems(cards: readonly AnswerableCard[]): DecisionItem[] {
   const approvals = cards.filter((card) => card.kind === "approval");
   const prompts = cards.filter((card) => card.kind === "prompt");
   return [
-    ...(ask === undefined ? [] : [{ kind: "ask" as const, key: `ask:${ask.askId}`, ask }]),
     ...approvals.map((approval) => ({
       kind: "approval" as const,
       key: `approval:${approval.id}`,
@@ -57,7 +57,7 @@ const OUTCOME_WORD: Record<Outcome, string> = {
 };
 
 /** The receipt for `item`, stamped with `at` (already formatted, such as "14:03"). */
-export function receiptOf(item: DecisionItem, outcome: Outcome, at: string): Receipt {
+export function receiptOf(item: DecisionItem | AskItem, outcome: Outcome, at: string): Receipt {
   const word = OUTCOME_WORD[outcome];
   switch (item.kind) {
     case "ask":
@@ -89,8 +89,6 @@ function clip(text: string): string {
  */
 export function markerParts(item: DecisionItem): { text: string; quote?: string } {
   switch (item.kind) {
-    case "ask":
-      return { text: `Asked ${item.ask.toTitle} a question` };
     case "approval":
       return toolMarker(item.approval);
     case "card":

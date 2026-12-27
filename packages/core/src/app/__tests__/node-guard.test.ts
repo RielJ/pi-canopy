@@ -24,7 +24,7 @@ let pi: ReturnType<typeof piContractFixture>;
 
 beforeEach(async () => {
   fx = await createWorktreeFixture();
-  pi = piContractFixture({ realTools: true });
+  pi = piContractFixture({ realTools: true, homeInTemp: true });
   nodes = createNodeRuntime({
     store: fx.store,
     records: fx.records,

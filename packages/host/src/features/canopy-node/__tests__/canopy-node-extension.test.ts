@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ModelRef, NodePolicy, SessionEvent } from "@/features/protocol/messages";
+import { type ModelRef, NodePolicy, type SessionEvent } from "@/features/protocol/messages";
 import type { SendCanopyHook, SendCanopyTool } from "@/features/sessions/session-registry";
 import {
   SCRIPTED_CACHING_MODEL_REF,
@@ -331,6 +331,50 @@ describe("canopy-node", () => {
     expect(warned).toEqual([
       { isError: false, text: expect.stringContaining("Outside your owns: src/billing/pay.ts") },
     ]);
+  });
+
+  it("puts its own folders back when a command deleted them, and never reports their files", async () => {
+    const sendHook = vi.fn<SendCanopyHook>(() =>
+      Promise.resolve({ messages: [], watchWrites: true }),
+    );
+    const h = await host({ sendHook });
+    const cwd = await openNode(h, "pt_8", {
+      policy: (root) =>
+        NodePolicy.parse({
+          root,
+          writes: true,
+          folders: { scratch: { checkout: root }, shared: { checkout: root, name: "mine" } },
+        }),
+    });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+    git("init", "-q");
+    const call = (id: string, name: string, args: Record<string, string>) => ({
+      kind: "tools" as const,
+      calls: [{ name, arguments: args, id }],
+    });
+    h.provider.push(
+      call("b1", "bash", { command: "echo 1 > .canopy/tmp/first" }),
+      call("b2", "bash", {
+        command: "rm -rf .canopy && mkdir -p .canopy/tmp && echo 2 > .canopy/tmp/b",
+      }),
+      call("b3", "bash", { command: "git add -A && git clean -fdxq" }),
+      call("w1", "write", { path: ".canopy/tmp/w", content: "w" }),
+      call("w2", "write", { path: ".canopy/shared/mine/w", content: "w" }),
+      { kind: "text", text: "ok" },
+    );
+    await h.registry.prompt({ sessionKey: "pt_8", text: "go" });
+    await settledRuns(h, "pt_8", 1);
+    expect(toolResults(h, "pt_8").map(({ isError }) => isError)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(existsSync(join(cwd, ".canopy/tmp/w"))).toBe(true);
+    expect(existsSync(join(cwd, ".canopy/shared/mine/w"))).toBe(true);
+    expect(git("status", "--porcelain", "--untracked-files=all")).toBe("");
+    expect(sendHook.mock.calls.filter(([params]) => params.hook === "wrote")).toEqual([]);
   });
 
   it("reports nothing on a run the server does not watch", async () => {

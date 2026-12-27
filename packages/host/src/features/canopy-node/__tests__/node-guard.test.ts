@@ -1,7 +1,16 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { dirname, join } from "node:path";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NodePolicy } from "@/features/protocol/messages";
 import { checkToolCall, toolArguments } from "../node-guard";
 
@@ -252,6 +261,242 @@ describe("checkToolCall", () => {
 
     it("still asks for a path outside that is not protected", async () => {
       expect((await checkOwn("write", { path: join(outside, "x") })).kind).toBe("ask");
+    });
+  });
+
+  describe("temp folders, for a server that sends the node's own folders", () => {
+    // Not under a temp folder, as a real worktree. `node_modules` is ignored.
+    const cache = join(import.meta.dirname, "../../../../node_modules/.canopy-guard-test");
+    mkdirSync(cache, { recursive: true });
+    const place = realpathSync(mkdtempSync(join(cache, "run-")));
+    const worktree = join(place, "worktree");
+    const elsewhere = join(place, "elsewhere");
+    mkdirSync(join(worktree, "src"), { recursive: true });
+    mkdirSync(elsewhere);
+    execFileSync("git", ["init", "--quiet"], { cwd: worktree });
+    const scratch = join(worktree, ".canopy", "tmp");
+    symlinkSync(elsewhere, join(outside, "leaves-temp"));
+    afterAll(() => rmSync(cache, { recursive: true, force: true }));
+
+    const checkIn = (toolName: string, input: unknown, extra: Partial<NodePolicy> = {}) =>
+      checkToolCall({
+        policy: policy({
+          root: worktree,
+          folders: { scratch: { checkout: worktree } },
+          ...extra,
+        }),
+        cwd: worktree,
+        toolName,
+        input,
+      });
+    const pointer = { kind: "blocked", reason: expect.stringContaining(`go in ${scratch},`) };
+
+    it.each([
+      ["write", { path: "/tmp/x.sh", content: "" }],
+      ["write", { path: join(outside, "new", "x.sh"), content: "" }],
+      ["edit_many", { files: [{ path: "src/a.ts" }, { path: "/var/tmp/x" }] }],
+      ["service", { action: "start", command: "x", cwd: outside }],
+    ])("refuses %s of %j and names the scratch folder, which works", async (toolName, input) => {
+      rmSync(join(worktree, ".canopy"), { recursive: true, force: true });
+      expect(await checkIn(toolName, input)).toEqual(pointer);
+      const retry = join(scratch, "x.sh");
+      expect(await checkIn("write", { path: retry })).toEqual({ kind: "allowed" });
+      writeFileSync(retry, "x");
+      const status = execFileSync("git", ["status", "--porcelain"], { cwd: worktree });
+      expect(status.toString()).toBe("");
+    });
+
+    it("refuses a node that only reads as before, without naming a folder", async () => {
+      const reads = { writes: false, writeRefusal: "Call `start_editing` first", folders: {} };
+      expect(await checkIn("write", { path: join(outside, "x") }, reads)).toEqual({
+        kind: "blocked",
+        reason:
+          `this node only reads; ${realpathSync(outside)}/x would be written. ` +
+          "Call `start_editing` first",
+      });
+    });
+
+    it("lets every node read there", async () => {
+      const path = join(outside, "pi-bash-1.log");
+      for (const extra of [{}, { writes: false, folders: {} }]) {
+        expect(await checkIn("read", { path }, extra)).toEqual({ kind: "allowed" });
+        expect(await checkIn("read", { path: "/tmp/x" }, extra)).toEqual({ kind: "allowed" });
+        expect(await checkIn("ls", { path: "/tmp" }, extra)).toEqual({ kind: "allowed" });
+      }
+    });
+
+    it("asks for a link that leaves the temp folder", async () => {
+      const path = join(outside, "leaves-temp", "x");
+      for (const toolName of ["read", "write"]) {
+        expect(await checkIn(toolName, { path })).toMatchObject({
+          kind: "ask",
+          reason: expect.stringContaining(join(elsewhere, "x")),
+        });
+      }
+    });
+
+    it("refuses a protected path in a temp folder first", async () => {
+      const extra = { protected: [docs] };
+      for (const toolName of ["read", "write"]) {
+        expect(await checkIn(toolName, { path: join(docs, "x") }, extra)).toEqual({
+          kind: "blocked",
+          reason: expect.stringContaining("is protected"),
+        });
+      }
+    });
+
+    it("allows writes in a root that is in a temp folder itself", async () => {
+      const extra = { root, folders: { scratch: { checkout: root } } };
+      expect(await checkIn("write", { path: join(root, "src/a.ts") }, extra)).toEqual({
+        kind: "allowed",
+      });
+    });
+
+    it("checks every path of a call", async () => {
+      const temp = { path: join(outside, "x") };
+      const other = { path: join(elsewhere, "x") };
+      const auth = { path: join(docs, "auth") };
+      expect(await checkIn("read_ranges", { files: [temp, other] })).toEqual({
+        kind: "ask",
+        reason: expect.stringContaining(other.path),
+        readFolders: [elsewhere],
+      });
+      const files = [temp, other, auth];
+      expect((await checkIn("read_ranges", { files }, { protected: [docs] })).kind).toBe("blocked");
+      expect(await checkIn("edit_many", { files: [other, temp] })).toEqual(pointer);
+      expect((await checkIn("edit_many", { files: [temp, { path: ".git/x" }] })).kind).toBe(
+        "blocked",
+      );
+    });
+
+    it("asks elsewhere as before", async () => {
+      const path = join(elsewhere, "x");
+      expect((await checkIn("read", { path })).kind).toBe("ask");
+      expect((await checkIn("write", { path })).kind).toBe("ask");
+    });
+
+    it("does not open a TMPDIR that is the home folder", async () => {
+      vi.stubEnv("TMPDIR", homedir());
+      try {
+        const path = join(homedir(), "canopy-no-such-file");
+        expect((await checkIn("read", { path })).kind).toBe("ask");
+        expect((await checkIn("write", { path })).kind).toBe("ask");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("asks when the scratch folder cannot be used", async () => {
+      rmSync(join(worktree, ".canopy"), { recursive: true, force: true });
+      writeFileSync(join(worktree, ".canopy"), "mine");
+      expect((await checkIn("write", { path: "/tmp/x" })).kind).toBe("ask");
+      rmSync(join(worktree, ".canopy"));
+    });
+
+    it("asks in temp folders as before for a server that sends no folders", async () => {
+      const before = { folders: undefined };
+      expect((await checkIn("read", { path: "/tmp/x" }, before)).kind).toBe("ask");
+      expect((await checkIn("write", { path: "/tmp/x" }, before)).kind).toBe("ask");
+    });
+  });
+
+  describe("the shared folder", () => {
+    // Not under a temp folder, where every node may read.
+    const cache = join(import.meta.dirname, "../../../../node_modules/.canopy-shared-test");
+    mkdirSync(cache, { recursive: true });
+    const place = realpathSync(mkdtempSync(join(cache, "run-")));
+    const project = join(place, "project");
+    const worktree = join(place, "worktree");
+    const elsewhere = join(place, "elsewhere");
+    const all = join(project, ".canopy/shared");
+    for (const folder of [project, worktree, elsewhere]) mkdirSync(folder);
+    execFileSync("git", ["init", "--quiet"], { cwd: project });
+    afterAll(() => rmSync(place, { recursive: true, force: true }));
+    beforeEach(() => rmSync(join(project, ".canopy"), { recursive: true, force: true }));
+
+    const checkIn = (toolName: string, path: string, extra: Partial<NodePolicy> = {}) =>
+      checkToolCall({
+        policy: policy({
+          root: worktree,
+          folders: {
+            scratch: { checkout: worktree },
+            shared: { checkout: project, name: "mine" },
+          },
+          ...extra,
+        }),
+        cwd: worktree,
+        toolName,
+        input: { path },
+      });
+    const reads = { writes: false, folders: { shared: { checkout: project, name: "mine" } } };
+
+    it("takes writes in the own tree's folder, which git does not see", async () => {
+      const path = join(all, "mine/new/x.sh");
+      expect(await checkIn("write", path)).toEqual({ kind: "allowed" });
+      writeFileSync(join(all, "mine/x.sh"), "x");
+      const status = execFileSync("git", ["status", "--porcelain"], { cwd: project });
+      expect(status.toString()).toBe("");
+    });
+
+    it("asks for everything else in the project folder", async () => {
+      mkdirSync(join(all, "mine"), { recursive: true });
+      symlinkSync(elsewhere, join(all, "mine/link"));
+      for (const path of [
+        join(all, "other/x"),
+        join(all, "mine-too/x"),
+        join(all, ".gitignore"),
+        all,
+        `${all}/mine/../../x`,
+        join(all, "mine/link/x"),
+        join(project, "src/a.ts"),
+      ]) {
+        expect({ path, kind: (await checkIn("write", path)).kind }).toEqual({ path, kind: "ask" });
+      }
+      for (const path of [join(all, "mine/link/x"), join(project, "src/a.ts")]) {
+        expect({ path, kind: (await checkIn("read", path)).kind }).toEqual({ path, kind: "ask" });
+      }
+    });
+
+    it("asks for another tree's folder in a session that works in the project folder", async () => {
+      const extra = { root: project };
+      expect((await checkIn("write", join(all, "other/x"), extra)).kind).toBe("ask");
+      expect((await checkIn("write", join(all, "mine/x"), extra)).kind).toBe("allowed");
+      expect((await checkIn("write", join(project, "a.ts"), extra)).kind).toBe("allowed");
+    });
+
+    it("lets every node read every tree's files, and a node that only reads write none", async () => {
+      for (const path of [all, join(all, "mine/x"), join(all, "other/x")]) {
+        expect((await checkIn("read", path)).kind).toBe("allowed");
+        expect((await checkIn("read", path, reads)).kind).toBe("allowed");
+        expect((await checkIn("write", path, reads)).kind).toBe("blocked");
+      }
+      expect(existsSync(all)).toBe(false);
+    });
+
+    it("refuses a protected path there first", async () => {
+      const extra = { protected: [join(all, "mine/keys")] };
+      for (const toolName of ["read", "write"]) {
+        expect((await checkIn(toolName, join(all, "mine/keys/a"), extra)).kind).toBe("blocked");
+      }
+    });
+
+    it.each([".canopy", ".canopy/shared", ".canopy/shared/mine"])(
+      "opens nothing through %s when it is a link",
+      async (link) => {
+        mkdirSync(join(elsewhere, "shared/mine"), { recursive: true });
+        mkdirSync(dirname(join(project, link)), { recursive: true });
+        symlinkSync(elsewhere, join(project, link));
+        for (const toolName of ["read", "write"]) {
+          expect((await checkIn(toolName, join(all, "mine/x"))).kind).toBe("ask");
+        }
+        expect(existsSync(join(elsewhere, ".gitignore"))).toBe(false);
+      },
+    );
+
+    it("asks as before for a server that sends no shared folder", async () => {
+      const before = { folders: { scratch: { checkout: worktree } } };
+      expect((await checkIn("read", join(all, "mine/x"), before)).kind).toBe("ask");
+      expect((await checkIn("write", join(all, "mine/x"), before)).kind).toBe("ask");
     });
   });
 

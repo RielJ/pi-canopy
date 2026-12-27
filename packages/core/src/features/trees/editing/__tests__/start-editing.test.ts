@@ -63,6 +63,7 @@ describe("start_editing", () => {
     await pause();
     const before = session();
     expect(child().role).toBe("discuss");
+    expect(before.systemPrompt).not.toContain("temporary files");
 
     fx.fake.release({ sessionId: before.sessionId });
     await eventually(() => expect(messages()).toHaveLength(2));
@@ -72,6 +73,7 @@ describe("start_editing", () => {
     expect(session().sessionId).not.toBe(before.sessionId);
     expect(session().cwd).toBe(worktreePath);
     expect(session().systemPrompt).toContain("You build.");
+    expect(session().systemPrompt).toContain(join(worktreePath, ".canopy/tmp"));
     expect(messages()[1]).toContain(`You are now in your own worktree \`${worktreePath}\``);
 
     await writeFile(join(worktreePath, "a.txt"), "a\n");

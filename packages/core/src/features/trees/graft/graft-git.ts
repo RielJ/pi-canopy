@@ -16,6 +16,7 @@
 import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describeFailure, type GitResult, runGit } from "@/lib/git/run-git";
+import { repairWorkFolders } from "../worktrees/work-folder-files";
 import { registeredWorktrees } from "../worktrees/worktree-git";
 import { BRANCH_PREFIX } from "../worktrees/worktrees";
 
@@ -201,6 +202,7 @@ export async function squashIntoBase(input: {
       });
     }
     if (holder !== undefined) {
+      await repairWorkFolders(repo);
       const status = await must(repo, ["status", "--porcelain"]);
       const files = status
         .split("\n")

@@ -1,6 +1,7 @@
 /**
  * Decision mode's blocking half (option1-rewrite.md, "Decision mode", slice 42c). What the agent
- * waits on replaces the composer as a stepper, one item at a time. Skip for now moves on; Write
+ * needs from the user replaces the composer as a stepper, one item at a time. A question to
+ * another node does not: its card sits above the composer. Skip for now moves on; Write
  * instead sets every item aside and brings the composer back with a hint line whose Review
  * reopens the stepper. Nothing is pinned under the transcript: each item leaves a one-line marker
  * there that opens the stepper on it, and a receipt once the user resolved it. Ready to build is
@@ -17,6 +18,8 @@ import { AskCard } from "../asks/ask-card";
 import { BuildChoiceCard } from "./build-card";
 import { answerableCards, CardBody, DeferredHint, StepperFrame } from "./card-body";
 import {
+  type AskItem,
+  askItem,
   type DecisionItem,
   decisionItems,
   type Outcome,
@@ -33,9 +36,9 @@ function cardOutcome(answer: CardAnswer): Outcome {
 }
 
 /**
- * `instead`: the stepper while an item waits and the user has not set it aside. `hint`: the line
- * above the composer that reopens set-aside items. `markers`: the one-line markers and receipts
- * for the transcript's last row. Each is undefined when it has nothing to show.
+ * `instead`: the stepper while an item waits and the user has not set it aside, else undefined.
+ * `hint`: above the composer, the question another node answers and the line that reopens
+ * set-aside items. `markers`: the one-line markers and receipts for the transcript's last row.
  */
 export function useDecisionStepper({
   threadId,
@@ -50,7 +53,8 @@ export function useDecisionStepper({
 }): { instead: ReactNode; hint: ReactNode; markers: ReactNode } {
   const decisionCards = useStore(store, (state) => state.cards);
   const cards = useMemo(() => answerableCards(decisionCards), [decisionCards]);
-  const items = useMemo(() => decisionItems({ ask, cards }), [ask, cards]);
+  const items = useMemo(() => decisionItems(cards), [cards]);
+  const asked = useMemo(() => (ask === undefined ? undefined : askItem(ask)), [ask]);
   const build = cards.find((card) => card.kind === "build");
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   // The item a marker opened; the stepper shows it first while it still waits.
@@ -60,7 +64,7 @@ export function useDecisionStepper({
   const current = pending.find((item) => item.key === focus) ?? pending[0];
   const deferred = items.length - pending.length;
 
-  const resolve = (item: DecisionItem, outcome: Outcome) =>
+  const resolve = (item: DecisionItem | AskItem, outcome: Outcome) =>
     setReceipts((list) => [
       ...list.filter((receipt) => receipt.key !== item.key),
       receiptOf(item, outcome, clockTime(new Date())),
@@ -73,7 +77,9 @@ export function useDecisionStepper({
     });
     setFocus(key);
   };
-  const waiting = new Set(items.map((item) => item.key));
+  const waiting = new Set(
+    [...items, ...(asked === undefined ? [] : [asked])].map(({ key }) => key),
+  );
 
   return {
     instead:
@@ -94,10 +100,21 @@ export function useDecisionStepper({
           <DecisionBody key={current.key} threadId={threadId} item={current} onResolve={resolve} />
         </StepperFrame>
       ),
-    hint:
-      deferred > 0 && pending.length === 0 ? (
-        <DeferredHint count={deferred} onReview={() => setSkipped(new Set())} />
-      ) : undefined,
+    hint: (
+      <>
+        {asked === undefined ? null : (
+          <AskCard
+            key={asked.key}
+            threadId={threadId}
+            ask={asked.ask}
+            onAnswered={() => resolve(asked, "answered")}
+          />
+        )}
+        {deferred > 0 && pending.length === 0 ? (
+          <DeferredHint count={deferred} onReview={() => setSkipped(new Set())} />
+        ) : null}
+      </>
+    ),
     markers:
       items.length === 0 && receipts.length === 0 && build === undefined ? undefined : (
         <>
@@ -125,14 +142,6 @@ function DecisionBody({
   onResolve: (item: DecisionItem, outcome: Outcome) => void;
 }) {
   switch (item.kind) {
-    case "ask":
-      return (
-        <AskCard
-          threadId={threadId}
-          ask={item.ask}
-          onAnswered={() => onResolve(item, "answered")}
-        />
-      );
     case "approval":
       return (
         <ApprovalCard

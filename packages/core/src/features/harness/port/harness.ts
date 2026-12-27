@@ -54,6 +54,20 @@ export interface SessionGuard {
    * alone and never pushes.
    */
   readonly git?: { readonly branch: string; readonly baseBranch: string };
+  /** Where the node keeps temporary files, inside `folder`. Absent for a node that only reads. */
+  readonly scratch?: GuardFolder;
+  /**
+   * The project's shared files: every node may read them, and a node that writes may write in the
+   * folder with this `name`, its tree's.
+   */
+  readonly shared?: GuardFolder;
+}
+
+/** A folder canopy keeps in a git checkout (`@pi-canopy/shared/work-folders/work-folders`). */
+export interface GuardFolder {
+  readonly checkout: string;
+  /** Its own part of a checkout that several sessions use. */
+  readonly name?: string;
 }
 
 /**
