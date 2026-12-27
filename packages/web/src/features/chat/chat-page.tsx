@@ -583,7 +583,7 @@ function ChatColumns({
           data-chat-column=""
           inert={overlay === undefined || overlay === null ? undefined : true}
           className={cn(
-            "flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain",
+            "chat-scrollbar flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain",
             !isCompact && "lg:border-r",
             hasLeftColumn && "lg:border-l",
           )}
