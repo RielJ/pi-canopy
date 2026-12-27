@@ -12,6 +12,8 @@ import { useProjectShells } from "@/features/shells/queries";
 import { shellName } from "@/features/shells/shell-name";
 import { useNewShell } from "@/features/shells/use-new-shell";
 import { useSyncClient } from "@/features/sync/sync-provider";
+import { useRoots } from "@/features/threads/queries";
+import { startedBy } from "@/features/threads/started-by";
 import { SleepGlyph, StatusGlyph, TONE_TEXT } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
@@ -27,6 +29,7 @@ import {
 import { useMemo, useState } from "react";
 import { useDoneSessions } from "./done-sessions";
 import {
+  isInOpenSession,
   sessionGroups,
   type FoldChoices,
   type Guide,
@@ -45,9 +48,10 @@ const FILTER_ITEM = "text-muted-foreground data-[state=on]:text-foreground point
 const HEADER_BUTTON = "text-muted-foreground pointer-coarse:size-11";
 
 /**
- * The project's open sessions, each with its agents and shells below it (SE-3, SH-1). The left
- * column of Terminals, or its whole page on a phone. Sessions that are merged and quiet are behind
- * Done. History opens All sessions, + starts something.
+ * The project's open sessions, each with its agents, shells and the sessions it started below it
+ * (SE-3, SH-1). The left column of Terminals, or its whole page on a phone. Sessions that are merged
+ * and quiet are behind Done, each on its own merits: a done one leaves the active session that
+ * started it. History opens All sessions, + starts something.
  */
 export function SessionList({
   projectId,
@@ -67,18 +71,27 @@ export function SessionList({
   const { data: shells } = useProjectShells(projectId);
   const [folds, setFolds] = useState<FoldChoices>(new Map());
   const done = useDoneSessions(chats.data, shells);
+  const roots = useRoots();
+  const started = useMemo(() => startedBy(roots.data), [roots.data]);
   const [wantsDone, setWantsDone] = useState(false);
-  const all = useMemo(
-    () =>
-      // Until both are here, a done session would show for a moment and go.
-      done === undefined ? [] : sessionGroups(chats.data ?? [], { currentId, folds, shells }),
-    [chats.data, currentId, done, folds, shells],
-  );
-  const doneCount = all.filter(({ id }) => done?.has(id) === true).length;
+  const doneCount = (chats.data ?? []).filter(
+    (thread) =>
+      thread.id === thread.rootId && isInOpenSession(thread) && done?.has(thread.id) === true,
+  ).length;
   const showsDone = wantsDone && doneCount > 0;
   const groups = useMemo(
-    () => all.filter(({ id }) => (done?.has(id) === true) === showsDone),
-    [all, done, showsDone],
+    () =>
+      // Until both are here, a done session would show for a moment and go.
+      done === undefined
+        ? []
+        : sessionGroups(chats.data ?? [], {
+            currentId,
+            folds,
+            shells,
+            started,
+            isListed: (id) => done.has(id) === showsDone,
+          }),
+    [chats.data, currentId, done, folds, shells, showsDone, started],
   );
   const client = useSyncClient();
   useWarmRows(groups);
@@ -284,17 +297,17 @@ export function SessionRowView({
   onPress?: () => void;
   onFold: (isOpen: boolean) => void;
 }) {
-  const { thread, depth, isOpen, note, tone } = row;
-  const isSession = depth === 0;
+  const { thread, isSession, isOpen, note, tone } = row;
+  const isTop = row.depth === 0;
   const isAsleep = thread.sleep === "asleep" && tone === "neutral";
   const spokenStatus =
     isAsleep && thread.status.kind === "idle" ? "Asleep" : formatThreadStatus(thread.status);
   return (
     <li className={cn(ROW, isCurrent ? CURRENT_ROW : isShown ? "bg-muted" : "hover:bg-muted/60")}>
       <Guides guides={row.guides} />
-      {isSession ? null : <Connector isLast={row.isLast} isShort={isOpen !== undefined} />}
+      {isTop ? null : <Connector isLast={row.isLast} isShort={isOpen !== undefined} />}
       {isOpen === undefined ? (
-        isSession ? (
+        isTop ? (
           <span aria-hidden className="w-5 shrink-0" />
         ) : null
       ) : (
@@ -330,7 +343,10 @@ export function SessionRowView({
         )}
       >
         {thread.title}
-        <span className="sr-only">, {spokenStatus}</span>
+        <span className="sr-only">
+          , {spokenStatus}
+          {isSession && !isTop ? ", session" : ""}
+        </span>
       </Link>
       {note === undefined && time === undefined ? null : (
         <span

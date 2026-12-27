@@ -2,7 +2,7 @@ import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
 import { graphEdge, graphNode, growRootGraph } from "@/mocks/graph-mock";
 import { CARD_HEIGHT, CARD_WIDTH, ROOT_GAP, ROW_GAP, layoutGraph } from "../layout";
-import { startedEdges } from "../started-by";
+import { startedEdges } from "@/features/threads/started-by";
 
 // The bundled build runs ELK on this thread; the app runs the same code in a Web Worker.
 const elk = new ELK();

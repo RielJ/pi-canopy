@@ -1,5 +1,5 @@
 import type { TreeEdge, TreeNode } from "@pi-canopy/shared/tree/tree";
-import { NONE_STARTED, type StartedBy } from "../layout/started-by";
+import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
 import { matchesFilter, type ThreadFilter } from "../filter/filter";
 
 /** One row of the list view (W8, §8): a thread, its depth in the tree, and what it waits on. */

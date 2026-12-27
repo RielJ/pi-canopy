@@ -46,7 +46,12 @@ import { GraphToolbar } from "./toolbar/graph-toolbar";
 import { useFreshRoots } from "@/features/threads/fresh-roots";
 import { useRoots } from "@/features/threads/queries";
 import { useKeptValue } from "@/lib/use-kept-value";
-import { NONE_STARTED, startedBy, startedEdges, type StartedBy } from "./layout/started-by";
+import {
+  NONE_STARTED,
+  startedBy,
+  startedEdges,
+  type StartedBy,
+} from "@/features/threads/started-by";
 import { hiddenRootIds, pickerRoots } from "./toolbar/put-away-roots";
 import { useActiveProject } from "@/features/projects/active-project";
 import { CardTasksContext, useCardTasks } from "./canvas/card-task";

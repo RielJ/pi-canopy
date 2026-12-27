@@ -110,6 +110,46 @@ describe("Terminals", () => {
     expect(merged()).not.toBeInTheDocument();
   });
 
+  it("nests a started session below its starter, and moves it to Done alone", async () => {
+    const user = userEvent.setup();
+    const { roots, threads } = sampleData(Date.now());
+    const starter = roots.find(({ id }) => id === "root-canopy");
+    const started = roots.find(({ id }) => id === "status-gallery");
+    if (starter === undefined || started === undefined) throw new Error("needs two sessions");
+    const show = (mergeState: "none" | "merged") =>
+      open("/terminal", {
+        roots: roots.map((root) =>
+          root.id === started.id
+            ? {
+                ...root,
+                feature: {
+                  branch: "canopy/started",
+                  mergeState,
+                  of: starter.id,
+                  progress: { done: 1, total: 1, needsYou: 0 },
+                },
+              }
+            : root,
+        ),
+        threads: threads.map((thread) =>
+          thread.rootId === started.id ? { ...thread, status: { kind: "idle" } } : thread,
+        ),
+      });
+    const nested = { name: /, session$/ };
+
+    const active = show("none");
+    const row = await within(await sessionList()).findByRole("link", nested);
+    expect(row).toHaveAttribute("href", inProject(`/r/${started.id}/t/${started.id}`));
+    active.unmount();
+    active.server.close();
+
+    show("merged");
+    const list = within(await sessionList());
+    await user.click(await list.findByRole("radio", { name: /^Done ?1$/ }));
+    expect(list.getAllByRole("link", { name: /, / })).toHaveLength(1);
+    expect(list.queryByRole("link", nested)).not.toBeInTheDocument();
+  });
+
   it("offers a new session when none is open", async () => {
     wideScreen();
     open("/terminal", { roots: [], threads: [] });

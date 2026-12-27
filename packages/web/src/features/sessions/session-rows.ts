@@ -1,3 +1,4 @@
+import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
 import { statusTone, type StatusTone } from "@/features/threads/status-chip";
 import type { Shell } from "@pi-canopy/shared/shells/shell";
 import type { ChatRow } from "@pi-canopy/shared/threads/chat-list";
@@ -7,9 +8,9 @@ import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 export type Guide = "pass" | "none";
 
 interface RowPlace {
-  /** 0 for a session, and for a shell of the project folder. */
+  /** 0 for a session on its own, and for a shell of the project folder. */
   readonly depth: number;
-  /** One per level between the session and this row's own connector. */
+  /** One per level between the top row and this row's own connector. */
   readonly guides: readonly Guide[];
   /** The last of its siblings: its connector ends there. */
   readonly isLast: boolean;
@@ -25,6 +26,8 @@ export interface ShellRow extends RowPlace {
 export interface SessionRow extends RowPlace {
   readonly kind: "thread";
   readonly thread: ChatRow;
+  /** At any depth: a session that another one started is below its starter. */
+  readonly isSession: boolean;
   /** `undefined` when nothing is below it. */
   readonly isOpen: boolean | undefined;
   /** Its own, or the most urgent one below it while it is folded (SE-5). */
@@ -34,7 +37,10 @@ export interface SessionRow extends RowPlace {
 
 export type ListRow = SessionRow | ShellRow;
 
-/** A session with its visible agents and shells, session first; or one shell of the project folder. */
+/**
+ * A session with its visible agents, shells and the sessions it started, session first; or one shell
+ * of the project folder.
+ */
 export interface SessionGroup {
   readonly id: string;
   readonly rows: readonly ListRow[];
@@ -114,10 +120,11 @@ export function neighboursOf(
 
 /**
  * The open sessions of a project with their agents nested below them (SE-3). `threads` are the
- * open rows of `GET /chats`. A session opens when it holds `currentId`, an agent always, unless the
- * user chose otherwise. Sessions with the newest activity anywhere in them come first; agents keep
- * the order they were made in, with the shells after them. A shell that is in no open session comes
- * last, on its own.
+ * open rows of `GET /chats`. A session opens when it holds `currentId` or a session that was started
+ * from it, an agent always, unless the user chose otherwise. Sessions with the newest activity
+ * anywhere below them come first; agents keep the order they were made in, then come the shells, then
+ * the started sessions. One whose starter is not listed stands on its own. A shell that is in no open
+ * session comes last, on its own.
  */
 export function sessionGroups(
   threads: readonly ChatRow[],
@@ -125,27 +132,67 @@ export function sessionGroups(
     currentId,
     folds,
     shells = [],
+    started = NONE_STARTED,
+    isListed = () => true,
   }: {
     /** The thread or shell on screen. */
     currentId: string | undefined;
     folds: FoldChoices;
     shells?: readonly Shell[];
+    /** Sessions shown below the thread that started them. */
+    started?: StartedBy;
+    /** Whether a session, or a shell on its own, is in this list. Its agents and shells go with it. */
+    isListed?: (id: string) => boolean;
   },
 ): SessionGroup[] {
-  const open = threads.filter((thread) => isInOpenSession(thread));
-  const ids = new Set(open.map((thread) => thread.id));
-  const below = new Map<string, ChatRow[]>();
+  const allOpen = threads.filter((thread) => isInOpenSession(thread));
+  const allOpenIds = new Set(allOpen.map((thread) => thread.id));
+  const open = allOpen.filter((thread) => isListed(thread.rootId));
+  const byId = new Map(open.map((thread) => [thread.id, thread]));
+
+  /** Where each row hangs. Only `hang` writes it, so it never holds a cycle. */
+  const above = new Map<string, string>();
+  const isAtOrBelow = (id: string, other: string): boolean => {
+    for (let at: string | undefined = id; at !== undefined; at = above.get(at)) {
+      if (at === other) return true;
+    }
+    return false;
+  };
+  const hang = (thread: ChatRow, parentId: string, rows: Map<string, ChatRow[]>) => {
+    above.set(thread.id, parentId);
+    const siblings = rows.get(parentId);
+    if (siblings === undefined) rows.set(parentId, [thread]);
+    else siblings.push(thread);
+  };
+
+  const agentsBelow = new Map<string, ChatRow[]>();
   for (const thread of open) {
     if (thread.id === thread.rootId) continue;
     // An agent whose parent is put away still shows, at its session.
-    const parentId =
-      thread.parentId !== null && ids.has(thread.parentId) ? thread.parentId : thread.rootId;
-    const siblings = below.get(parentId);
-    if (siblings === undefined) below.set(parentId, [thread]);
-    else siblings.push(thread);
+    const hasParent =
+      thread.parentId !== null &&
+      byId.has(thread.parentId) &&
+      !isAtOrBelow(thread.parentId, thread.id);
+    hang(
+      thread,
+      hasParent && thread.parentId !== null ? thread.parentId : thread.rootId,
+      agentsBelow,
+    );
   }
+  const startedBelow = new Map<string, ChatRow[]>();
+  const tops: ChatRow[] = [];
+  for (const thread of open) {
+    if (thread.id !== thread.rootId) continue;
+    const starter = byId.get(started.get(thread.id) ?? "");
+    if (starter === undefined || !byId.has(starter.rootId) || isAtOrBelow(starter.id, thread.id)) {
+      tops.push(thread);
+    } else {
+      hang(thread, starter.id, startedBelow);
+    }
+  }
+
   const byAge = new Map(open.map((thread, index) => [thread.id, index]));
-  for (const siblings of below.values()) {
+  for (const siblings of agentsBelow.values()) {
     siblings.sort(
       (a, b) =>
         a.shortId.localeCompare(b.shortId, undefined, { numeric: true }) ||
@@ -155,48 +202,61 @@ export function sessionGroups(
 
   const shellsOf = (id: string) => shells.filter((shell) => shell.threadId === id);
 
-  const descendants = (id: string): ChatRow[] =>
-    (below.get(id) ?? []).flatMap((child) => [child, ...descendants(child.id)]);
+  const agentsOf = (id: string): ChatRow[] =>
+    (agentsBelow.get(id) ?? []).flatMap((child) => [child, ...agentsOf(child.id)]);
+  /** Agents, and started sessions with all that is below them. */
+  const allBelow = (id: string): ChatRow[] =>
+    [...(agentsBelow.get(id) ?? []), ...(startedBelow.get(id) ?? [])].flatMap((child) => [
+      child,
+      ...allBelow(child.id),
+    ]);
 
   const visit = (thread: ChatRow, place: RowPlace): ListRow[] => {
-    const children = below.get(thread.id) ?? [];
+    const children = agentsBelow.get(thread.id) ?? [];
     const ownShells = shellsOf(thread.id);
-    const agents = descendants(thread.id);
-    const isSession = place.depth === 0;
-    const holdsCurrent = [thread, ...agents].some(
-      ({ id }) => id === currentId || shellsOf(id).some((shell) => shell.id === currentId),
-    );
-    const count = children.length + ownShells.length;
-    const isOpen = count === 0 ? undefined : (folds.get(thread.id) ?? (!isSession || holdsCurrent));
-    const tone = toneOf(isOpen === false ? mostUrgent(thread, agents) : thread);
+    const ownStarted = startedBelow.get(thread.id) ?? [];
+    const agents = agentsOf(thread.id);
+    const everyone = allBelow(thread.id);
+    const isSession = thread.id === thread.rootId;
+    const opensItself =
+      !isSession ||
+      everyone.some(({ id, rootId }) => id === rootId) ||
+      [thread, ...everyone].some(
+        ({ id }) => id === currentId || shellsOf(id).some((shell) => shell.id === currentId),
+      );
+    const count = children.length + ownShells.length + ownStarted.length;
+    const isOpen = count === 0 ? undefined : (folds.get(thread.id) ?? opensItself);
+    const tone = toneOf(isOpen === false ? mostUrgent(thread, everyone) : thread);
     const note =
       isSession && agents.length > 0
         ? { text: `${agents.filter(isDone).length}/${agents.length} done`, isUrgent: false }
         : statusNote(thread);
-    const row: SessionRow = { kind: "thread", thread, ...place, isOpen, tone, note };
+    const row: SessionRow = { kind: "thread", thread, isSession, ...place, isOpen, tone, note };
     if (isOpen !== true) return [row];
-    const guides: readonly Guide[] = isSession
-      ? []
-      : [...place.guides, place.isLast ? "none" : "pass"];
+    const guides: readonly Guide[] =
+      place.depth === 0 ? [] : [...place.guides, place.isLast ? "none" : "pass"];
+    const placeOf = (index: number): RowPlace => ({
+      depth: place.depth + 1,
+      guides,
+      isLast: index === count - 1,
+    });
     return [
       row,
-      ...children.flatMap((child, index) =>
-        visit(child, { depth: place.depth + 1, guides, isLast: index === count - 1 }),
-      ),
+      ...children.flatMap((child, index) => visit(child, placeOf(index))),
       ...ownShells.map((shell, index): ShellRow => ({
         kind: "shell",
         shell,
-        depth: place.depth + 1,
-        guides,
-        isLast: children.length + index === count - 1,
+        ...placeOf(children.length + index),
       })),
+      ...ownStarted.flatMap((session, index) =>
+        visit(session, placeOf(children.length + ownShells.length + index)),
+      ),
     ];
   };
 
   const newest = (root: ChatRow) =>
-    Math.max(root.lastActivityAt, ...descendants(root.id).map((agent) => agent.lastActivityAt));
-  const sessions = open
-    .filter((thread) => thread.id === thread.rootId)
+    Math.max(root.lastActivityAt, ...allBelow(root.id).map((thread) => thread.lastActivityAt));
+  const sessions = tops
     .map((root) => ({ root, at: newest(root) }))
     .toSorted((a, b) => b.at - a.at)
     .map(({ root }) => ({
@@ -204,7 +264,7 @@ export function sessionGroups(
       rows: visit(root, { depth: 0, guides: [], isLast: true }),
     }));
   const alone = shells
-    .filter(({ threadId }) => threadId === null || !ids.has(threadId))
+    .filter(({ id, threadId }) => (threadId === null || !allOpenIds.has(threadId)) && isListed(id))
     .map((shell): SessionGroup => ({
       id: shell.id,
       rows: [{ kind: "shell", shell, depth: 0, guides: [], isLast: true }],

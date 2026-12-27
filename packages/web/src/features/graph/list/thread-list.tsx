@@ -6,7 +6,7 @@ import type { GraphSync } from "@/features/sync/graph-store";
 import { useGraphState } from "@/features/sync/sync-provider";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
-import { NONE_STARTED, type StartedBy } from "../layout/started-by";
+import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
 import { activeFilterCount, type ThreadFilter } from "../filter/filter";
 import { NoThreadsMatch, NoThreadsYet } from "../graph-empty";
 import { threadAriaLabel, threadFooter, unblocksCount } from "../canvas/thread-card";
