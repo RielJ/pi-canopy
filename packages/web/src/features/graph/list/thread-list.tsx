@@ -47,16 +47,19 @@ export function ThreadList({
   started = NONE_STARTED,
   onClearFilter,
   onCreateRoot,
+  onShowFinished,
 }: {
   graph: GraphSync;
   filter: ThreadFilter;
-  /** Roots whose threads are left out (archived, merged). */
+  /** Roots whose threads are left out (archived, merged, closed). */
   hiddenRoots?: ReadonlySet<string>;
   /** Sessions shown under the one that started them. */
   started?: StartedBy;
   onClearFilter?: () => void;
   /** The empty list's action. */
   onCreateRoot?: () => void;
+  /** Set when only finished sessions are left out of an empty list. */
+  onShowFinished?: () => void;
 }) {
   const loaded = useGraphState(graph, (s) => s.loaded);
   const error = useGraphState(graph, (s) => s.error);
@@ -105,7 +108,7 @@ export function ThreadList({
     return nodes.size > 0 && activeFilterCount(filter) > 0 ? (
       <NoThreadsMatch onClear={onClearFilter} />
     ) : (
-      <NoThreadsYet onCreateRoot={onCreateRoot} />
+      <NoThreadsYet onCreateRoot={onCreateRoot} onShowFinished={onShowFinished} />
     );
   }
 

@@ -14,6 +14,15 @@ describe("NoThreadsYet", () => {
     rerender(<NoThreadsYet />);
     expect(screen.queryByRole("button")).toBeNull();
   });
+
+  it("says nothing is open when finished sessions are hidden, and shows them", async () => {
+    const onShowFinished = vi.fn<() => void>();
+    render(<NoThreadsYet onShowFinished={onShowFinished} />);
+    expect(screen.getByText("Nothing open")).toBeVisible();
+    expect(screen.queryByText("No threads yet")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show finished sessions" }));
+    expect(onShowFinished).toHaveBeenCalledOnce();
+  });
 });
 
 describe("RootNotFound", () => {
