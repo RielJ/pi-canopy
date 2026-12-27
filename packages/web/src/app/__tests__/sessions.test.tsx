@@ -80,6 +80,36 @@ describe("Terminals", () => {
     ).toHaveAttribute("aria-current", "page");
   });
 
+  it("keeps a merged session behind Done", async () => {
+    const user = userEvent.setup();
+    const { roots } = sampleData(Date.now());
+    open("/terminal", {
+      roots: roots.map((root) =>
+        root.id === "root-canopy"
+          ? {
+              ...root,
+              feature: {
+                branch: "canopy/web",
+                mergeState: "merged",
+                progress: { done: 1, total: 1, needsYou: 0 },
+              },
+            }
+          : root,
+      ),
+      threads: sampleData(Date.now()).threads.map((thread) =>
+        thread.rootId === "root-canopy" ? { ...thread, status: { kind: "idle" } } : thread,
+      ),
+    });
+    const title = sampleData(Date.now()).threads.find(({ id }) => id === "root-canopy")?.title;
+    const list = within(await sessionList());
+    const merged = () => list.queryByRole("link", { name: new RegExp(`^${title}`) });
+
+    await user.click(await list.findByRole("radio", { name: /^Done/ }));
+    expect(merged()).toBeInTheDocument();
+    await user.click(list.getByRole("radio", { name: "Active" }));
+    expect(merged()).not.toBeInTheDocument();
+  });
+
   it("offers a new session when none is open", async () => {
     wideScreen();
     open("/terminal", { roots: [], threads: [] });

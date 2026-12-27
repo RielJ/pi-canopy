@@ -6,6 +6,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useChatRows } from "@/features/chat-list/queries";
 import { useProjectShells } from "@/features/shells/queries";
 import { shellName } from "@/features/shells/shell-name";
@@ -24,6 +25,7 @@ import {
   SquareTerminalIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useDoneSessions } from "./done-sessions";
 import {
   sessionGroups,
   type FoldChoices,
@@ -39,11 +41,13 @@ const CURRENT_ROW =
 /** The link covers the row, so a click beside the title opens it too. */
 const ROW_LINK =
   "min-w-0 flex-1 truncate pl-1 leading-5 outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-3 focus-visible:after:ring-ring/50";
+const FILTER_ITEM = "text-muted-foreground data-[state=on]:text-foreground pointer-coarse:h-11";
 const HEADER_BUTTON = "text-muted-foreground pointer-coarse:size-11";
 
 /**
  * The project's open sessions, each with its agents and shells below it (SE-3, SH-1). The left
- * column of Terminals, or its whole page on a phone. History opens All sessions, + starts something.
+ * column of Terminals, or its whole page on a phone. Sessions that are merged and quiet are behind
+ * Done. History opens All sessions, + starts something.
  */
 export function SessionList({
   projectId,
@@ -62,9 +66,19 @@ export function SessionList({
   const chats = useChatRows({ archived: false });
   const { data: shells } = useProjectShells(projectId);
   const [folds, setFolds] = useState<FoldChoices>(new Map());
+  const done = useDoneSessions(chats.data, shells);
+  const [wantsDone, setWantsDone] = useState(false);
+  const all = useMemo(
+    () =>
+      // Until both are here, a done session would show for a moment and go.
+      done === undefined ? [] : sessionGroups(chats.data ?? [], { currentId, folds, shells }),
+    [chats.data, currentId, done, folds, shells],
+  );
+  const doneCount = all.filter(({ id }) => done?.has(id) === true).length;
+  const showsDone = wantsDone && doneCount > 0;
   const groups = useMemo(
-    () => sessionGroups(chats.data ?? [], { currentId, folds, shells }),
-    [chats.data, currentId, folds, shells],
+    () => all.filter(({ id }) => (done?.has(id) === true) === showsDone),
+    [all, done, showsDone],
   );
   const client = useSyncClient();
   useWarmRows(groups);
@@ -72,7 +86,31 @@ export function SessionList({
   return (
     <nav aria-label="Sessions" className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-14 shrink-0 items-center gap-1 border-b pr-3 pl-4.5 max-lg:h-12 max-lg:pr-2">
-        <h2 className="flex-1 text-sm text-muted-foreground">Sessions</h2>
+        <h2 className={cn("flex-1 text-sm text-muted-foreground", doneCount > 0 && "sr-only")}>
+          Sessions
+        </h2>
+        {doneCount > 0 ? (
+          <ToggleGroup
+            type="single"
+            size="sm"
+            spacing={1}
+            aria-label="Show sessions"
+            value={showsDone ? "done" : "active"}
+            // Empty when the picked one is pressed again: one of them always stays on.
+            onValueChange={(value) => {
+              if (value !== "") setWantsDone(value === "done");
+            }}
+            className="-ml-2.5 mr-auto"
+          >
+            <ToggleGroupItem value="active" className={FILTER_ITEM}>
+              Active
+            </ToggleGroupItem>
+            <ToggleGroupItem value="done" className={FILTER_ITEM}>
+              Done
+              <span className="tabular-nums">{doneCount}</span>
+            </ToggleGroupItem>
+          </ToggleGroup>
+        ) : null}
         <Button asChild variant="ghost" size="icon" className={HEADER_BUTTON}>
           <Link to="/p/$projectId/terminal/all" params={{ projectId }} aria-label="All sessions">
             <HistoryIcon aria-hidden />
@@ -88,11 +126,13 @@ export function SessionList({
               Try again
             </Button>
           </div>
-        ) : chats.data !== undefined && groups.length === 0 && !isNew ? (
-          <p className="p-2.5 text-sm text-muted-foreground">No open sessions.</p>
+        ) : chats.data !== undefined && done !== undefined && groups.length === 0 && !isNew ? (
+          <p className="p-2.5 text-sm text-muted-foreground">
+            {doneCount > 0 ? "No active sessions." : "No open sessions."}
+          </p>
         ) : (
           <ul className="flex flex-col gap-2 max-lg:gap-1">
-            {isNew ? (
+            {isNew && !showsDone ? (
               <li className={cn(ROW, CURRENT_ROW)}>
                 <span className="ml-5 flex w-5 shrink-0 justify-center text-status-neutral">
                   <StatusGlyph tone="neutral" />
