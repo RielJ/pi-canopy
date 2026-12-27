@@ -1,6 +1,7 @@
+import { Toaster } from "@/components/ui/sonner";
 import { sampleData } from "@/mocks/fixtures";
 import { type Shell, ShellSchema } from "@pi-canopy/shared/shells/shell";
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -69,6 +70,28 @@ describe("shells", () => {
     expect(app.router.state.location.pathname).toBe(inProject("/terminal/shell/shell-1"));
     expect(within(await list()).getByRole("link", { current: "page" })).toHaveTextContent("zsh");
     expect(app.mock.state.shells[0]?.threadId).toBe("t-router");
+  });
+
+  it("opens one from the session menu, in that session's folder", async () => {
+    const user = userEvent.setup();
+    const app = open("/r/root-canopy/t/t-router");
+    await user.click(await screen.findByRole("button", { name: "Thread actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Open a shell here" }));
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toBe(inProject("/terminal/shell/shell-1")),
+    );
+    expect(app.mock.state.shells[0]?.threadId).toBe("t-router");
+  });
+
+  it("says why the session menu could not open one, and stays on the session", async () => {
+    const user = userEvent.setup();
+    const app = open("/r/root-canopy/t/t-router");
+    render(<Toaster />);
+    app.mock.state.thisDevice = { local: false, shells: false };
+    await user.click(await screen.findByRole("button", { name: "Thread actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Open a shell here" }));
+    expect(await screen.findByText("Couldn't open a shell")).toBeInTheDocument();
+    expect(app.router.state.location.pathname).toBe(inProject("/r/root-canopy/t/t-router"));
   });
 
   it("starts nothing by itself, and says how to install tmux (SH-2, SH-8)", async () => {
