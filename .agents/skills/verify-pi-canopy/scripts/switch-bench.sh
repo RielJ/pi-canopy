@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # How long a phone waits when it switches between sessions, agents and shells.
 #
-#   switch-bench.sh [--runs N] [--cache cold|warm] [--settle MS] [--trace] [--profile]
+#   switch-bench.sh [--runs N] [--cache cold|warm] [--settle MS] [--trace] [--profile] [--debugger]
 #
 # Launches its own instance (production build, scripted model, throwaway HOME), fills it with long
 # saved sessions, one tree and one shell, and taps through them in a 390x844 touch browser with a

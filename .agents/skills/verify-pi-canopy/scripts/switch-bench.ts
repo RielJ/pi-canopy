@@ -2,7 +2,7 @@
  * Times switches between sessions, agents and shells in a phone-sized page. Run by switch-bench.sh.
  *
  *   bun switch-bench.ts <browser CDP url> <origin> <repo> <results.json>
- *     [--runs N] [--cache cold|warm] [--settle MS] [--trace] [--profile]
+ *     [--runs N] [--cache cold|warm] [--settle MS] [--trace] [--profile] [--debugger]
  *
  * A time runs from the finger touching the row (it stays down `HOLD_MS`) to the first frame after
  * the newest text of the target is inside the viewport and not hidden.
@@ -11,7 +11,8 @@
  * - `session first`: the first session this page opens
  * - `session next`: another one, not opened before
  * - `session back`: the first one again
- * - `agent`: from a tree's head to its agent, with the switcher row
+ * - `agent`: to a tree's working agent with the switcher row, from its head or its waiting sibling,
+ *   whichever is next to it (siblings sort by a random id)
  * - `shell first`, `shell back`: a running shell with 2,000 lines of history, twice
  *
  * The latency comes from a proxy in this process: Chrome's own network emulation slows a WebSocket's
@@ -20,6 +21,9 @@
  * `--cache cold` clears the HTTP cache before each run, as after an update. `--settle` is how long
  * the reader looks at the list before a tap. `--profile` writes a CPU profile of each switch of the
  * last run beside the results; it slows that run down.
+ *
+ * A call the browser leaves unanswered for `STUCK_MS` ends the run and says whether the page still
+ * runs code. With `--debugger` it also prints where a frozen page is; that slows every run a little.
  */
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -30,6 +34,7 @@ import { parseArgs } from "node:util";
 const NETWORK = { rttMs: 120, downMbps: 5, upMbps: 2 };
 const CPU_SLOWDOWN = 4;
 const HOLD_MS = 80;
+const STUCK_MS = 30_000;
 const SESSIONS = 4;
 const TURNS = 60;
 
@@ -42,6 +47,7 @@ const { values: options, positionals } = parseArgs({
     settle: { type: "string", default: "2000" },
     trace: { type: "boolean", default: false },
     profile: { type: "boolean", default: false },
+    debugger: { type: "boolean", default: false },
   },
 });
 const [cdpUrl, origin, repo, resultsFile] = positionals;
@@ -73,12 +79,73 @@ async function send<T>(method: string, params: object = {}, sessionId?: string):
   lastId += 1;
   const id = lastId;
   const reply = await new Promise<Reply>((resolve) => {
-    waiting.set(id, resolve);
+    const timer = setTimeout(() => void explainStuck(method, params, sessionId), STUCK_MS);
+    waiting.set(id, (answer) => {
+      clearTimeout(timer);
+      resolve(answer);
+    });
     socket.send(JSON.stringify({ id, method, params, sessionId }));
   });
   waiting.delete(id);
   if (reply.error !== undefined) throw new Error(`${method}: ${reply.error.message}`);
   return reply.result as T;
+}
+
+let isExplaining = false;
+/** Says why the browser does not answer, then ends the run. */
+async function explainStuck(method: string, params: object, sessionId?: string): Promise<void> {
+  if (isExplaining) return;
+  isExplaining = true;
+  const say = (line: string) => process.stderr.write(`${line}\n`);
+  say(`stuck: ${method} ${JSON.stringify(params).slice(0, 300)}`);
+  const probe = send<{ result: { value: string } }>(
+    "Runtime.evaluate",
+    { expression: "location.pathname", returnByValue: true },
+    sessionId,
+  );
+  const path = await Promise.race([probe, Bun.sleep(5_000)]);
+  if (path) {
+    say(`the page still runs code, at ${path.result.value}`);
+    const seen = await Promise.race([
+      send<{ result: { value: string } }>(
+        "Runtime.evaluate",
+        {
+          expression:
+            "JSON.stringify({ now: Math.round(performance.now()), visible: document.visibilityState, touches: window.__touches }, null, 1)",
+          returnByValue: true,
+        },
+        sessionId,
+      ),
+      Bun.sleep(5_000),
+    ]);
+    say(`touch events the page got since the tap: ${seen ? seen.result.value : "no answer"}`);
+  } else {
+    say("the page is frozen");
+    // A few samples: one stack can be a callee that is only passing by.
+    for (let i = 0; options.debugger && i < 5; i += 1) {
+      const paused = new Promise<any>((resolve) => {
+        const listener = ({ method: name, params: event }: { method: string; params: any }) => {
+          if (name !== "Debugger.paused") return;
+          listeners.delete(listener);
+          resolve(event);
+        };
+        listeners.add(listener);
+      });
+      void send("Debugger.pause", {}, sessionId);
+      const event = await Promise.race([paused, Bun.sleep(5_000)]);
+      if (!event) {
+        say("no JavaScript to pause: it is stuck in the browser's own code");
+        break;
+      }
+      say(`stack ${i + 1}:`);
+      for (const { functionName, url, location } of event.callFrames.slice(0, 40)) {
+        say(`  ${functionName || "?"} ${url.split("/").at(-1)}:${location.lineNumber + 1}:${location.columnNumber + 1}`);
+      }
+      await send("Debugger.resume", {}, sessionId);
+      await Bun.sleep(200);
+    }
+  }
+  process.exit(1);
 }
 
 type Target = { targetId: string; type: string; url: string };
@@ -259,7 +326,8 @@ await clickWhenThere("[data-role=build-card] button", "Review");
 await clickWhenThere("[data-role=build-card] button", "Start");
 let agent: Row | undefined;
 for (let i = 0; i < 300 && agent === undefined; i += 1) {
-  agent = (await rows()).find(({ rootId, id }) => rootId === head.id && id !== head.id);
+  // Its sibling "Look" waits for it and stays empty.
+  agent = (await rows()).find(({ rootId, title }) => rootId === head.id && title === "Write a");
   await Bun.sleep(100);
 }
 if (agent === undefined) throw new Error("the tree has no agent");
@@ -322,6 +390,15 @@ await page("Page.addScriptToEvaluateOnNewDocument", {
   source: `
   window.__shift = 0;
   window.__moved = [];
+  window.__touches = [];
+  for (const type of ["touchstart", "touchmove", "touchend", "touchcancel", "pointerdown", "pointerup", "pointercancel", "click"]) {
+    addEventListener(type, (e) => {
+      // Read a moment later: did the element under the finger leave the page?
+      const seen = { type, at: Math.round(performance.now()), on: nameOf(e.target) };
+      window.__touches.push(seen);
+      setTimeout(() => { seen.stillThere = e.target.isConnected; seen.prevented = e.defaultPrevented; }, 300);
+    }, { capture: true, passive: true });
+  }
   const nameOf = (node) => {
     const el = node?.nodeType === 1 ? node : node?.parentElement;
     return el ? el.tagName.toLowerCase() + " " + (el.ariaLabel ?? el.className ?? "").toString().slice(0, 60) : "gone";
@@ -413,7 +490,7 @@ async function tap(
     return { x: box.x + Math.min(40, box.width / 2), y: box.y + box.height / 2 };
   })()`);
   await Bun.sleep(settleMs);
-  await js(`window.__shift = 0; window.__moved = []; window.__arm(document.querySelector(${JSON.stringify(link)}).pathname, ${JSON.stringify(scope)}, ${JSON.stringify(text)})`);
+  await js(`window.__shift = 0; window.__moved = []; window.__touches = []; window.__arm(document.querySelector(${JSON.stringify(link)}).pathname, ${JSON.stringify(scope)}, ${JSON.stringify(text)})`);
   if (profileFile !== undefined) await page("Profiler.start");
   traffic = [];
   tapAt = Date.now();
@@ -451,14 +528,30 @@ const shellLink = listLink(`/terminal/shell/${shell.id}`);
 const print = (line: string) => process.stdout.write(`${line}\n`);
 const CHAT = 'section[aria-label="Conversation"]';
 const ROW = `${CHAT} [data-row-key]`;
-const steps: readonly { kind?: Kind; link: string; scope: string; text: string; stay?: boolean }[] = [
+const agentLink = `${SWITCHER} a[href*="/t/${agent.id}"]`;
+type Step = {
+  kind?: Kind;
+  link: string;
+  scope: string;
+  text: string;
+  stay?: boolean;
+  /** Left out when this is on the page already. */
+  unless?: string;
+};
+const steps: readonly Step[] = [
   { kind: "session first", link: listLink(`/t/${head1}`), scope: ROW, text: endOf(1) },
   { kind: "session next", link: listLink(`/t/${head2}`), scope: ROW, text: endOf(2) },
   { kind: "session back", link: listLink(`/t/${head1}`), scope: ROW, text: endOf(1) },
   // The head's page holds the switcher row.
   { link: listLink(`/t/${head.id}`), scope: CHAT, text: head.title, stay: true },
-  // Its next agent is either of the two, both short; their briefs start alike.
-  { kind: "agent", link: `${SWITCHER} a[aria-label^="Next"]`, scope: ROW, text: "scripted: " },
+  {
+    link: `${SWITCHER} a[aria-label^="Next"]`,
+    scope: "main",
+    text: "scripted: look and edit",
+    stay: true,
+    unless: agentLink,
+  },
+  { kind: "agent", link: agentLink, scope: ROW, text: "scripted: write a" },
   { kind: "shell first", link: shellLink, scope: ".xterm-rows", text: "SHELL-READY-42" },
   { kind: "shell back", link: shellLink, scope: ".xterm-rows", text: "SHELL-READY-42" },
 ];
@@ -470,6 +563,7 @@ const printMoved = async (what: string) => {
 };
 
 if (options.profile) await page("Profiler.enable");
+if (options.debugger) await page("Debugger.enable");
 for (let run = 1; run <= Number(options.runs); run += 1) {
   await emulate(false);
   await page("Page.navigate", { url: "about:blank" });
@@ -477,7 +571,11 @@ for (let run = 1; run <= Number(options.runs); run += 1) {
   await emulate(true);
   await page("Page.navigate", { url: `${slowOrigin}/p/${project.id}/terminal` });
   await until(`document.querySelector(${JSON.stringify(shellLink)})`, "the session list");
-  for (const { kind, link, scope, text, stay } of steps) {
+  for (const { kind, link, scope, text, stay, unless } of steps) {
+    if (unless !== undefined) {
+      await until(`document.querySelector(${JSON.stringify(link)})`, link);
+      if (await js<boolean>(`!!document.querySelector(${JSON.stringify(unless)})`)) continue;
+    }
     const isProfiled = options.profile && kind !== undefined && run === Number(options.runs);
     const profileFile = `${resultsFile}.${kind?.replace(" ", "-")}.cpuprofile`;
     const { ms, shift } = await tap(link, scope, text, isProfiled ? profileFile : undefined);
