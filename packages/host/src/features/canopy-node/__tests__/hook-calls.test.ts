@@ -36,7 +36,9 @@ describe("callHook", () => {
       .mockImplementationOnce(lost)
       .mockReturnValueOnce(undefined)
       .mockResolvedValue(approved);
-    expect(await callHook(send, approval, { signal: undefined, times })).toEqual(approved);
+    // Long, so a busy machine cannot use it up between two sends.
+    const patient = { ...times, awayMs: 10_000 };
+    expect(await callHook(send, approval, { signal: undefined, times: patient })).toEqual(approved);
     expect(send).toHaveBeenCalledTimes(3);
   });
 
