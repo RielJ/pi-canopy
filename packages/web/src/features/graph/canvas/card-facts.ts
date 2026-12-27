@@ -121,6 +121,15 @@ export function cardFacts(state: GraphState, id: string): CardFacts {
   return facts.get(id) ?? NONE;
 }
 
+/** Every thread a card depends on, settled or not, and those it builds on: hovering it rings them. */
+export function dependedOnIds(state: GraphState, id: string): ReadonlySet<string> {
+  const ids = new Set(waitingOnIds(state, id));
+  for (const edge of state.edges.values()) {
+    if (edge.kind !== "parent" && edge.target === id) ids.add(edge.source);
+  }
+  return ids;
+}
+
 /**
  * The threads a card waits on: the server's `waitingOn`, which covers every waiting status. A
  * node without it (an older server, a fixture) falls back to its open dependencies on the graph.

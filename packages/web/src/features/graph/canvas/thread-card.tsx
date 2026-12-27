@@ -251,6 +251,7 @@ export function ThreadCard({
   tabbable,
   focused = false,
   blocking = false,
+  dependedOn = false,
   buttonRef,
   onOpen,
   onKeyDown,
@@ -273,6 +274,8 @@ export function ThreadCard({
   focused?: boolean;
   /** The hovered card waits on this one: it shows a `blocking` badge. */
   blocking?: boolean;
+  /** The hovered card depends on this one, done or not: it is ringed. */
+  dependedOn?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
   onOpen(): void;
   onKeyDown(event: KeyboardEvent<HTMLButtonElement>): void;
@@ -288,6 +291,7 @@ export function ThreadCard({
       tabIndex={tabbable ? 0 : -1}
       aria-label={cardAriaLabel({ node, task, waitingOn, needsYou, unblocks, unblocksIds })}
       data-emphasis={emphasis}
+      data-depended-on={dependedOn ? "" : undefined}
       aria-current={focused ? "true" : undefined}
       // graph.css plays the tree-finished moment once when this appears.
       data-finished={finished ? "true" : undefined}
@@ -304,6 +308,7 @@ export function ThreadCard({
         // FR-G7: the hovered card scales up about 3%; nothing else dims.
         "hover:scale-[1.03] hover:bg-muted/50 focus-visible:scale-[1.03] focus-visible:ring-3 focus-visible:ring-ring/50",
         outlineClass(tone, emphasis),
+        dependedOn && "ring-2 ring-foreground/80 ring-offset-2 ring-offset-background",
         // `?focus=`: a primary ring outside the border, so a Needs-you border still shows.
         focused && "ring-2 ring-primary ring-offset-2 ring-offset-background",
       )}

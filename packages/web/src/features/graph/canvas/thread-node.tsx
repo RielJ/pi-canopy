@@ -26,6 +26,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
   const active = useStore(view, (s) => s.activeId === id);
   const focused = useStore(view, (s) => s.focusId === id);
   const blocking = useStore(view, (s) => s.blocking?.has(id) === true);
+  const dependedOn = useStore(view, (s) => s.dependedOn?.has(id) === true);
   const focusPending = useStore(view, (s) => s.activeId === id && s.focusPending);
   const task = useCardTask(node?.taskId);
   // Primitive selections, so a patch that leaves them equal does not re-render the card.
@@ -99,6 +100,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
           tabbable={active}
           focused={focused}
           blocking={blocking}
+          dependedOn={dependedOn}
           buttonRef={buttonRef}
           onOpen={() => open(id)}
           onKeyDown={onKeyDown}

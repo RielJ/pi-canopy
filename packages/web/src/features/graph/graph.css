@@ -78,20 +78,6 @@
   stroke-width: 1.25;
 }
 
-/* A wait the tree does not show: thinner than the tree's lines, and dashed. */
-.thread-graph .wait-edge {
-  fill: none;
-  stroke: var(--graph-edge);
-  stroke-width: 1;
-  stroke-dasharray: 4 4;
-}
-.thread-graph .wait-edge-lit {
-  stroke: var(--graph-edge-lit);
-}
-.thread-graph .wait-edge-dim {
-  stroke: var(--graph-edge-dim);
-}
-
 /* FR-G7: the hovered lineage draws above its siblings, whose trunk and bar it shares. Each edge
    is its own svg with an inline z-index. */
 .thread-graph .react-flow__edges > svg:has(.thread-edge-lit) {

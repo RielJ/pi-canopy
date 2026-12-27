@@ -1,6 +1,6 @@
 import type { TreeEdge as WireEdge, TreeNode as WireNode } from "@pi-canopy/shared/tree/tree";
 import type { ELK, ElkExtendedEdge, ElkNode, LayoutOptions } from "elkjs/lib/elk-api";
-import { sideEdges, type TreeEdge, treeEdges } from "./tree";
+import { type TreeEdge, treeEdges } from "./tree";
 
 /** Fixed card size (spec §6.7), so layout needs no measuring pass. */
 export const CARD_WIDTH = 260;
@@ -36,8 +36,6 @@ export interface LayoutResult {
   readonly positions: ReadonlyMap<string, Point>;
   /** The tree that was laid out: one edge into each card that has a parent on screen. */
   readonly tree: readonly TreeEdge[];
-  /** The waits the tree does not show, drawn as thin lines; layout ignores them. */
-  readonly side: readonly TreeEdge[];
   /** Wall time of the whole layout, worker round trip included. */
   readonly ms: number;
 }
@@ -61,7 +59,7 @@ function measureFirstLayout(started: number): void {
 }
 
 /** What layout reads from the graph: ids and grouping only, never status. */
-export type LayoutNode = Pick<WireNode, "id" | "rootId">;
+export type LayoutNode = Pick<WireNode, "id" | "rootId" | "number">;
 export type LayoutEdge = Pick<WireEdge, "id" | "kind" | "source" | "target">;
 
 /**
@@ -80,14 +78,9 @@ export async function layoutGraph({
   edges: Iterable<LayoutEdge>;
 }): Promise<LayoutResult> {
   const started = performance.now();
-  const rootOf = new Map<string, string>();
-  for (const node of nodes) rootOf.set(node.id, node.rootId);
-  const shown = {
-    nodes: [...rootOf].map(([id, rootId]) => ({ id, rootId })),
-    edges: [...edges],
-  };
-  const tree = treeEdges(shown);
-  const side = sideEdges({ ...shown, tree });
+  const shown = [...nodes];
+  const rootOf = new Map(shown.map((node) => [node.id, node.rootId]));
+  const tree = treeEdges({ nodes: shown, edges });
   const parentOf = new Map<string, string>();
   /** The root each root hangs under. */
   const rootAbove = new Map<string, string>();
@@ -150,7 +143,7 @@ export async function layoutGraph({
     offsetX += right + ROOT_GAP;
   }
   measureFirstLayout(started);
-  return { positions, tree, side, ms: performance.now() - started };
+  return { positions, tree, ms: performance.now() - started };
 }
 
 /**

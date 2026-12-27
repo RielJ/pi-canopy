@@ -55,24 +55,17 @@ import {
 import { hiddenRootIds, pickerRoots } from "./toolbar/put-away-roots";
 import { useActiveProject } from "@/features/projects/active-project";
 import { CardTasksContext, useCardTasks } from "./canvas/card-task";
-import { waitingOnIds } from "./canvas/card-facts";
+import { dependedOnIds, waitingOnIds } from "./canvas/card-facts";
 import { TreeRootsContext } from "./canvas/node-menu";
 import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
 import { ThreadList } from "./list/thread-list";
 import { useMediaQuery } from "@/lib/use-media-query";
-import {
-  edgeTone,
-  ThreadEdge,
-  type ThreadFlowEdge,
-  WaitEdge,
-  type WaitFlowEdge,
-} from "./canvas/thread-edge";
+import { edgeTone, ThreadEdge, type ThreadFlowEdge } from "./canvas/thread-edge";
 import { ThreadNode, type ThreadFlowNode } from "./canvas/thread-node";
 
 const nodeTypes = { thread: ThreadNode };
-const edgeTypes = { thread: ThreadEdge, wait: WaitEdge };
+const edgeTypes = { thread: ThreadEdge };
 
-type FlowEdge = ThreadFlowEdge | WaitFlowEdge;
 // The Controls' fit button. React Flow 13 reads a numeric padding as pixels; a percentage scales
 // with the viewport.
 const FIT_VIEW_OPTIONS = { padding: "8%", maxZoom: 1 } as const;
@@ -247,7 +240,7 @@ const NO_ROOTS: ReadonlySet<string> = new Set();
 const PHONE_QUERY = "(max-width: 640px)";
 
 type Layout = LayoutResult & {
-  readonly edges: FlowEdge[];
+  readonly edges: ThreadFlowEdge[];
 };
 
 /** The canvas for one graph subscription, without routing; tests render this. */
@@ -308,20 +301,15 @@ export function GraphCanvas({
       (keep?.has(id) ?? true) && !hiddenRoots.has(state.nodes.get(id)?.rootId ?? "");
     const nodes = [...state.nodes.values()].filter((node) => shown(node.id));
     // The graph is a tree (thread-structure FR-G1): a node that waits on siblings hangs under the
-    // deepest, else under its fork parent. Its other waits are thin side lines.
+    // deepest, else under its fork parent. Hovering it rings the others.
     const links = [...state.edges.values(), ...startedEdges(started)].filter(
       (edge) => shown(edge.source) && shown(edge.target),
     );
     void layoutGraph({ elk: layoutEngine(), nodes, edges: links }).then((result) => {
       if (!current) return;
-      // Side lines come first, so the tree's own lines draw over them.
-      const drawn = [
-        ...result.side.map((edge) => ({ edge, type: "wait" as const })),
-        ...result.tree.map((edge) => ({ edge, type: "thread" as const })),
-      ];
-      const flowEdges = drawn.map(({ edge, type }): FlowEdge => ({
+      const flowEdges = result.tree.map((edge): ThreadFlowEdge => ({
         id: edge.id,
-        type,
+        type: "thread",
         source: edge.source,
         target: edge.target,
         focusable: false,
@@ -390,7 +378,7 @@ function Canvas({
   onOpenThread(node: { id: string; rootId: string }): void;
   threadHref(node: { id: string; rootId: string }): string;
 }) {
-  const flow = useReactFlow<ThreadFlowNode, FlowEdge>();
+  const flow = useReactFlow<ThreadFlowNode, ThreadFlowEdge>();
   const [view] = useState(() => {
     const store = createGraphViewStore();
     store.setState({ filter });
@@ -461,14 +449,16 @@ function Canvas({
       view,
       highlight(threadId) {
         if (threadId === null) {
-          view.setState({ hoveredId: null, lineage: null, blocking: null });
+          view.setState({ lineage: null, blocking: null, dependedOn: null });
           return;
         }
-        const waitingOn = waitingOnIds(graph.store.getState(), threadId);
+        const state = graph.store.getState();
+        const waitingOn = waitingOnIds(state, threadId);
+        const dependedOn = dependedOnIds(state, threadId);
         view.setState({
-          hoveredId: threadId,
           lineage: lineageOf(threadId, latest.current.layout.tree),
           blocking: waitingOn.length === 0 ? null : new Set(waitingOn),
+          dependedOn: dependedOn.size === 0 ? null : dependedOn,
         });
       },
       open(threadId) {
@@ -500,7 +490,7 @@ function Canvas({
           with a definite height: an absolute one inside a flex-1 relative one. */}
       <div className="relative min-h-0 flex-1">
         <div className="thread-graph absolute inset-0" data-layout-ms={Math.round(layout.ms)}>
-          <ReactFlow<ThreadFlowNode, FlowEdge>
+          <ReactFlow<ThreadFlowNode, ThreadFlowEdge>
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
@@ -515,7 +505,7 @@ function Canvas({
             edgesFocusable={false}
             elementsSelectable={false}
             deleteKeyCode={null}
-            onPaneClick={() => view.setState({ lineage: null, blocking: null })}
+            onPaneClick={() => view.setState({ lineage: null, blocking: null, dependedOn: null })}
             aria-label="Thread graph"
           >
             <Background gap={24} size={1} />
