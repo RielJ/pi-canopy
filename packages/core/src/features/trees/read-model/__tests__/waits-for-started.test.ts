@@ -20,6 +20,7 @@ let dir: string;
 let store: Store;
 let records: ThreadRecords;
 let merged: Set<string>;
+let mergedAt: Map<string, number>;
 let wait: NodeWait | undefined;
 
 beforeEach(async () => {
@@ -27,6 +28,7 @@ beforeEach(async () => {
   store = await openStore({ path: join(dir, "canopy.sqlite") });
   records = createThreadRecords({ store });
   merged = new Set();
+  mergedAt = new Map();
   wait = undefined;
   session("starter");
   records.updateThread({ id: "starter", patch: { lastTurn: FINISHED } });
@@ -53,6 +55,7 @@ function model() {
     records: createThreadRecords({ store }),
     registry: createHarnessRegistry([{ harness: new FakeHarness() }]),
     waits: waits as NodeWaits,
+    mergedAt: (id) => mergedAt.get(id),
     featureMerge: async (tree) => ({
       branch: tree.id,
       base: "main",
@@ -105,6 +108,14 @@ it("shows what the user must act on before the wait", async () => {
     id: "starter",
     patch: { lastTurn: { ...FINISHED, by: "node" }, pendingCompletion: "All in." },
   });
+  expect(await status()).toEqual(YOUR_TURN);
+});
+
+it("is not the user's turn once merged, until it replies after the merge", async () => {
+  mergedAt.set("starter", 5);
+  expect(await status()).toEqual({ kind: "idle" });
+  const later: LastTurn = { by: "user", state: { kind: "completed", endedAt: 6 } };
+  records.updateThread({ id: "starter", patch: { lastTurn: later } });
   expect(await status()).toEqual(YOUR_TURN);
 });
 

@@ -96,7 +96,7 @@ export function createReadModel({
   needsYou,
   pulls,
   featureMerge,
-  wasMerged,
+  mergedAt,
   news,
   approvals,
   sleepOf,
@@ -112,8 +112,8 @@ export function createReadModel({
   pulls?: Pick<PullRecords, "pulledFrom">;
   /** Absent: no tree has a feature to graft. */
   featureMerge?: ReadFeatureMerge;
-  /** Whether a closed tree was merged before. Absent: none was. */
-  wasMerged?: (treeId: TreeId) => boolean;
+  /** When a tree was merged, also once it is closed. Absent: none was. */
+  mergedAt?: (treeId: TreeId) => number | undefined;
   /** Absent: a head heard about every session it started that is finished. */
   news?: Pick<FinishNews, "isOnItsWay">;
   approvals?: Pick<ReviewApprovals, "approvedAt">;
@@ -217,7 +217,7 @@ export function createReadModel({
         trees.map(async (one) => ({
           tree: one,
           isArchived: records.getThread(one.id)?.archived !== false,
-          isMerged: one.closed === null ? await isMerged(one) : (wasMerged?.(one.id) ?? false),
+          isMerged: one.closed === null ? await isMerged(one) : mergedAt?.(one.id) !== undefined,
         })),
       ),
     );
@@ -249,6 +249,7 @@ export function createReadModel({
               thread,
               () => openBelow(records, thread).length > 0,
               completeSummary !== undefined,
+              mergedAt?.(tree.id),
             )
           : undefined,
       waitsToStart: waitsToStart(thread, tree),

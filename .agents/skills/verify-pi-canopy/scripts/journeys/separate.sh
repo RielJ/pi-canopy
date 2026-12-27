@@ -168,6 +168,12 @@ journey_separate() {
     else
       record tree-page FAIL "$(js "$cards") cards, $all with finished sessions"
     fi
+    # The project's Your turn button names its count only while something waits.
+    if wait_js '![...document.querySelectorAll("a,button")].some((e) => /^Your turn\s*\d/.test(e.innerText.trim()))' 15; then
+      record nobodys-turn PASS "no Your turn count"
+    else
+      record nobodys-turn FAIL "Your turn still counts a finished session"
+    fi
     shot 12-tree-page
   fi
 }

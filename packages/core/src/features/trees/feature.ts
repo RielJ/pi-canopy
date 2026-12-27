@@ -204,7 +204,7 @@ export function createTreesFeature({
         needsYou,
         pulls,
         featureMerge: lifecycle.featureMerge,
-        wasMerged: (treeId) => lifecycle.wasMerged(treeId),
+        mergedAt: (treeId) => lifecycle.mergedAt(treeId),
         news,
         approvals,
         sleepOf: (threadId) => nodes.sessions.sleepState(threadId),
