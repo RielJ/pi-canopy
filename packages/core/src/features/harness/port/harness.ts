@@ -65,9 +65,6 @@ export interface SessionGuard {
   readonly maxSteps?: number;
 }
 
-/** `maxSteps` of an agent that only talks: past this it repeats itself. */
-export const TALK_MAX_STEPS = 30;
-
 /** A folder canopy keeps in a git checkout (`@pi-canopy/shared/work-folders/work-folders`). */
 export interface GuardFolder {
   readonly checkout: string;

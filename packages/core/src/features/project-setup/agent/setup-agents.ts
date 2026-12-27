@@ -20,12 +20,7 @@ import { ApiRouteError } from "@/app/errors";
 import type { HarnessSetupGuide, PendingFailure } from "@/features/harness/port/capabilities";
 import { canopyTool } from "@/features/harness/port/canopy-tool";
 import type { HarnessEvent } from "@/features/harness/port/events";
-import {
-  type CanopyTool,
-  type Harness,
-  type SessionGuard,
-  TALK_MAX_STEPS,
-} from "@/features/harness/port/harness";
+import { type CanopyTool, type Harness, type SessionGuard } from "@/features/harness/port/harness";
 import { RequestIdSchema, type SessionId } from "@/features/harness/port/ids";
 import { err, type Result } from "@/features/harness/port/result";
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
@@ -218,7 +213,7 @@ export class SetupAgents {
   /** The same for a new session and a reattached one. */
   private sessionParts(harness: Harness, project: Project) {
     const guide = this.guideOf(harness, project.path);
-    const guard: SessionGuard = { folder: project.path, writes: false, maxSteps: TALK_MAX_STEPS };
+    const guard: SessionGuard = { folder: project.path, writes: false };
     const tools = [...this.tools(project.id), ...(guide?.tools ?? [])];
     return { guide, guard, tools };
   }

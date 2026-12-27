@@ -1,9 +1,8 @@
 /** What a node's tool calls may touch, from the folder it works in and whose folder that is. */
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
-import { type SessionGuard, TALK_MAX_STEPS } from "@/features/harness/port/harness";
+import type { SessionGuard } from "@/features/harness/port/harness";
 import type { BuildChoice } from "../records/thread-records";
-import type { ThreadRole } from "../roles/roles";
 import { projectScratch, treeShared } from "../worktrees/scratch-folder";
 import type { Worktrees } from "../worktrees/worktrees";
 
@@ -17,14 +16,6 @@ function headRefusal(choice: BuildChoice | null): string {
 }
 
 export function guardFor({
-  role,
-  ...node
-}: Parameters<typeof folderGuard>[0] & { readonly role: ThreadRole }): SessionGuard {
-  const guard = folderGuard(node);
-  return role === "discuss" ? { ...guard, maxSteps: TALK_MAX_STEPS } : guard;
-}
-
-function folderGuard({
   worktrees,
   threadId,
   treeId,

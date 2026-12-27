@@ -92,7 +92,7 @@ it("starts a read-only session with the first message and streams it on its own 
   page.stop();
 
   const [session] = [...store.sessions.values()];
-  expect(session?.guard).toEqual({ folder: repo.path, writes: false, maxSteps: 30 });
+  expect(session?.guard).toEqual({ folder: repo.path, writes: false });
   expect(session?.systemPrompt).toContain("Step checks has the fields");
 
   // A page opened later gets the whole conversation at once.

@@ -383,7 +383,6 @@ describe("the guard of a session", () => {
       writes: false,
       writeRefusal: "Call `start_editing` first",
       shared: shared(fx.headId),
-      maxSteps: 30,
     };
     expect(guardOf("t-talk")).toEqual(reads);
     const fork = await fx.nodes.sessions.forkSession({
@@ -395,13 +394,13 @@ describe("the guard of a session", () => {
     expect(fx.fake.store.sessions.get(fork.value.sessionId)?.guard).toEqual(reads);
   });
 
-  it("limits the steps of a discuss node only", async () => {
+  it("limits no node's steps", async () => {
     addChild("t-build", "build");
     addChild("t-talk", "discuss");
     for (const id of [fx.headId, "t-build", "t-talk"]) await fx.nodes.sessions.ensureSession(id);
     expect(guardOf(fx.headId)?.maxSteps).toBeUndefined();
     expect(guardOf("t-build")?.maxSteps).toBeUndefined();
-    expect(guardOf("t-talk")?.maxSteps).toBe(30);
+    expect(guardOf("t-talk")?.maxSteps).toBeUndefined();
   });
 
   it("follows a node into its own worktree", async () => {
@@ -410,7 +409,6 @@ describe("the guard of a session", () => {
     await fx.nodes.sessions.ensureSession("t-talk");
     expect(guardOf("t-talk")).toMatchObject({ writes: false });
     expect(await fx.nodes.editing.moveNow("t-talk")).toEqual({ ok: true, value: undefined });
-    // It builds now, so it has no step limit either.
     expect(guardOf("t-talk")).toEqual(own("t-talk", "edit"));
     expect(guardOf("t-talk")?.folder).not.toBe(headFolder());
   });
