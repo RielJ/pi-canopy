@@ -17,8 +17,9 @@ export function useDeviceSessions() {
 }
 
 /** Whether this browser runs on the machine canopy runs on, and whether it may open shells. */
-export function useThisDevice() {
+export function useThisDevice({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
+    enabled,
     queryKey: ["this-device"] as const,
     queryFn: ({ signal }) => contractRequest("thisDevice", { signal }),
   });

@@ -10,6 +10,7 @@ import { useChatRows } from "@/features/chat-list/queries";
 import { useProjectShells } from "@/features/shells/queries";
 import { shellName } from "@/features/shells/shell-name";
 import { useNewShell } from "@/features/shells/use-new-shell";
+import { useSyncClient } from "@/features/sync/sync-provider";
 import { SleepGlyph, StatusGlyph, TONE_TEXT } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
@@ -30,6 +31,7 @@ import {
   type SessionRow,
   type ShellRow,
 } from "./session-rows";
+import { useWarmRows } from "./use-warm-rows";
 
 const ROW = "relative flex h-8 items-center rounded-md pr-2.5 pl-2 max-lg:h-12 max-lg:pr-3";
 const CURRENT_ROW =
@@ -64,6 +66,8 @@ export function SessionList({
     () => sessionGroups(chats.data ?? [], { currentId, folds, shells }),
     [chats.data, currentId, folds, shells],
   );
+  const client = useSyncClient();
+  useWarmRows(groups);
 
   return (
     <nav aria-label="Sessions" className="flex min-h-0 flex-1 flex-col">
@@ -117,6 +121,8 @@ export function SessionList({
                         row={row}
                         isCurrent={row.thread.id === currentId}
                         isShown={shownIds.has(row.thread.id)}
+                        // The finger is down: load it while the tap finishes.
+                        onPress={() => void client.warm(row.thread.id)}
                         onFold={(isOpen) =>
                           setFolds((current) => new Map(current).set(row.thread.id, isOpen))
                         }
@@ -224,6 +230,7 @@ export function SessionRowView({
   isCurrent,
   isShown,
   time,
+  onPress,
   onFold,
 }: {
   projectId: string;
@@ -233,6 +240,8 @@ export function SessionRowView({
   isShown: boolean;
   /** Shown on a row with no note. */
   time?: string;
+  /** The pointer went down on the row's link. */
+  onPress?: () => void;
   onFold: (isOpen: boolean) => void;
 }) {
   const { thread, depth, isOpen, note, tone } = row;
@@ -272,6 +281,7 @@ export function SessionRowView({
         params={{ projectId, rootId: thread.rootId, threadId: thread.id }}
         aria-current={isCurrent ? "page" : undefined}
         title={thread.title}
+        onPointerDown={onPress}
         className={cn(
           ROW_LINK,
           "text-[13px] max-lg:text-[15px]",

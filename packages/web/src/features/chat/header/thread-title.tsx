@@ -82,7 +82,8 @@ export function ThreadTitle({
   const newShell = useNewShell(useActiveProjectId() ?? "");
 
   // Hold the slot until the title loads, without an empty heading for screen readers to land on.
-  if (title === undefined) return <div aria-hidden className="min-w-0 text-sm font-medium" />;
+  // As tall as the button below, so the transcript does not move when it comes.
+  if (title === undefined) return <div aria-hidden className="h-6 min-w-0 pointer-coarse:h-11" />;
   if (renaming) {
     return (
       <h1 className="min-w-0 flex-1 text-sm font-medium">

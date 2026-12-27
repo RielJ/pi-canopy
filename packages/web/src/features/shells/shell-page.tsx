@@ -20,13 +20,13 @@ import type { Shell } from "@pi-canopy/shared/shells/shell";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon, CopyIcon, PencilIcon, SquareTerminalIcon, XIcon } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
+import { loadedShellTerminal, loadShellTerminal } from "./load-shell-terminal";
 import { useCloseShell, useForgetShell, useProjectShells, useRenameShell } from "./queries";
 import { shellName } from "./shell-name";
 import type { ShellStatus } from "./shell-status";
 
-// xterm is large, and most visits open no shell.
-const ShellTerminal = lazy(() =>
-  import("./shell-terminal").then((module) => ({ default: module.ShellTerminal })),
+const LazyShellTerminal = lazy(() =>
+  loadShellTerminal().then((module) => ({ default: module.ShellTerminal })),
 );
 
 const INSTALL_TMUX = "brew install tmux";
@@ -58,6 +58,8 @@ function OpenShell({ shell }: { shell: Shell }) {
   const device = useThisDevice();
   const forget = useForgetShell(projectId);
   const [status, setStatus] = useState<ShellStatus>({ kind: "connecting" });
+  // Chosen once: another component here would start the terminal again.
+  const [ShellTerminal] = useState(() => loadedShellTerminal()?.ShellTerminal ?? LazyShellTerminal);
   const isOff = device.data?.shells === false || status.kind === "off";
   const onStatus = (next: ShellStatus) => {
     setStatus(next);

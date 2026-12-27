@@ -12,6 +12,12 @@ import { type AuthSession, getSessionFromRequest } from "@/features/auth/session
 
 export const WS_PATH = "/ws";
 
+/**
+ * Compresses what a browser takes compressed: a transcript or a shell's history shrinks several
+ * times, which a phone's network feels. Small messages (a key, a streamed token) go as they are.
+ */
+export const WS_COMPRESSION = { threshold: 1024 } as const;
+
 export type UpgradeDecision =
   | {
       readonly kind: "accept";

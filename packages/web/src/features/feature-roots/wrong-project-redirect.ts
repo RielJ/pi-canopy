@@ -1,3 +1,5 @@
+import { openChatRowsQuery } from "@/features/chat-list/queries";
+import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useAllRoots } from "./queries";
@@ -17,13 +19,20 @@ export function underProject(
  *
  * Returns whether the page may render. Under `/r/<root>` it is false until the every-project root
  * list names the root's project, and while the move is under way, so project B's view of the root
- * never shows (F47). A failed list lets the page render. Paths without a root render at once.
+ * never shows (F47). A root in this project's loaded session list belongs here, so a tap in that
+ * list does not wait. A failed list lets the page render. Paths without a root render at once.
  */
 export function useWrongProjectRedirect(projectId: string): boolean {
   const { rootId } = useParams({ strict: false });
   const location = useLocation();
   const navigate = useNavigate();
   const roots = useAllRoots({ enabled: rootId !== undefined });
+  // Only what the session list has loaded; this never asks for it.
+  const { data: isListedHere = false } = useQuery({
+    ...openChatRowsQuery(projectId),
+    enabled: false,
+    select: ({ chats }) => chats.some((chat) => chat.rootId === rootId),
+  });
   const owner = roots.data?.find((root) => root.id === rootId)?.projectId;
   const target =
     owner === undefined || owner === projectId ? undefined : underProject(owner, location);
@@ -35,5 +44,5 @@ export function useWrongProjectRedirect(projectId: string): boolean {
   }, [navigate, target]);
 
   if (rootId === undefined || roots.isError) return true;
-  return roots.data !== undefined && target === undefined;
+  return target === undefined && (isListedHere || roots.data !== undefined);
 }

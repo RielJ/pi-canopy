@@ -113,6 +113,52 @@ function bySeq(a: TranscriptRow, b: TranscriptRow): number {
   return a.seq - b.seq;
 }
 
+/**
+ * `old` when it holds the same values as `next`. Both come out of the same zod schema, so key order
+ * matches and the serialized forms compare equal exactly when the values do.
+ */
+function kept<T>(old: T, next: T): T {
+  return JSON.stringify(old) === JSON.stringify(next) ? old : next;
+}
+
+/**
+ * The loaded rows above a snapshot that starts part-way through the history, or undefined when it
+ * must replace everything. A row's history never changes, so when the snapshot's oldest row is one
+ * already loaded, what was loaded above it still holds.
+ */
+function rowsAbove(
+  old: readonly TranscriptRow[],
+  next: readonly TranscriptRow[],
+): readonly TranscriptRow[] | undefined {
+  if (next[0]?.kind !== "earlier") return undefined;
+  const oldest = next[1];
+  if (oldest === undefined) return undefined;
+  const isLoaded = old.some((row) => row.key === oldest.key && row.seq === oldest.seq);
+  return isLoaded ? old.filter((row) => row.seq < oldest.seq) : undefined;
+}
+
+/**
+ * A snapshot's rows by `seq`, below the earlier pages already loaded. Keeps the object of each
+ * unchanged row, and the array if all are.
+ */
+function snapshotRows(
+  old: readonly TranscriptRow[],
+  next: readonly TranscriptRow[],
+): readonly TranscriptRow[] {
+  const byKey = new Map(old.map((row) => [row.key, row]));
+  const sorted = [...next].sort(bySeq);
+  const above = rowsAbove(old, sorted);
+  // The rows above bring their own `earlier` row, or none once the history's start is loaded.
+  const fresh = above === undefined ? sorted : sorted.slice(1);
+  const updated = fresh.map((row) => {
+    const before = byKey.get(row.key);
+    return before === undefined ? row : kept(before, row);
+  });
+  const rows = [...(above ?? []), ...updated];
+  const isSame = rows.length === old.length && rows.every((row, index) => row === old[index]);
+  return isSame ? old : rows;
+}
+
 /** `rows` with `upsert` put in by key and `remove` taken out, sorted by `seq`. */
 export function mergeRows(
   rows: readonly TranscriptRow[],
@@ -224,15 +270,17 @@ export function createThreadSync(id: string): ThreadSync {
     id,
     store,
     applySnapshot(message) {
+      // A thread shown from memory gets a full snapshot too: unchanged values redraw nothing.
+      const old = store.getState();
       store.setState({
-        rows: [...message.rows].sort(bySeq),
+        rows: snapshotRows(old.rows, message.rows),
         streamed: NO_STREAMED,
         toolOutput: NO_OUTPUT,
-        header: message.header,
-        composer: message.composer,
-        cards: message.cards.length === 0 ? NO_CARDS : message.cards,
-        forks: message.forks.length === 0 ? NO_FORKS : message.forks,
-        plans: message.plans.length === 0 ? NO_PLANS : message.plans,
+        header: kept(old.header, message.header),
+        composer: kept(old.composer, message.composer),
+        cards: message.cards.length === 0 ? NO_CARDS : kept(old.cards, message.cards),
+        forks: message.forks.length === 0 ? NO_FORKS : kept(old.forks, message.forks),
+        plans: message.plans.length === 0 ? NO_PLANS : kept(old.plans, message.plans),
         loaded: true,
         error: undefined,
       });

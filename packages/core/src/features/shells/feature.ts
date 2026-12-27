@@ -18,7 +18,13 @@ import { registerRoute } from "@/app/register-route";
 import type { CanopyAuth } from "@/features/auth/create-auth";
 import { mayOpenShells, requireShellAccess } from "@/features/auth/shell-access/feature";
 import { isLocalCaller } from "@/features/auth/shell-access/local-caller";
-import { decideUpgrade, headersOf, pathOf, refuseUpgrade } from "@/features/sync/upgrade";
+import {
+  decideUpgrade,
+  headersOf,
+  pathOf,
+  refuseUpgrade,
+  WS_COMPRESSION,
+} from "@/features/sync/upgrade";
 import type { ThreadRecords } from "@/features/trees/records/thread-records";
 import { folderOwner } from "@/features/trees/sessions/node-folders";
 import { endsWith } from "./ends-with";
@@ -247,7 +253,11 @@ export function createShellsFeature({
     listening({ server, auth, network, log }) {
       const allowedHosts = new Set(network.allowedHosts);
       const trustedOrigins = new Set(network.trustedOrigins);
-      const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
+      const wss = new WebSocketServer({
+        noServer: true,
+        maxPayload: MAX_PAYLOAD_BYTES,
+        perMessageDeflate: WS_COMPRESSION,
+      });
 
       const checkAll = (): void => {
         for (const client of clients) {
