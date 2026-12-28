@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { TEST_GIT_ENV } from "../packages/core/src/lib/git/test-git-env";
 import {
+  branchBase,
   isFullRunTrigger,
   isTestFile,
   lockfileScopes,
@@ -7,6 +13,7 @@ import {
   readsFilesFromDisk,
   scopeOf,
   type Stamp,
+  stampAt,
   workspaceDependents,
 } from "./test-affected";
 
@@ -226,6 +233,43 @@ function lockfile(opts: {
   },
 }`;
 }
+
+describe("a checkout with no earlier run", () => {
+  function repo() {
+    const root = mkdtempSync(path.join(tmpdir(), "test-affected-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: root, env: TEST_GIT_ENV, encoding: "utf8" }).trim();
+    const commit = (file: string, text: string) => {
+      writeFileSync(path.join(root, file), text);
+      git("add", "-A");
+      git("commit", "--quiet", "-m", file);
+      return git("rev-parse", "HEAD");
+    };
+    git("init", "--quiet", "--initial-branch=main");
+    return { root, git, commit };
+  }
+
+  it("has no base on main, so the full suite runs", () => {
+    const { root, commit } = repo();
+    commit("package.json", "{}");
+    expect(branchBase(root)).toBeNull();
+  });
+
+  it("compares a branch with the commit where it left main", () => {
+    const { root, git, commit } = repo();
+    const left = commit("package.json", "{}");
+    git("switch", "--quiet", "-c", "work");
+    commit("package.json", '{"name":"changed"}');
+    git("switch", "--quiet", "main");
+    commit("later.ts", "");
+    git("switch", "--quiet", "work");
+
+    expect(branchBase(root)).toBe(left);
+    expect(stampAt(root, left).triggers).not.toEqual(stampAt(root, "HEAD").triggers);
+    expect(Object.keys(stampAt(root, left).triggers)).toEqual(["package.json"]);
+  });
+});
 
 describe("lockfileScopes", () => {
   const before = lockfileScopes(lockfile({ semver: "7.8.6", zodDep: "1.0.0" }));

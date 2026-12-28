@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import "../../scripts/vitest-real-git";
 import { scopeGuard } from "../../scripts/vitest-scope-guard";
 
 export default defineConfig({

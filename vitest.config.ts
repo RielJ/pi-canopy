@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig, type TestProjectInlineConfiguration } from "vitest/config";
 import webConfig from "./packages/web/vite.config.ts";
+import "./scripts/vitest-real-git.ts";
 import { scopeGuard } from "./scripts/vitest-scope-guard.ts";
 
 /**
@@ -22,7 +23,9 @@ const OFFLINE_GUARD = fileURLToPath(new URL("./scripts/vitest-offline-guard.ts",
  *   module state or globals must undo it in `afterEach`.
  * - Web `*.test.ts` files run in plain Node. A web test that needs the DOM is `*.test.tsx`, even
  *   without JSX ("window is not defined" means: rename it).
- * - The `*.test.tsx` files run in `vmThreads`: one jsdom per worker, reused across files.
+ * - The `*.test.tsx` files run in `threads`, each with its own jsdom. `vmThreads` never gave memory
+ *   back on Bun: 7.8 GB and 87 s, against 2.3 GB and 68 s, for 12% less CPU.
+ * - `vitest-real-git.ts` skips the macOS git launcher, which took about 40% of the core tests' CPU.
  * - At most half the cores, so a run beside other agents does not starve the machine.
  */
 /** Every project, or vitest refuses to group them ("different 'maxWorkers'"). Root `maxWorkers`
@@ -69,8 +72,8 @@ export default defineConfig({
         name: "web-dom",
         include: ["src/**/*.test.tsx"],
         ...WORKERS,
-        pool: "vmThreads",
-        setupFiles: [OFFLINE_GUARD, "./src/test/vm-globals.ts", "./src/test/setup.ts"],
+        pool: "threads",
+        setupFiles: [OFFLINE_GUARD, "./src/test/setup.ts"],
       }),
       {
         plugins: [scopeGuard()],

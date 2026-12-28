@@ -4,8 +4,10 @@
  * The full suite still runs once per merge batch (`just ci`).
  *
  * Built on `vitest run --sinceLastRun` (Vitest records each test file's imports and when it last
- * ran; a deleted import or a test file that never ran counts as changed, and a fresh checkout with
- * no cache runs everything). Measured blind spots on Vitest 5.1, each selecting 0 tests:
+ * ran; a deleted import or a test file that never ran counts as changed). A checkout with no
+ * earlier run would run everything, and each agent gets a fresh worktree, so on a branch it is
+ * compared with the commit where the branch left `main` instead (`branchBase`, `--changed`).
+ * Measured blind spots on Vitest 5.1, each selecting 0 tests:
  * - `bun.lock`, `package.json` and `tsconfig*.json` (path aliases) are never recorded
  *   imports. A change to one runs whole packages here, not the whole suite (see `scopeOf`):
  *   - a package's own `package.json`, `tsconfig*.json` or Vite config: that package and the
@@ -287,6 +289,36 @@ function repoFiles(root: string): string[] {
   return listed.stdout.split("\0").filter((file) => file.length > 0);
 }
 
+function git(root: string, args: readonly string[]): string | null {
+  const run = spawnSync("git", [...args], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  return run.status === 0 ? run.stdout : null;
+}
+
+/** The commit where this checkout's branch left `main`, or null on `main` or without one. */
+export function branchBase(root: string): string | null {
+  if (git(root, ["branch", "--show-current"])?.trim() === "main") return null;
+  return git(root, ["merge-base", "HEAD", "refs/heads/main"])?.trim() ?? null;
+}
+
+/** The stamp a finished run on `commit` would have left. */
+export function stampAt(root: string, commit: string): Stamp {
+  const files = git(root, ["ls-tree", "-r", "--name-only", "-z", commit])?.split("\0") ?? [];
+  const triggers: Record<string, string> = {};
+  let lockfile: Record<string, string> = {};
+  for (const file of files.filter(isFullRunTrigger)) {
+    const text = git(root, ["show", `${commit}:${file}`]);
+    if (text === null) continue;
+    triggers[file] = hash(text);
+    if (file === "bun.lock") lockfile = lockfileScopes(text);
+  }
+  return { startedAt: 0, triggers, lockfile };
+}
+
 function readIfPresent(file: string): string | null {
   try {
     return readFileSync(file, "utf8");
@@ -322,7 +354,9 @@ function main(): number {
     const text = readIfPresent(path.join(root, file));
     if (text !== null) triggers[file] = hash(text);
   }
-  const previous = readStamp(stampPath);
+  const lastRun = readStamp(stampPath);
+  const base = lastRun === null ? branchBase(root) : null;
+  const previous = base === null ? lastRun : stampAt(root, base);
   const lockText = readIfPresent(path.join(root, "bun.lock"));
   // Parse the lockfile (~0.3 s) only when its bytes changed; otherwise carry the scopes forward.
   const lockfile =
@@ -371,16 +405,21 @@ function main(): number {
         ]),
       );
     }
+    const since = base === null ? "their last run" : `the branch left main (${base.slice(0, 8)})`;
     process.stdout.write(
-      `test-affected: tests whose imports changed since their last run, plus ${plan.alwaysRun.length} ` +
+      `test-affected: tests whose imports changed since ${since}, plus ${plan.alwaysRun.length} ` +
         "that read files they don't import. The full suite runs per merge batch (just ci).\n",
     );
-    codes.push(vitest(root, ["--sinceLastRun"]));
+    codes.push(
+      vitest(root, base === null ? ["--sinceLastRun"] : ["--changed", base, "--passWithNoTests"]),
+    );
     if (plan.alwaysRun.length > 0) codes.push(vitest(root, [...plan.alwaysRun]));
   }
 
-  // Record the hashes only after a run that finished, so a killed run is redone.
-  if (codes.every((code) => code !== null)) {
+  // Record the hashes only after a run that finished, so a killed run is redone. A run against the
+  // branch's base leaves no stamp: `--sinceLastRun` would take every test it skipped as never run.
+  const comparedWithBase = plan.kind === "affected" && base !== null;
+  if (!comparedWithBase && codes.every((code) => code !== null)) {
     mkdirSync(path.dirname(stampPath), { recursive: true });
     const stamp: Stamp = { startedAt, triggers, lockfile };
     writeFileSync(stampPath, `${JSON.stringify(stamp)}\n`);

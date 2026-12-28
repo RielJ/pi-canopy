@@ -7,7 +7,7 @@ import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { FakeHarness, type FakeHarnessOptions } from "@/features/harness/fake/fake-harness";
 import type { ScriptedStep, ScriptedTurn } from "@/features/harness/port/contract-fixture";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
-import { createTempRepo, removeDir, tempDir } from "@/lib/git/testing/temp-repo";
+import { createReadmeRepo, removeDir, tempDir } from "@/lib/git/testing/temp-repo";
 import { createTreesFeature } from "../feature";
 import type { NewThread, ThreadRecord } from "../records/thread-records";
 
@@ -49,9 +49,7 @@ export async function createRouteFixture({
   readonly root?: Readonly<Record<string, unknown>>;
 } & Pick<Parameters<typeof createTreesFeature>[0], "now" | "resolveProject" | "topics"> = {}) {
   const dir = await tempDir("pi-canopy-tree-routes-");
-  const repo = await createTempRepo(join(dir, "repo"));
-  await repo.write("README.md", "one\n");
-  repo.commit("first");
+  const { repo } = await createReadmeRepo(join(dir, "repo"));
   const fake = new FakeHarness(harness);
   const registry = createHarnessRegistry([{ harness: fake }]);
   await registry.checkHealth("pi");

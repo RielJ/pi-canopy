@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "@/lib/git/testing/temp-repo";
@@ -28,6 +28,12 @@ async function inShadow(...args: string[]): Promise<string> {
 
 const filesOf = async (tree: string): Promise<string[]> =>
   (await inShadow("ls-tree", "-r", "--name-only", tree)).trim().split("\n");
+
+async function indexPath(): Promise<string> {
+  const root = join(dir, "data", "snapshots");
+  const names = await readdir(root, { recursive: true });
+  return join(root, names.find((name) => /[/]index-[0-9a-f]+$/.test(name)) ?? "no index");
+}
 
 /** Every file under `.git` with its content. */
 async function gitDirState(): Promise<Map<string, string>> {
@@ -79,6 +85,40 @@ describe("a snapshot", () => {
     expect(await filesOf(edited.tree)).toContain("b.txt");
     await rm(join(repo.path, "b.txt"));
     expect((await take("refs/canopy/t/2-before")).tree).toBe(clean.tree);
+  });
+
+  it("does not write its index again for a folder that did not change", async () => {
+    const clean = await take();
+    const index = await indexPath();
+    const { mtimeMs } = await stat(index);
+    expect(await take("refs/canopy/t/1-after")).toEqual(clean);
+    expect((await stat(index)).mtimeMs).toBe(mtimeMs);
+  });
+
+  it("follows an unchanged folder to another commit and back", async () => {
+    const first = await take();
+    await repo.write("a.txt", "two\n");
+    repo.commit("second");
+    const second = await take();
+    expect(second).toEqual({
+      head: repo.git("rev-parse", "HEAD").trim(),
+      tree: repo.git("rev-parse", "HEAD^{tree}").trim(),
+    });
+    repo.git("checkout", "--quiet", first.head);
+    expect(await take()).toEqual(first);
+  });
+
+  it("is whole again after its unused index was deleted", async () => {
+    const clean = await take();
+    const index = await indexPath();
+    await utimes(index, 0, 0);
+    await shadow.deleteRefs(() => false);
+    await expect(stat(index)).rejects.toThrow("ENOENT");
+    await repo.write("b.txt", "b\n");
+    const edited = await take();
+    expect(await filesOf(edited.tree)).toEqual([".gitignore", "a.txt", "b.txt", "gone.txt"]);
+    await rm(join(repo.path, "b.txt"));
+    expect(await take()).toEqual(clean);
   });
 
   it("skips ignored files, dependency folders, secrets and large untracked files", async () => {
