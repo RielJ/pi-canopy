@@ -29,6 +29,14 @@ describe("threadStatus", () => {
     expect(threadStatus({ thread, activity: idle })).toEqual({ kind: "idle" });
   });
 
+  it("says a quiet node is blocked while its blocked report stands", () => {
+    const blocked = { ...thread, reportedAt: 1, reportResult: "blocked" as const };
+    expect(threadStatus({ thread: blocked, activity: idle })).toEqual({ kind: "blocked" });
+    expect(threadStatus({ thread: blocked, activity: running })).toEqual({ kind: "discussing" });
+    const later = { ...blocked, reportedAt: null };
+    expect(threadStatus({ thread: later, activity: idle })).toEqual({ kind: "idle" });
+  });
+
   it("says a draft waits to start only when nothing more urgent holds", () => {
     const draft = { ...thread, lifecycle: "draft" as const };
     const status = (fields: Partial<Parameters<typeof threadStatus>[0]>) =>

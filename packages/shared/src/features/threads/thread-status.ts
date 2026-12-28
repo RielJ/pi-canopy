@@ -11,7 +11,8 @@ import type { ThreadStatus, ThreadStatusKind } from "./thread-fields";
  * - `merged` sits after the running statuses and above `failed`, `waiting` and `needs_you`.
  * - `checking`, `checks_queued`, `waiting_on_node` and `waiting_on_parent` sit after `completing`
  *   and above `building`: the server works for the node, or its run is parked on an ask.
- * - `waiting` steps aside for `needs_you` when you must act (every cause but `turn_finished`).
+ * - `blocked` and `waiting` step aside for `needs_you` when you must act (every cause but
+ *   `turn_finished`).
  * - `idle` is last (it replaces "not needs you").
  */
 export const THREAD_STATUS_PRECEDENCE = [
@@ -29,6 +30,7 @@ export const THREAD_STATUS_PRECEDENCE = [
   "queued",
   "merged",
   "failed",
+  "blocked",
   "waiting",
   "needs_you",
   "behind_dep",
@@ -75,6 +77,8 @@ export function formatThreadStatus(status: ThreadStatus): string {
       return "Merged";
     case "failed":
       return "Failed";
+    case "blocked":
+      return "Blocked";
     case "waiting":
       return `Waiting ${status.settled}/${status.total}`;
     case "waiting_on_sibling":

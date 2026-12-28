@@ -30,6 +30,7 @@ export function statusTone(status: ThreadStatus): StatusTone {
     case "checking":
       return "running";
     case "needs_you":
+    case "blocked":
       return "attention";
     case "done":
     case "merged":

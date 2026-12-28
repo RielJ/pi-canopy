@@ -89,6 +89,7 @@ const GALLERY: {
     title: "Screenshot the chat view",
     status: { kind: "failed", reason: "Timed out" },
   },
+  blocked: { id: "b81f4d63", title: "Publish the package", status: { kind: "blocked" } },
   waiting: {
     id: "7c5e2b90",
     title: "Restructure the guides",
