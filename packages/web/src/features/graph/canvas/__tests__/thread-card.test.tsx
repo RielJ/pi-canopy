@@ -25,6 +25,7 @@ describe("ThreadCard: a thread that has taken a task (tracker FR-G2)", () => {
     const card = renderCard(graphNode("n", { title: "Cookie race", taskId: "task-4" }), {
       kind: "bug",
       unblocks: 2,
+      others: 0,
     });
     expect(card).toHaveAccessibleName(/^Head Cookie race, .*, Bug task, unblocks 2, ID n$/);
     expect(card).toHaveTextContent("Bug");
@@ -35,8 +36,16 @@ describe("ThreadCard: a thread that has taken a task (tracker FR-G2)", () => {
     const card = renderCard(graphNode("n", { title: "Q", taskId: "t", unblocks: 1 }), {
       kind: "question",
       unblocks: 0,
+      others: 0,
     });
     expect(card).toHaveAccessibleName(/, Question task, unblocks 1, ID n$/);
+  });
+
+  it("counts the other tasks the thread has taken", () => {
+    const task = { kind: "feature", unblocks: 0, others: 1 } as const;
+    const card = renderCard(graphNode("n", { title: "Export" }), task);
+    expect(card).toHaveTextContent("Feature +1");
+    expect(card).toHaveAccessibleName(/, Feature task and 1 more, ID n$/);
   });
 
   it("shows nothing extra when the task isn't in the list", () => {

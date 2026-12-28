@@ -4,8 +4,11 @@ import { createContext, use, useEffect, useState } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
-/** What a card shows of the task its thread has taken (tracker FR-G2). */
-export type CardTask = Pick<TaskRow, "kind" | "unblocks">;
+/** What a card shows of the first task its thread has taken (tracker FR-G2), and `others`. */
+export type CardTask = Pick<TaskRow, "kind" | "unblocks"> & {
+  /** How many more tasks the thread has taken. */
+  readonly others: number;
+};
 
 /** Each thread's task by thread id. A store, so a card re-renders only when its task changes. */
 export type CardTasks = StoreApi<ReadonlyMap<string, CardTask>>;
@@ -23,7 +26,12 @@ export function useCardTasks(projectId: string): CardTasks {
   const [store] = useState(() => createStore<ReadonlyMap<string, CardTask>>()(() => new Map()));
   useEffect(() => {
     store.setState(
-      new Map([...tasks].map(([id, { kind, unblocks }]) => [id, { kind, unblocks }])),
+      new Map(
+        [...tasks].map(([id, [{ kind, unblocks }, ...others]]) => [
+          id,
+          { kind, unblocks, others: others.length },
+        ]),
+      ),
       true,
     );
   }, [store, tasks]);

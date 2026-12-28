@@ -70,6 +70,25 @@ describe("Terminals", () => {
     expect(app.router.state.location.search).toMatchObject({ task: "task-1" });
   });
 
+  it("counts and names the other tasks of a row", async () => {
+    const { roots, threads } = sampleData(Date.now());
+    const [first, second, ...rest] = sampleTasks(Date.now());
+    if (first === undefined || second === undefined) throw new Error("two sample tasks");
+    const takenBy = "root-canopy";
+    const tasks = [
+      { ...first, takenBy, closed: null },
+      { ...second, takenBy, closed: "done" as const },
+      ...rest,
+    ];
+    server = renderApp({
+      path: inProject("/terminal"),
+      api: { signedIn: true, roots, threads, tasks },
+    }).server;
+    const name = `Task: ${first.title}, Done task: ${second.title}`;
+    const mark = await within(await sessionList()).findByRole("link", { name });
+    expect(mark).toHaveTextContent("+1");
+  });
+
   it("stays on the list on a phone, and opens the newest session beside it on a wide screen", async () => {
     const phone = open("/terminal");
     await within(await sessionList()).findAllByRole("link", { name: /, / });

@@ -15,14 +15,14 @@ function cardTasks(entries: [string, CardTask][]) {
 
 describe("useCardTask", () => {
   it("reads kind and unblocks by thread, and follows a change to the store", () => {
-    const store = cardTasks([["t-auth", { kind: "bug", unblocks: 1 }]]);
+    const store = cardTasks([["t-auth", { kind: "bug", unblocks: 1, others: 0 }]]);
     render(
       <CardTasksContext value={store}>
         <Probe threadId="t-auth" />
       </CardTasksContext>,
     );
     expect(screen.getByText("bug 1")).toBeVisible();
-    act(() => store.setState(new Map([["t-auth", { kind: "bug", unblocks: 0 }]]), true));
+    act(() => store.setState(new Map([["t-auth", { kind: "bug", unblocks: 0, others: 0 }]]), true));
     expect(screen.getByText("bug 0")).toBeVisible();
   });
 

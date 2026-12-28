@@ -86,7 +86,7 @@ function colourClasses(): Set<string> {
       const { container, unmount } = render(
         <ThreadCard
           node={graphNode("n", { status, goal: "A goal.", unblocks: 2, taskId: "t" })}
-          task={{ kind: "bug", unblocks: 0 }}
+          task={{ kind: "bug", unblocks: 0, others: 0 }}
           waitingOn="Parser"
           needsYou={1}
           emphasis={emphasis}

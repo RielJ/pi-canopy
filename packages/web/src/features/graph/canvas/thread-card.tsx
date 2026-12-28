@@ -219,7 +219,9 @@ function cardAriaLabel({
     ...(cardReviewText(node) === undefined ? [] : [cardReviewText(node)]),
     ...(node.waitsFor === undefined ? [] : [treeWaitText(node.waitsFor)]),
     ...(waitingOn === "" ? [] : [`waiting on ${waitingOn}`]),
-    ...(task === undefined ? [] : [`${KIND_LABELS[task.kind]} task`]),
+    ...(task === undefined
+      ? []
+      : [`${KIND_LABELS[task.kind]} task${task.others === 0 ? "" : ` and ${task.others} more`}`]),
     ...(needsYou > 0 ? [`${needsYou} need you`] : []),
     ...(node.reopens === undefined ? [] : [`reopened ${node.reopens}`]),
     ...(unblocks > 0
@@ -431,6 +433,7 @@ function CardBand({
           <span className="flex items-center gap-0.5 rounded-sm bg-muted px-1 font-medium text-foreground">
             <KindIcon aria-hidden className="size-2.5" />
             {KIND_LABELS[task.kind]}
+            {task.others === 0 ? null : ` +${task.others}`}
           </span>
         )}
       </span>

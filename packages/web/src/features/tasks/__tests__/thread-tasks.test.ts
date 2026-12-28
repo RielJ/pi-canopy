@@ -12,17 +12,20 @@ const row = (fields: Partial<TaskRow> & Pick<TaskRow, "id">): TaskRow => ({
   updatedAt: 0,
   ...fields,
 });
-const taskOf = (rows: TaskRow[]) => threadTasks(rows).get("node")?.id;
+const tasksOf = (rows: TaskRow[]) =>
+  threadTasks(rows)
+    .get("node")
+    ?.map(({ id }) => id);
 
-it("is the open task a thread holds, even after it finished newer ones", () => {
-  expect(taskOf([row({ id: "done", closed: "done", updatedAt: 9 }), row({ id: "open" })])).toBe(
-    "open",
-  );
+it("puts the open task a thread holds first, even after it finished newer ones", () => {
+  const done = row({ id: "done", closed: "done", updatedAt: 9 });
+  expect(tasksOf([done, row({ id: "open" })])).toEqual(["open", "done"]);
 });
 
-it("is the last one it finished when none is open", () => {
+it("puts the last one it finished first when none is open", () => {
   const older = row({ id: "older", closed: "done", updatedAt: 1 });
-  expect(taskOf([row({ id: "newer", closed: "done", updatedAt: 2 }), older])).toBe("newer");
+  const newer = row({ id: "newer", closed: "done", updatedAt: 2 });
+  expect(tasksOf([older, newer])).toEqual(["newer", "older"]);
 });
 
 it("leaves out dropped tasks and ones no thread holds", () => {

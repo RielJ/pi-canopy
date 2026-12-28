@@ -13,7 +13,7 @@ import { shellName } from "@/features/shells/shell-name";
 import { useNewShell } from "@/features/shells/use-new-shell";
 import { useSyncClient } from "@/features/sync/sync-provider";
 import { KIND_ICONS } from "@/features/tasks/task-kind";
-import { useThreadTasks } from "@/features/tasks/thread-tasks";
+import { type ThreadTasks, useThreadTasks } from "@/features/tasks/thread-tasks";
 import { useRoots } from "@/features/threads/queries";
 import { startedBy } from "@/features/threads/started-by";
 import { SleepGlyph, StatusGlyph, TONE_TEXT } from "@/features/threads/status-chip";
@@ -181,7 +181,7 @@ export function SessionList({
                         indent={group.indent}
                         isCurrent={row.thread.id === currentId}
                         isShown={shownIds.has(row.thread.id)}
-                        task={tasks.get(row.thread.id)}
+                        tasks={tasks.get(row.thread.id)}
                         // The finger is down: load it while the tap finishes.
                         onPress={() => void client.warm(row.thread.id)}
                         onFold={(isOpen) =>
@@ -293,7 +293,7 @@ export function SessionRowView({
   indent,
   isCurrent,
   isShown,
-  task,
+  tasks,
   time,
   onPress,
   onFold,
@@ -304,8 +304,8 @@ export function SessionRowView({
   isCurrent: boolean;
   /** In a pane, but not the focused one. */
   isShown: boolean;
-  /** The task it works on, or finished. */
-  task?: TaskRow | undefined;
+  /** The tasks it works on or finished. */
+  tasks?: ThreadTasks | undefined;
   /** Shown on a row with no note. */
   time?: string;
   /** The pointer went down on the row's link. */
@@ -371,7 +371,7 @@ export function SessionRowView({
           {isSession && !isTop ? ", session" : ""}
         </span>
       </Link>
-      {task === undefined ? null : <TaskMark projectId={projectId} task={task} />}
+      {tasks === undefined ? null : <TaskMark projectId={projectId} tasks={tasks} />}
       {note === undefined && time === undefined ? null : (
         <span
           className={cn(
@@ -386,25 +386,33 @@ export function SessionRowView({
   );
 }
 
-/** The row's task as an icon that opens it: its kind while open, a check once done. */
-function TaskMark({ projectId, task }: { projectId: string; task: TaskRow }) {
+const taskLabel = (task: TaskRow): string =>
+  `${task.closed === null ? "Task" : "Done task"}: ${task.title}`;
+
+/**
+ * The row's first task as an icon that opens it: its kind while open, a check once done. `+1`
+ * counts the others; the label names them, and Overview links to each.
+ */
+function TaskMark({ projectId, tasks }: { projectId: string; tasks: ThreadTasks }) {
+  const [task, ...others] = tasks;
   const isDone = task.closed !== null;
   const Icon = isDone ? CircleCheckIcon : KIND_ICONS[task.kind];
-  const label = `${isDone ? "Done task" : "Task"}: ${task.title}`;
+  const labels = tasks.map(taskLabel);
   return (
     <Link
       to="/p/$projectId/tracker"
       params={{ projectId }}
       search={{ task: task.id }}
-      aria-label={label}
-      title={label}
+      aria-label={labels.join(", ")}
+      title={labels.join("\n")}
       // Above the row's link, like the fold button.
       className={cn(
-        "relative z-10 ml-1 flex size-5 shrink-0 items-center justify-center rounded outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-3.5",
+        "relative z-10 ml-1 flex h-5 min-w-5 shrink-0 items-center justify-center gap-0.5 rounded text-micro tabular-nums outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-3.5",
         isDone ? "text-status-done" : "text-muted-foreground",
       )}
     >
       <Icon aria-hidden className="size-3.5" />
+      {others.length === 0 ? null : <span aria-hidden>+{others.length}</span>}
     </Link>
   );
 }
