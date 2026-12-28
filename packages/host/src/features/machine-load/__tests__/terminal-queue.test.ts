@@ -99,6 +99,18 @@ it("a timing beside a service of its own session is refused, and names the servi
   expect(tab.replies[1]?.command).toBeUndefined();
 });
 
+it("a heavy command that also waits for another session is refused and takes no slot", async () => {
+  const tab = terminal();
+  tab.send({ op: "start", id: "t1", command: "just test && canopy send abc done --wait" });
+  tab.send({ op: "start", id: "t2", command: "CANOPY_QUIET=1 just bench; canopy wait abc" });
+  await vi.waitFor(() => expect(tab.replies).toHaveLength(2));
+  for (const reply of tab.replies) expect(reply.refused).toContain("call of its own");
+  // The other session gets its turn, and the wait by itself is allowed.
+  await canopyNode().start("n1", "full", undefined);
+  tab.send({ op: "start", id: "t3", command: "canopy wait abc" });
+  await vi.waitFor(() => expect(tab.replies.at(-1)).toEqual({ id: "t3" }));
+});
+
 it("a session that closes gives its slot back", async () => {
   const tab = terminal();
   tab.send({ op: "borrow", id: "t1", command: "tsc --noEmit" });

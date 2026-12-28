@@ -14,7 +14,7 @@
 import { z } from "zod";
 import { type Load, loadOf } from "./heavy-commands";
 import type { MachineSlots } from "./machine-slots";
-import { refusal, waitNote } from "./machine-text";
+import { commandRefusal, refusal, waitNote } from "./machine-text";
 import { NodeLoad } from "./node-load";
 
 const Asked = z.discriminatedUnion("op", [
@@ -59,6 +59,8 @@ export async function serveTerminalQueue({
   const start = async ({ id, command, load }: Start, signal: AbortSignal) => {
     const heavy: Load | undefined = load ?? (command === undefined ? undefined : loadOf(command));
     if (heavy === undefined) return answer({ id });
+    const never = command === undefined ? undefined : commandRefusal(command);
+    if (never !== undefined) return answer({ id, refused: never });
     const waited = await node.start(id, heavy, signal);
     if (signal.aborted) return;
     const refused = refusal(waited);

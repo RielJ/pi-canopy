@@ -40,7 +40,12 @@ import { type ShellCall, takeTurns } from "@/features/machine-load/clashing-comm
 import { loadOf } from "@/features/machine-load/heavy-commands";
 import type { MachineSlots } from "@/features/machine-load/machine-slots";
 import { answerCommands } from "@/features/machine-load/extension-commands";
-import { MACHINE_TEXT, refusal, waitNote } from "@/features/machine-load/machine-text";
+import {
+  commandRefusal,
+  MACHINE_TEXT,
+  refusal,
+  waitNote,
+} from "@/features/machine-load/machine-text";
 import { NodeLoad } from "@/features/machine-load/node-load";
 import { callHook, type HookCall, type SendHook } from "./hook-calls";
 import { checkToolCall } from "./node-guard";
@@ -124,6 +129,8 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
     const checkLoad = event.toolName === "check" ? "full" : undefined;
     const heavy = isShell ? loadOf(command) : checkLoad;
     if (heavy !== undefined) {
+      const never = isShell ? commandRefusal(command) : undefined;
+      if (never !== undefined) return never;
       const waited = await load.start(event.toolCallId, heavy, signal);
       const refused = refusal(waited);
       if (refused !== undefined) return refused;
