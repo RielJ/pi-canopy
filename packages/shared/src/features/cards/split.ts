@@ -13,6 +13,8 @@ export const SplitAgentSchema = z.object({
   title: Name.max(200),
   /** Its first message, and all it sees of the conversation. */
   brief: Name,
+  /** What must be true at the end. */
+  doneWhen: z.array(Name).optional(),
   mode: ThreadModeSchema,
   /** It splits its own work further. */
   lead: z.boolean().optional(),

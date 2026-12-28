@@ -40,6 +40,7 @@ import { createForkThread } from "./forks/fork-thread";
 import { createSideQuests } from "./forks/side-quest";
 import { createFinishNews } from "./build-choice/closing-card";
 import { createFeatureCompleteAnswers } from "./build-choice/propose-complete";
+import type { TakeSlot } from "./landing/landing-checks";
 import { registerMessageRoutes } from "./messages/message-routes";
 import { createNodeMessages } from "./messages/send-message";
 import { createReviewApprovals } from "./review/review-approvals";
@@ -69,6 +70,7 @@ import { createReadTranscript } from "./side-panel/node-overview";
 import { registerSidePanelRoutes } from "./side-panel/side-panel-routes";
 import { createCardStore } from "./cards/card-store";
 import { registerMetricsRoutes } from "./metrics/metrics-routes";
+import { createTreeCounts } from "./metrics/tree-counts";
 import { registerGraphTopic } from "./sync/graph-topic";
 import { registerThreadTopic } from "./sync/thread-topic";
 import { registerTagRoutes } from "./tags/tag-routes";
@@ -111,6 +113,7 @@ export function createTreesFeature({
   retryMs,
   resolveProject,
   projectSetup,
+  takeSlot,
   allowedReads,
   tasks,
   releaseTab = async () => {},
@@ -131,6 +134,8 @@ export function createTreesFeature({
   resolveProject?: ResolveTreeProject;
   /** The checks and the worktree setup of the project at `repoPath`. */
   projectSetup?: (repoPath: string) => ProjectSetup | undefined;
+  /** Waits for room on the machine before a node's work is checked. */
+  takeSlot?: TakeSlot;
   /** What "Always allow" on a read outside the worktree saves to. */
   allowedReads?: AllowedReads;
   /**
@@ -190,6 +195,7 @@ export function createTreesFeature({
         registry,
         worktrees: lifecycle.worktrees,
         checksOf: (repoPath) => projectSetup?.(repoPath)?.checks,
+        takeSlot,
         limitOf: (repoPath) => projectSetup?.(repoPath)?.buildLimit ?? DEFAULT_BUILD_CAP,
         allowedReads,
         dataDir: paths.dataDir,
@@ -431,6 +437,7 @@ export function createTreesFeature({
         records,
         cards: createCardStore({ store, records, now }),
         sent: nodes.sent,
+        countsOf: createTreeCounts({ store }),
         readTranscript,
       });
 

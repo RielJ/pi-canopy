@@ -35,7 +35,10 @@ import type { ChildLimitOf } from "../children/start-ready";
 import { unblock } from "../children/unblock";
 import { createDecisionTools } from "../decisions/decision-tools";
 import { createEditing, type Editing } from "../editing/start-editing";
+import { createCheckRecords } from "../landing/check-records";
 import { type ChildLanding, createChildLanding } from "../landing/land-child";
+import { createLandingChecks, type TakeSlot } from "../landing/landing-checks";
+import { createMergeAnywayTool } from "../landing/merge-anyway";
 import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
 import { createSentMessages, type SentMessages } from "../messages/sent-messages";
 import { createOwnsCheck, type OwnsCheck } from "../owns/owns-check";
@@ -94,7 +97,9 @@ export function createNodeRuntime({
   records,
   registry,
   worktrees,
-  checksOf,
+  checksOf = () => undefined,
+  takeSlot,
+  checkLimitMs,
   limitOf = () => DEFAULT_BUILD_CAP,
   allowedReads = NO_ALLOWED_READS,
   dataDir,
@@ -111,6 +116,10 @@ export function createNodeRuntime({
   worktrees: Worktrees;
   /** The check commands of the project at `repoPath`. */
   checksOf?: ((repoPath: string) => CheckCommands | undefined) | undefined;
+  /** Waits for room on the machine before checks run. Absent: they run at once. */
+  takeSlot?: TakeSlot | undefined;
+  /** Tests: a check that runs longer is stopped, and failed. */
+  checkLimitMs?: number | undefined;
   /** The build limit of the project at `repoPath`. Asked at every start. */
   limitOf?: ChildLimitOf | undefined;
   /** Absent: every read outside a worktree asks, and nothing can be allowed for good. */
@@ -268,7 +277,17 @@ export function createNodeRuntime({
     notes,
     advance,
   });
-  const landing = createChildLanding({ records, worktrees, folders, reads, snapshots });
+  const checkRecords = createCheckRecords({ store, now });
+  const landing = createChildLanding({
+    records,
+    worktrees,
+    folders,
+    reads,
+    snapshots,
+    checksOf,
+    checks: createLandingChecks({ records: checkRecords, takeSlot, limitMs: checkLimitMs }),
+    checkRecords,
+  });
   const scheduler = createChildScheduler({
     cutTurns,
     editing,
@@ -345,6 +364,7 @@ export function createNodeRuntime({
     propose_children: createProposeChildrenTool({ ...proposing, hasProfiles: true }),
     remove_node: removal.tool,
     ...createEditTools({ records, outbox, scheduler, notes }),
+    merge_anyway: createMergeAnywayTool({ records, notes, checks: checkRecords, scheduler }),
     start_editing: editing.tool,
     propose_build: buildChoices.tool,
     start_sessions: buildChoices.sessionsTool,
@@ -386,6 +406,8 @@ export function createNodeRuntime({
     },
     async stop() {
       workClock.stop();
+      // First: the scheduler waits for the landings on their way.
+      landing.stop();
       await Promise.all([scheduler.stop(), sleep.stop(), outbox.stop()]);
       sessions.stop();
       await snapshots.stop();

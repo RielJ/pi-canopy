@@ -6,6 +6,7 @@
  * `[canopy]` too. Call it only for a message `sent-messages.ts` knows canopy sent.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { CommandFailure } from "@/features/previews/run-command";
 import type { UserBody } from "@/features/transcript/user-rows";
 import type { ReportResult, ThreadRecord } from "../records/thread-records";
 import { readReviewText } from "../review/review-text";
@@ -49,10 +50,14 @@ export const leadNote = (args: {
 /** What a node reported. */
 export type Report = { readonly text: string; readonly notChecked: readonly string[] };
 
+const listed = (items: readonly string[]): string => items.map((item) => `- ${item}`).join("\n");
+
 const reportBody = ({ text, notChecked }: Report): string =>
-  notChecked.length === 0
-    ? text
-    : `${text}\n\nNot checked:\n\n${notChecked.map((item) => `- ${item}`).join("\n")}`;
+  notChecked.length === 0 ? text : `${text}\n\nNot checked:\n\n${listed(notChecked)}`;
+
+/** What must be true at the end, as the node reads it. */
+export const doneWhenText = (doneWhen: readonly string[]): string =>
+  `This must be true before you report \`done\`:\n\n${listed(doneWhen)}`;
 
 /** Below the report of a blocked node: what its parent can do. */
 const BLOCKED_HELP = `\n\n${canopyNote(
@@ -62,24 +67,41 @@ const BLOCKED_HELP = `\n\n${canopyNote(
     "of that node's `dependsOn` with `update_node`. To give up on it, use `remove_node`.",
 )}`;
 
-export const reportText = (
+/** A report as the parent gets it, with what the node's brief said must be true at the end. */
+export function reportText(
   from: NodeRef,
-  report: Report & { readonly result: ReportResult },
-): string =>
-  report.result === "blocked"
-    ? `[blocked report from ${nodeName(from)}]\n\n${reportBody(report)}${BLOCKED_HELP}`
-    : `[report from ${nodeName(from)}]\n\n${reportBody(report)}`;
+  {
+    result,
+    doneWhen = [],
+    ...report
+  }: Report & { readonly result: ReportResult; readonly doneWhen?: readonly string[] },
+): string {
+  const asked =
+    doneWhen.length === 0 ? "" : `\n\nIts brief asked for this at the end:\n\n${listed(doneWhen)}`;
+  const body = `${reportBody(report)}${asked}`;
+  return result === "blocked"
+    ? `[blocked report from ${nodeName(from)}]\n\n${body}${BLOCKED_HELP}`
+    : `[report from ${nodeName(from)}]\n\n${body}`;
+}
 
-/** A brief, and below it what the nodes it waited for or builds on reported. */
-export const briefText = (
-  brief: string,
-  reports: readonly (Report & { readonly from: NodeRef })[],
-): string =>
-  reports.length === 0
-    ? brief
-    : `${brief}\n\n${canopyNote("What the nodes you build on reported:")}\n\n${reports
-        .map(({ from, ...report }) => `${nodeName(from)}:\n\n${reportBody(report)}`)
-        .join("\n\n")}`;
+/**
+ * A brief, below it what must be true at the end, then what the nodes it waited for or builds on
+ * reported.
+ */
+export function briefText(
+  { brief, doneWhen }: { readonly brief: string; readonly doneWhen: readonly string[] },
+  reports: readonly (Report & { readonly from: NodeRef })[] = [],
+): string {
+  const parts = [brief];
+  if (doneWhen.length > 0) parts.push(doneWhenText(doneWhen));
+  if (reports.length > 0) {
+    parts.push(
+      canopyNote("What the nodes you build on reported:"),
+      ...reports.map(({ from, ...report }) => `${nodeName(from)}:\n\n${reportBody(report)}`),
+    );
+  }
+  return parts.join("\n\n");
+}
 
 export const questionText = (args: {
   readonly from: NodeRef;
@@ -145,6 +167,20 @@ export const conflictText = (files: readonly string[]): string =>
       `and these files have conflict markers:\n\n${files.map((file) => `- \`${file}\``).join("\n")}` +
       "\n\nResolve them and end your turn; canopy commits the merge and lands your work. You do " +
       "not need to report again.",
+  );
+
+/** What the project's checks said about a node's work, for the node itself. */
+export const checksFailedText = (failures: readonly CommandFailure[]): string =>
+  canopyNote(
+    "The project's checks fail on your work, so it was not merged. The branch it lands on is " +
+      `merged into your worktree, where they ran.\n\n${failures
+        .map(({ command, how, output }) =>
+          output === ""
+            ? `\`${command}\` ${how} and printed nothing.`
+            : `\`${command}\` ${how}. The end of its output:\n\n\`\`\`\n${output}\n\`\`\``,
+        )
+        .join("\n\n")}\n\nFix this and end your turn; canopy runs the checks again and lands ` +
+      "your work. You do not need to report again.",
   );
 
 /** Texts sent before nodes had numbers have none. */

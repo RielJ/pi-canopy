@@ -23,7 +23,7 @@ import { ApiRouteError } from "@/app/errors";
 import type { ChildTasks } from "@/features/tasks/child-tasks";
 import { END_YOUR_TURN } from "../cards/ask-user";
 import type { CardContent, CardStore } from "../cards/card-store";
-import { addChildren, checkChildren } from "../children/add-children";
+import { addChildren, checkChildren, doneWhenWarning } from "../children/add-children";
 import type { ProposedChild } from "../children/child-args";
 import type { ChildSettings } from "../children/child-settings";
 import type { ChildScheduler } from "../children/scheduler";
@@ -257,6 +257,7 @@ export function createBuildChoices({
       if (isAsked(threadId) || editing.isPending(threadId)) {
         return toolError(`The user's last build choice is not done yet. ${END_YOUR_TURN}`);
       }
+      const warning = doneWhenWarning(children);
       return ask({
         tree,
         key,
@@ -271,7 +272,9 @@ export function createBuildChoices({
             movesSession,
           },
         },
-        told: "Nothing started yet: the user reviews the split, and can change it.",
+        told:
+          "Nothing started yet: the user reviews the split, and can change it." +
+          (warning === undefined ? "" : ` ${warning}`),
       });
     },
 

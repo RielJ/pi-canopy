@@ -408,6 +408,31 @@ describe("what a child builds on", () => {
   });
 });
 
+describe("doneWhen", () => {
+  it("goes with the brief, and a started node hears when it changes", async () => {
+    fx.fake.script([HELD, HELD]);
+    const added = await call("propose_children", {
+      children: [
+        talk("a", { mode: "build", doneWhen: ["Tests pass", "Docs say so"] }),
+        talk("b", { mode: "build", dependsOn: [0] }),
+        talk("c", { dependsOn: [0] }),
+      ],
+    });
+    // Only the build child without it, and it is still added.
+    expect(added.text).toContain('Without `doneWhen`: "b".');
+    expect(states("a", "b", "c")).toEqual(["active", "draft", "draft"]);
+    const first =
+      "Do a.\n\nThis must be true before you report `done`:\n\n- Tests pass\n- Docs say so";
+    await vi.waitFor(() => expect(messagesTo(fx, child("a").id)).toEqual([first]));
+
+    const changed = await call("update_node", { threadId: "a", doneWhen: ["Lint passes"] });
+    expect(changed.text).toBe(
+      'Updated "a": doneWhen. It started, so its next message says what changed.',
+    );
+    expect(child("a").doneWhen).toEqual(["Lint passes"]);
+  });
+});
+
 describe("update_node", () => {
   it("changes a waiting node and starts it when nothing holds it any more", async () => {
     fx.fake.script([HELD, HELD]);

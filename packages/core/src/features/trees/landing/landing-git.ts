@@ -5,12 +5,14 @@
  *    uncommitted.
  * 2. The target's tip is merged into the child's worktree. A conflict stays open there, for the
  *    child to resolve.
- * 3. The target moves to the child's commit: with `update-ref <new> <old>` when no worktree has it
+ * 3. The caller's `check` runs on the child's commit, without the lock: it can take minutes.
+ * 4. The target moves to the child's commit: with `update-ref <new> <old>` when no worktree has it
  *    checked out, with `merge --ff-only` in the target owner's own folder when that is clean.
  *    Checked out anywhere else, or with uncommitted changes, it does not move.
  *
- * One landing at a time per target. Somebody outside canopy can still move the target between 2 and
- * 3; the move then refuses, and the new tip is merged first.
+ * One landing at a time per target, except during 3. When the target moved meanwhile, its new tip is
+ * merged first, and the commit that gives is checked again. Only a checked commit lands. Somebody
+ * outside canopy can also move the target right before 4; the move then refuses and starts over.
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -39,7 +41,16 @@ export type LandResult =
   | { readonly kind: "checked_out"; readonly path: string; readonly dirty: boolean }
   | Failed;
 
+/** The child's commit `sha` holds the target's tip and can land. */
+export type ReadyToLand = {
+  readonly kind: "ready";
+  readonly sha: string;
+  readonly tip: string;
+};
+
 const MAX_ATTEMPTS = 3;
+/** Each round means that the target moved, or that the check itself changed files. */
+const MAX_CHECK_ROUNDS = 5;
 const COMMIT_IDENTITY = {
   GIT_AUTHOR_NAME: "pi-canopy",
   GIT_AUTHOR_EMAIL: "pi-canopy@localhost",
@@ -91,6 +102,13 @@ async function unmergedFiles(worktree: string): Promise<string[]> {
 
 const isMerging = async (worktree: string): Promise<boolean> =>
   (await commitOf(worktree, "MERGE_HEAD")) !== undefined;
+
+/** Whether the folder has exactly `sha`, with nothing changed in it. */
+export async function isCleanAt(worktree: string, sha: string): Promise<boolean> {
+  if ((await commitOf(worktree, "HEAD")) !== sha) return false;
+  const status = await runGit({ cwd: worktree, args: ["status", "--porcelain"] });
+  return status.kind === "ok" && status.stdout.trim() === "";
+}
 
 const isDirty = async (worktree: string): Promise<boolean> =>
   (await must(worktree, ["status", "--porcelain"])).trim() !== "";
@@ -167,7 +185,7 @@ async function filesIn(cwd: string, range: string): Promise<string[]> {
 }
 
 /** Lands the child's worktree on the target. Safe to run again after any result. */
-export function landBranch(input: {
+export async function landBranch(input: {
   readonly worktree: string;
   readonly target: LandingTarget;
   /** The commit message for what the child left uncommitted. */
@@ -175,12 +193,14 @@ export function landBranch(input: {
   /** Shared by every landing of the server. */
   readonly lock: KeyedLock;
   readonly onMove?: (move: BranchMove) => void;
-}): Promise<LandResult> {
-  const { worktree, target, onMove } = input;
+  /** Whether the commit may land. `held` when it says no. Absent: every commit may. */
+  readonly check?: (ready: ReadyToLand) => Promise<boolean>;
+}): Promise<LandResult | { readonly kind: "held" }> {
+  const { worktree, target, onMove, check } = input;
   const { repoPath, branch, ownerPath } = target;
   const ref = `refs/heads/${branch}`;
 
-  const attempt = async (): Promise<LandResult> => {
+  const attempt = async (checked: string | undefined): Promise<LandResult | ReadyToLand> => {
     const tip = await mustCommitOf(repoPath, ref);
     // Read before each move: a landing that happened must not fail on this.
     const brought = await filesIn(worktree, `HEAD...${tip}`);
@@ -190,6 +210,7 @@ export function landBranch(input: {
     const sha = await mustCommitOf(worktree, "HEAD");
     // The child changed nothing, or an earlier landing got this far.
     if (sha === tip) return { kind: "landed", sha };
+    if (check !== undefined && sha !== checked) return { kind: "ready", sha, tip };
 
     const listed = await registeredWorktrees(repoPath);
     if (typeof listed === "string") throw new GitFailure(listed);
@@ -210,22 +231,37 @@ export function landBranch(input: {
     return { kind: "landed", sha };
   };
 
-  return input.lock(`${repoPath}\0${branch}`, () =>
-    guarded(async (): Promise<LandResult> => {
-      const conflict = await commitAll(worktree, input.message);
-      if (conflict !== undefined) return conflict;
-      for (let tries = 1; ; tries += 1) {
-        const before = await mustCommitOf(repoPath, ref);
-        try {
-          return await attempt();
-        } catch (error) {
-          // Only a target that moved meanwhile is worth another try.
-          const moved = (await commitOf(repoPath, ref)) !== before;
-          if (!(error instanceof GitFailure) || !moved || tries >= MAX_ATTEMPTS) throw error;
+  const inLock = (checked: string | undefined): Promise<LandResult | ReadyToLand> =>
+    input.lock(`${repoPath}\0${branch}`, () =>
+      guarded(async (): Promise<LandResult | ReadyToLand> => {
+        const conflict = await commitAll(worktree, input.message);
+        if (conflict !== undefined) return conflict;
+        for (let tries = 1; ; tries += 1) {
+          const before = await mustCommitOf(repoPath, ref);
+          try {
+            return await attempt(checked);
+          } catch (error) {
+            // Only a target that moved meanwhile is worth another try.
+            const moved = (await commitOf(repoPath, ref)) !== before;
+            if (!(error instanceof GitFailure) || !moved || tries >= MAX_ATTEMPTS) throw error;
+          }
         }
-      }
-    }),
-  );
+      }),
+    );
+
+  let checked: string | undefined;
+  for (let round = 0; round <= MAX_CHECK_ROUNDS; round += 1) {
+    const result = await inLock(checked);
+    if (result.kind !== "ready") return result;
+    if (check !== undefined && !(await check(result))) return { kind: "held" };
+    checked = result.sha;
+  }
+  return {
+    kind: "failed",
+    message:
+      `After ${MAX_CHECK_ROUNDS} checks the work still changed each time: \`${branch}\` moved ` +
+      "meanwhile, or a check writes files that git does not ignore.",
+  };
 }
 
 export type MergedStart =

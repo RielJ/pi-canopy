@@ -119,6 +119,16 @@ describe("a blocked report", () => {
 });
 
 describe("report", () => {
+  it("reaches the parent with what the brief asked for at the end", async () => {
+    fx.fake.script([turn(report("Did a."))]);
+    await propose([talk("a", { doneWhen: ["Tests pass"] })]);
+    await vi.waitFor(() =>
+      expect(messagesTo(fx, fx.headId).join()).toContain(
+        "Did a.\n\nIts brief asked for this at the end:\n\n- Tests pass",
+      ),
+    );
+  });
+
   it("keeps a child open while background work runs, then settles it and starts the next", async () => {
     fx.fake.script([
       turn(BACKGROUND, report("Did **a**."), HOLD),

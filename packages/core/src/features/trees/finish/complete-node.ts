@@ -3,7 +3,8 @@
  * that reported and went quiet (`children/settle.ts`), with the user's word in place of the report.
  *
  * The user's word reaches the parent once the work landed or conflicts. A conflict keeps the child
- * open and counts as its report, so the child only resolves it and ends its turn.
+ * open and counts as its report, so the child only resolves it and ends its turn. The project's
+ * checks do not hold up the user's word; the parent is told that they did not run.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { CompleteRequest } from "@pi-canopy/shared/threads/thread-requests";
@@ -141,7 +142,7 @@ export function createCompleteNode(
     const word = await wordFor(before, summary);
     // Before its work lands: after that its commits are on the branch above it too.
     await owns.check(threadId);
-    const landed = await landing.land(before);
+    const landed = await landing.land(before, { isCurrent: () => true, runsChecks: false });
     if (landed.kind === "failed") {
       throw new ApiRouteError({
         status: 500,

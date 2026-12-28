@@ -27,6 +27,7 @@ import type { SessionActivity } from "@/features/harness/port/harness";
 import type { StartedCount } from "../build-choice/started-sessions";
 import type { NodeWait, WaitBadges } from "../cards/node-waits";
 import { isBlocked, isUserFork } from "../children/child-state";
+import { briefText } from "../messages/node-texts";
 import type { ThreadRecord, TreeRecord } from "../records/thread-records";
 import type { TurnResult } from "./users-move";
 
@@ -197,7 +198,9 @@ export function threadHeader(args: {
     ...summary,
     tree: harness,
     ...baseShortSha(tree),
-    ...(thread.brief === null ? {} : { brief: thread.brief }),
+    ...(thread.brief === null
+      ? {}
+      : { brief: briefText({ brief: thread.brief, doneWhen: thread.doneWhen }) }),
     suggestedTags: [...thread.suggestedTags],
     pulledFrom: [...pulledFrom],
     dependsOn: [...thread.dependsOn],

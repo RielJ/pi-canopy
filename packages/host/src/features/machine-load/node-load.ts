@@ -15,8 +15,8 @@
  */
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { heaviest, type Load } from "./heavy-commands";
-import type { HeldSlots, MachineSlots } from "./machine-slots";
+import { heaviest } from "./heavy-commands";
+import type { HeldSlots, Load, MachineSlots } from "./machine-slots";
 
 /**
  * After this the command runs without a slot: a stuck holder must not stop the others. Long enough

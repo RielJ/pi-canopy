@@ -7,15 +7,17 @@
  * - it is not parked on a question;
  * - none of the children it proposed is open: a lead waits for their reports.
  *
- * A child whose work conflicts stays open and is told so; its next quiet moment lands it again.
+ * A child whose work conflicts, or fails the project's checks, stays open and is told so; its next
+ * quiet moment lands it again.
  *
  * Done starts the children that waited on it in the same transaction.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { Logger } from "pino";
+import type { CommandFailure } from "@/features/previews/run-command";
 import type { NodeWaits } from "../cards/node-waits";
 import type { ChildLanding, ChildLandResult } from "../landing/land-child";
-import { canopyNote, conflictText, nodeName } from "../messages/node-texts";
+import { canopyNote, checksFailedText, conflictText, nodeName } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
@@ -26,6 +28,8 @@ import { type ChildLimitOf, type PendingMoves, startReady } from "./start-ready"
 
 /** Conflict notes one child gets before its parent is told instead. */
 export const MAX_CONFLICT_NOTES = 3;
+/** Notes about failing checks one child gets before its parent decides instead. */
+export const MAX_CHECK_NOTES = 3;
 
 export type SettleDeps = {
   readonly records: ThreadRecords;
@@ -98,6 +102,29 @@ function tellConflict(notes: ChildNotes, child: Child, files: readonly string[])
   return "told";
 }
 
+/** Tells the child what fails, or its parent once the child had enough notes. */
+function tellUnfit(notes: ChildNotes, child: Child, failures: readonly CommandFailure[]): Settled {
+  const threadId = child.id;
+  if (notes.count(threadId, "check") < MAX_CHECK_NOTES) {
+    notes.send({ threadId, kind: "check", to: threadId, text: checksFailedText(failures) });
+    return "told";
+  }
+  if (notes.count(threadId, "check_told") > 0) return "open";
+  const list = failures.map(({ command, how }) => `- \`${command}\` ${how}`).join("\n");
+  notes.send({
+    threadId,
+    kind: "check_told",
+    to: child.parentId,
+    text: canopyNote(
+      `${nodeName(child)} is not done: the project's checks still fail on its work after ` +
+        `${MAX_CHECK_NOTES} notes, so it was not merged.\n\n${list}\n\nIts worktree is ` +
+        `\`${child.worktreePath}\`. Change its brief with update_node, merge its work as it is ` +
+        "with merge_anyway, or give up on it with remove_node.",
+    ),
+  });
+  return "told";
+}
+
 function tellFailure(notes: ChildNotes, child: Child, message: string): Settled {
   if (notes.count(child.id, "failure_told") > 0) return "open";
   notes.send({
@@ -134,6 +161,10 @@ export function applyLanding(
   switch (landed.kind) {
     case "conflict":
       return tellConflict(notes, child, landed.files);
+    case "unfit":
+      return tellUnfit(notes, child, landed.failures);
+    case "stopped":
+      return "open";
     case "failed":
       return tellFailure(notes, child, landed.message);
     case "kept":
@@ -147,6 +178,13 @@ export function applyLanding(
     case "landed":
       // Before `completed`, so cleanup removes the folder.
       worktrees.markLanded(threadId);
+      if (landed.note !== undefined) {
+        outbox.post({
+          key: `child-checks:${threadId}:${child.messageCount}`,
+          threadId: child.parentId,
+          text: canopyNote(`${nodeName(child)} is done. ${landed.note}`),
+        });
+      }
       break;
     case "nothing":
       break;
@@ -170,23 +208,25 @@ export async function settleWhenQuiet(deps: SettleDeps, threadId: ThreadId): Pro
   if (releasable() === undefined || !(await sessions.isQuiet(threadId))) return "open";
   const before = releasable();
   if (before === undefined) return "open";
-  const landed: ChildLandResult = await landing.land(before);
+  /** The child, unless it was moved or got a message since. */
+  const unchanged = (): Child | undefined => {
+    const child = releasable();
+    if (child === undefined || child.parentId !== before.parentId) return undefined;
+    return child.messageCount === before.messageCount ? child : undefined;
+  };
+  const landed: ChildLandResult = await landing.land(before, {
+    isCurrent: () => unchanged() !== undefined,
+    runsChecks: true,
+  });
   if (landed.kind === "failed") {
     log.error({ threadId, problem: landed.message }, "a child's work did not land");
   }
   if (!(await sessions.isQuiet(threadId))) return "open";
 
   return records.batch((): Settled => {
-    const child = releasable();
     // Moved or messaged while git ran: what landed may be the wrong work, or on the wrong branch.
     // The move's kick, or the end of the turn that message started, settles it again.
-    if (
-      child === undefined ||
-      child.parentId !== before.parentId ||
-      child.messageCount !== before.messageCount
-    ) {
-      return "open";
-    }
-    return applyLanding(deps, child, landed);
+    const child = unchanged();
+    return child === undefined ? "open" : applyLanding(deps, child, landed);
   });
 }

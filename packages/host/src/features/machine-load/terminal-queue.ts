@@ -12,8 +12,8 @@
  * The end of the input is the end of the session.
  */
 import { z } from "zod";
-import { type Load, loadOf } from "./heavy-commands";
-import type { MachineSlots } from "./machine-slots";
+import { loadOf } from "./heavy-commands";
+import type { Load, MachineSlots } from "./machine-slots";
 import { commandRefusal, refusal, waitNote } from "./machine-text";
 import { NodeLoad } from "./node-load";
 

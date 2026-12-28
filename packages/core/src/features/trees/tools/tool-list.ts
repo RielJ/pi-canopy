@@ -13,6 +13,7 @@ export type NodeToolName =
   | "remove_node"
   | "move_node"
   | "update_node"
+  | "merge_anyway"
   | "start_editing"
   | "propose_build"
   | "start_sessions"
@@ -63,6 +64,7 @@ const TOOLS_BY_ROLE: Record<ThreadRole, readonly NodeToolName[]> = {
     "remove_node",
     "move_node",
     "update_node",
+    "merge_anyway",
     "start_editing",
     "report",
   ],

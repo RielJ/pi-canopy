@@ -6,14 +6,11 @@
 import { basename } from "node:path";
 import { parse } from "shell-quote";
 import { asOneLine } from "@/features/canopy-node/shell-writes";
+import type { Load } from "./machine-slots";
 
-/**
- * `part`: a few can run side by side. `full`: a whole test suite, which uses every core by itself.
- * `quiet`: a timing, which nothing else may disturb; the node marks it with {@link QUIET_MARK}.
- */
-export type Load = "part" | "full" | "quiet";
 const ORDER = ["part", "full", "quiet"] as const satisfies readonly Load[];
 
+/** A node puts this in front of a timing, which is `quiet`. */
 export const QUIET_MARK = "CANOPY_QUIET=1";
 
 /** The heaviest of `loads`; undefined when none loads the machine. */

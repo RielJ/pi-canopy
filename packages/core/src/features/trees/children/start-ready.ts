@@ -58,7 +58,7 @@ export function startChild(
     outbox.post({
       key: `child-start:${child.id}`,
       threadId: child.id,
-      text: briefText(child.brief, reports),
+      text: briefText({ brief: child.brief, doneWhen: child.doneWhen }, reports),
     });
   }
 }

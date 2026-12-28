@@ -17,6 +17,7 @@ export const THREAD: ThreadRecord = {
   dismissedTags: [],
   runSettings: {},
   brief: null,
+  doneWhen: [],
   worktreePath: null,
   sessionId: null,
   messageCount: 0,

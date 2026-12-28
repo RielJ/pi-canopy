@@ -12,6 +12,10 @@ export type NoteKind =
   | "conflict"
   /** To the parent: the child does not resolve its conflict. */
   | "conflict_told"
+  /** To the child: the project's checks fail on its work. */
+  | "check"
+  /** To the parent: the child does not get the checks to pass. */
+  | "check_told"
   /** To the parent: git failed while the child landed. */
   | "failure_told"
   /** To the child: it stopped without a report. */

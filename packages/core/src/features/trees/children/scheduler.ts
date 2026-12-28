@@ -114,7 +114,8 @@ export function createChildScheduler(
     records.batch(() => startReady({ records, outbox, waits, editing, limitOf, treeId }));
     inBackground(async () => {
       await outbox.flush(treeId);
-      for (const { id } of startedIn(treeId)) await settle(id);
+      // Together: the checks of one can take minutes, and the others need not wait for them.
+      await Promise.all(startedIn(treeId).map(({ id }) => settle(id)));
       // The tree's id is its head's id. No turn end comes for one that a restart cut off.
       if (asks.owesAnswer(treeId) || editing.isPending(treeId)) await settle(treeId);
     });

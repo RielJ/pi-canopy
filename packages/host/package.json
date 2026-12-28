@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./machine-load/machine-slots": "./src/features/machine-load/machine-slots.ts",
     "./protocol/*": "./src/features/protocol/*.ts",
     "./testing/*": "./src/features/testing/*.ts"
   },

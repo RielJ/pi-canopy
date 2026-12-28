@@ -9,7 +9,9 @@ import {
   type RouteFixture,
 } from "../../__tests__/route-testing";
 import type { StoredCard } from "../../cards/card-store";
+import { createCheckRecords } from "../../landing/check-records";
 import { type MeasuredThread, treeMetrics } from "../tree-metrics";
+import { createTreeCounts, type TreeCounts } from "../tree-counts";
 import { turnKindOf } from "../turn-kind";
 
 const MINUTE = 60_000;
@@ -36,8 +38,17 @@ const thread = (
   entries: readonly TranscriptEntry[],
   rest: Partial<MeasuredThread> = {},
 ): MeasuredThread => ({ entries, parentEntries: [], canopyRequests: new Map(), ...rest });
-const measure = (threads: readonly MeasuredThread[], cards: readonly StoredCard[] = []) =>
-  TreeMetricsViewSchema.parse(treeMetrics({ rootId: "t", title: "T", threads, cards }));
+const COUNTS: TreeCounts = {
+  failedChecks: null,
+  reopenedNodes: 0,
+  blockedNodes: 0,
+  mergedNodes: 0,
+};
+const measure = (
+  threads: readonly MeasuredThread[],
+  cards: readonly StoredCard[] = [],
+  counts = COUNTS,
+) => TreeMetricsViewSchema.parse(treeMetrics({ rootId: "t", title: "T", threads, cards, counts }));
 
 describe("treeMetrics", () => {
   it("adds up turns by what started them, and cache hits by the idle time before them", () => {
@@ -71,6 +82,14 @@ describe("treeMetrics", () => {
       { gap: "over_60m", requests: 0, promptTokens: null, cacheRead: null, hitRatio: null },
     ]);
     expect(metrics).toMatchObject({ startedAt: 0, endedAt: 2 * MINUTE + 1_000 });
+  });
+
+  it("divides all tokens over the merged nodes, and has no number without either", () => {
+    const threads = [thread([user("u1", 0), ...reply("a1", 1_000)])];
+    const merged = { ...COUNTS, mergedNodes: 2 };
+    expect(measure(threads, [], merged).tokensPerMergedNode).toBe(20.5);
+    expect(measure(threads).tokensPerMergedNode).toBeNull();
+    expect(measure([thread([])], [], merged).tokensPerMergedNode).toBeNull();
   });
 
   it("counts what a fork copied from its parent once", () => {
@@ -151,6 +170,37 @@ describe("turnKindOf", () => {
 describe("GET /roots/:id/metrics", () => {
   let fx: RouteFixture;
   afterEach(() => fx.close());
+
+  it("counts reopened and blocked nodes once each, and nothing that was not kept", async () => {
+    fx = await createRouteFixture();
+    const { store, records } = fx;
+    const countsOf = createTreeCounts({ store });
+    for (const id of ["a", "b"]) fx.child(id, { lifecycle: "completed" });
+    expect(countsOf(fx.headId)).toEqual(COUNTS);
+    for (let times = 0; times < 2; times += 1) {
+      records.updateThread({ id: "a", patch: { lifecycle: "active", reportedAt: null } });
+      records.updateThread({ id: "a", patch: { reportedAt: 1, reportResult: "blocked" } });
+      records.updateThread({ id: "a", patch: { lifecycle: "completed", reportResult: "done" } });
+    }
+    // Active again only because a node below it is.
+    records.updateThread({ id: "b", patch: { lifecycle: "active" } });
+    const checks = createCheckRecords({ store });
+    checks.passed("b", []);
+    expect(countsOf(fx.headId)).toMatchObject({
+      failedChecks: 0,
+      reopenedNodes: 1,
+      blockedNodes: 1,
+    });
+    checks.failed("b", ["tsc"]);
+    checks.force("b", "Known.");
+    // A node from before canopy kept this.
+    store.db.exec("UPDATE threads SET was_reopened = NULL, was_blocked = NULL WHERE id = 'b'");
+    expect(countsOf(fx.headId)).toMatchObject({
+      failedChecks: 1,
+      reopenedNodes: null,
+      blockedNodes: null,
+    });
+  });
 
   it("measures a real tree, and is 404 for no tree", async () => {
     fx = await createRouteFixture();

@@ -112,7 +112,14 @@ export function AgentForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (isComplete) {
-          onDone({ ...draft, title: draft.title.trim(), brief: draft.brief.trim() });
+          const { doneWhen = [], ...rest } = draft;
+          const checks = doneWhen.map((line) => line.trim()).filter((line) => line !== "");
+          onDone({
+            ...rest,
+            title: draft.title.trim(),
+            brief: draft.brief.trim(),
+            ...(checks.length === 0 ? {} : { doneWhen: checks }),
+          });
         }
       }}
       onKeyDown={(event) => {
@@ -138,6 +145,18 @@ export function AgentForm({
             className="max-h-60"
             value={draft.brief}
             onChange={({ target }) => setDraft((old) => ({ ...old, brief: target.value }))}
+          />
+        )}
+      </Labelled>
+      <Labelled label="Done when, one per line">
+        {(id) => (
+          <Textarea
+            id={id}
+            className="max-h-40"
+            value={(draft.doneWhen ?? []).join("\n")}
+            onChange={({ target }) =>
+              setDraft((old) => ({ ...old, doneWhen: target.value.split("\n") }))
+            }
           />
         )}
       </Labelled>

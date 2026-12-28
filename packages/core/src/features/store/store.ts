@@ -917,6 +917,45 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // What must be true when the node is done, beside its brief (`features/trees/children/
+    // child-args.ts`).
+    id: 49,
+    name: "done_when",
+    up: (db) => {
+      db.exec("ALTER TABLE threads ADD COLUMN done_when TEXT NOT NULL DEFAULT '[]'");
+    },
+  },
+  {
+    // What the checks before a landing said, and failures a lead merged anyway, with why
+    // (`features/trees/landing/check-records.ts`).
+    id: 50,
+    name: "landing_checks",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE landing_checks (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          result TEXT NOT NULL CHECK (result IN ('passed', 'failed', 'forced')),
+          detail TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX landing_checks_thread ON landing_checks (thread_id, result);
+      `);
+    },
+  },
+  {
+    // Whether a node was ever reopened after it was done, and ever reported that it is blocked
+    // (`features/trees/metrics/tree-counts.ts`). Null for nodes from before this: nobody kept it.
+    id: 51,
+    name: "node_history",
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE threads ADD COLUMN was_reopened INTEGER;
+        ALTER TABLE threads ADD COLUMN was_blocked INTEGER;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

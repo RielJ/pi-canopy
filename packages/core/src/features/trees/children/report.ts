@@ -65,7 +65,7 @@ export function createReportTool({
       outbox.post({
         key: `report:${key}`,
         threadId: parent.id,
-        text: reportText(me, { result, text, notChecked }),
+        text: reportText(me, { result, text, notChecked, doneWhen: me.doneWhen }),
       });
       return {
         ...toolText(`Sent to "${parent.title}".`),

@@ -30,9 +30,10 @@ const DECIDING =
 
 const LEADING =
   "You lead. Do small work yourself. Split larger work with `propose_children`: give each child " +
-  "a brief that stands alone (goal, acceptance bar, what is out of scope, context), and make a " +
-  "child wait only for the children whose result it needs. Then end your turn: each child's " +
-  "report arrives as a message. Check a report before you build on it. A blocked child holds up " +
+  "a brief that stands alone (goal, what is out of scope, context), say in `doneWhen` what must be " +
+  "true at the end, and make a child wait only for the children whose result it needs. Then end " +
+  "your turn: each child's report arrives as a message. Check it against `doneWhen` before you " +
+  "build on it. A blocked child holds up " +
   "what waits for it until you help it, remove the wait, or remove the child.\n\n" +
   "Keep the tree readable: the user follows the work by what is under what. Make a child a lead " +
   "when its part takes several nodes, such as a build and then its checks and fixes, so they go " +

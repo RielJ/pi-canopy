@@ -46,6 +46,7 @@ import { createStatusFeature } from "@/features/status/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createTasksFeature, type TasksFeature } from "@/features/tasks/feature";
 import { createTopicRegistry } from "@/features/sync/topics";
+import { createMachineQueue } from "@/features/harness/pi/hosts/machine-queue";
 import { createReleaseTab } from "@/features/harness/pi/hosts/release-tab";
 import { createTreesFeature, type TreesFeature } from "@/features/trees/feature";
 import { CANOPY_TOOL_NAMES } from "@/features/trees/tools/tool-list";
@@ -118,6 +119,7 @@ export function composeFeatures({
     topics: projectSetup.threadTopics(topics),
     resolveProject: createTreeProjectResolver({ settings: () => settings.settings() }),
     projectSetup: createProjectSetupReader({ settings: () => settings.settings() }),
+    takeSlot: createMachineQueue(),
     allowedReads: createAllowedReads({ settings: () => settings.settings() }),
     tasks: () => tasks.service(),
     releaseTab: createReleaseTab({ hosts: () => pi.hosts() }),

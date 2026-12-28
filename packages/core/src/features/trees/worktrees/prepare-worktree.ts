@@ -6,14 +6,12 @@
 import { constants, type Stats } from "node:fs";
 import { copyFile, lstat, mkdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { stripVTControlCharacters } from "node:util";
 import type { WorktreeSetup } from "@pi-canopy/shared/project-setup/project-setup";
-import { previewEnv, spawnPreview } from "@/features/previews/preview-process";
+import { runCommand } from "@/features/previews/run-command";
 import { runGit } from "@/lib/git/run-git";
 
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
 const KEPT_LINES = 15;
-const KEPT_LINE_LENGTH = 300;
 
 const missing = (): undefined => undefined;
 
@@ -52,34 +50,10 @@ async function install(args: {
   readonly timeoutMs: number;
 }): Promise<string | undefined> {
   const { command, path, timeoutMs } = args;
-  const lines: string[] = [];
-  const child = spawnPreview({
-    command,
-    cwd: path,
-    // Package managers ask nothing when they run in CI.
-    env: previewEnv({ CI: "true" }),
-    onLine(line) {
-      const text = stripVTControlCharacters(line).trimEnd().slice(0, KEPT_LINE_LENGTH);
-      if (text === "") return;
-      lines.push(text);
-      if (lines.length > KEPT_LINES) lines.shift();
-    },
-  });
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<"late">((resolve) => {
-    timer = setTimeout(() => resolve("late"), timeoutMs);
-  });
-  const ended = await Promise.race([child.exited, late]);
-  clearTimeout(timer);
-  // Also after a normal end: the command can leave a process behind.
-  await child.stop();
-  if (ended !== "late" && ended.code === 0) return undefined;
-  const how =
-    ended === "late"
-      ? `was stopped after ${Math.round(timeoutMs / 1000)} s`
-      : (ended.error ?? `ended with ${ended.signal ?? `exit code ${ended.code}`}`);
-  const output = lines.length === 0 ? "" : ` The end of its output:\n\n${lines.join("\n")}`;
-  return `The install command \`${command}\` ${how}.${output}`;
+  const failure = await runCommand({ command, cwd: path, timeoutMs, keptLines: KEPT_LINES });
+  if (failure === undefined) return undefined;
+  const output = failure.output === "" ? "" : ` The end of its output:\n\n${failure.output}`;
+  return `The install command \`${command}\` ${failure.how}.${output}`;
 }
 
 /** What went wrong, for the node that works in the folder; null when nothing did. */

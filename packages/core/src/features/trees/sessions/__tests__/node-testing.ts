@@ -1,5 +1,6 @@
 /** The worktree fixture's store, repo and tree, with node sessions on the fake harness. */
 import type { JsonObject } from "@pi-canopy/shared/json";
+import type { CheckCommands } from "@pi-canopy/shared/project-setup/project-setup";
 import { type Logger, pino } from "pino";
 import { type MockInstance, vi } from "vitest";
 import { FakeHarness } from "@/features/harness/fake/fake-harness";
@@ -11,6 +12,7 @@ import {
 } from "../../worktrees/__tests__/worktree-testing";
 import type { AllowedReads } from "../../cards/harness-cards";
 import type { SkillsAt } from "../../children/child-settings";
+import type { TakeSlot } from "../../landing/landing-checks";
 import { createNodeRuntime, type NodeRuntime } from "../node-runtime";
 
 export type NodeFixture = WorktreeFixture & {
@@ -32,6 +34,9 @@ export async function createNodeFixture(
     skillsAt,
     limitOf,
     allowedReads,
+    checksOf,
+    takeSlot,
+    checkLimitMs,
     asksSplits = false,
   }: {
     headMode?: "discuss" | "build";
@@ -40,6 +45,10 @@ export async function createNodeFixture(
     limitOf?: () => number;
     /** Absent: every read outside a worktree asks. */
     allowedReads?: AllowedReads;
+    /** Absent: the project has no saved checks. */
+    checksOf?: () => CheckCommands;
+    takeSlot?: TakeSlot;
+    checkLimitMs?: number;
     /** The head's splits wait for the user, as in the app. Off: `propose_children` adds at once. */
     asksSplits?: boolean;
   } = {},
@@ -62,6 +71,9 @@ export async function createNodeFixture(
       skillsAt,
       limitOf,
       allowedReads,
+      checksOf,
+      takeSlot,
+      checkLimitMs,
     });
     runtimes.push(nodes);
     return {

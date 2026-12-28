@@ -1,5 +1,6 @@
 /** What a node is told about sharing the machine. */
-import { type Load, QUIET_MARK, waitsForSession } from "./heavy-commands";
+import { QUIET_MARK, waitsForSession } from "./heavy-commands";
+import type { Load } from "./machine-slots";
 import type { Waited } from "./node-load";
 
 /** A wait shorter than this is not worth telling the model about. */

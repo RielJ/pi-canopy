@@ -14,6 +14,7 @@ import type { UsageView } from "@pi-canopy/shared/usage";
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
 import type { StoredCard } from "../cards/card-store";
 import { sum } from "../side-panel/node-overview";
+import type { TreeCounts } from "./tree-counts";
 import { turnKindOf } from "./turn-kind";
 
 /** One model request. */
@@ -156,31 +157,45 @@ function needsYouOf(cards: readonly StoredCard[]): TreeMetricsView["needsYou"] {
   };
 }
 
+/** Every token the provider read or wrote. A harness without cache writes counts them as input. */
+function tokensOf(usage: NullableUsage | null): number | null {
+  return usage === null
+    ? null
+    : sum([usage.input, usage.output, usage.cacheRead, usage.cacheWrite ?? 0]);
+}
+
 export function treeMetrics({
   rootId,
   title,
   threads,
   cards,
+  counts,
 }: Pick<TreeMetricsView, "rootId" | "title"> & {
   readonly threads: readonly MeasuredThread[];
   readonly cards: readonly StoredCard[];
+  readonly counts: TreeCounts;
 }): TreeMetricsView {
   const measured = threads.map(turnsOf);
   const turns = measured.flat();
   const times = turns
     .flatMap(({ startedAt, requests }) => [startedAt, ...requests.map(({ at }) => at)])
     .filter((at) => at !== undefined);
+  const total = turns.length === 0 ? null : { ...usageOf(turns), turns: turns.length };
+  const tokens = tokensOf(total);
   return {
     rootId,
     title,
     threads: threads.length,
-    total: turns.length === 0 ? null : { ...usageOf(turns), turns: turns.length },
+    total,
     byKind: TURN_KINDS.flatMap((kind) => {
       const found = turns.filter((turn) => turn.kind === kind);
       return found.length === 0 ? [] : [{ kind, turns: found.length, usage: usageOf(found) }];
     }),
     cacheByIdleGap: cacheByIdleGap(measured),
     needsYou: needsYouOf(cards),
+    ...counts,
+    tokensPerMergedNode:
+      tokens === null || counts.mergedNodes === 0 ? null : tokens / counts.mergedNodes,
     startedAt: times.length === 0 ? null : times.reduce((a, b) => Math.min(a, b)),
     endedAt: times.length === 0 ? null : times.reduce((a, b) => Math.max(a, b)),
   };
