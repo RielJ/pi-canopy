@@ -9,8 +9,14 @@ const STATE_NAMES: Record<ThreadLifecycle, string> = {
   dropped: "dropped",
 };
 
-export const stateName = (thread: Pick<ThreadRecord, "lifecycle">): string =>
-  STATE_NAMES[thread.lifecycle];
+type Reported = Pick<ThreadRecord, "lifecycle" | "reportedAt" | "reportResult">;
+
+/** It reported that it cannot go on, and nothing reached it since (`unblock.ts`). */
+export const isBlocked = (thread: Reported): boolean =>
+  thread.lifecycle === "active" && thread.reportedAt !== null && thread.reportResult === "blocked";
+
+export const stateName = (thread: Reported): string =>
+  isBlocked(thread) ? "blocked" : STATE_NAMES[thread.lifecycle];
 
 /**
  * What the user made of a node for themselves: a fork, which has no brief, or a draft of Split with

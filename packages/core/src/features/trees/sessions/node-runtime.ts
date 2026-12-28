@@ -32,6 +32,7 @@ import { createNodeRemoval } from "../children/remove-node";
 import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
 import type { ChildLimitOf } from "../children/start-ready";
+import { unblock } from "../children/unblock";
 import { createDecisionTools } from "../decisions/decision-tools";
 import { createEditing, type Editing } from "../editing/start-editing";
 import { type ChildLanding, createChildLanding } from "../landing/land-child";
@@ -164,6 +165,10 @@ export function createNodeRuntime({
       if (event.type === "turnStarted") onTurnStarted?.(thread.treeId);
       if (event.type === "userMessage" && event.requestId !== undefined) {
         sent.claim({ threadId, requestId: event.requestId, entry: event.entry });
+      }
+      // A resume only lets the turn that reported go on.
+      if (event.type === "userMessage" && !isResume(event.requestId)) {
+        unblock({ records, notes }, threadId);
       }
       // Before the rest: a card its harness stopped waiting for must not keep the node parked below.
       harnessCards.onEvent(threadId, event);

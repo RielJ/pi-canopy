@@ -74,7 +74,7 @@ const report = (title: string) =>
     threadId: child(title).id,
     name: "report",
     callId: `report-${title}`,
-    input: { text: "Done." },
+    input: { result: "done", text: "Done." },
   });
 function release(threadId: string): void {
   const sessionId = fx.records.getThread(threadId)?.sessionId;

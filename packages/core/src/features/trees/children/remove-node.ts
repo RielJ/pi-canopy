@@ -1,6 +1,6 @@
 /**
  * `remove_node`: drops a node and every open node below it. Dropped is like done: it holds nothing
- * up and never starts. Their runs stop.
+ * up and never starts. What waited on it takes over its open waits. Their runs stop.
  *
  * Removing work that started needs the user's yes: the call then changes nothing, opens a card on
  * the lead and parks it. The answer reads the records again, because the tree moved on meanwhile.
@@ -16,6 +16,7 @@ import type { NodeSessions } from "../sessions/node-sessions";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
 import { RemoveNodeArgsSchema } from "./child-args";
 import { isOpen, stateName } from "./child-state";
+import { markDropped } from "./mark-dropped";
 import type { ChildScheduler } from "./scheduler";
 import { type OpenTarget, openTarget } from "./subtree";
 
@@ -63,7 +64,7 @@ export function createNodeRemoval({
   function remove(found: OpenTarget): Removal {
     const { tree, target } = found;
     const dropped = openWithin(found);
-    for (const { id } of dropped) records.updateThread({ id, patch: { lifecycle: "dropped" } });
+    markDropped(records, dropped);
     onDropped(dropped.map(({ id }) => id));
     const stopped = dropped.filter(isStarted).map(({ id }) => id);
     const unblocked = scheduler.startReady(target.treeId);

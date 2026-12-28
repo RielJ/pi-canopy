@@ -50,11 +50,13 @@ export function statusGroup(status: ThreadStatus): StatusGroup {
     case "queued":
     case "checks_queued":
       return "queued";
+    // For `blocked` its parent acts, not the user.
     case "waiting":
     case "waiting_on_node":
     case "waiting_on_parent":
     case "waiting_on_sibling":
     case "behind_dep":
+    case "blocked":
       return "waiting";
     case "ready":
       return "ready";

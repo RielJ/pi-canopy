@@ -8,8 +8,11 @@ const TREE =
 
 const REPORTING =
   "Call `report` once, when your brief is done or you cannot go on: say what you did or found, " +
-  "what is left, and what your parent must decide. After you report, you are done as soon as " +
-  "your turn and any background work end, so do not report progress.";
+  "what is left, and what your parent must decide. Use result `done` only when the brief is " +
+  "finished: then you are done as soon as your turn and any background work end, so do not report " +
+  "progress. Use `blocked` when you cannot finish it: say what stops you, and end your turn. You " +
+  "stay open, nothing lands, and you report again after the next message. List in `notChecked` " +
+  "what you did not verify.";
 
 const ASKING =
   "When a wrong guess would cost work, ask: `ask_user` for what only the user can decide, `ask` for " +
@@ -29,7 +32,8 @@ const LEADING =
   "You lead. Do small work yourself. Split larger work with `propose_children`: give each child " +
   "a brief that stands alone (goal, acceptance bar, what is out of scope, context), and make a " +
   "child wait only for the children whose result it needs. Then end your turn: each child's " +
-  "report arrives as a message. Check a report before you build on it.\n\n" +
+  "report arrives as a message. Check a report before you build on it. A blocked child holds up " +
+  "what waits for it until you help it, remove the wait, or remove the child.\n\n" +
   "Keep the tree readable: the user follows the work by what is under what. Make a child a lead " +
   "when its part takes several nodes, such as a build and then its checks and fixes, so they go " +
   "below it and not beside it. Give more work to a child that is not done with `update_node`. For " +

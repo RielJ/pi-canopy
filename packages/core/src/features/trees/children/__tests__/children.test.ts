@@ -298,6 +298,27 @@ describe("remove_node", () => {
     expect(states("b")).toEqual(["dropped"]);
   });
 
+  it("passes on what the removed nodes still waited for", async () => {
+    fx.fake.script([HELD, HELD]);
+    await call("propose_children", {
+      children: [
+        talk("1A"),
+        talk("2A", { dependsOn: [0] }),
+        talk("3A", { dependsOn: [1] }),
+        talk("4A", { dependsOn: [2] }),
+      ],
+    });
+    await started("1A");
+    await call("remove_node", { threadId: "2A", reason: "Not needed." });
+    expect(states("1A", "2A", "3A")).toEqual(["active", "dropped", "draft"]);
+    expect(child("3A").dependsOn).toEqual([child("2A").id, child("1A").id]);
+    await call("remove_node", { threadId: "3A", reason: "Not needed." });
+    expect(states("4A")).toEqual(["draft"]);
+    finish("1A");
+    expect(states("4A")).toEqual(["active"]);
+    await started("4A");
+  });
+
   it("never starts a node removed before its session began", async () => {
     await fx.nodes.sessions.ensureSession(fx.headId);
     // No message leaves while this runs.

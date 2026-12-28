@@ -25,7 +25,7 @@ import type {
 import type { SessionActivity } from "@/features/harness/port/harness";
 import type { StartedCount } from "../build-choice/started-sessions";
 import type { NodeWait, WaitBadges } from "../cards/node-waits";
-import { isUserFork } from "../children/child-state";
+import { isBlocked, isUserFork } from "../children/child-state";
 import type { ThreadRecord, TreeRecord } from "../records/thread-records";
 import type { TurnResult } from "./users-move";
 
@@ -35,7 +35,7 @@ const SHORT_SHA_LENGTH = 7;
  * A thread's status from its record and its session's activity. Built here: `archived`, `dropped`,
  * `done` (records), `discussing` / `building` (a running or background session, by mode),
  * `waiting_on_node` / `waiting_on_parent`, `failed` (its last turn), `needs_you` (an open ask or
- * card, else a finished turn), `waiting` (its turn finished, and sessions it started are open),
+ * card, else a finished turn), `blocked` (its last report says so), `waiting` (its turn finished, and sessions it started are open),
  * `waiting_on_sibling` (a draft canopy starts later), else `idle`. The other kinds in
  * `THREAD_STATUS_PRECEDENCE` (queued, merged, …) are added by the features that own them, each in its
  * precedence slot.
@@ -78,6 +78,7 @@ export function threadStatus(args: {
     case "idle":
       if (turn?.kind === "failed") return turn;
       if (needsYou !== undefined) return needsYou;
+      if (isBlocked(thread)) return { kind: "blocked" };
       if (started !== undefined) {
         return { kind: "waiting", settled: started.settled, total: started.total };
       }

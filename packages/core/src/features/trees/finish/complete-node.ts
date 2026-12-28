@@ -10,6 +10,7 @@ import type { CompleteRequest } from "@pi-canopy/shared/threads/thread-requests"
 import { ApiRouteError } from "@/app/errors";
 import { conflict, notFound } from "../cards/answer-card";
 import type { SessionActivity } from "@/features/harness/port/harness";
+import { isBlocked } from "../children/child-state";
 import type { ChildScheduler } from "../children/scheduler";
 import {
   applyLanding,
@@ -122,6 +123,8 @@ export function createCompleteNode(
   /** What the parent gets. Undefined when the node's own report went there already. */
   async function wordFor(child: Child, summary: string | undefined): Promise<string | undefined> {
     if (summary !== undefined) return summary;
+    // Its parent only knows that it is blocked.
+    if (isBlocked(child)) return child.report ?? undefined;
     if (child.reportedAt !== null) return undefined;
     const found = await summaryOf(child.id);
     if (!found.ok) throw sessionError(found.error);
@@ -157,7 +160,11 @@ export function createCompleteNode(
         throw conflict("This node changed while its work landed. Try again.");
       }
       if (child.reportedAt === null) {
-        records.updateThread({ id: threadId, patch: { reportedAt: now() } });
+        // What an older report did not check is not about these words.
+        const patch = { reportedAt: now(), reportResult: "done", notChecked: [] } as const;
+        records.updateThread({ id: threadId, patch });
+      } else if (isBlocked(child)) {
+        records.updateThread({ id: threadId, patch: { reportResult: "done" } });
       }
       if (word !== undefined) {
         records.updateThread({ id: threadId, patch: { report: word } });

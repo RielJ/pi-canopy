@@ -64,6 +64,8 @@ export const ThreadStatusSchema = z.discriminatedUnion("kind", [
   /** In the build queue. `position` is 1-based (`Queued #n`). */
   z.object({ kind: z.literal("queued"), position: z.int().min(1) }),
   z.object({ kind: z.literal("failed"), reason: z.string() }),
+  /** It reported that it cannot go on. Its parent acts next, and what waits for it keeps waiting. */
+  z.object({ kind: z.literal("blocked") }),
   /** Has an open fork group (`Waiting n/m`): `settled` of `total` branches settled. */
   z
     .object({ kind: z.literal("waiting"), settled: z.int().min(0), total: z.int().min(1) })

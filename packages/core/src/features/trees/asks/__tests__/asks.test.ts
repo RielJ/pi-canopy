@@ -141,7 +141,7 @@ describe("ask", () => {
     if (a === undefined || b === undefined) throw new Error("no children");
     // The head and b hold the turn of the question they get.
     fx.fake.script([HELD, HELD]);
-    await call(b.id, "report", { text: "Done." });
+    await call(b.id, "report", { result: "done", text: "Done." });
     await eventually(() => expect(messagesTo(fx, fx.headId).join()).toContain("Done."));
     await ask(b.id, "parent");
     release("b");
@@ -302,7 +302,7 @@ describe("an unanswered ask", () => {
   it("keeps the node that owes the answer from being done", async () => {
     const [a, b] = await start("a", "b");
     if (a === undefined || b === undefined) throw new Error("no children");
-    await call(b.id, "report", { text: "Done." });
+    await call(b.id, "report", { result: "done", text: "Done." });
     // The script is one queue for all sessions: the head's turn must start before b's is added.
     await eventually(() => expect(messagesTo(fx, fx.headId).join()).toContain("Done."));
     await ask(a.id, "b");
