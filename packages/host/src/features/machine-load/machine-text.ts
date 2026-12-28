@@ -15,6 +15,12 @@ export const MACHINE_TEXT =
   "call in your message: canopy then runs it while no other node runs a heavy command. Programs " +
   "outside canopy can still run, so compare two versions by alternating their runs in one command.";
 
+/** Why a timing may not start; undefined when it may. */
+export function refusal({ services }: Waited): string | undefined {
+  if (services === undefined) return undefined;
+  return `This timing did not start: your own background service still runs (${services.join(", ")}) and would disturb it. Stop it with the service tool, or wait until it has ended, then run the timing again.`;
+}
+
 /** What the result of a call says about its wait; undefined when there is nothing to say. */
 export function waitNote(load: Load, { ms, got }: Waited): string | undefined {
   const seconds = Math.round(ms / 1000);

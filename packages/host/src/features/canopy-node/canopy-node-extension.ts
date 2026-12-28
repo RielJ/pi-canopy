@@ -40,7 +40,7 @@ import { type ShellCall, takeTurns } from "@/features/machine-load/clashing-comm
 import { loadOf } from "@/features/machine-load/heavy-commands";
 import type { MachineSlots } from "@/features/machine-load/machine-slots";
 import { answerCommands } from "@/features/machine-load/extension-commands";
-import { MACHINE_TEXT, waitNote } from "@/features/machine-load/machine-text";
+import { MACHINE_TEXT, refusal, waitNote } from "@/features/machine-load/machine-text";
 import { NodeLoad } from "@/features/machine-load/node-load";
 import { callHook, type HookCall, type SendHook } from "./hook-calls";
 import { checkToolCall } from "./node-guard";
@@ -109,22 +109,28 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
   const load = machine === undefined ? undefined : new NodeLoad({ slots: machine.slots });
   if (load !== undefined) answerCommands(pi.events, load);
   const waitNotes = new Map<string, string>();
-  /** The last step before a call runs: changes a `bash` call's input in place, as pi expects. */
+  /**
+   * The last step before a call runs: changes a `bash` call's input in place, as pi expects.
+   * Answers why the call must not run, if so.
+   */
   const limitLoad = async (
     event: { toolCallId: string; toolName: string; input: Record<string, unknown> },
     signal: AbortSignal | undefined,
-  ) => {
-    if (machine === undefined || load === undefined) return;
+  ): Promise<string | undefined> => {
+    if (machine === undefined || load === undefined) return undefined;
     const { command, timeout } = event.input;
     const isShell = event.toolName === "bash" && typeof command === "string";
     // The user's `check` tool runs the project's type checks, linters and tests.
     const checkLoad = event.toolName === "check" ? "full" : undefined;
     const heavy = isShell ? loadOf(command) : checkLoad;
     if (heavy !== undefined) {
-      const note = waitNote(heavy, await load.start(event.toolCallId, heavy, signal));
+      const waited = await load.start(event.toolCallId, heavy, signal);
+      const refused = refusal(waited);
+      if (refused !== undefined) return refused;
+      const note = waitNote(heavy, waited);
       if (note !== undefined) waitNotes.set(event.toolCallId, note);
     }
-    if (!isShell) return;
+    if (!isShell) return undefined;
     const call: ShellCall = {
       command,
       ...(typeof timeout === "number" ? { timeout } : {}),
@@ -137,6 +143,7 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
       })) ?? call;
     event.input["command"] = await load.tracked(event.toolCallId, next.command);
     if (next.timeout !== undefined) event.input["timeout"] = next.timeout;
+    return undefined;
   };
   // Also ends calls that were stopped or blocked before they ran, which have no `tool_result`.
   pi.on("tool_execution_end", async (event) => {
@@ -173,30 +180,26 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
   pi.on("tool_call", async (event, ctx) => {
     /** Runs once the call is let through, so a blocked call takes no status. */
     const letThrough = async () => {
-      await limitLoad(event, ctx.signal);
+      const refused = await limitLoad(event, ctx.signal);
+      if (refused !== undefined) return { block: true, reason: refused };
       await keepOwnFolders(event.toolName, { create: true });
-      if (!watching) return;
+      if (!watching) return undefined;
       await writes.before({
         toolCallId: event.toolCallId,
         toolName: event.toolName,
         input: event.input,
       });
+      return undefined;
     };
     const policy = options.policy();
-    if (policy === undefined) {
-      await letThrough();
-      return undefined;
-    }
+    if (policy === undefined) return letThrough();
     const decision = await checkToolCall({
       policy,
       cwd: options.cwd,
       toolName: event.toolName,
       input: event.input,
     });
-    if (decision.kind === "allowed") {
-      await letThrough();
-      return undefined;
-    }
+    if (decision.kind === "allowed") return letThrough();
     if (decision.kind === "blocked") return { block: true, reason: decision.reason };
     const ask = () =>
       hook(
@@ -211,10 +214,7 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
         ctx,
       );
     const reply = await (load === undefined ? ask() : load.idle(ctx.signal, ask));
-    if (reply?.approved === true) {
-      await letThrough();
-      return undefined;
-    }
+    if (reply?.approved === true) return letThrough();
     return { block: true, reason: reply?.blockReason ?? `${decision.reason}; not allowed` };
   });
 

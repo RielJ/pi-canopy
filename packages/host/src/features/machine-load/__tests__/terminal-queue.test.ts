@@ -89,6 +89,16 @@ it("a caller that stops waiting gets no slot, and leaves none taken", async () =
   expect((await canopyNode().start("n2", "full", undefined)).got).toBe(true);
 });
 
+it("a timing beside a service of its own session is refused, and names the service", async () => {
+  const tab = terminal();
+  tab.send({ op: "borrow", id: "s1", command: "just test", service: "full-tests" });
+  await vi.waitFor(() => expect(tab.started()).toEqual(["s1"]));
+  tab.send({ op: "start", id: "t1", command: "CANOPY_QUIET=1 just bench" });
+  await vi.waitFor(() => expect(tab.started()).toEqual(["s1", "t1"]));
+  expect(tab.replies[1]?.refused).toContain("full-tests");
+  expect(tab.replies[1]?.command).toBeUndefined();
+});
+
 it("a session that closes gives its slot back", async () => {
   const tab = terminal();
   tab.send({ op: "borrow", id: "t1", command: "tsc --noEmit" });

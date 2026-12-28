@@ -223,6 +223,21 @@ it("a timing waits for its own node's background check", async () => {
   expect(await timing).toMatchObject({ got: true });
 });
 
+it("a timing is refused while a background service of its own node runs", async () => {
+  const [a, b] = [node(2), node(2)];
+  const end = await a.borrow("part", undefined, "full-tests");
+  expect(await a.start("a1", "quiet", undefined)).toEqual({
+    ms: 0,
+    got: false,
+    services: ["full-tests"],
+  });
+  // The refused timing holds nobody back.
+  expect(await b.start("b1", "part", undefined)).toMatchObject({ got: true });
+  await b.end("b1");
+  end();
+  expect(await a.start("a2", "quiet", undefined)).toMatchObject({ got: true });
+});
+
 it("a call stopped behind a waiting check stops at once", async () => {
   const [a, b] = [node(), node()];
   await b.start("b1", "part", undefined);
