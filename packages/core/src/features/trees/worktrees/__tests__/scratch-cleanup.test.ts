@@ -380,6 +380,50 @@ describe("the project folder", () => {
     await vi.waitFor(() => expect(existsSync(mine())).toBe(false));
   });
 
+  it("waits for background work, as do the files the tree shares", async () => {
+    await make();
+    const shared = { checkout: fx.repo.path, area: "shared", name: shortThreadId(fx.headId) };
+    const made = await ensureWorkFolder({ ...shared, area: "shared" }, { create: true });
+    if (made.kind !== "ready") throw new Error("not made");
+    await put(made.path, "f");
+    const started = await fake.start({
+      cwd: fx.repo.path,
+      systemPrompt: "",
+      tools: [],
+      guard: { folder: fx.repo.path, writes: true },
+      process: "shared",
+    });
+    if (!started.ok) throw new Error("no session");
+    const sessionId = started.value;
+    fx.records.updateThread({ id: fx.headId, patch: { sessionId } });
+    const step = {
+      kind: "background",
+      runId: "bg-1",
+      runKind: "subagent",
+      label: "Scout",
+    } as const;
+    fake.script([{ steps: [step, { kind: "text", text: "spawned" }], usage: null }]);
+    const seen: string[] = [];
+    fake.subscribe({ sessionId, listener: (event) => seen.push(event.type) });
+    await fake.deliver({
+      sessionId,
+      requestId: RequestIdSchema.parse("r1"),
+      parts: [{ type: "text", markdown: "go" }],
+      whenBusy: "followUp",
+    });
+    await vi.waitFor(() => expect(seen).toContain("turnEnded"));
+    complete();
+    expect(await settle()).toMatchObject([
+      { kind: "projectScratch", outcome: "waiting" },
+      { kind: "treeShared", outcome: "waiting" },
+    ]);
+    expect([mine(), made.path].map((path) => existsSync(path))).toEqual([true, true]);
+    fake.finishBackground({ sessionId, runId: "bg-1" });
+    await vi.waitFor(() =>
+      expect([mine(), made.path].map((path) => existsSync(path))).toEqual([false, false]),
+    );
+  });
+
   it("is swept at the next start", async () => {
     await make();
     complete();

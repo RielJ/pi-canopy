@@ -8,6 +8,7 @@ import { runGit } from "@/lib/git/run-git";
 import type { RunSettings } from "../../records/run-settings";
 import type { ThreadRole } from "../../roles/roles";
 import { toolNamesFor } from "../../tools/tool-list";
+import { createWorktreeCleanup } from "../../worktrees/cleanup";
 import { removeWorktree } from "../../worktrees/worktree-git";
 import { shortThreadId } from "../../worktrees/worktrees";
 import { createNodeFixture, type NodeFixture, toolNames } from "./node-testing";
@@ -311,6 +312,42 @@ describe("a node's folders for files that are not the project's", () => {
     expect(prompt).toContain(`another node needs in \`${shared}\``);
     expect(prompt).toContain("commit a file that must outlive the tree");
     expect(prompt).toContain("as an argument, or use the current folder");
+  });
+
+  it("is made again when the finished tree reopens", async () => {
+    fx.records.updateThread({ id: fx.headId, patch: { mode: "discuss" } });
+    fx.records.updateTree({ id: fx.headId, patch: { buildChoice: "project_folder" } });
+    addChild("t-build", "build");
+    const name = shortThreadId(fx.headId);
+    const places = ["tmp", "shared"].map((area) => join(fx.repo.path, ".pi/canopy", area, name));
+    const made = () => places.map((place) => existsSync(place));
+    await turn(fx.headId);
+    const before = await turn("t-build");
+    expect(made()).toEqual([true, true]);
+
+    const { records, registry, log } = fx;
+    const cleanup = createWorktreeCleanup({
+      records,
+      worktrees: fx.worktreeRecords,
+      registry,
+      log,
+      now: () => fx.clock.now,
+    });
+    const move = (lifecycle: "completed" | "active") => {
+      for (const id of ["t-build", fx.headId]) records.updateThread({ id, patch: { lifecycle } });
+    };
+    move("completed");
+    await cleanup.settle("t-build");
+    await cleanup.settle(fx.headId);
+    cleanup.stop();
+    expect(made()).toEqual([false, false]);
+    expect(existsSync(before)).toBe(false);
+
+    move("active");
+    await turn(fx.headId);
+    const after = await turn("t-build");
+    expect(made()).toEqual([true, true]);
+    expect(existsSync(join(after, ".pi/canopy/tmp"))).toBe(true);
   });
 
   it("does not stop a session when it cannot be made", async () => {
