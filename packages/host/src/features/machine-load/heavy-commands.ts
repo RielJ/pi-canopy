@@ -56,21 +56,29 @@ function testLoad(args: readonly string[]): Load {
   return args.some((arg) => FILE_ARG.test(arg)) ? "part" : "full";
 }
 
-function commandLoad(words: readonly string[], depth: number): Load | undefined {
+/** One simple command of a script. */
+type Command = {
+  readonly program: string;
+  readonly args: readonly string[];
+  /** It carries {@link QUIET_MARK}. */
+  readonly isQuiet: boolean;
+};
+
+function toCommand(words: readonly string[]): Command {
   let start = 0;
   let isWrapped = false;
+  let isQuiet = false;
   for (; start < words.length; start += 1) {
     const word = words[start] ?? "";
-    if (word === QUIET_MARK) return "quiet";
+    if (word === QUIET_MARK) isQuiet = true;
     if (LEADING.has(basename(word))) isWrapped = true;
     else if (!/^\w+=/.test(word) && !(isWrapped && /^(-|\d)/.test(word))) break;
   }
-  const program = basename(words[start] ?? "");
-  const args = words.slice(start + 1);
-  if (SHELLS.has(program)) {
-    const flag = args.findIndex((arg) => /^-[a-z]*c[a-z]*$/.test(arg));
-    return flag === -1 ? undefined : scriptLoad(args[flag + 1] ?? "", depth + 1);
-  }
+  return { program: basename(words[start] ?? ""), args: words.slice(start + 1), isQuiet };
+}
+
+function commandLoad({ program, args, isQuiet }: Command): Load | undefined {
+  if (isQuiet) return "quiet";
   if (TEST_PROGRAMS.has(program)) return testLoad(args);
   if (HEAVY_PROGRAMS.has(program)) return "part";
   if (!RUNNERS.has(program)) return undefined;
@@ -86,23 +94,46 @@ function commandLoad(words: readonly string[], depth: number): Load | undefined 
   return args.some((arg) => HEAVY_WORD.test(arg)) ? "part" : undefined;
 }
 
-function scriptLoad(script: string, depth: number): Load | undefined {
-  if (depth > MAX_DEPTH) return undefined;
-  const loads: (Load | undefined)[] = [];
+/** The commands of `script`, with those of a `bash -c '…'` after it. */
+function commandsIn(script: string, depth = 0): Command[] {
+  if (depth > MAX_DEPTH) return [];
+  const commands: Command[] = [];
   let words: string[] = [];
+  const add = () => {
+    const command = toCommand(words);
+    commands.push(command);
+    words = [];
+    if (!SHELLS.has(command.program)) return;
+    const flag = command.args.findIndex((arg) => /^-[a-z]*c[a-z]*$/.test(arg));
+    if (flag !== -1) commands.push(...commandsIn(command.args[flag + 1] ?? "", depth + 1));
+  };
   for (const entry of parse(asOneLine(script), (name) => `$${name}`)) {
     if (typeof entry === "string") words.push(entry);
     else if ("comment" in entry) break;
     else if (entry.op === "glob") words.push(entry.pattern);
-    else if (![">", ">>", ">&", "<", "<<<"].includes(entry.op)) {
-      loads.push(commandLoad(words, depth));
-      words = [];
-    }
+    else if (![">", ">>", ">&", "<", "<<<"].includes(entry.op)) add();
   }
-  return heaviest([...loads, commandLoad(words, depth)]);
+  add();
+  return commands;
 }
 
 /** How much `command` loads the machine; undefined: hardly, so it never waits. */
 export function loadOf(command: string): Load | undefined {
-  return scriptLoad(command, 0);
+  return heaviest(commandsIn(command).map(commandLoad));
+}
+
+const CANOPY_CLI = new Set(["canopy", "canopy-cli.sh"]);
+
+/**
+ * True when `command` waits for another session through the canopy command line. Beside heavy work
+ * it would hold the machine while that session may need a turn of its own, so both would stand still.
+ */
+export function waitsForSession(command: string): boolean {
+  return commandsIn(command).some(({ program, args }) => {
+    // `bash scripts/canopy-cli.sh …`
+    const [name = "", ...rest] = SHELLS.has(program) ? args : [program, ...args];
+    if (!CANOPY_CLI.has(basename(name))) return false;
+    const action = rest.find((arg) => !arg.startsWith("-"));
+    return action === "wait" || (action === "send" && rest.includes("--wait"));
+  });
 }

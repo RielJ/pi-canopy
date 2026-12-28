@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { loadOf } from "../heavy-commands";
+import { loadOf, waitsForSession } from "../heavy-commands";
+
+describe("waitsForSession", () => {
+  it.each([
+    "canopy wait 2c60f5db",
+    "just test && canopy send abc 'Tests pass.' --wait | tail -5",
+    "canopy --json wait abc --timeout 60",
+    "X=1 bash -c 'bash scripts/canopy-cli.sh send abc hi --wait'",
+  ])("yes: %s", (command) => {
+    expect(waitsForSession(command)).toBe(true);
+  });
+
+  it.each([
+    "canopy send abc 'wait for me'",
+    "canopy read abc; just test --wait",
+    "echo canopy wait abc",
+  ])("no: %s", (command) => {
+    expect(waitsForSession(command)).toBe(false);
+  });
+});
 
 describe("loadOf", () => {
   it.each([
