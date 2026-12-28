@@ -66,11 +66,7 @@ function refLine(ref: TaskRef): string {
 }
 
 export type TaskToolName =
-  | "search_tasks"
-  | "link_blocker"
-  | "update_task"
-  | "take_task"
-  | "close_task";
+  "search_tasks" | "link_blocker" | "update_task" | "take_task" | "close_task";
 
 export function createTaskTools(deps: TaskToolDeps): Readonly<Record<TaskToolName, SyncNodeTool>> {
   return {
