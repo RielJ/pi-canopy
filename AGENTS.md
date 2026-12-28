@@ -45,6 +45,10 @@ Load the skills for the area you touch before writing code, and pass them in `sk
 
 Full layout: spec §6.1. `no-restricted-imports` in `bunfig.toml` enforces the import boundary.
 
+## Prompt cache
+
+A node's system prompt and tool list must be the same bytes on every turn of a session: a changed byte makes the provider read the whole conversation again at full price. Put what changes (time, status, counts) in a message or a tool result.
+
 ## Orchestrating subagents
 
 For the agent that spawns builders. Measured cost of not doing this: `.pi/audit/audit-report.md`.
