@@ -32,6 +32,14 @@ const SCRIPT = join(REPO_ROOT, "scripts", "canopy-cli.sh");
 const hasJq = spawnSync("jq", ["--version"]).status === 0;
 
 const turn = (text: string): ScriptedTurn => ({ steps: [{ kind: "text", text }], usage: null });
+const APPROVAL: ScriptedTurn = {
+  steps: [
+    { kind: "requireApproval" },
+    { kind: "toolCall", name: "bash", toolKind: "shell", paths: [], args: {}, output: "" },
+    { kind: "text", text: "Went on." },
+  ],
+  usage: null,
+};
 const HELD: ScriptedTurn = { steps: [{ kind: "hold" }], usage: null };
 
 function freePort(): Promise<number> {
@@ -64,11 +72,20 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
 
   /** Run the script with the temp HOME and data dir; never the user's. */
   function canopy(...args: string[]) {
+    return canopyWith({}, ...args);
+  }
+
+  function canopyWith(extra: NodeJS.ProcessEnv, ...args: string[]) {
     return new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
-      execFile("bash", [SCRIPT, ...args], { env, timeout: 30_000 }, (error, stdout, stderr) => {
-        const code = error === null ? 0 : typeof error.code === "number" ? error.code : -1;
-        resolve({ code, stdout, stderr });
-      });
+      execFile(
+        "bash",
+        [SCRIPT, ...args],
+        { env: { ...env, ...extra }, timeout: 30_000 },
+        (error, stdout, stderr) => {
+          const code = error === null ? 0 : typeof error.code === "number" ? error.code : -1;
+          resolve({ code, stdout, stderr });
+        },
+      );
     });
   }
 
@@ -97,7 +114,7 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
     await repo.write("README.md", "one\n");
     repo.commit("first");
     fake = new FakeHarness();
-    fake.script([turn("On it."), turn("Second reply."), HELD]);
+    fake.script([turn("On it."), turn("Second reply."), APPROVAL, HELD]);
     const registry = createHarnessRegistry([{ harness: fake }]);
     await registry.checkHealth("pi");
     const settings = createSettingsFeature({
@@ -222,6 +239,33 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
     expect(stdout).toContain("status: needs_you (turn_finished)");
     expect(stdout).toContain("---\nSecond reply.");
   });
+
+  it("watch: reports a card once, and the node that finishes after its answer", async () => {
+    const state = join(dir, "watch.json");
+    const watch = () => canopy("watch", headId, "--state", state, "--timeout", "20");
+    await canopy("send", headId, "Run it");
+    const opened = await watch();
+    expect({ code: opened.code, stderr: opened.stderr }).toEqual({ code: 0, stderr: "" });
+    expect(opened.stdout).toContain("reply: approve | deny");
+    const card = /^card (\S+)\tapproval\tPort it$/m.exec(opened.stdout)?.[1] ?? "none";
+
+    // A node has the same token, and must not approve its own calls.
+    const inside = await canopyWith({ PI_CANOPY_HOST: "1" }, "answer", headId, card, "approve");
+    expect(inside.code).toBe(1);
+    expect(inside.stderr).toContain("a canopy session cannot answer cards");
+    const unclear = await canopy("answer", headId, card, "sure");
+    expect({ code: unclear.code, stderr: unclear.stderr }).toEqual({
+      code: 1,
+      stderr: "canopy: reply approve or deny\n",
+    });
+    expect((await canopy("cards", headId)).stdout).toContain(card);
+
+    expect((await canopy("answer", headId, card, "approve")).stdout).toBe(`answered ${card}\n`);
+    const finished = await watch();
+    expect(finished.stdout).toContain(`node ${headId}\tneeds_you (turn_finished)\tPort it`);
+    expect(finished.stdout).not.toContain("card ");
+    expect((await canopy("read", headId)).stdout).toContain("Went on.");
+  }, 60_000);
 
   it("wait: a node canopy starts later is not finished; one the user must start is", async () => {
     const child = { treeId: headId, parentId: headId, kind: "fork", mode: "build" } as const;
