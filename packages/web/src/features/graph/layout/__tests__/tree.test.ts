@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { graphEdge, graphNode } from "@/mocks/graph-mock";
-import { sideEdges, treeEdges } from "../tree";
+import { treeEdges } from "../tree";
 
 const parentOf = (edges: ReturnType<typeof treeEdges>): Record<string, string> =>
   Object.fromEntries(edges.map((edge) => [edge.target, edge.source]));
@@ -29,7 +29,7 @@ describe("treeEdges", () => {
   });
 
   // b waits on a, so it is the deeper of the two c waits on: every line into c points down.
-  it("puts a node that waits on several siblings under the deepest, with a side line to each other one", () => {
+  it("puts a node that waits on several siblings under the deepest", () => {
     const nodes = ["head", "a", "b", "other", "c"].map((id) =>
       graphNode(id, { parentId: id === "head" ? null : "head" }),
     );
@@ -40,8 +40,20 @@ describe("treeEdges", () => {
     ];
     const tree = treeEdges({ nodes, edges });
     expect(parentOf(tree)).toEqual({ a: "head", b: "a", other: "head", c: "b" });
-    // Not to a: the path through b already leads there.
-    expect(sideEdges({ nodes, edges, tree }).map((edge) => edge.source)).toEqual(["other"]);
+  });
+
+  it("breaks a tie in one row by number, not by the order the nodes arrive in", () => {
+    const nodes = [
+      graphNode("head", { number: 1 }),
+      graphNode("b", { parentId: "head", number: 3 }),
+      graphNode("a", { parentId: "head", number: 2 }),
+      graphNode("c", { parentId: "head", number: 4 }),
+    ];
+    const edges = [
+      ...["a", "b", "c"].map((id) => graphEdge("parent", "head", id)),
+      ...["a", "b"].map((id) => graphEdge("dependency", id, "c")),
+    ];
+    expect(parentOf(treeEdges({ nodes, edges })).c).toBe("b");
   });
 
   it("puts a node that waits on or builds on several siblings of one row under the last", () => {
@@ -72,7 +84,6 @@ describe("treeEdges", () => {
     ];
     const tree = treeEdges({ nodes, edges });
     expect(parentOf(tree).x).toBe("head");
-    expect(sideEdges({ nodes, edges, tree }).map((edge) => edge.source)).toEqual(["b"]);
   });
 
   it("counts only shown dependencies: a node whose other dependency is hidden hangs under the one shown", () => {

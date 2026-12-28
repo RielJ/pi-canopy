@@ -1,16 +1,16 @@
 import type { TreeEdge as WireEdge, TreeNode as WireNode } from "@pi-canopy/shared/tree/tree";
 
-export type TreeNode = Pick<WireNode, "id" | "rootId">;
+export type TreeNode = Pick<WireNode, "id" | "rootId" | "number">;
 export type TreeEdge = Pick<WireEdge, "id" | "kind" | "source" | "target">;
 
 /**
- * The tree the graph lays out and draws: one edge into each node that has a parent on screen
- * (thread-structure FR-G1).
+ * The tree the graph draws and the lists nest by: one edge into each node that has a parent on
+ * screen (thread-structure FR-G1).
  *
  * - A node that waits on siblings (same fork parent), or builds on them without waiting, hangs
  *   under the deepest of them, or the last made of several in one row. So work reads top to
- *   bottom, and the path back to the HEAD still runs through the shared parent. `sideEdges` has
- *   the lines to the others.
+ *   bottom, and the path back to the HEAD still runs through the shared parent. The others get no
+ *   line: hovering the card rings them.
  * - Any other node keeps its fork parent.
  *
  * A session that another one started has a parent edge from its starter, in another root.
@@ -25,8 +25,10 @@ export function treeEdges({
   nodes: Iterable<TreeNode>;
   edges: Iterable<TreeEdge>;
 }): TreeEdge[] {
-  const rootOf = rootsOf(nodes);
-  const order = new Map([...rootOf.keys()].map((id, index) => [id, index]));
+  const shown = [...nodes];
+  const rootOf = new Map(shown.map((node) => [node.id, node.rootId]));
+  // Numbers follow the order nodes were made in. Without them, the order they arrive in counts.
+  const order = new Map(shown.map((node, index) => [node.id, node.number ?? index]));
 
   const forkParent = new Map<string, TreeEdge>();
   const waitsOn = new Map<string, TreeEdge[]>();
@@ -73,32 +75,6 @@ export function treeEdges({
   }
   return tree;
 }
-
-/** The links `tree` does not show: not the ones a node's path back to the HEAD runs through. */
-export function sideEdges({
-  nodes,
-  edges,
-  tree,
-}: {
-  nodes: Iterable<TreeNode>;
-  edges: Iterable<TreeEdge>;
-  tree: readonly TreeEdge[];
-}): TreeEdge[] {
-  const rootOf = rootsOf(nodes);
-  const above = new Map(tree.map((edge) => [edge.target, edge.source]));
-  const isOnPath = ({ source, target }: TreeEdge): boolean => {
-    for (let at = above.get(target); at !== undefined; at = above.get(at)) {
-      if (at === source) return true;
-    }
-    return false;
-  };
-  return [...edges].filter(
-    (edge) => edge.kind !== "parent" && inOneRoot(rootOf, edge) && !isOnPath(edge),
-  );
-}
-
-const rootsOf = (nodes: Iterable<TreeNode>): ReadonlyMap<string, string> =>
-  new Map([...nodes].map((node) => [node.id, node.rootId]));
 
 /** Both ends are shown, in one tree. */
 function inOneRoot(rootOf: ReadonlyMap<string, string>, edge: TreeEdge): boolean {

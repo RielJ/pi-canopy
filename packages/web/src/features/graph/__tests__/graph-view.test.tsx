@@ -224,6 +224,35 @@ describe("GraphCanvas", () => {
     expect(blocking(/^Thread Alpha/)).toBeNull();
   });
 
+  it("rings the cards the hovered card depends on, done ones too", async () => {
+    const user = userEvent.setup();
+    const { graph } = setup();
+    graph.applyPatch(
+      graphPatch({
+        upsertNodes: [
+          graphNode("d", { parentId: "head", title: "Delta", status: { kind: "done" }, number: 5 }),
+          graphNode("e", { parentId: "head", title: "Epsilon", number: 6, waitingOn: ["a"] }),
+        ],
+        upsertEdges: [
+          graphEdge("parent", "head", "d"),
+          graphEdge("parent", "head", "e"),
+          graphEdge("dependency", "a", "e"),
+          graphEdge("builds_on", "d", "e"),
+        ],
+      }),
+    );
+    await waitFor(() => expect(card(/Epsilon/)).toBeInTheDocument());
+    const ringed = () =>
+      [/^Head Root/, /Alpha, Building/, /^Draft Beta/, /Gamma/, /Delta/, /Epsilon/].filter((name) =>
+        card(name).hasAttribute("data-depended-on"),
+      );
+    expect(ringed()).toEqual([]);
+    await user.hover(card(/Epsilon/));
+    expect(ringed()).toEqual([/Alpha, Building/, /Delta/]);
+    await user.unhover(card(/Epsilon/));
+    expect(ringed()).toEqual([]);
+  });
+
   it("opens a chat on click", async () => {
     // fireEvent, not user-event: user-event's mousedown has no `view`, which d3-zoom's pan needs.
     const { onOpenThread } = setup();

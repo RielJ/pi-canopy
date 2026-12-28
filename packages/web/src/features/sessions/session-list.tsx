@@ -164,6 +164,7 @@ export function SessionList({
                         key={row.shell.id}
                         projectId={projectId}
                         row={row}
+                        indent={group.indent}
                         isCurrent={row.shell.id === currentId}
                         isShown={shownIds.has(row.shell.id)}
                       />
@@ -172,6 +173,7 @@ export function SessionList({
                         key={row.thread.id}
                         projectId={projectId}
                         row={row}
+                        indent={group.indent}
                         isCurrent={row.thread.id === currentId}
                         isShown={shownIds.has(row.thread.id)}
                         // The finger is down: load it while the tap finishes.
@@ -227,11 +229,13 @@ function AddMenu({ projectId }: { projectId: string }) {
 export function ShellRowView({
   projectId,
   row,
+  indent,
   isCurrent,
   isShown,
 }: {
   projectId: string;
   row: ShellRow;
+  indent: number;
   isCurrent: boolean;
   isShown: boolean;
 }) {
@@ -240,11 +244,11 @@ export function ShellRowView({
   const isRunning = shell.state.kind === "running";
   return (
     <li className={cn(ROW, isCurrent ? CURRENT_ROW : isShown ? "bg-muted" : "hover:bg-muted/60")}>
-      <Guides guides={row.guides} />
+      <Guides guides={row.guides} indent={indent} />
       {depth === 0 ? (
         <span aria-hidden className="w-5 shrink-0" />
       ) : (
-        <Connector isLast={row.isLast} isShort={false} />
+        <Connector isLast={row.isLast} isShort={false} indent={indent} />
       )}
       <span
         className={cn(
@@ -270,16 +274,17 @@ export function ShellRowView({
   );
 }
 
-function Guides({ guides }: { guides: readonly Guide[] }) {
+function Guides({ guides, indent }: { guides: readonly Guide[]; indent: number }) {
   return guides.map((guide, index) => (
     // oxlint-disable-next-line react/no-array-index-key -- a guide is its level
-    <GuideLine key={index} guide={guide} />
+    <GuideLine key={index} guide={guide} indent={indent} />
   ));
 }
 
 export function SessionRowView({
   projectId,
   row,
+  indent,
   isCurrent,
   isShown,
   time,
@@ -288,6 +293,7 @@ export function SessionRowView({
 }: {
   projectId: string;
   row: SessionRow;
+  indent: number;
   isCurrent: boolean;
   /** In a pane, but not the focused one. */
   isShown: boolean;
@@ -304,8 +310,10 @@ export function SessionRowView({
     isAsleep && thread.status.kind === "idle" ? "Asleep" : formatThreadStatus(thread.status);
   return (
     <li className={cn(ROW, isCurrent ? CURRENT_ROW : isShown ? "bg-muted" : "hover:bg-muted/60")}>
-      <Guides guides={row.guides} />
-      {isTop ? null : <Connector isLast={row.isLast} isShort={isOpen !== undefined} />}
+      <Guides guides={row.guides} indent={indent} />
+      {isTop ? null : (
+        <Connector isLast={row.isLast} isShort={isOpen !== undefined} indent={indent} />
+      )}
       {isOpen === undefined ? (
         isTop ? (
           <span aria-hidden className="w-5 shrink-0" />
@@ -368,9 +376,10 @@ export function SessionRowView({
   );
 }
 
-function GuideLine({ guide }: { guide: Guide }) {
+/** The line stays 10 px in, under the middle of the parent's fold button, at any indent. */
+function GuideLine({ guide, indent }: { guide: Guide; indent: number }) {
   return (
-    <span aria-hidden className="relative h-full w-5 shrink-0">
+    <span aria-hidden className="relative h-full shrink-0" style={{ width: indent }}>
       {guide === "pass" ? (
         <span className="absolute inset-y-0 left-2.5 w-px bg-foreground/30" />
       ) : null}
@@ -379,21 +388,32 @@ function GuideLine({ guide }: { guide: Guide }) {
 }
 
 /** From the parent's line to this row; short when a fold button follows it. */
-function Connector({ isLast, isShort }: { isLast: boolean; isShort: boolean }) {
-  const reach = isShort ? "w-2" : "w-6";
+function Connector({
+  isLast,
+  isShort,
+  indent,
+}: {
+  isLast: boolean;
+  isShort: boolean;
+  indent: number;
+}) {
+  // Up to 2 px before the fold button's column, or across the column a row without one leaves empty.
+  const reach = { width: isShort ? Math.max(3, indent - 12) : indent + 4 };
   return (
-    <span aria-hidden className={cn("relative h-full shrink-0", isShort ? "w-5" : "w-10")}>
+    <span
+      aria-hidden
+      className="relative h-full shrink-0"
+      style={{ width: isShort ? indent : indent + 20 }}
+    >
       {isLast ? (
         <span
-          className={cn(
-            "absolute top-0 left-2.5 h-1/2 rounded-bl-lg border-b border-l border-foreground/30",
-            reach,
-          )}
+          style={reach}
+          className="absolute top-0 left-2.5 h-1/2 rounded-bl-lg border-b border-l border-foreground/30"
         />
       ) : (
         <>
           <span className="absolute inset-y-0 left-2.5 w-px bg-foreground/30" />
-          <span className={cn("absolute top-1/2 left-2.5 h-px bg-foreground/30", reach)} />
+          <span style={reach} className="absolute top-1/2 left-2.5 h-px bg-foreground/30" />
         </>
       )}
     </span>
