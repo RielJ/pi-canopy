@@ -52,6 +52,8 @@ import { createNodeFolders, type NodeFolders } from "./node-folders";
 import { createNodeOutbox, isFromUser, isResume, type NodeOutbox } from "./node-outbox";
 import { createNodeSessions, type NodeSessions } from "./node-sessions";
 import { createSessionSleep, type SessionSleep } from "./session-sleep";
+import { isActivityEvent } from "../sync/session-watch";
+import { createWorkClock, type WorkClock } from "../work-time/work-clock";
 
 export interface NodeRuntime {
   readonly sessions: NodeSessions;
@@ -80,6 +82,8 @@ export interface NodeRuntime {
   /** Ends what removed nodes wait on, and passes on what they had to answer. Use inside a batch. */
   readonly endWaits: (ids: readonly ThreadId[]) => void;
   readonly needsYou: NeedsYou;
+  /** How long each node has worked. */
+  readonly workClock: WorkClock;
   /** Picks up what a stopped server left behind. Does not wait for it. */
   start(): void;
   stop(): Promise<void>;
@@ -209,6 +213,7 @@ export function createNodeRuntime({
       }
       // No `touch`: a compaction writes nothing to the folder, so what changed there is a person's.
       if (event.type === "compactionEnded") scheduler.wentQuiet(threadId);
+      if (isActivityEvent(event)) workClock.check(threadId);
     },
   });
   const reads = createReadFiles({ store, records, worktrees, log });
@@ -226,6 +231,7 @@ export function createNodeRuntime({
     log,
     now,
   });
+  const workClock = createWorkClock({ store, records, registry, waits, log, now });
   const sleep = createSessionSleep({ records, sessions, outbox, waits, log, now });
   const notes = createChildNotes({ store, outbox, now });
   const editing = createEditing({
@@ -371,12 +377,15 @@ export function createNodeRuntime({
     waits,
     endWaits,
     needsYou: createNeedsYou({ records, cards, asks: askStore }),
+    workClock,
     start() {
       scheduler.start();
       snapshots.start();
       sleep.start();
+      workClock.start();
     },
     async stop() {
+      workClock.stop();
       await Promise.all([scheduler.stop(), sleep.stop(), outbox.stop()]);
       sessions.stop();
       await snapshots.stop();

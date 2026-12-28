@@ -545,6 +545,8 @@ export const HostToServer = {
         toolCallId: z.string().min(1),
         paths: z.array(z.string().min(1)).min(1),
       }),
+      /** A command of the run starts or stops waiting for other work on this machine to end. */
+      z.object({ sessionKey: SessionKey, hook: z.literal("queue"), isWaiting: z.boolean() }),
     ]),
     z.object({
       /** Appended to the system prompt this run (before_agent_start). */

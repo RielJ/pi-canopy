@@ -111,7 +111,10 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
     ownFolders().some((folder) => inside(workFolderPath(folder), resolve(options.cwd, path)));
 
   const { machine } = options;
-  const load = machine === undefined ? undefined : new NodeLoad({ slots: machine.slots });
+  // Without a run's signal: the end of a wait is told also when the run was stopped.
+  const onQueue = (isWaiting: boolean) =>
+    void callHook(options.sendHook, { hook: "queue", isWaiting }, { signal: undefined });
+  const load = machine === undefined ? undefined : new NodeLoad({ slots: machine.slots, onQueue });
   if (load !== undefined) answerCommands(pi.events, load);
   const waitNotes = new Map<string, string>();
   /**

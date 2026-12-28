@@ -8,6 +8,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -300,6 +301,28 @@ it("a host on a snapshot of an installed pi keeps the session's folders", async 
   const refused = log.ofType("toolCallEnded").find(({ call }) => call.status === "error");
   expect(refused?.call.result?.text).toContain(join(cwd, ".pi/canopy/tmp"));
   expect(existsSync(outside)).toBe(false);
+});
+
+it("tells while a heavy command waits for other work on the machine", async () => {
+  const { fixture, harness, sessionId, log, run } = await open();
+  // Another host's `quiet` lock. Its date lies ahead, so it does not go stale during the test.
+  const lock = join(fixture.root, "agent/state/canopy-slots/quiet.lock");
+  mkdirSync(lock, { recursive: true });
+  const ahead = new Date(Date.now() + 120_000);
+  utimesSync(lock, ahead, ahead);
+  const activity = async () => {
+    const read = await harness.activity({ sessionId });
+    return read.ok ? read.value : undefined;
+  };
+
+  await run(harness, [["bash", { command: "timeout 5 tsc --version || true" }]]);
+  await log.waitFor("queueChanged");
+  expect(await activity()).toMatchObject({ kind: "running", isQueued: true });
+  rmSync(lock, { recursive: true });
+  await log.waitFor("toolCallEnded");
+  await log.waitFor("turnEnded");
+  expect(log.ofType("queueChanged")).toHaveLength(2);
+  expect(await activity()).toEqual({ kind: "idle" });
 });
 
 it("a new guard applies to a live session, and to one taken back after a restart", async () => {

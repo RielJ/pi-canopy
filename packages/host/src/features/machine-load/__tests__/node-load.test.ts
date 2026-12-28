@@ -50,6 +50,22 @@ it("a second node waits until the first one's command ends", async () => {
   expect((await second).ms).toBeGreaterThanOrEqual(70);
 });
 
+it("tells when a wait starts and ends, but not a call that runs at once", async () => {
+  const told: boolean[] = [];
+  const slots = new MachineSlots({ dir, count: 1, pollMs: 10 });
+  const b = new NodeLoad({ slots, onQueue: (isWaiting) => told.push(isWaiting) });
+  nodes.push(b);
+  await b.start("b1", "part", undefined);
+  await b.end("b1");
+  const a = node();
+  await a.start("a1", "part", undefined);
+  const second = b.start("b2", "part", undefined);
+  await vi.waitFor(() => expect(told).toEqual([true]), { timeout: 3_000 });
+  await a.end("a1");
+  await second;
+  expect(told).toEqual([true, false]);
+});
+
 it("one node's parallel calls share a slot and keep it until the last one ends", async () => {
   const [a, b] = [node(), node()];
   await a.start("a1", "part", undefined);

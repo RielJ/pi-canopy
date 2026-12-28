@@ -24,11 +24,14 @@ import type { HeldSlots, MachineSlots } from "./machine-slots";
  */
 const MAX_WAIT_MS = 60 * 60_000;
 const SHELL_POLL_MS = 1_000;
+const SHORT_WAIT_MS = 1_000;
 
 export interface NodeLoadOptions {
   slots: MachineSlots;
   maxWaitMs?: number;
   shellPollMs?: number;
+  /** Called when the node starts and stops waiting for a slot; not for a wait under a second. */
+  onQueue?: (isWaiting: boolean) => void;
 }
 
 export interface Waited {
@@ -212,11 +215,18 @@ export class NodeLoad {
     if (load === undefined || (has !== undefined && heaviest([has, load]) === has)) return true;
     if (signal.aborted) return false;
     await this.release();
-    const held = await this.options.slots.take({
-      load,
-      signal,
-      maxWaitMs: this.options.maxWaitMs ?? MAX_WAIT_MS,
-    });
+    const { onQueue } = this.options;
+    let isTold = false;
+    const tell = setTimeout(() => {
+      isTold = true;
+      onQueue?.(true);
+    }, SHORT_WAIT_MS);
+    const held = await this.options.slots
+      .take({ load, signal, maxWaitMs: this.options.maxWaitMs ?? MAX_WAIT_MS })
+      .finally(() => {
+        clearTimeout(tell);
+        if (isTold) onQueue?.(false);
+      });
     // The session closed or the last call ended while this one waited.
     if (this.closing.signal.aborted || this.calls.size === 0) await held?.release();
     else this.held = held;

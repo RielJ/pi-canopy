@@ -8,6 +8,7 @@ import { StatusGlyph, statusTone } from "@/features/threads/status-chip";
 import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { formatRelativeTime } from "@/features/chat-list/relative-time";
 import { useNow } from "@/features/chat-list/use-now";
+import { WorkedTime } from "../worked-time";
 import { cn } from "@/lib/utils";
 import type { CardTask } from "./card-task";
 import type { Emphasis } from "./graph-context";
@@ -474,7 +475,10 @@ function CardFooter({
 }) {
   return (
     <span className="mt-auto flex items-center justify-between gap-2 text-micro text-muted-foreground">
-      <span className="truncate">{threadFooter(node)}</span>
+      <span className="flex min-w-0 items-center gap-1">
+        <span className="truncate">{threadFooter(node)}</span>
+        <WorkedTime work={node.work} />
+      </span>
       <span className="flex shrink-0 items-center gap-2">
         {needsYou > 0 ? (
           // FR-G5. The dot carries the accent; the text stays a 4.5:1 token (FR-G11).

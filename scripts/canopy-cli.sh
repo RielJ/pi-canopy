@@ -3,7 +3,7 @@
 # the web app uses. Needs curl and jq.
 #
 #   canopy-cli.sh trees [--project NAME]       roots, newest first
-#   canopy-cli.sh nodes <tree>                 every node in a tree
+#   canopy-cli.sh nodes <tree>                 every node in a tree, and how long each has worked
 #   canopy-cli.sh read <node> [--last N]       status and the last N assistant replies (default 1)
 #   canopy-cli.sh send <node> <text> [--when-busy followUp|steer|interrupt] [--force] [--wait]
 #   canopy-cli.sh wait <node> [--timeout SECS] waits until no run is active, then prints `read`
@@ -129,9 +129,16 @@ cmd_nodes() {
   root_id=$(thread_row "$id" | jq -r .rootId)
   threads=$(api GET "/chats?rootId=$root_id&archived=true")
   if ((json)); then echo "$threads"; return; fi
-  jq -r '.chats | sort_by(.lastActivityAt) | reverse[]
-    | [.id, (if .kind == "head" then "head" else .mode end),
-       .status.kind, "parent=\(.parentId // "-")", .title] | @tsv' <<<"$threads"
+  # `worked`: only time it built or discussed. A node at work now also counts since `.work.since`.
+  jq -r 'def worked: if . == null then "-" else
+      ((.ms + (if .since then ([now * 1000 - .since, 0] | max) else 0 end)) / 60000 | floor)
+      | if . < 1 then "<1m" elif . < 60 then "\(.)m"
+        else "\(. / 60 | floor)h \(. % 60 | tostring | if length < 2 then "0" + . else . end)m" end
+    end;
+    .chats | sort_by(.lastActivityAt) | reverse[]
+    | [.id, (if .number then "#\(.number)" else "-" end),
+       (if .kind == "head" then "head" else .mode end),
+       .status.kind, "worked=\(.work | worked)", "parent=\(.parentId // "-")", .title] | @tsv' <<<"$threads"
 }
 
 cmd_read() {

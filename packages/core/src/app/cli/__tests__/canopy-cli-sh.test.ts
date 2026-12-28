@@ -172,7 +172,8 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
     const byId = await canopy("nodes", headId);
     expect(byId.code).toBe(0);
     const [line] = byId.stdout.trim().split("\n");
-    expect(line?.split("\t").slice(0, 2)).toEqual([headId, "head"]);
+    expect(line?.split("\t").slice(0, 3)).toEqual([headId, "#1", "head"]);
+    expect(line).toMatch(/\tworked=(-|<1m)\t/);
     expect(line).toContain("parent=-");
     expect(line).toMatch(/\tPort it$/);
     expect((await canopy("nodes", shortId)).stdout).toBe(byId.stdout);

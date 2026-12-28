@@ -10,6 +10,7 @@ import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
 import { activeFilterCount, type ThreadFilter } from "../filter/filter";
 import { NoThreadsMatch, NoThreadsYet } from "../graph-empty";
 import { threadAriaLabel, threadFooter, unblocksCount } from "../canvas/thread-card";
+import { WorkedTime } from "../worked-time";
 import { threadListRows, type ThreadListRow } from "./thread-list-rows";
 
 /** Indent per tree level, capped so a deep chain still leaves room for the title on a phone. */
@@ -200,7 +201,10 @@ export function ThreadList({
                   aria-hidden
                   className="flex min-w-0 items-center justify-between gap-2 ps-16 text-xs text-muted-foreground"
                 >
-                  <span className="truncate">{threadFooter(node)}</span>
+                  <span className="flex min-w-0 items-center gap-1">
+                    <span className="truncate">{threadFooter(node)}</span>
+                    <WorkedTime work={node.work} />
+                  </span>
                   {unblocks > 0 ? (
                     <span className="shrink-0 font-medium text-primary">unblocks {unblocks}</span>
                   ) : null}

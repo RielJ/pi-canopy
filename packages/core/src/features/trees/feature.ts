@@ -217,6 +217,7 @@ export function createTreesFeature({
         news,
         approvals,
         sleepOf: (threadId) => nodes.sessions.sleepState(threadId),
+        workOf: nodes.workClock.workOf,
         log,
       });
       const readTranscript = createReadTranscript({ records, registry });
@@ -423,6 +424,7 @@ export function createTreesFeature({
         worktrees,
         protectedPaths: [paths.configDir, paths.dataDir],
         configJson: paths.configJson,
+        workedMs: nodes.workClock.workedMs,
       });
       registerMetricsRoutes({
         api,

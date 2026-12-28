@@ -191,6 +191,8 @@ interface LiveSession {
   /** The extension dialogs that wait for an answer, by ask id. */
   readonly asks: Map<string, OpenAsk>;
   readonly approvals: HeldApprovals;
+  /** A command of the run waits for other work on this machine to end. */
+  isQueued: boolean;
   /** `stopRun` waits for the run to end, so no call may wait for the user. */
   isStopping: boolean;
   /** Set while a session is taken back from its host: until it resolves, the turn is not known. */
@@ -796,7 +798,9 @@ export class PiHarness implements Harness {
     const live = this.known(args.sessionId);
     if (live === undefined) return err(UNKNOWN_SESSION);
     const turnId = live.mapper?.turnId;
-    if (turnId !== undefined) return ok({ kind: "running", turnId });
+    if (turnId !== undefined) {
+      return ok({ kind: "running", turnId, ...(live.isQueued ? { isQueued: true } : {}) });
+    }
     if (live.compaction !== undefined) return ok({ kind: "compacting" });
     const runs = (await this.background.liveRuns(live.ref.key)).map((run) => ({
       runId: BackgroundRunIdSchema.parse(run.runId),
@@ -1158,6 +1162,7 @@ export class PiHarness implements Harness {
         if (turn === undefined) {
           this.dropAsks(live);
           live.approvals.denyAll("The run ended.");
+          live.isQueued = false;
         }
         this.persistTurn(live.ref.key, turn);
         for (const wake of live.statusWaiters) wake();
@@ -1184,6 +1189,7 @@ export class PiHarness implements Harness {
         if (request.hook === "before_agent_start") {
           return { systemPromptAppend: live.systemPrompt, messages: [] };
         }
+        if (request.hook === "queue") this.setQueued(live, request.isWaiting);
         if (request.hook !== "approval") return { messages: [] };
         const decision = await this.holdCall(live, request, signal);
         return decision.kind === "approve"
@@ -1198,6 +1204,13 @@ export class PiHarness implements Harness {
     if (status !== "closed") live.mapper?.hostAlive();
     if (status === "idle") live.mapper?.hostIdle({ isStopped: live.isStopping });
     for (const wake of live.statusWaiters) wake();
+  }
+
+  private setQueued(live: LiveSession, isQueued: boolean): void {
+    if (live.isQueued === isQueued) return;
+    live.isQueued = isQueued;
+    const sessionId = encodeSessionId(live.ref);
+    for (const listener of live.listeners) listener({ type: "queueChanged", sessionId });
   }
 
   private onLost(live: LiveSession, reason: HostLostReason): void {
@@ -1680,6 +1693,7 @@ function newLive(
     compactionsEnded: 0,
     asks: new Map(),
     approvals: new HeldApprovals(),
+    isQueued: false,
     isStopping: false,
     adopting: undefined,
     open: undefined,

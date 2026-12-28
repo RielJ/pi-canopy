@@ -265,6 +265,7 @@ export class LiveStream {
       case "backgroundIdle":
       case "compactionStarted":
       case "compactionEnded":
+      case "queueChanged":
         // Cards, asks, background runs and compactions are not rows: other features carry them.
         return;
       default: {

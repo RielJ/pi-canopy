@@ -880,6 +880,43 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // How long each node has worked (`features/trees/work-time/work-clock.ts`). Nodes from before
+    // this get the length of their recorded turns, less the time a turn stood still for the user. A
+    // turn that still runs counts up to now; the work clock goes on from there.
+    id: 48,
+    name: "node_work",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE node_work (
+          thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+          worked_ms INTEGER NOT NULL
+        ) STRICT;
+        WITH turns AS (
+          SELECT recorded.thread_id, recorded.started_at, coalesce(recorded.ended_at,
+              CASE WHEN json_extract(threads.last_turn, '$.state.kind') = 'running'
+                AND recorded.turn = (SELECT max(turn) FROM turn_snapshots AS newer
+                  WHERE newer.thread_id = recorded.thread_id)
+              THEN CAST(unixepoch('subsec') * 1000 AS INTEGER) END) AS ended_at
+            FROM turn_snapshots AS recorded JOIN threads ON threads.id = recorded.thread_id
+        )
+        INSERT INTO node_work (thread_id, worked_ms)
+          SELECT turns.thread_id, sum(max(0, turns.ended_at - turns.started_at - coalesce((
+            SELECT sum(min(coalesce(cards.answered_at, turns.ended_at), turns.ended_at)
+                - max(cards.created_at, turns.started_at))
+              FROM cards
+              WHERE cards.thread_id = turns.thread_id
+                AND cards.created_at < turns.ended_at
+                AND coalesce(cards.answered_at, turns.ended_at) > turns.started_at
+                AND (json_extract(cards.card, '$.kind') = 'approval'
+                  OR (json_extract(cards.card, '$.kind') = 'prompt'
+                    AND json_extract(cards.card, '$.origin') = 'harness'))
+          ), 0)))
+          FROM turns WHERE turns.ended_at IS NOT NULL
+          GROUP BY turns.thread_id;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

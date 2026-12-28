@@ -185,7 +185,12 @@ export interface BackgroundRunRef {
  */
 export type SessionActivity =
   | { readonly kind: "idle" }
-  | { readonly kind: "running"; readonly turnId: TurnId }
+  | {
+      readonly kind: "running";
+      readonly turnId: TurnId;
+      /** A command of the turn waits for other work on this machine to end. */
+      readonly isQueued?: true;
+    }
   /** No turn runs and the history is being summarized, until `compactionEnded`. */
   | { readonly kind: "compacting" }
   | {

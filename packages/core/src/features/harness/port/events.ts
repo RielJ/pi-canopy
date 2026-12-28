@@ -171,6 +171,11 @@ export type HarnessEvent =
       readonly sessionId: SessionId;
     }
   | {
+      /** The turn starts or stops waiting for other work on this machine: read `activity` again. */
+      readonly type: "queueChanged";
+      readonly sessionId: SessionId;
+    }
+  | {
       readonly type: "turnEnded";
       readonly sessionId: SessionId;
       readonly turnId: TurnId;
@@ -204,6 +209,7 @@ export function eventTurnId(event: HarnessEvent): TurnId | null {
     case "backgroundIdle":
     case "compactionStarted":
     case "compactionEnded":
+    case "queueChanged":
       return null;
     default: {
       const _exhaustive: never = event;

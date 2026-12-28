@@ -14,6 +14,7 @@ import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { notFound } from "../cards/answer-card";
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
 import { commitOf } from "../worktrees/worktree-git";
+import type { WorkClock } from "../work-time/work-clock";
 import type { Worktrees } from "../worktrees/worktrees";
 import { readAllowSecrets } from "./allow-secrets";
 import { createReadTranscript, nodeOverview } from "./node-overview";
@@ -52,6 +53,7 @@ export function registerSidePanelRoutes({
   worktrees,
   protectedPaths,
   configJson,
+  workedMs,
 }: {
   api: Hono<ApiEnv>;
   records: Pick<ThreadRecords, "getThread" | "getTree">;
@@ -61,6 +63,8 @@ export function registerSidePanelRoutes({
   protectedPaths: readonly string[];
   /** Read on each file request, so a change needs no restart. */
   configJson: string;
+  /** Undefined for a node with no time of its own yet. */
+  workedMs: WorkClock["workedMs"];
 }): void {
   const placeOf = createNodePlaces({ records, worktrees });
   const readTranscript = createReadTranscript({ records, registry });
@@ -78,7 +82,9 @@ export function registerSidePanelRoutes({
     contractRoutes.overview,
     async ({ params: { id } }) => {
       const { thread } = nodeOf(id);
-      return nodeOverview({ thread, entries: await readTranscript(thread) });
+      const overview = nodeOverview({ thread, entries: await readTranscript(thread) });
+      // The time the node's card shows, which leaves out what the transcript cannot tell: waiting.
+      return { ...overview, workingMs: Math.round(workedMs(id) ?? overview.workingMs) };
     },
   );
 

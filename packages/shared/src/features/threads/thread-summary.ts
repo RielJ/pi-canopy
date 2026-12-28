@@ -15,6 +15,15 @@ import {
 export const SessionSleepStateSchema = z.enum(["asleep", "waking"]);
 export type SessionSleepState = z.infer<typeof SessionSleepStateSchema>;
 
+/** How long a thread has worked: idle time and time it waited for someone or something is left out. */
+export const WorkTimeSchema = z.object({
+  /** Up to `since`, or in all when it does not work now. */
+  ms: z.number().int().nonnegative(),
+  /** It works now, since this time. */
+  since: TsSchema.optional(),
+});
+export type WorkTime = z.infer<typeof WorkTimeSchema>;
+
 /** One thread anywhere in a list. The base of `ChatRow`, `TreeNode` and `ThreadHeader`. */
 export const ThreadSummarySchema = z.object({
   id: ThreadIdSchema,
@@ -33,6 +42,8 @@ export const ThreadSummarySchema = z.object({
   sleep: SessionSleepStateSchema.optional(),
   archived: z.boolean(),
   lastActivityAt: TsSchema,
+  /** Absent until it has worked. */
+  work: WorkTimeSchema.optional(),
   tags: z.array(TagSchema),
 });
 export type ThreadSummary = z.infer<typeof ThreadSummarySchema>;

@@ -21,6 +21,7 @@ import type {
   ClosedTreeView,
   SessionSleepState,
   ThreadSummary,
+  WorkTime,
 } from "@pi-canopy/shared/threads/thread-summary";
 import type { SessionActivity } from "@/features/harness/port/harness";
 import type { StartedCount } from "../build-choice/started-sessions";
@@ -96,8 +97,9 @@ export function threadSummary(args: {
   readonly shortId: string;
   readonly status: ThreadStatus;
   readonly sleep?: SessionSleepState | undefined;
+  readonly work?: WorkTime | undefined;
 }): ThreadSummary {
-  const { thread, shortId, status, sleep } = args;
+  const { thread, shortId, status, sleep, work } = args;
   return {
     id: thread.id,
     shortId,
@@ -112,6 +114,7 @@ export function threadSummary(args: {
     ...(sleep === undefined ? {} : { sleep }),
     archived: thread.archived,
     lastActivityAt: thread.lastActivityAt,
+    ...(work === undefined ? {} : { work }),
     tags: [...thread.tags],
   };
 }
