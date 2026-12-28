@@ -1,6 +1,7 @@
 /** A child that reports is done once its turn, its background work and its own children are. */
 import { existsSync } from "node:fs";
 import type { JsonObject } from "@pi-canopy/shared/json";
+import { DEFAULT_BUILD_CAP } from "@pi-canopy/shared/settings/project-settings";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScriptedStep, ScriptedTurn } from "@/features/harness/port/contract-fixture";
 import type { SessionId } from "@/features/harness/port/ids";
@@ -20,12 +21,12 @@ const BACKGROUND: ScriptedStep = {
   runKind: "subagent",
   label: "Review",
 };
-const report = (text: string): ScriptedStep => ({
+const report = (text: string, more: JsonObject = {}): ScriptedStep => ({
   kind: "toolCall",
   name: "report",
   toolKind: "other",
   paths: [],
-  args: { text },
+  args: { result: "done", text, ...more },
   output: "",
 });
 
@@ -65,6 +66,57 @@ const becomes = (title: string, lifecycle: ThreadRecord["lifecycle"]) =>
 
 /** Long enough for a wrong settle to have happened: everything on the fake runs on microtasks. */
 const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+describe("a blocked report", () => {
+  const blocked = (text: string) => report(text, { result: "blocked", notChecked: ["The tests"] });
+
+  it("starts nothing that waits, tells the parent, and is finished by a later done report", async () => {
+    fx.fake.script([turn(blocked("No API key."))]);
+    await propose([talk("a"), talk("b", { dependsOn: [0] })]);
+    await vi.waitFor(() => expect(messagesTo(fx, fx.headId)).toHaveLength(1));
+    await pause();
+    expect([state("a"), state("b")]).toEqual(["active", "draft"]);
+    const [told = ""] = messagesTo(fx, fx.headId);
+    expect(told.split("\n")[0]).toBe(`[blocked report from #2 "a" (${child("a").id})]`);
+    expect(told).toContain("No API key.\n\nNot checked:\n\n- The tests");
+    // It is not told to report: it did.
+    expect(messagesTo(fx, child("a").id)).toHaveLength(1);
+
+    fx.fake.script([turn(report("Did a.", { notChecked: ["Windows"] }), HOLD), turn(HOLD)]);
+    fx.nodes.outbox.post({ key: "help", threadId: child("a").id, text: "The key is in .env." });
+    await fx.nodes.outbox.flush(fx.headId);
+    await vi.waitFor(() => expect(child("a").report).toBe("Did a."));
+    fx.fake.release({ sessionId: sessionOf("a") });
+    await becomes("a", "completed");
+    await vi.waitFor(() =>
+      expect(messagesTo(fx, child("b").id).join()).toContain("Did a.\n\nNot checked:\n\n- Windows"),
+    );
+  });
+
+  it("no longer stands once a message reached the node, so silence is a missing report", async () => {
+    fx.fake.script([turn(blocked("No API key."))]);
+    await propose([{ title: "a", brief: "Do a.", mode: "build", owns: ["a"] }]);
+    await vi.waitFor(() => expect(messagesTo(fx, fx.headId)).toHaveLength(1));
+    await pause();
+    expect(child("a").reportedAt).not.toBeNull();
+
+    fx.fake.script([turn({ kind: "text", text: "Hm." }), turn(HOLD)]);
+    fx.nodes.outbox.post({ key: "help", threadId: child("a").id, text: "Try again." });
+    await fx.nodes.outbox.flush(fx.headId);
+    await vi.waitFor(() =>
+      expect(messagesTo(fx, child("a").id).at(-1)).toContain("ended without a report"),
+    );
+    expect(child("a")).toMatchObject({ lifecycle: "active", reportedAt: null });
+  });
+
+  it("gives its place in the running limit to the next child", async () => {
+    const titles = Array.from({ length: DEFAULT_BUILD_CAP + 1 }, (_, at) => `n${at}`);
+    fx.fake.script([turn(blocked("Stuck.")), ...titles.map(() => turn(HOLD))]);
+    await propose(titles.map((title) => talk(title)));
+    await becomes(`n${DEFAULT_BUILD_CAP}`, "active");
+    expect(titles.map(state)).toEqual(titles.map(() => "active"));
+  });
+});
 
 describe("report", () => {
   it("keeps a child open while background work runs, then settles it and starts the next", async () => {
@@ -138,7 +190,7 @@ describe("report", () => {
         threadId: child(title).id,
         name: "report",
         callId: `report-${title}`,
-        input: { text: `${title} is done.` },
+        input: { result: "done", text: `${title} is done.` },
       });
     await say("lead");
     fx.fake.release({ sessionId: sessionOf("lead") });

@@ -88,6 +88,21 @@ describe("complete", () => {
     expect(fx.messages(fx.headId).join("\n")).not.toContain("Reply of a.");
   });
 
+  it("completes a blocked node, and starts what waited for it", async () => {
+    fx = await createRouteFixture();
+    fx.child("a");
+    fx.child("b", { dependsOn: ["a"] });
+    const call = { kind: "toolCall", name: "report", toolKind: "other", paths: [] } as const;
+    const args = { result: "blocked", text: "No key." };
+    fx.fake.script([turn({ ...call, args, output: "" })]);
+    await post("a", "start");
+    await headHears("blocked report from");
+    await eventually(async () => expect((await post("a", "complete")).status).toBe(200));
+    expect(fx.thread("a")).toMatchObject({ lifecycle: "completed", reportResult: "done" });
+    await headHears("as done.\n\nNo key.");
+    await eventually(() => expect(fx.thread("b").lifecycle).toBe("active"));
+  });
+
   it("says what holds the node", async () => {
     fx = await createBuildFixture();
     await working("a");

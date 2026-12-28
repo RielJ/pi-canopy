@@ -191,7 +191,7 @@ it("does not finish a child or remind it while a message waits for it", async ()
     threadId: child.id,
     name: "report",
     callId: "report",
-    input: { text: "Done." },
+    input: { result: "done", text: "Done." },
   });
   fx.fake.script([HOLD]);
   fx.nodes.outbox.post({ key: "more", threadId: child.id, text: "One more thing" });

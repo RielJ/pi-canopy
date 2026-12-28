@@ -42,7 +42,7 @@ export async function remindWhenQuiet(
         to: threadId,
         text: canopyNote(
           "Your turn ended without a report. If your brief is not done, finish it. Then " +
-            "call `report`, also when you cannot go on: your parent waits for it.",
+            "call `report`, with result `blocked` when you cannot go on: your parent waits for it.",
         ),
       });
       return "told";

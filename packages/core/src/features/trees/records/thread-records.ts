@@ -105,6 +105,10 @@ export type ThreadRecord = {
   readonly owns: readonly string[];
   /** When a child last reported to its parent; null while its current work is not reported. */
   readonly reportedAt: Ts | null;
+  /** How that report ended. Says nothing while `reportedAt` is null; see `isBlocked`. */
+  readonly reportResult: ReportResult;
+  /** What the last report says the node did not check. */
+  readonly notChecked: readonly string[];
   /** The parent's row a user's fork was made at. Null for other nodes and for older forks. */
   readonly forkAnchor: string | null;
   /** The kind of the new task the tree started on. Null for every other thread. */
@@ -118,6 +122,10 @@ export type ThreadRecord = {
   readonly createdAt: Ts;
   readonly lastActivityAt: Ts;
 };
+
+/** `blocked`: the node cannot go on, so its report does not finish it. */
+export const ReportResultSchema = z.enum(["done", "blocked"]);
+export type ReportResult = z.infer<typeof ReportResultSchema>;
 
 /**
  * A new thread. The tree's head thread has the tree's id and no parent. Without a `role` it gets
@@ -185,6 +193,8 @@ export type ThreadPatch = Partial<
     | "buildsOn"
     | "owns"
     | "reportedAt"
+    | "reportResult"
+    | "notChecked"
     | "report"
     | "pendingCompletion"
     | "completionDismissedAt"
@@ -334,6 +344,8 @@ const ThreadRowSchema = z.object({
   child_order: z.number().int().min(0),
   owns: jsonColumn(z.array(z.string().min(1))),
   reported_at: nullable(z.number()),
+  report_result: ReportResultSchema,
+  not_checked: jsonColumn(z.array(z.string())),
   fork_anchor: nullable(z.string()),
   new_task_kind: nullable(NewTaskKindSchema),
   report: nullable(z.string().min(1)),
@@ -382,6 +394,8 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     order: row.child_order,
     owns: row.owns,
     reportedAt: row.reported_at,
+    reportResult: row.report_result,
+    notChecked: row.not_checked,
     forkAnchor: row.fork_anchor,
     newTaskKind: row.new_task_kind,
     report: row.report,
@@ -426,6 +440,8 @@ const THREAD_COLUMNS = [
   ["lastTurn", "last_turn"],
   ["owns", "owns"],
   ["reportedAt", "reported_at"],
+  ["reportResult", "report_result"],
+  ["notChecked", "not_checked"],
   ["report", "report"],
   ["pendingCompletion", "pending_completion"],
   ["completionDismissedAt", "completion_dismissed_at"],

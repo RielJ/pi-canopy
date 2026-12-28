@@ -80,7 +80,7 @@ async function work(title: string, files: Record<string, string>): Promise<void>
     threadId: child(title).id,
     name: "report",
     callId: `report-${title}`,
-    input: { text: `${title} is written.` },
+    input: { result: "done", text: `${title} is written.` },
   });
   release(title);
 }

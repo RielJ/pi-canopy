@@ -26,6 +26,8 @@ export const THREAD: ThreadRecord = {
   order: 0,
   owns: [],
   reportedAt: null,
+  reportResult: "done",
+  notChecked: [],
   forkAnchor: null,
   newTaskKind: null,
   report: null,

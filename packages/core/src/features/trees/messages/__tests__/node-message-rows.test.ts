@@ -84,7 +84,10 @@ async function type(text: string): Promise<void> {
   expect(sent.ok).toBe(true);
 }
 
-const report = reportText({ id: "t-child", title: "Parser" }, "It parses.");
+const report = reportText(
+  { id: "t-child", title: "Parser" },
+  { result: "done", text: "It parses.", notChecked: [] },
+);
 
 it("shows a report as the child's, and the same text typed by the user as the user's", async () => {
   fx.nodes.outbox.post({ key: "report:1", threadId: fx.headId, text: report });

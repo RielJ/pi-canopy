@@ -868,6 +868,18 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // How the node's last report ended, and what it says it did not check (`features/trees/children/
+    // report.ts`). A report from before this could only mean done.
+    id: 47,
+    name: "report_result",
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE threads ADD COLUMN report_result TEXT NOT NULL DEFAULT 'done';
+        ALTER TABLE threads ADD COLUMN not_checked TEXT NOT NULL DEFAULT '[]';
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

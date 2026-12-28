@@ -1,5 +1,5 @@
 /**
- * When a child is done: it reported, it is quiet, and its work is on the branch above it
+ * When a child is done: it reported `done`, it is quiet, and its work is on the branch above it
  * (`landing/land-child.ts`). Quiet means all of these hold:
  *
  * - its session runs no turn and no background work: a node whose subagents still run is not done;
@@ -21,7 +21,7 @@ import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
 import type { Worktrees } from "../worktrees/worktrees";
 import type { ChildNotes } from "./child-notes";
-import { isAwaited, isOpen } from "./child-state";
+import { isAwaited, isBlocked, isOpen } from "./child-state";
 import { type ChildLimitOf, type PendingMoves, startReady } from "./start-ready";
 
 /** Conflict notes one child gets before its parent is told instead. */
@@ -160,12 +160,12 @@ export function applyLanding(
   return "done";
 }
 
-/** Lands the child and marks it done when it reported and is quiet. One call at a time per child. */
+/** Lands the child and marks it done when it reported `done` and is quiet. One call at a time per child. */
 export async function settleWhenQuiet(deps: SettleDeps, threadId: ThreadId): Promise<Settled> {
   const { records, sessions, landing, log } = deps;
   const releasable = (): Child | undefined => {
     const child = unheldChild(deps, threadId);
-    return child?.reportedAt == null ? undefined : child;
+    return child === undefined || child.reportedAt === null || isBlocked(child) ? undefined : child;
   };
   if (releasable() === undefined || !(await sessions.isQuiet(threadId))) return "open";
   const before = releasable();

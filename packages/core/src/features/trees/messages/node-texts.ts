@@ -7,7 +7,7 @@
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { UserBody } from "@/features/transcript/user-rows";
-import type { ThreadRecord } from "../records/thread-records";
+import type { ReportResult, ThreadRecord } from "../records/thread-records";
 import { readReviewText } from "../review/review-text";
 
 export type NodeRef = {
@@ -46,18 +46,39 @@ export const leadNote = (args: {
   readonly text: string;
 }): string => `[${args.kind} "${args.title}"] ${args.text}`;
 
-export const reportText = (from: NodeRef, text: string): string =>
-  `[report from ${nodeName(from)}]\n\n${text}`;
+/** What a node reported. */
+export type Report = { readonly text: string; readonly notChecked: readonly string[] };
+
+const reportBody = ({ text, notChecked }: Report): string =>
+  notChecked.length === 0
+    ? text
+    : `${text}\n\nNot checked:\n\n${notChecked.map((item) => `- ${item}`).join("\n")}`;
+
+/** Below the report of a blocked node: what its parent can do. */
+const BLOCKED_HELP = `\n\n${canopyNote(
+  "This node stays open, nothing of its work was merged, and what waits for it keeps waiting. " +
+    "You can answer its open question with `reply`, talk to it with `ask`, or give it a new brief " +
+    "with `update_node`: each lets it work on. When a waiting node does not need it, take it out " +
+    "of that node's `dependsOn` with `update_node`. To give up on it, use `remove_node`.",
+)}`;
+
+export const reportText = (
+  from: NodeRef,
+  report: Report & { readonly result: ReportResult },
+): string =>
+  report.result === "blocked"
+    ? `[blocked report from ${nodeName(from)}]\n\n${reportBody(report)}${BLOCKED_HELP}`
+    : `[report from ${nodeName(from)}]\n\n${reportBody(report)}`;
 
 /** A brief, and below it what the nodes it waited for or builds on reported. */
 export const briefText = (
   brief: string,
-  reports: readonly { readonly from: NodeRef; readonly text: string }[],
+  reports: readonly (Report & { readonly from: NodeRef })[],
 ): string =>
   reports.length === 0
     ? brief
     : `${brief}\n\n${canopyNote("What the nodes you build on reported:")}\n\n${reports
-        .map(({ from, text }) => `${nodeName(from)}:\n\n${text}`)
+        .map(({ from, ...report }) => `${nodeName(from)}:\n\n${reportBody(report)}`)
         .join("\n\n")}`;
 
 export const questionText = (args: {
@@ -156,6 +177,9 @@ const FROM_NODES = [
   },
 ] as const;
 
+/** The help below it is for the parent, not for the user. */
+const BLOCKED_REPORT = new RegExp(String.raw`^\[blocked report from ${NAME}\]\n\n([\s\S]*)$`);
+
 /** The user's own words, after what canopy put before them. */
 const USER_ANSWER = /^\[canopy\] The user answered(?: your question ".*")?:\n\n([\s\S]*)$/;
 const CONFLICT = /^\[canopy\] Your work conflicts with the branch it lands on\. /;
@@ -179,6 +203,17 @@ export function readNodeText(text: string): UserBody {
     if (title !== undefined && fromThreadId !== undefined && summary !== undefined) {
       return { kind: "pulled", via, fromThreadId, title, summary };
     }
+  }
+  const [, title, fromThreadId, blocked] = BLOCKED_REPORT.exec(text) ?? [];
+  if (title !== undefined && fromThreadId !== undefined && blocked !== undefined) {
+    const words = blocked.endsWith(BLOCKED_HELP) ? blocked.slice(0, -BLOCKED_HELP.length) : blocked;
+    return {
+      kind: "pulled",
+      via: "roll_up",
+      fromThreadId,
+      title,
+      summary: `**Blocked.**\n\n${words}`,
+    };
   }
   const answer = USER_ANSWER.exec(text)?.[1];
   if (answer !== undefined) return { kind: "user", text: answer };
