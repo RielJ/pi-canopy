@@ -77,6 +77,10 @@ export function createShadowRepo({ dataDir }: { readonly dataDir: string }): Sha
   const lock = createKeyedLock();
   /** By folder. */
   const shadows = new Map<string, Promise<Shadow>>();
+  /** By index, while it holds exactly what `head` has: the next snapshot can use it as it is. */
+  const clean = new Map<string, TreeSnapshot>();
+  /** Indexes that know the file times, so git reads only the files that changed. */
+  const refreshed = new Set<string>();
 
   function shadowOf(folder: string): Promise<Shadow> {
     const known = shadows.get(folder);
@@ -124,9 +128,18 @@ export function createShadowRepo({ dataDir }: { readonly dataDir: string }): Sha
         git({ cwd: folder, args, env, ...(stdin === undefined ? {} : { stdin }) });
       return lock(index, async () => {
         const head = (await git({ cwd: folder, args: ["rev-parse", "HEAD"] })).trim();
-        // Keeps what the index knows of unchanged files, so git does not read them again. `-m` would
-        // too, but it fails on a file that changed again since the last snapshot.
-        await inShadow(["read-tree", "--reset", head]);
+        const last = clean.get(index);
+        clean.delete(index);
+        if (last?.head !== head) {
+          // Keeps what the index knows of unchanged files, so git does not read them again. `-m`
+          // would too, but it fails on a file that changed again since the last snapshot.
+          await inShadow(["read-tree", "--reset", head]);
+        }
+        if (!refreshed.has(index)) {
+          // Exits with 1 when a file changed, which the list below finds.
+          await runGit({ cwd: folder, args: ["update-index", "-q", "--refresh"], env });
+          refreshed.add(index);
+        }
         const list = ["ls-files", "-t", "--modified", "--others", "--exclude-standard"];
         const changes = changesIn(await inShadow([...list, ...excludes, "-z"]));
         const wanted = await Promise.all(
@@ -140,8 +153,11 @@ export function createShadowRepo({ dataDir }: { readonly dataDir: string }): Sha
           const update = ["update-index", "--add", "--remove", "--replace", "-z", "--stdin"];
           await inShadow(update, paths.map((path) => `${path}\0`).join(""));
         }
-        const tree = (await inShadow(["write-tree"])).trim();
+        const isClean = paths.length === 0;
+        const tree =
+          isClean && last?.head === head ? last.tree : (await inShadow(["write-tree"])).trim();
         await inShadow(["update-ref", ref, tree]);
+        if (isClean) clean.set(index, { tree, head });
         return { tree, head };
       });
     },
@@ -164,8 +180,14 @@ export function createShadowRepo({ dataDir }: { readonly dataDir: string }): Sha
         await git({ cwd, args: [...gc, ...isAuto] });
         for (const name of await readdir(cwd)) {
           if (!name.startsWith("index-") || name.endsWith(".lock")) continue;
-          const { mtimeMs } = await stat(join(cwd, name));
-          if (Date.now() - mtimeMs > INDEX_IDLE_MS) await rm(join(cwd, name), { force: true });
+          const index = join(cwd, name);
+          await lock(index, async () => {
+            const { mtimeMs } = await stat(index);
+            if (Date.now() - mtimeMs <= INDEX_IDLE_MS) return;
+            clean.delete(index);
+            refreshed.delete(index);
+            await rm(index, { force: true });
+          });
         }
       }
       return deleted;
