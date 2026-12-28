@@ -69,7 +69,7 @@ const PI_READY: HarnessEntry = {
     smallModel: null,
     panel: {
       release: { source: "installed", version: "1.10.0" },
-      testedRange: ">=1.10.0 <1.11.0",
+      testedRange: ">=1.10.0 <1.13.0",
       cacheFix: "hook",
       hosts: [],
       denyLists: { interactive: [], tree: [] },

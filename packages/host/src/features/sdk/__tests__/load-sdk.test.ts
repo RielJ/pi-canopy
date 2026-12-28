@@ -47,7 +47,7 @@ describe("loadSdk in a fresh process", () => {
   it("falls back to the bundled SDK with no installed pi", () => {
     expect(runChild(mkdtempSync(join(tmpdir(), "canopy-load-sdk-")))).toEqual({
       source: "bundled",
-      version: "1.11.0",
+      version: "1.12.0",
       extensionCache: "already-patched",
       patched: true,
       hasSdk: true,

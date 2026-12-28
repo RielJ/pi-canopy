@@ -22,7 +22,7 @@ function agentDir(current: string | null, sdkVersion: string | null = current) {
 }
 
 describe("resolveRelease", () => {
-  it.each(["1.10.3", "1.11.0"])(
+  it.each(["1.10.3", "1.12.0"])(
     "picks the installed release %s inside the tested range",
     (version) => {
       const dir = agentDir(version);
@@ -37,11 +37,11 @@ describe("resolveRelease", () => {
   );
 
   it("runs bundled for a release outside the tested range and says why", () => {
-    expect(resolveRelease(agentDir("1.12.0"))).toEqual({
+    expect(resolveRelease(agentDir("1.13.0"))).toEqual({
       source: "bundled",
       version: BUNDLED_PI_VERSION,
       reason: "untested",
-      note: `pi 1.12.0 is untested by canopy (tested: >=1.10.0 <1.12.0); running bundled ${BUNDLED_PI_VERSION}.`,
+      note: `pi 1.13.0 is untested by canopy (tested: >=1.10.0 <1.13.0); running bundled ${BUNDLED_PI_VERSION}.`,
     });
   });
 

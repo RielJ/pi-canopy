@@ -29,6 +29,6 @@
     "packages/*"
   ],
   "patchedDependencies": {
-    "@earendil-works/pi-coding-agent@1.11.0": "patches/@earendil-works__pi-coding-agent@1.11.0.patch"
+    "@earendil-works/pi-coding-agent@1.12.0": "patches/@earendil-works__pi-coding-agent@1.12.0.patch"
   }
 }
