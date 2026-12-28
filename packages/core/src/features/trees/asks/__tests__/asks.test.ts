@@ -12,6 +12,14 @@ import {
 } from "../../sessions/__tests__/node-testing";
 
 const HELD: ScriptedTurn = { steps: [{ kind: "hold" }], usage: null };
+/** A turn that stops at a tool call until the user approves it. */
+const APPROVAL: ScriptedTurn = {
+  steps: [
+    { kind: "requireApproval" },
+    { kind: "toolCall", name: "bash", toolKind: "shell", paths: ["x"], args: {}, output: "ok" },
+  ],
+  usage: null,
+};
 
 let fx: NodeFixture;
 let calls = 0;
@@ -38,8 +46,15 @@ const status = async (threadId: string) =>
   (await createReadModel({ ...fx, waits: fx.nodes.waits }).header(threadId))?.status;
 
 /** Children of the head whose first turn is held, so they stay busy until {@link release}. */
-async function start(...titles: string[]): Promise<ThreadRecord[]> {
-  fx.fake.script(titles.map(() => HELD));
+const start = (...titles: string[]) =>
+  startWith(
+    titles.map(() => HELD),
+    ...titles,
+  );
+
+/** Children of the head, each with its own first turn. */
+async function startWith(turns: ScriptedTurn[], ...titles: string[]): Promise<ThreadRecord[]> {
+  fx.fake.script(turns);
   await call(fx.headId, "propose_children", {
     children: titles.map((title) => ({ title, brief: `Do ${title}.`, mode: "build" })),
   });
@@ -57,6 +72,14 @@ function release(title: string): void {
 
 const ask = (threadId: string, to: string, more: JsonObject = {}) =>
   call(threadId, "ask", { to, kind: "code", question: "Which port?\nIt matters.", ...more });
+
+/** The id of the approval that holds the node's turn. */
+const approvalOf = (threadId: string): Promise<string> =>
+  vi.waitFor(() => {
+    const card = fx.nodes.waits.cardsOf(threadId).find(({ kind }) => kind === "approval");
+    if (card?.kind !== "approval") throw new Error("no approval yet");
+    return card.id;
+  });
 
 function askCard(threadId: string) {
   const [card] = fx.nodes.waits.cardsOf(threadId);
@@ -153,16 +176,47 @@ describe("ask", () => {
     expect(fx.nodes.waits.cardsOf(b.id)).toEqual([]);
   });
 
-  it("skips a node that waits for the user", async () => {
-    const [a, b] = await start("a", "b");
+  it("reaches a node whose own card waits for the user, which stays open", async () => {
+    const [a] = await start("a");
+    if (a === undefined) throw new Error("no child");
+    await call(fx.headId, "ask_user", { question: "Which name?" });
+    fx.fake.script([HELD]);
+    await ask(a.id, "parent");
+    const { askId, toTitle } = askCard(a.id);
+    expect(toTitle).toBe(fx.records.getThread(fx.headId)?.title);
+    expect(await status(a.id)).toEqual({ kind: "waiting_on_parent" });
+    await eventually(() => expect(last(fx.headId)).toContain(askId));
+    expect(await call(fx.headId, "reply", { askId, answer: "8080" })).toMatchObject({ kind: "ok" });
+    release("a");
+    await eventually(() => expect(messagesTo(fx, a.id).join()).toContain("8080"));
+    expect(fx.nodes.waits.cardsOf(fx.headId)).toMatchObject([{ kind: "prompt" }]);
+  });
+
+  it("skips a node whose turn is held for the user's approval", async () => {
+    const [a, b] = await startWith([APPROVAL, HELD], "a", "b");
     if (a === undefined || b === undefined) throw new Error("no children");
-    await ask(a.id, "you");
+    await approvalOf(a.id);
     await ask(b.id, "a");
     expect(askCard(b.id).toTitle).toBe(fx.records.getThread(fx.headId)?.title);
     expect(await status(b.id)).toEqual({ kind: "waiting_on_parent", handedOverFrom: "a" });
     await eventually(() =>
       expect(messagesTo(fx, fx.headId).join()).toContain("which cannot answer now"),
     );
+  });
+
+  it("waits for the head when its turn is held, instead of going to the user", async () => {
+    const [a] = await start("a");
+    if (a === undefined) throw new Error("no child");
+    fx.fake.script([APPROVAL, HELD]);
+    fx.records.batch(() => fx.nodes.outbox.post({ key: "go", threadId: fx.headId, text: "Go." }));
+    await fx.nodes.outbox.flush(fx.headId);
+    const cardId = await approvalOf(fx.headId);
+    await ask(a.id, "parent");
+    const { askId, toTitle } = askCard(a.id);
+    expect(toTitle).toBe(fx.records.getThread(fx.headId)?.title);
+    expect(messagesTo(fx, fx.headId).join()).not.toContain(askId);
+    await fx.nodes.answers.answer({ cardId, answer: { kind: "approval", approve: true } });
+    await eventually(() => expect(last(fx.headId)).toContain(askId));
   });
 });
 
@@ -188,6 +242,16 @@ describe("an unanswered ask", () => {
       expect(messagesTo(fx, id).join()).toContain("The user answered your question"),
     );
     expect(messagesTo(fx, id).join()).not.toContain("9090");
+  });
+
+  it("goes to the user after a reminder also when the node that owes it waits for the user", async () => {
+    const [a] = await start("a");
+    if (a === undefined) throw new Error("no child");
+    await call(fx.headId, "ask_user", { question: "Which name?" });
+    await ask(a.id, "parent");
+    await eventually(() => expect(askCard(a.id).toTitle).toBe("you"));
+    const reminders = messagesTo(fx, fx.headId).filter((text) => text.includes("still wait for"));
+    expect(reminders).toHaveLength(1);
   });
 
   it("goes to the user after a reminder also when the node that owes it waits on a node", async () => {

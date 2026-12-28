@@ -7,7 +7,7 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import type { AskStore, StoredAsk } from "../asks/ask-store";
 import type { ThreadRecords } from "../records/thread-records";
-import type { CardStore } from "./card-store";
+import type { CardStore, StoredCard } from "./card-store";
 
 /** The wait a node's status shows. */
 export type NodeWait =
@@ -29,8 +29,8 @@ export type OpenQuestion = { readonly id: string; readonly question: string };
 
 export interface NodeWaits {
   isParked(threadId: ThreadId): boolean;
-  /** Whether the user must act before it goes on. One that waits only on nodes can still answer. */
-  isOnUser(threadId: ThreadId): boolean;
+  /** Whether its running turn stands still until the user settles a card, so it reads nothing. */
+  isTurnHeld(threadId: ThreadId): boolean;
   waitOf(threadId: ThreadId): NodeWait | undefined;
   /** Its questions that are open to the user. No approvals: only the user settles those. */
   questionsToUser(threadId: ThreadId): OpenQuestion[];
@@ -52,6 +52,10 @@ export const askCard = (
   toTitle: to === null ? "you" : titleOf(to),
   ...(to === null && handedFrom !== null ? { meantFor: titleOf(handedFrom) } : {}),
 });
+
+/** The harness holds the call the card is about. */
+const holdsTurn = ({ card }: Pick<StoredCard, "card">): boolean =>
+  card.kind === "approval" || (card.kind === "prompt" && card.origin === "harness");
 
 export function createNodeWaits({
   records,
@@ -84,8 +88,7 @@ export function createNodeWaits({
 
   return {
     isParked: (threadId) => cards.hasOpen(threadId) || asks.hasOpen(threadId),
-    isOnUser: (threadId) =>
-      cards.hasOpen(threadId) || openAsks(threadId).some(({ to }) => to === null),
+    isTurnHeld: (threadId) => openCards(threadId).some(holdsTurn),
     waitOf(threadId) {
       const asked = openAsks(threadId);
       const onNode = nodeWait(threadId, asked);
@@ -96,10 +99,7 @@ export function createNodeWaits({
       return {
         kind: "user",
         cause: first?.card.kind === "approval" ? "approval" : "ask_user",
-        isHeld: open.some(
-          ({ card }) =>
-            card.kind === "approval" || (card.kind === "prompt" && card.origin === "harness"),
-        ),
+        isHeld: open.some(holdsTurn),
       };
     },
     questionsToUser: (threadId) => [

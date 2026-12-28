@@ -132,7 +132,7 @@ describe("withdraw_question", () => {
     const [card] = fx.nodes.waits.cardsOf(fx.headId);
     if (card?.kind !== "build") throw new Error("no build card");
     expect(await withdraw(card.id)).toMatchObject(refusal("Only the user"));
-    expect(fx.nodes.waits.isOnUser(fx.headId)).toBe(true);
+    expect(fx.nodes.waits.isParked(fx.headId)).toBe(true);
   });
 
   it("sends the answers of a call once its last open question is withdrawn", async () => {
