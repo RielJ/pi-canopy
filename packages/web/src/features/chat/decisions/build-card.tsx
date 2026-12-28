@@ -115,7 +115,7 @@ export function BuildChoiceCard({
           ? { agents: agentsOf(draft), ...(dontAskAgain ? { dontAskAgain: true } : {}) }
           : {}),
         ...(built === "separate"
-          ? { sessions: sessions.map(({ title, brief }) => ({ title, brief })) }
+          ? { sessions: sessions.map(({ key: _key, ...session }) => session) }
           : {}),
       },
       // The files may have changed since they were listed: show what is there now.

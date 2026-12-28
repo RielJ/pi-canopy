@@ -471,6 +471,21 @@ describe("thread side panel", () => {
     expect(seeds.queryByText("Somebody else's seed")).toBeNull();
   });
 
+  it("links a task to a thread that has none, and unlinks it", async () => {
+    const panel = await openHead([seed({ id: "t-1", title: "Own font" })]);
+    await userEvent.click(await panel.findByRole("button", { name: /Tasks\s*none/ }));
+    await userEvent.click(panel.getByRole("button", { name: "Link a task" }));
+    const dialog = await screen.findByRole("dialog", { name: "Link a task" });
+    await userEvent.click(await within(dialog).findByRole("button", { name: /^Own font/ }));
+
+    const unlink = await panel.findByRole("button", { name: "Unlink Own font" });
+    expect(panel.getByRole("link", { name: /Own font/ })).toHaveTextContent("Working on");
+    expect(panel.queryByRole("button", { name: "Link a task" })).toBeNull();
+    await userEvent.click(unlink);
+    await panel.findByRole("button", { name: "Link a task" });
+    expect(panel.getByRole("link", { name: /Own font/ })).toHaveTextContent("Worked on");
+  });
+
   it("says a Build node has a shell with no allowlist, not zero allowed commands", async () => {
     const panel = await openHead();
     const toggle = await panel.findByRole("button", { name: /Commands\s*Shell/ });

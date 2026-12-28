@@ -1,4 +1,4 @@
-import { sampleData } from "@/mocks/fixtures";
+import { sampleData, sampleTasks } from "@/mocks/fixtures";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
@@ -49,6 +49,25 @@ describe("Terminals", () => {
     );
     const current = within(await sessionList()).getByRole("link", { current: "page" });
     expect(current).toHaveTextContent(agent?.title ?? "");
+  });
+
+  it("marks the row of a session that works on a task, and opens the task", async () => {
+    const user = userEvent.setup();
+    const { roots, threads } = sampleData(Date.now());
+    const tasks = sampleTasks(Date.now()).map((task) =>
+      task.id === "task-1" ? { ...task, takenBy: "root-canopy", threads: ["root-canopy"] } : task,
+    );
+    const app = renderApp({
+      path: inProject("/terminal"),
+      api: { signedIn: true, roots, threads, tasks },
+    });
+    server = app.server;
+    const title = tasks.find(({ id }) => id === "task-1")?.title;
+    await user.click(
+      await within(await sessionList()).findByRole("link", { name: `Task: ${title}` }),
+    );
+    await waitFor(() => expect(app.router.state.location.pathname).toBe(inProject("/tracker")));
+    expect(app.router.state.location.search).toMatchObject({ task: "task-1" });
   });
 
   it("stays on the list on a phone, and opens the newest session beside it on a wide screen", async () => {

@@ -180,6 +180,11 @@ export function SessionsStep({
                 >
                   {session.brief}
                 </p>
+                {session.task === undefined ? null : (
+                  <p className="text-xs wrap-anywhere text-muted-foreground">
+                    Works on <span className="font-mono text-foreground">{session.task}</span>
+                  </p>
+                )}
               </>
             )}
           </li>

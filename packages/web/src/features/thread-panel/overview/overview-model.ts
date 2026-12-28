@@ -119,8 +119,8 @@ export interface LinkedSeed {
 const LINK_ORDER = { working: 0, worked: 1, filed: 2 } as const satisfies Record<SeedLink, number>;
 
 /**
- * The seeds `threadId` is linked to: the one it is working on (`takenBy`), ones it took before
- * (`threads`), and ones its agent filed (`filedBy`). A seed appears once, under its closest link,
+ * The seeds `threadId` is linked to: the open one it holds (`takenBy`), ones it finished or
+ * took before (`threads`), and ones its agent filed (`filedBy`). A seed appears once, under its closest link,
  * in that order; within a link, newest change first.
  */
 export function linkedSeeds(tasks: readonly TaskRow[], threadId: string): LinkedSeed[] {
@@ -135,7 +135,7 @@ export function linkedSeeds(tasks: readonly TaskRow[], threadId: string): Linked
 }
 
 function seedLink(task: TaskRow, threadId: string): SeedLink | undefined {
-  if (task.takenBy === threadId) return "working";
+  if (task.takenBy === threadId) return task.closed === null ? "working" : "worked";
   if (task.threads.includes(threadId)) return "worked";
   if (task.filedBy.kind === "thread" && task.filedBy.threadId === threadId) return "filed";
   return undefined;

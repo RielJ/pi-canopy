@@ -28,7 +28,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
   const blocking = useStore(view, (s) => s.blocking?.has(id) === true);
   const dependedOn = useStore(view, (s) => s.dependedOn?.has(id) === true);
   const focusPending = useStore(view, (s) => s.activeId === id && s.focusPending);
-  const task = useCardTask(node?.taskId);
+  const task = useCardTask(id);
   // Primitive selections, so a patch that leaves them equal does not re-render the card.
   // `#3 Parser, #5 Lexer`: the tag other cards show, then the title.
   const waitingOn = useGraphState(graph, (s) =>

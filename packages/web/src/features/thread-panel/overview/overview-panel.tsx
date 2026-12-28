@@ -1,30 +1,19 @@
 import { Button } from "@/components/ui/button";
 import { CopyButton, copyText } from "@/features/files/copy-button";
-import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
-import { useTasks } from "@/features/tasks/queries";
 import { errorMessage } from "@/lib/api/errors";
-import { cn } from "@/lib/utils";
 import type { GraphSync } from "@/features/sync/graph-store";
 import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import type { ThreadOverview } from "@pi-canopy/shared/side-panel/side-panel";
-import { Link } from "@tanstack/react-router";
-import {
-  FileCodeIcon,
-  FolderIcon,
-  FolderLockIcon,
-  HandIcon,
-  SproutIcon,
-  WrenchIcon,
-} from "lucide-react";
-import { useMemo } from "react";
+import { FileCodeIcon, FolderIcon, FolderLockIcon, HandIcon, WrenchIcon } from "lucide-react";
 import { AccessSection } from "./access-section";
 import { ChecklistSection } from "./checklist-section";
 import { ContextUsageSection } from "./context-usage-section";
 import { Attention, Fold } from "./fold";
-import { linkedSeeds, shortOwn, totalCalls, type SeedLink } from "./overview-model";
+import { shortOwn, totalCalls } from "./overview-model";
 import { PreviewsSection } from "./previews-section";
 import { useThreadOverview } from "./queries";
-import { ROW_BUTTON, SkillsSection, Tag } from "./skills-section";
+import { SkillsSection, Tag } from "./skills-section";
+import { TasksSection } from "./tasks-section";
 
 function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
@@ -122,58 +111,6 @@ function OwnsSection({ threadId, owns }: { threadId: string; owns: ThreadOvervie
   );
 }
 
-const LINK_LABEL = {
-  working: "Working on",
-  worked: "Worked on",
-  filed: "Filed",
-} as const satisfies Record<SeedLink, string>;
-
-function SeedsSection({ projectId, threadId }: { projectId: string; threadId: string }) {
-  const tasks = useTasks(projectId);
-  const seeds = useMemo(() => linkedSeeds(tasks.data ?? [], threadId), [tasks.data, threadId]);
-  if (seeds.length === 0) return null;
-  return (
-    <Fold
-      fold="seeds"
-      threadId={threadId}
-      icon={SproutIcon}
-      title="Tasks"
-      summary={`${seeds.length} linked`}
-    >
-      <ul className="flex flex-col">
-        {seeds.map(({ task, link }) => {
-          const Icon = KIND_ICONS[task.kind];
-          const closed = task.closed !== null;
-          return (
-            <li key={task.id}>
-              <Link
-                to="/p/$projectId/tracker"
-                params={{ projectId }}
-                search={{ task: task.id }}
-                className={ROW_BUTTON}
-              >
-                <Icon
-                  aria-label={KIND_LABELS[task.kind]}
-                  className="size-3.5 shrink-0 text-muted-foreground/70"
-                />
-                <span
-                  className={cn(
-                    "min-w-0 flex-1 truncate",
-                    closed && "text-muted-foreground line-through",
-                  )}
-                >
-                  {task.title}
-                </span>
-                <span className="shrink-0 text-xs text-muted-foreground">{LINK_LABEL[link]}</span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </Fold>
-  );
-}
-
 /**
  * The side panel's Overview tab (chat side panel SP-5 to SP-12): every section folds, with a
  * summary in its header. Checklist, Context & usage and Tool calls start open.
@@ -224,7 +161,7 @@ export function OverviewPanel({
           <AccessSection projectId={projectId} threadId={threadId} access={stats.data.access} />
         </>
       )}
-      <SeedsSection projectId={projectId} threadId={threadId} />
+      <TasksSection projectId={projectId} threadId={threadId} />
     </div>
   );
 }

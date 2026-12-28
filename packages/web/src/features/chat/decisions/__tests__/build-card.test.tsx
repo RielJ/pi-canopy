@@ -63,7 +63,7 @@ describe("separate sessions on the card", () => {
       recommended: "separate",
       sessions: [
         { title: "Search", brief: "Build search." },
-        { title: "Export", brief: "Build export." },
+        { title: "Export", brief: "Build export.", task: "export-csv" },
         { title: "Import", brief: "Build import." },
       ],
     });
@@ -88,7 +88,7 @@ describe("separate sessions on the card", () => {
         choice: "separate",
         sessions: [
           { title: "Export preview", brief: "Build search." },
-          { title: "Export", brief: "Build export." },
+          { title: "Export", brief: "Build export.", task: "export-csv" },
         ],
       }),
     );

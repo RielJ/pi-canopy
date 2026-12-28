@@ -165,6 +165,8 @@ export function createTasksMock({
     patch: writer<One>(),
     close: writer<One>(),
     reopen: writer<One>(),
+    link: writer<One>(),
+    unlink: writer<One>(),
     delete: writer<{ ok: true }>(),
     addBlocker: writer<One>(),
     removeBlocker: writer<One>(),
@@ -312,6 +314,16 @@ export function createTasksMock({
     mockContractRoute("reopenTask", ({ params, body }) =>
       writes.reopen(body.requestId, () =>
         withTask(params.id, (task) => ({ task: rowOf(update(task, { closed: null })) })),
+      ),
+    ),
+
+    mockContractRoute("linkTask", ({ params, body }) =>
+      writes.link(body.requestId, () => take(params.id, body.threadId)),
+    ),
+
+    mockContractRoute("unlinkTask", ({ params, body }) =>
+      writes.unlink(body.requestId, () =>
+        withTask(params.id, (task) => ({ task: rowOf(update(task, { takenBy: null })) })),
       ),
     ),
 

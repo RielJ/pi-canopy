@@ -145,6 +145,16 @@ export function useTaskWrites(projectId: string) {
         contractRequest("reopenTask", { params: { id: taskId }, body: {} }),
       onSuccess: upsert,
     }),
+    link: useMutation({
+      mutationFn: ({ taskId, threadId }: { taskId: string; threadId: string }) =>
+        contractRequest("linkTask", { params: { id: taskId }, body: { threadId } }),
+      onSuccess: upsert,
+    }),
+    unlink: useMutation({
+      mutationFn: (taskId: string) =>
+        contractRequest("unlinkTask", { params: { id: taskId }, body: {} }),
+      onSuccess: upsert,
+    }),
     remove: useMutation({
       mutationFn: (taskId: string) =>
         contractRequest("deleteTask", { params: { id: taskId }, body: {} }),
