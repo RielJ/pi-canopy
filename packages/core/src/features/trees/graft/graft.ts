@@ -42,6 +42,7 @@ export function createGraft({
   grafts,
   log,
   onLanded = () => undefined,
+  onMerged = () => undefined,
   now = Date.now,
 }: {
   records: ThreadRecords;
@@ -50,6 +51,8 @@ export function createGraft({
   log: Logger;
   /** Called for each thread whose edits just landed. */
   onLanded?: (threadId: string) => void;
+  /** Base holds the tree's feature. Called again for a repeat, so a missed call is made up. */
+  onMerged?: (treeId: TreeId) => void;
   now?: () => number;
 }): Graft {
   /** Merges of one tree run one at a time. */
@@ -183,6 +186,7 @@ export function createGraft({
     mergeFeature: (treeId) =>
       serial(treeId, async () => {
         const result = await merge(treeId);
+        if ("result" in result && result.result !== "conflict") onMerged(treeId);
         // Every open graph shows the new merge state, not only the one that asked.
         if ("result" in result) records.touch(treeId);
         return result;

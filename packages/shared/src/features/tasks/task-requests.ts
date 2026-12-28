@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ThreadIdSchema } from "../keys";
 import { RequestIdSchema } from "../route";
 import {
   MAX_TASK_BODY_LENGTH,
@@ -48,6 +49,13 @@ export const CloseTaskRequestSchema = z.object({
   closed: TaskClosedSchema,
 });
 export type CloseTaskRequest = z.infer<typeof CloseTaskRequestSchema>;
+
+/** `POST /tasks/:id/link`: the thread works on the task. 409 when either is taken. */
+export const LinkTaskRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  threadId: ThreadIdSchema,
+});
+export type LinkTaskRequest = z.infer<typeof LinkTaskRequestSchema>;
 
 /** `POST /tasks/:id/blockers`: `:id` waits on `blockerId`. 409 `cycle` if it closes one. */
 export const AddTaskBlockerRequestSchema = z.object({

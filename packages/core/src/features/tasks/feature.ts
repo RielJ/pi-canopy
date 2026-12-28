@@ -1,5 +1,5 @@
 /**
- * The tasks feature (tracker spec FR-T1–T8, FR-R*): the ten task routes, the `tasks` sync topic and
+ * The tasks feature (tracker spec FR-T1–T8, FR-R*): the task routes, the `tasks` sync topic and
  * the task service other features use (`file_task`, a thread taking a task, a thread going Done).
  * List it after the settings feature and before the trees feature: the trees call the service as
  * soon as they start.
@@ -108,6 +108,19 @@ export function createTasksFeature({
       );
       registerRoute(api, contractRoutes.reopenTask, ({ params, body }) =>
         taskOf(service.reopen({ requestId: body.requestId, taskId: params.id })),
+      );
+      registerRoute(api, contractRoutes.linkTask, ({ params, body }) => {
+        const { records } = trees.parts();
+        const treeId = records.getThread(body.threadId)?.treeId;
+        const projectId = treeId === undefined ? undefined : records.getTree(treeId)?.projectId;
+        if (tasksStore.get(params.id)?.projectId !== projectId) {
+          const message = "No such task in this session's project";
+          throw new ApiRouteError({ status: 404, code: "not_found", message });
+        }
+        return taskOf(service.takeTask({ taskId: params.id, threadId: body.threadId }));
+      });
+      registerRoute(api, contractRoutes.unlinkTask, ({ params }) =>
+        taskOf(service.unlinkThread({ taskId: params.id })),
       );
       registerRoute(api, contractRoutes.deleteTask, ({ params, body }) => {
         const result = service.remove({ requestId: body.requestId, taskId: params.id });

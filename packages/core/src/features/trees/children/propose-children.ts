@@ -3,6 +3,7 @@
  * (`build-choice/propose-build.ts`); any other lead's children are written, and the ready ones
  * started, with the call.
  */
+import type { ChildTasks } from "@/features/tasks/child-tasks";
 import type { BuildChoices } from "../build-choice/propose-build";
 import type { ThreadRecords } from "../records/thread-records";
 import { defineLoadingTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
@@ -16,12 +17,14 @@ export function createProposeChildrenTool({
   scheduler,
   settings,
   buildChoices,
+  tasks,
   hasProfiles,
 }: {
   records: ThreadRecords;
   scheduler: ChildScheduler;
   settings: ChildSettings;
   buildChoices: Pick<BuildChoices, "askSplit">;
+  tasks: ChildTasks;
   /** Whether the harness has agent definitions; without them the tool has no `profile`. */
   hasProfiles: boolean;
 }): NodeTool {
@@ -43,6 +46,8 @@ export function createProposeChildrenTool({
     execute({ children, reason }, { threadId, key }, { runSettings, profiles }) {
       const checked = checkChildren({ records, editorId: threadId, children });
       if (!checked.ok) return toolError(checked.error);
+      const refusal = tasks.refusal(threadId, children);
+      if (refusal !== undefined) return toolError(refusal);
       const place = askPlace(checked.value.mine, children);
       if (place !== undefined) return toolError(place);
       const asked = buildChoices.askSplit({
@@ -54,7 +59,14 @@ export function createProposeChildrenTool({
         profiles,
       });
       if (asked !== undefined) return asked;
-      const added = addChildren({ records, scheduler, editorId: threadId, children, runSettings });
+      const added = addChildren({
+        records,
+        scheduler,
+        tasks,
+        editorId: threadId,
+        children,
+        runSettings,
+      });
       if (!added.ok) return toolError(added.error);
       const { treeId } = checked.value.tree.editor;
       return { ...toolText(added.value), afterCommit: async () => scheduler.kick(treeId) };

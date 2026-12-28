@@ -66,7 +66,11 @@ function refLine(ref: TaskRef): string {
 }
 
 export type TaskToolName =
-  "search_tasks" | "link_blocker" | "update_task" | "take_task" | "close_task";
+  | "search_tasks"
+  | "link_blocker"
+  | "update_task"
+  | "take_task"
+  | "close_task";
 
 export function createTaskTools(deps: TaskToolDeps): Readonly<Record<TaskToolName, SyncNodeTool>> {
   return {
@@ -123,8 +127,9 @@ export function createTaskTools(deps: TaskToolDeps): Readonly<Record<TaskToolNam
     take_task: defineNodeTool({
       name: "take_task",
       description:
-        "Take an open task (by slug) for this thread: this thread then works on it. One task per " +
-        "thread; a task another thread holds cannot be taken.",
+        "Take an open task (by slug) for this thread: the user then sees it on this thread. One open " +
+        "task per thread; a task another thread holds cannot be taken. Canopy marks it done when " +
+        "your work is merged, or when you are done if there is nothing to merge.",
       args: TakeArgsSchema,
       execute({ task: slug }, { threadId }) {
         const caller = taskCaller(deps, threadId);
@@ -142,7 +147,8 @@ export function createTaskTools(deps: TaskToolDeps): Readonly<Record<TaskToolNam
     close_task: defineNodeTool({
       name: "close_task",
       description:
-        "Mark a task of this project (by slug) as done, also one another thread has taken. Only " +
+        "Mark a task of this project (by slug) as done, also one another thread has taken. Not for " +
+        "a task whose thread's work is still to be merged: canopy does that at the merge. Only " +
         "when its work is finished and checked; tasks that wait on it can then start. If you " +
         "think a task should be dropped instead, tell the user.",
       args: CloseArgsSchema,

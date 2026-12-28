@@ -8,6 +8,8 @@ import { MAX_NEW_SESSIONS, type NewSessionPlan } from "@pi-canopy/shared/cards/s
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
+import type { ChildTasks } from "@/features/tasks/child-tasks";
+import { ChildTaskSchema } from "../children/child-args";
 import { canopyNote } from "../messages/node-texts";
 import type { ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
@@ -26,6 +28,7 @@ export const StartSessionsArgsSchema = z.strictObject({
               "decisions you made with the user, and the files that matter. It sees nothing else " +
               "of your conversation.",
           ),
+        task: ChildTaskSchema,
       }),
     )
     .min(1)
@@ -46,6 +49,7 @@ export const StartSessionsArgsSchema = z.strictObject({
 export function startSessions({
   records,
   outbox,
+  tasks,
   starterId,
   sessions,
   start,
@@ -54,6 +58,7 @@ export function startSessions({
 }: {
   readonly records: Pick<ThreadRecords, "createTree" | "getThread" | "getTree" | "updateThread">;
   readonly outbox: Pick<NodeOutbox, "post">;
+  readonly tasks: Pick<ChildTasks, "take">;
   readonly starterId: ThreadId;
   readonly sessions: readonly NewSessionPlan[];
   /** Where each session's branch starts. */
@@ -66,7 +71,7 @@ export function startSessions({
   if (starter === undefined || from === undefined) throw new Error(`No session ${starterId}`);
   const { startAs: _own, ...runSettings } = starter.runSettings;
   const createdAt = now();
-  const started = sessions.map(({ title, brief }, index) => {
+  const started = sessions.map(({ title, brief, task }, index) => {
     const { head } = records.createTree({
       tree: {
         harness: from.harness,
@@ -85,6 +90,8 @@ export function startSessions({
         createdAt: createdAt + index,
       },
     });
+    // Not taken: someone else has it by now. The session starts all the same.
+    if (task !== undefined) tasks.take(head.id, task);
     outbox.post({ key: `${key}:brief:${index}`, threadId: head.id, text: brief });
     return { id: head.id, title };
   });

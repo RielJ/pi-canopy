@@ -1,6 +1,7 @@
 /** The agents a session wants to split its work into, as the user reviews them (SP-1). */
 import { z } from "zod";
 import { OwnedPathSchema } from "../plans/owned-path";
+import { TaskSlugSchema } from "../tasks/task";
 import { ThreadModeSchema } from "../threads/thread-fields";
 
 /** Agents one split may add. */
@@ -27,6 +28,8 @@ export const SplitAgentSchema = z.object({
   /** Absent: the profile's skills. */
   skills: z.array(Name).optional(),
   profile: Name.optional(),
+  /** The project task it works on. */
+  task: TaskSlugSchema.optional(),
 });
 export type SplitAgent = z.infer<typeof SplitAgentSchema>;
 

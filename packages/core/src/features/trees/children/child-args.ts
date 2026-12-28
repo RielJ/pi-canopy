@@ -1,6 +1,7 @@
 /** Arguments of the tools that add and edit children. Their field texts are what the model reads. */
 import { MAX_SPLIT_AGENTS } from "@pi-canopy/shared/cards/split";
 import { OwnedPathSchema } from "@pi-canopy/shared/plans/owned-path";
+import { TaskSlugSchema } from "@pi-canopy/shared/tasks/task";
 import { ThreadModeSchema } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
 
@@ -9,6 +10,11 @@ export const MAX_CHILDREN_PER_CALL = MAX_SPLIT_AGENTS;
 
 const Title = z.string().trim().min(1).max(200);
 const Text = z.string().trim().min(1);
+
+export const ChildTaskSchema = TaskSlugSchema.optional().describe(
+  "The open project task this is the work of, by slug (search_tasks). Canopy links it, so the user " +
+    "sees who works on it, and marks it done when the work is merged.",
+);
 
 const ProposedChildSchema = z.strictObject({
   title: Title.describe("Short title for the node card. Unique among your children."),
@@ -53,6 +59,7 @@ const ProposedChildSchema = z.strictObject({
   model: Text.optional().describe(
     "The model it runs with, as provider/id or a name like sonnet. Leave out for your own.",
   ),
+  task: ChildTaskSchema,
   skills: z
     .array(Text)
     .optional()

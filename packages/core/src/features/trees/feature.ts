@@ -13,6 +13,7 @@ import type { ApiEnv, ServerFeature } from "@/app/feature";
 import { registerRoute } from "@/app/register-route";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { TopicRegistry } from "@/features/sync/topics";
+import { createFollowWork } from "@/features/tasks/follow-work";
 import type { TaskService } from "@/features/tasks/task-service";
 import { registerCardRoutes } from "./cards/card-routes";
 import type { AllowedReads } from "./cards/harness-cards";
@@ -57,6 +58,7 @@ import {
 import type { FolderShells } from "./worktrees/shelve-worktrees";
 import type { ReadModel } from "./read-model/read-model";
 import { createThreadRecords, type ThreadRecords } from "./records/thread-records";
+import { createWorktreeRecords } from "./worktrees/worktree-records";
 import { registerBackgroundRoutes } from "./sessions/background-routes";
 import { createBackgroundSources } from "./sessions/background-sources";
 import { createNodeRuntime, type NodeRuntime } from "./sessions/node-runtime";
@@ -159,17 +161,24 @@ export function createTreesFeature({
           log.error({ err: error, harness: id }, "harness health check failed");
         });
       }
-      const records = createThreadRecords({
-        store,
-        ...(tasks === undefined ? {} : { onWork: (event) => tasks().followThread(event) }),
-      });
-      const lifecycle = createTreeLifecycle({
+      const follow =
+        tasks === undefined
+          ? undefined
+          : createFollowWork({
+              tasks,
+              records: () => records,
+              worktrees: createWorktreeRecords({ store }),
+              mergedAt: (treeId) => lifecycle.mergedAt(treeId),
+            });
+      const records: ThreadRecords = createThreadRecords({ store, onWork: follow?.onWork });
+      const lifecycle: TreeLifecycle = createTreeLifecycle({
         store,
         records,
         registry,
         dataDir: paths.dataDir,
         worktreeSetupOf: (repoPath) => projectSetup?.(repoPath)?.worktree,
         shells,
+        onMerged: follow?.onMerged,
         log,
         now,
         ...(retryMs === undefined ? {} : { retryMs }),

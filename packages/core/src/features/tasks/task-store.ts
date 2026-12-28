@@ -43,7 +43,7 @@ export type TaskStore = {
   row(id: string): TaskRow | undefined;
   /** What an earlier write with `requestId` returned, if the store still remembers it. */
   replay(requestId: string): TaskReplay | undefined;
-  /** The task `threadId` has taken, if any. */
+  /** The open task `threadId` works on, else the last one it finished, if any. */
   takenBy(threadId: string): Task | undefined;
   /**
    * One transaction: a read-check-write never interleaves with another. A call inside a store
@@ -130,7 +130,13 @@ export function createTaskStore({ store }: { store: Store }): TaskStore {
       });
     },
     takenBy(threadId) {
-      const row = db.prepare("SELECT data FROM tasks WHERE taken_by = ?").get(threadId);
+      const row = db
+        .prepare(
+          `SELECT data FROM tasks WHERE taken_by = ?
+           ORDER BY json_extract(data, '$.closed') IS NOT NULL,
+             json_extract(data, '$.updatedAt') DESC LIMIT 1`,
+        )
+        .get(threadId);
       return row === undefined ? undefined : parseTask(row);
     },
     write(run) {

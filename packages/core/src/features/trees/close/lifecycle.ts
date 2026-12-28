@@ -65,6 +65,7 @@ export function createTreeLifecycle({
   dataDir,
   worktreeSetupOf,
   shells,
+  onMerged,
   log,
   now = Date.now,
   retryMs,
@@ -81,6 +82,8 @@ export function createTreeLifecycle({
   /** How the project at `repoPath` gets a new worktree ready. */
   worktreeSetupOf?: ((repoPath: string) => WorktreeSetup | undefined) | undefined;
   shells?: FolderShells | undefined;
+  /** The tree's feature is in base. */
+  onMerged?: ((treeId: TreeId) => void) | undefined;
   log: Logger;
   now?: () => number;
   /** How often a worktree waiting on a running node is checked again. */
@@ -120,6 +123,7 @@ export function createTreeLifecycle({
     grafts,
     log,
     now,
+    onMerged,
     onLanded: (threadId) => {
       cleanup.settle(threadId).catch((err: unknown) => {
         log.warn({ err, threadId }, "cleanup after a merge failed");

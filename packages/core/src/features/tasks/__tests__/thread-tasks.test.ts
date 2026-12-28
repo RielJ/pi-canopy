@@ -1,4 +1,5 @@
 /** Tasks and trees together: `file_task`, trees that start on a task, and tasks that follow them. */
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { FileTaskResultSchema } from "@pi-canopy/shared/canopy-tools/file-task";
 import { ApiErrorSchema } from "@pi-canopy/shared/errors";
@@ -8,6 +9,7 @@ import { CreateTreeResponseSchema } from "@pi-canopy/shared/tree/tree-routes";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ThreadRecord } from "@/features/trees/records/thread-records";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "@/lib/git/testing/temp-repo";
+import { createChildTasks } from "../child-tasks";
 import { createFileTaskTool } from "../file-task-tool";
 import { bootTasks, nextRequestId, startThread, type TasksTestServer } from "../testing";
 
@@ -147,6 +149,115 @@ describe("a taken task", () => {
     ).toThrow("no");
     expect(threadOf(threadId).lifecycle).toBe("active");
     expect((await taskNow(taskId)).closed).toBeNull();
+  });
+});
+
+const addNode = (headId: string, id: string) =>
+  records().createThread({
+    id,
+    treeId: headId,
+    parentId: headId,
+    kind: "fork",
+    title: id,
+    mode: "build",
+  });
+
+const link = (taskId: string, threadId: string) =>
+  app.call("POST", `/tasks/${taskId}/link`, { requestId: nextRequestId(), threadId });
+
+describe("work that lands on the session's branch", () => {
+  async function worktreeOf(threadId: string): Promise<string> {
+    const { worktrees } = app.trees.parts().lifecycle;
+    const made = await worktrees.ensure({ threadId, kind: "build" });
+    if (made.kind !== "ready") throw new Error("no worktree");
+    return made.path;
+  }
+
+  const mergeSession = async (headId: string) => {
+    const res = await app.call("POST", `/roots/${headId}/merge-feature`, {
+      requestId: nextRequestId(),
+    });
+    expect(res.status).toBe(200);
+  };
+
+  it("finishes the tasks of the session and its finished nodes at the merge", async () => {
+    const headId = await startThread({ app });
+    const path = await worktreeOf(headId);
+    const tasks = {
+      head: await createTask("Session work"),
+      done: await createTask("Parser rewrite"),
+      active: await createTask("Lexer speed"),
+    };
+    for (const id of ["done", "active"] as const) {
+      addNode(headId, id);
+      await worktreeOf(id);
+      expect((await link(tasks[id].id, id)).status).toBe(200);
+    }
+    expect((await link(tasks.head.id, headId)).status).toBe(200);
+
+    records().updateThread({ id: "done", patch: { lifecycle: "completed" } });
+    expect((await taskNow(tasks.done.id)).closed).toBeNull();
+
+    await writeFile(join(path, "a.ts"), "a\n");
+    repo.git("-C", path, "add", "-A");
+    repo.git("-C", path, "commit", "--quiet", "--no-gpg-sign", "-m", "a");
+    await mergeSession(headId);
+    expect((await taskNow(tasks.head.id)).closed).toBe("done");
+    expect(await taskNow(tasks.done.id)).toMatchObject({ closed: "done", takenBy: "done" });
+    expect((await taskNow(tasks.active.id)).closed).toBeNull();
+  });
+});
+
+describe("linking a thread to a task", () => {
+  it("links, refuses a second taker, and unlinks", async () => {
+    const headId = await startThread({ app });
+    addNode(headId, "node");
+    const task = await createTask("Parser rewrite");
+    expect((await link(task.id, "node")).status).toBe(200);
+    expect(await taskNow(task.id)).toMatchObject({ takenBy: "node", state: "taken" });
+    expect((await link(task.id, headId)).status).toBe(409);
+    expect((await link(task.id, "nope")).status).toBe(404);
+    const res = await app.call("POST", `/tasks/${task.id}/unlink`, { requestId: nextRequestId() });
+    expect(res.status).toBe(200);
+    expect(await taskNow(task.id)).toMatchObject({ takenBy: null, threads: ["node"] });
+  });
+
+  it("lets a thread go on to a next task once its last one is done", async () => {
+    const headId = await startThread({ app });
+    const first = await createTask("Parser rewrite");
+    const second = await createTask("Lexer speed");
+    expect((await link(first.id, headId)).status).toBe(200);
+    expect((await link(second.id, headId)).status).toBe(409);
+    app.tasks.service().close({ requestId: nextRequestId(), taskId: first.id, closed: "done" });
+    expect((await link(second.id, headId)).status).toBe(200);
+    records().updateThread({ id: headId, patch: { lifecycle: "dropped" } });
+    expect(await taskNow(first.id)).toMatchObject({ closed: "done", takenBy: headId });
+    expect((await taskNow(second.id)).takenBy).toBeNull();
+  });
+});
+
+describe("tasks a lead names for its children", () => {
+  it("checks the slugs, and hands on the lead's own task", async () => {
+    const headId = await startThread({ app });
+    addNode(headId, "node");
+    const own = await createTask("Parser rewrite");
+    const held = await createTask("Lexer speed");
+    addNode(headId, "other");
+    expect((await link(own.id, headId)).status).toBe(200);
+    expect((await link(held.id, "other")).status).toBe(200);
+    const tasks = createChildTasks({ records: records(), tasks: () => app.tasks.service() });
+    const refusal = (...slugs: string[]) =>
+      tasks.refusal(
+        headId,
+        slugs.map((task) => ({ title: "Part", task })),
+      );
+    expect(refusal("nope")).toBe('"Part": there is no task with slug nope.');
+    expect(refusal(held.slug)).toMatch(/^"Part": /);
+    expect(refusal(own.slug, own.slug)).toBe(`Only one of them can take the task ${own.slug}.`);
+    expect(refusal(own.slug)).toBeUndefined();
+    expect(tasks.take("node", own.slug)).toBeUndefined();
+    expect((await taskNow(own.id)).takenBy).toBe("node");
+    expect(tasks.take("node", held.slug)).toMatch(/taken by/);
   });
 });
 

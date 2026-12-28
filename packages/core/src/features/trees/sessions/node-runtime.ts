@@ -10,6 +10,7 @@ import { DEFAULT_BUILD_CAP } from "@pi-canopy/shared/settings/project-settings";
 import type { Store } from "@/features/store/store";
 import { createFileTaskTool } from "@/features/tasks/file-task-tool";
 import type { TaskService } from "@/features/tasks/task-service";
+import { createChildTasks } from "@/features/tasks/child-tasks";
 import { createTaskTools } from "@/features/tasks/task-tools";
 import { createAskStore } from "../asks/ask-store";
 import { createAskTools } from "../asks/ask-tools";
@@ -285,7 +286,9 @@ export function createNodeRuntime({
   });
   const kick = (treeId: TreeId): void => scheduler.kick(treeId);
   const childSettings = createChildSettings({ records, registry, skillsAt });
+  const childTasks = createChildTasks({ records, tasks });
   const buildChoices = createBuildChoices({
+    tasks: childTasks,
     records,
     cards,
     outbox,
@@ -317,7 +320,13 @@ export function createNodeRuntime({
     allowedReads,
     log,
   });
-  const proposing = { records, scheduler, settings: childSettings, buildChoices };
+  const proposing = {
+    records,
+    scheduler,
+    settings: childSettings,
+    tasks: childTasks,
+    buildChoices,
+  };
   const proposeWithoutProfiles = createProposeChildrenTool({ ...proposing, hasProfiles: false });
   const tools: NodeToolSet = {
     list_nodes: createListNodesTool({ records }),

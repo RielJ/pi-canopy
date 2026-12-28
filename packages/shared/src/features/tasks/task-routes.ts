@@ -8,6 +8,7 @@ import {
   AddTaskBlockerRequestSchema,
   CloseTaskRequestSchema,
   CreateTaskRequestSchema,
+  LinkTaskRequestSchema,
   ListTasksResponseSchema,
   PatchTaskRequestSchema,
   TaskBlockerParamsSchema,
@@ -54,6 +55,20 @@ export const taskRoutes = {
   reopenTask: {
     method: "POST",
     path: "/tasks/:id/reopen",
+    params: TaskParamsSchema,
+    body: TaskMutationRequestSchema,
+    response: TaskResponseSchema,
+  },
+  linkTask: {
+    method: "POST",
+    path: "/tasks/:id/link",
+    params: TaskParamsSchema,
+    body: LinkTaskRequestSchema,
+    response: TaskResponseSchema,
+  },
+  unlinkTask: {
+    method: "POST",
+    path: "/tasks/:id/unlink",
     params: TaskParamsSchema,
     body: TaskMutationRequestSchema,
     response: TaskResponseSchema,

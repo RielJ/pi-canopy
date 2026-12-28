@@ -1,6 +1,7 @@
 /** Children a lead adds below itself: the check of the whole list, and the writes. */
 import { randomUUID } from "node:crypto";
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { ChildTasks } from "@/features/tasks/child-tasks";
 import { nodeByRef, nodeLabel } from "../messages/node-texts";
 import type { RunSettings } from "../records/run-settings";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
@@ -114,12 +115,14 @@ export function askPlace(
 export function addChildren({
   records,
   scheduler,
+  tasks,
   editorId,
   children,
   runSettings,
 }: {
   readonly records: ThreadRecords;
   readonly scheduler: Pick<ChildScheduler, "startReady">;
+  readonly tasks: Pick<ChildTasks, "take">;
   readonly editorId: ThreadId;
   readonly children: readonly ProposedChild[];
   /** One entry per child, in order. */
@@ -132,6 +135,7 @@ export function addChildren({
 
   const ids: ThreadId[] = children.map(() => randomUUID());
   const idAt = (index: number): ThreadId[] => ids.slice(index, index + 1);
+  const notLinked = new Map<ThreadId, string>();
   let next = members.reduce((max, node) => Math.max(max, node.order + 1), 0);
   for (const index of order) {
     const child = children[index];
@@ -156,6 +160,8 @@ export function addChildren({
       ],
       buildsOn: (child.buildsOn ?? []).flatMap((ref) => childByRef(mine, ref)?.id ?? []),
     });
+    const problem = child.task === undefined ? undefined : tasks.take(id, child.task);
+    if (problem !== undefined) notLinked.set(id, problem);
     next += 1;
   }
   const started = new Set(scheduler.startReady(editor.treeId));
@@ -172,7 +178,9 @@ export function addChildren({
         : "queued: the project's build limit is reached";
     const model = child.model === undefined ? undefined : record?.runSettings.model;
     const runsWith = model === undefined ? "" : ` (${model.provider}/${model.id})`;
-    return `- ${record === undefined ? id : nodeLabel(record)}${runsWith}: ${state}`;
+    const problem = notLinked.get(id);
+    const task = problem === undefined ? "" : `. Its task is not linked: ${problem}`;
+    return `- ${record === undefined ? id : nodeLabel(record)}${runsWith}: ${state}${task}`;
   });
   return {
     ok: true,

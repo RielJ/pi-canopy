@@ -20,6 +20,7 @@ import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
 import { ApiRouteError } from "@/app/errors";
+import type { ChildTasks } from "@/features/tasks/child-tasks";
 import { END_YOUR_TURN } from "../cards/ask-user";
 import type { CardContent, CardStore } from "../cards/card-store";
 import { addChildren, checkChildren } from "../children/add-children";
@@ -124,6 +125,7 @@ export function createBuildChoices({
   editing,
   scheduler,
   settings,
+  tasks,
   now,
 }: {
   records: ThreadRecords;
@@ -132,6 +134,7 @@ export function createBuildChoices({
   editing: Pick<Editing, "isPending" | "refusal" | "request">;
   scheduler: Pick<ChildScheduler, "kick" | "startReady">;
   settings: Pick<ChildSettings, "load" | "profileNames">;
+  tasks: ChildTasks;
   now: () => number;
 }): BuildChoices {
   const kick = scheduler.kick;
@@ -355,6 +358,8 @@ export function createBuildChoices({
         if (isAsked(threadId) || editing.isPending(threadId)) {
           return toolError(`The user's last build choice is not done yet. ${END_YOUR_TURN}`);
         }
+        const refusal = tasks.refusal(threadId, sessions);
+        if (refusal !== undefined) return toolError(refusal);
         const canSplit =
           agents.length > 1 && checkChildren({ records, editorId: threadId, children: agents }).ok;
         return ask({
@@ -396,6 +401,7 @@ export function createBuildChoices({
         const started: TreeId[] = startSessions({
           records,
           outbox,
+          tasks,
           starterId: threadId,
           sessions: answer.sessions ?? [],
           start,
@@ -436,6 +442,7 @@ export function createBuildChoices({
           const added = addChildren({
             records,
             scheduler,
+            tasks,
             editorId: threadId,
             children,
             runSettings,

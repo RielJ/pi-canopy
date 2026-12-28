@@ -49,7 +49,8 @@ export type TaskFailure = {
 export type TaskResult = { readonly kind: "ok"; readonly task: TaskRow } | TaskFailure;
 export type DeleteTaskResult = { readonly kind: "deleted" } | TaskFailure;
 export type UndoFileResult =
-  { readonly kind: "undone"; readonly outcome: "deleted" | "dropped" } | TaskFailure;
+  | { readonly kind: "undone"; readonly outcome: "deleted" | "dropped" }
+  | TaskFailure;
 export type FileTaskOutcome =
   | { readonly kind: "filed"; readonly task: TaskRow }
   | { readonly kind: "duplicate"; readonly matches: readonly TaskRow[] }
@@ -118,6 +119,8 @@ export type TaskService = {
   }): TaskResult | { readonly kind: "already_done" };
   /** FR-T3: `threadId` takes `taskId`. `task_taken` names the thread holding it. */
   takeTask(input: { taskId: string; threadId: string }): TaskResult;
+  /** Takes `taskId` from the thread that holds it. The task still names it as a past one. */
+  unlinkThread(input: { taskId: string }): TaskResult;
   /** Whether a new thread of `projectId` could take `taskId` now. Takes nothing. */
   checkTake(input: { taskId: string; projectId: string | undefined }): TaskFailure | null;
   /**
@@ -130,7 +133,7 @@ export type TaskService = {
     projectId: string | undefined;
     create: (task: Task, take: (threadId: string) => void) => R;
   }): { readonly kind: "ok"; readonly result: R } | TaskFailure;
-  /** FR-T4: the task a thread took follows the thread going Done, dropped or reopened. */
+  /** FR-T4: the task a thread took goes Done, back to Ready, or open again with it. */
   followThread(input: { threadId: string; event: ThreadTaskEvent }): void;
   /** `search_tasks` (FR-A1): open tasks of `projectId` only, most unblocks first, then newest. */
   search(input: {
@@ -308,7 +311,7 @@ export function createTaskService({
   function takerCheck(threadId: string): TaskFailure | null {
     if (!threadExists(threadId)) return fail("not_found", "No such thread");
     const held = store.takenBy(threadId);
-    if (held !== undefined) {
+    if (held !== undefined && held.closed === null) {
       return fail("has_task", `This thread has already taken task ${held.slug}`);
     }
     return null;
@@ -588,16 +591,26 @@ export function createTaskService({
       });
     },
 
+    unlinkThread({ taskId }) {
+      return store.write((writer) => {
+        const task = writer.current(taskId);
+        if (task === undefined) return fail("not_found", "No such task");
+        if (task.takenBy !== null) writer.put({ ...task, takenBy: null, updatedAt: now() });
+        return rowOf(taskId);
+      });
+    },
+
     followThread({ threadId, event }) {
       const task = store.takenBy(threadId);
       if (task === undefined) return;
       let next: Task;
       switch (event) {
         case "completed":
-          if (task.closed === "done") return;
+          if (task.closed !== null) return;
           next = { ...task, closed: "done" };
           break;
         case "dropped":
+          if (task.closed !== null) return;
           next = { ...task, takenBy: null };
           break;
         case "reopened":
