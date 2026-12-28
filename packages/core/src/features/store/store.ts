@@ -848,6 +848,26 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("ALTER TABLE thread_deps ADD COLUMN holds INTEGER NOT NULL DEFAULT 1");
     },
   },
+  {
+    // What nodes decided for the rest of their tree (`features/trees/decisions/decision-tools.ts`).
+    // The tree is the author's, so a decision follows its author into another tree.
+    id: 46,
+    name: "decisions",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE decisions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          decision TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          replaced_by INTEGER REFERENCES decisions(id) ON DELETE SET NULL,
+          created_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX decisions_thread ON decisions (thread_id);
+        CREATE INDEX decisions_replaced_by ON decisions (replaced_by);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

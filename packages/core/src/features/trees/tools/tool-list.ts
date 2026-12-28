@@ -22,6 +22,8 @@ export type NodeToolName =
   | "reply"
   | "withdraw_question"
   | "report"
+  | "record_decision"
+  | "list_decisions"
   | "suggest_tags"
   | "file_task"
   | "search_tasks"
@@ -32,12 +34,14 @@ export type NodeToolName =
 
 export type NodeToolSet = Readonly<Record<NodeToolName, NodeTool>>;
 
-/** Every role can ask, suggest tags and work with tasks. */
+/** Every role can ask, share decisions, suggest tags and work with tasks. */
 const SHARED: readonly NodeToolName[] = [
   ...ASK_USER_TOOL_NAMES,
   "ask",
   "reply",
   "withdraw_question",
+  "record_decision",
+  "list_decisions",
   "suggest_tags",
   "search_tasks",
   "file_task",

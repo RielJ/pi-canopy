@@ -30,6 +30,7 @@ import { createNodeRemoval } from "../children/remove-node";
 import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
 import type { ChildLimitOf } from "../children/start-ready";
+import { createDecisionTools } from "../decisions/decision-tools";
 import { createEditing, type Editing } from "../editing/start-editing";
 import { type ChildLanding, createChildLanding } from "../landing/land-child";
 import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
@@ -330,6 +331,7 @@ export function createNodeRuntime({
     report: createReportTool({ records, outbox, scheduler, now }),
     ...createAskUserTools({ records, cards, kick }),
     ...createAskTools({ records, asks, answers, kick }),
+    ...createDecisionTools({ store, records, now }),
     suggest_tags: createSuggestTagsTool({ records }),
     file_task: createFileTaskTool({ records, tasks }),
     ...createTaskTools({ records, tasks }),

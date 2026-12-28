@@ -18,6 +18,12 @@ const ASKING =
   "Decide the rest yourself and say what you chose. When a node asks you something, " +
   "answer it with `reply` before your turn ends.";
 
+const DECIDING =
+  "Other nodes work at the same time and do not see what you choose. Call `list_decisions` before " +
+  "you choose a name, a format or an interface that they also use, and follow what is there. " +
+  "Record a choice of yours that they must follow with `record_decision`, not the ones that only " +
+  "matter to your own work.";
+
 const LEADING =
   "You lead. Do small work yourself. Split larger work with `propose_children`: give each child " +
   "a brief that stands alone (goal, acceptance bar, what is out of scope, context), and make a " +
@@ -95,7 +101,13 @@ export function systemPromptFor({
   }
   const extra =
     extraInstructions === undefined ? [] : [`Instructions from the user:\n\n${extraInstructions}`];
-  return [TREE, ROLE_TEXT[role], ASKING, ...place, ...workFolderTexts(folders), ...extra].join(
-    "\n\n",
-  );
+  return [
+    TREE,
+    ROLE_TEXT[role],
+    ASKING,
+    DECIDING,
+    ...place,
+    ...workFolderTexts(folders),
+    ...extra,
+  ].join("\n\n");
 }
