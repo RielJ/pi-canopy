@@ -11,7 +11,7 @@ transcript_shown() {
 }
 
 journey_separate() {
-  local starter="" search="" export_url="" folder="" named=no
+  local starter="" search="" export_url="" folder="" named=no title="Find things faster $$"
   ensure_paired
   ensure_project
   # An earlier journey can leave files here, and the card would ask about them.
@@ -64,6 +64,27 @@ journey_separate() {
     shot 03c-tree-page
   fi
 
+  # A task linked to Search on its Overview shows on Search's row in Terminals.
+  if need strip linked; then
+    local made=""
+    made="$(js "fetch('/api/projects/$PROJECT_ID/tasks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: crypto.randomUUID(), text: $(json "$title") }) }).then((r) => r.status)")"
+    ab open "$ORIGIN$search" >/dev/null
+    wait_jsf 'return flat().includes("Committed search.txt.");' 60 || true
+    click_el 'return all("[role=tab]").find((t) => txt(t).startsWith("Overview"));' || true
+    wait_jsf 'return all("button[aria-expanded]").some((b) => txt(b).startsWith("Tasks"));' 10 || true
+    click_el 'return all("button[aria-expanded=false]").find((b) => txt(b).startsWith("Tasks"));' || true
+    click_el 'return all("button").find((b) => txt(b) === "Link a task");' || true
+    wait_jsf "return all('[role=dialog] li button').some((b) => txt(b).startsWith($(json "$title")));" 10 || true
+    shot 04a-pick-task
+    click_el "return all('[role=dialog] li button').find((b) => txt(b).startsWith($(json "$title")));" || true
+    if wait_jsf "return all('nav[aria-label=Sessions] a').some((a) => a.getAttribute('aria-label') === 'Task: ' + $(json "$title"));" 15; then
+      record linked PASS "Search's row shows the task"
+    else
+      record linked FAIL "filed: $made; page: $(jsf 'return txt(document.querySelector("[role=dialog]") ?? document.querySelector("main")).slice(-300);' 2>/dev/null)"
+    fi
+    shot 04b-linked
+  fi
+
   # 3. Search is merged on its own, and the starting session hears it.
   if need strip merged; then
     ab open "$ORIGIN$search" >/dev/null
@@ -85,6 +106,15 @@ journey_separate() {
     fi
     transcript_shown
     shot 06-heard
+  fi
+
+  # The merge finished the linked task.
+  if need merged task-done && need linked task-done; then
+    if wait_js "fetch('/api/projects/$PROJECT_ID/tasks').then((r) => r.json()).then(({ tasks }) => tasks.some((t) => t.title === $(json "$title") && t.closed === 'done'))" 15; then
+      record task-done PASS "the merge marked '$title' done"
+    else
+      record task-done FAIL "$(js "fetch('/api/projects/$PROJECT_ID/tasks').then((r) => r.text())" | tail -c 400)"
+    fi
   fi
 
   # 4. Export is closed: the starting session proposes that everything is finished.

@@ -35,8 +35,8 @@
 #                (journeys/locate.sh)
 #   always-allow a read outside the worktree asks once, then its folder is allowed
 #                (journeys/always-allow.sh)
-#   separate     a session starts two sessions: the strip, one merged, one closed, then Close this
-#                session (journeys/separate.sh)
+#   separate     a session starts two sessions: the strip, a task linked to one, that one merged
+#                and its task done, the other closed, then Close this session (journeys/separate.sh)
 #   panes        two sessions side by side: split, move, zoom, reload, phone, close
 #                (journeys/panes.sh)
 #   shell        a terminal beside a session: first key, a loop that outlives a server restart,

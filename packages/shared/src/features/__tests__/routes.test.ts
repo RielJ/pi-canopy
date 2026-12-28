@@ -83,6 +83,11 @@ const FOLDER_ROUTE_NAMES = [
   "searchFs",
 ] as const satisfies readonly ContractRouteName[];
 
+const TASK_LINK_ROUTE_NAMES = [
+  "linkTask",
+  "unlinkTask",
+] as const satisfies readonly ContractRouteName[];
+
 /** The route names before the table was split by feature, sorted. */
 const ROUTE_NAMES_BEFORE_SPLIT = [
   "abort",
@@ -228,6 +233,7 @@ describe("contractRoutes", () => {
         ...PI_KIT_ROUTE_NAMES,
         ...SHELL_ROUTE_NAMES,
         ...FOLDER_ROUTE_NAMES,
+        ...TASK_LINK_ROUTE_NAMES,
       ].sort(),
     );
   });
