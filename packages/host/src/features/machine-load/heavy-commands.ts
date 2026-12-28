@@ -26,7 +26,7 @@ const MAX_DEPTH = 4;
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 /** Words before a command: wrappers and shell keywords. */
 const LEADING = new Set([
-  ..."sudo env command nohup time timeout nice xargs exec".split(" "),
+  ..."sudo env command nohup time timeout gtimeout caffeinate nice xargs exec".split(" "),
   ..."if then else elif do while until ! {".split(" "),
 ]);
 const HEAVY_PROGRAMS = new Set(
@@ -42,6 +42,10 @@ const RUNNERS = new Set(
 );
 const HEAVY_WORD =
   /(^|[:/._-])(tests?|check|typecheck|type-check|build|lint|clippy|bench|e2e|ci|vitest|jest|playwright|tsc|pytest)($|[:/._-])/;
+/** `scripts/run-tests.sh`, `journey.sh`: scripts that start browsers or test runs. */
+const HEAVY_SCRIPT = /(^|[._-])(tests?|e2e|ci|bench|journey)\.sh$/;
+/** `perl -e 'alarm 60; exec @ARGV' <command>`: the time limit of a Mac, which has no `timeout`. */
+const PERL_WRAPPER = /\bexec\b.*@ARGV/;
 const TEST_PROGRAMS = new Set(["vitest", "jest", "playwright", "cypress", "pytest"]);
 const TEST_WORD = /(^|[:/._-])(tests?|ci|e2e|vitest|jest|playwright|pytest)($|[:/._-])/;
 /** Task runners whose `check` recipe usually runs the tests too; `bun check` and others do not. */
@@ -72,7 +76,10 @@ function toCommand(words: readonly string[]): Command {
     const word = words[start] ?? "";
     if (word === QUIET_MARK) isQuiet = true;
     if (LEADING.has(basename(word))) isWrapped = true;
-    else if (!/^\w+=/.test(word) && !(isWrapped && /^(-|\d)/.test(word))) break;
+    else if (word === "perl" && PERL_WRAPPER.test(words[start + 2] ?? "")) {
+      isWrapped = true;
+      start += 2;
+    } else if (!/^\w+=/.test(word) && !(isWrapped && /^(-|\d)/.test(word))) break;
   }
   return { program: basename(words[start] ?? ""), args: words.slice(start + 1), isQuiet };
 }
@@ -81,10 +88,14 @@ function commandLoad({ program, args, isQuiet }: Command): Load | undefined {
   if (isQuiet) return "quiet";
   if (TEST_PROGRAMS.has(program)) return testLoad(args);
   if (HEAVY_PROGRAMS.has(program)) return "part";
+  const script = SHELLS.has(program) ? basename(args[0] ?? "") : program;
+  if (HEAVY_SCRIPT.test(script)) return args.includes("--list") ? undefined : "part";
   if (!RUNNERS.has(program)) return undefined;
   if (PACKAGE_MANAGERS.has(program) && INSTALLS.has(args.find((a) => !a.startsWith("-")) ?? "")) {
     return undefined;
   }
+  // `for s in typecheck lint; do just $s; done`: the recipe is not known here.
+  if (TASK_RUNNERS.has(program) && args[0]?.startsWith("$") === true) return "part";
   // Not paths: `bun check -p tsconfig.test.json` and `node bench/test-speed.mjs` run no suite.
   const names = args.filter((arg) => /^[\w:@-]+$/.test(arg));
   const isTest = names.some(
