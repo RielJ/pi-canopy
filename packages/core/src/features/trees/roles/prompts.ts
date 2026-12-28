@@ -15,6 +15,7 @@ const ASKING =
   "When a wrong guess would cost work, ask: `ask_user` for what only the user can decide, `ask` for " +
   "what your parent or another node knows. Then end your turn; the answer arrives as your next " +
   "message. Take back a question you no longer need answered with `withdraw_question`. " +
+  "`list_questions` shows what the other nodes of the tree ask, also what they ask the user. " +
   "Decide the rest yourself and say what you chose. When a node asks you something, " +
   "answer it with `reply` before your turn ends.";
 

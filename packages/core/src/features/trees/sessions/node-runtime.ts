@@ -13,6 +13,7 @@ import type { TaskService } from "@/features/tasks/task-service";
 import { createChildTasks } from "@/features/tasks/child-tasks";
 import { createTaskTools } from "@/features/tasks/task-tools";
 import { createAskStore } from "../asks/ask-store";
+import { createListQuestionsTool } from "../asks/list-questions";
 import { createAskTools } from "../asks/ask-tools";
 import { type Asks, createAsks } from "../asks/asks";
 import { type CardAnswers, createCardAnswers } from "../cards/answer-card";
@@ -340,6 +341,7 @@ export function createNodeRuntime({
     report: createReportTool({ records, outbox, scheduler, now }),
     ...createAskUserTools({ records, cards, kick }),
     ...createAskTools({ records, asks, answers, kick }),
+    list_questions: createListQuestionsTool({ records, cards, asks: askStore }),
     ...createDecisionTools({ store, records, now }),
     suggest_tags: createSuggestTagsTool({ records }),
     file_task: createFileTaskTool({ records, tasks }),
