@@ -442,11 +442,14 @@ function CardBand({
   );
 }
 
-/** `· 2m`: how long ago the node last did something. Its own component, so only it re-renders. */
+/**
+ * `· 2m`: how long ago the node last did something. Its own component, so only it re-renders. In a
+ * full band it gives way before the status does.
+ */
 function BandTime({ at }: { at: number }) {
   const now = useNow(60_000);
   return (
-    <span className="shrink-0 font-mono font-normal text-muted-foreground">
+    <span className="min-w-0 shrink-[999] truncate font-mono font-normal text-muted-foreground">
       · {formatRelativeTime(at, now)}
     </span>
   );
