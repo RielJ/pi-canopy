@@ -55,7 +55,10 @@ const CloseArgsSchema = z.strictObject({
     .trim()
     .min(1)
     .max(500)
-    .describe("What finished it and how you checked, with the commit. Saved on the task."),
+    .describe(
+      "What finished it and how you checked, with the commit. Saved on the task for good, so leave " +
+        "out what will change, such as whether it is merged yet: canopy adds that at the merge.",
+    ),
 });
 
 const failed = ({ code, message }: TaskFailure): ToolOutcome => toolError(`${code}: ${message}`);

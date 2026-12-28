@@ -45,6 +45,8 @@ export type TaskStore = {
   replay(requestId: string): TaskReplay | undefined;
   /** The open task `threadId` works on, else the last one it finished, if any. */
   takenBy(threadId: string): Task | undefined;
+  /** Every task `threadId` has taken and not given back, open or closed. */
+  allTakenBy(threadId: string): readonly Task[];
   /**
    * One transaction: a read-check-write never interleaves with another. A call inside a store
    * transaction of someone else (a thread's creating commit) joins it. A throw rolls back.
@@ -139,6 +141,8 @@ export function createTaskStore({ store }: { store: Store }): TaskStore {
         .get(threadId);
       return row === undefined ? undefined : parseTask(row);
     },
+    allTakenBy: (threadId) =>
+      db.prepare("SELECT data FROM tasks WHERE taken_by = ?").all(threadId).map(parseTask),
     write(run) {
       depth += 1;
       try {

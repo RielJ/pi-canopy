@@ -21,7 +21,7 @@ export function createFollowWork({
   worktrees,
   mergedAt,
 }: {
-  tasks: () => Pick<TaskService, "followThread">;
+  tasks: () => Pick<TaskService, "followThread" | "noteMerged">;
   records: () => Pick<ThreadRecords, "getThread" | "listThreads" | "batch">;
   worktrees: Pick<WorktreeRecords, "list">;
   mergedAt: (treeId: TreeId) => number | undefined;
@@ -77,6 +77,13 @@ export function createFollowWork({
         }
       }
     },
-    onMerged: (treeId) => records().batch(() => finish(treeId)),
+    onMerged: (treeId) =>
+      records().batch(() => {
+        finish(treeId);
+        tasks().noteMerged(treeId);
+        for (const { id, lifecycle } of nodesOf(treeId)) {
+          if (lifecycle === "completed") tasks().noteMerged(id);
+        }
+      }),
   };
 }

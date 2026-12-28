@@ -17,7 +17,7 @@ import type {
   TaskRef,
   TaskRow,
 } from "@pi-canopy/shared/tasks/task";
-import { TaskSchema } from "@pi-canopy/shared/tasks/task";
+import { MAX_TASK_BODY_LENGTH, TaskSchema } from "@pi-canopy/shared/tasks/task";
 import {
   findBlockerCycle,
   findDuplicateTasks,
@@ -134,6 +134,8 @@ export type TaskService = {
   }): { readonly kind: "ok"; readonly result: R } | TaskFailure;
   /** FR-T4: the task a thread took goes Done, back to Ready, or open again with it. */
   followThread(input: { threadId: string; event: ThreadTaskEvent }): void;
+  /** The thread's work is in base: says so on each task an agent closed before that. Once. */
+  noteMerged(threadId: string): void;
   /** `search_tasks` (FR-A1): open tasks of `projectId` only, most unblocks first, then newest. */
   search(input: {
     projectId: string;
@@ -181,10 +183,15 @@ export function distinctFooter(reason: string): string {
   return `\n\n_Filed as distinct: ${reason}_`;
 }
 
+const CLOSED_BY_AGENT = "\n\n**Closed by an agent:** ";
+
 /** What `close_task` appends to the body, so the user can check why an agent closed the task. */
 export function closedFooter(note: string): string {
-  return `\n\n**Closed by an agent:** ${note}`;
+  return `${CLOSED_BY_AGENT}${note}`;
 }
+
+/** Follows an agent's closing note, which was written before the merge and can say so. */
+const MERGED_FOOTER = "\n\n**Merged:** this work is in the base branch now.";
 
 /** A `/skill:name` reference: the token is not part of a task's name. */
 const SKILL_REF = /(?<![^\s(])\/skill:[A-Za-z0-9][\w-]*/g;
@@ -622,6 +629,19 @@ export function createTaskService({
         }
       }
       store.write((writer) => writer.put({ ...next, updatedAt: now() }));
+    },
+
+    noteMerged(threadId) {
+      store.write((writer) => {
+        for (const task of store.allTakenBy(threadId)) {
+          const note = task.body.lastIndexOf(CLOSED_BY_AGENT);
+          if (task.closed !== "done" || note === -1) continue;
+          if (task.body.includes(MERGED_FOOTER, note)) continue;
+          const body = `${task.body}${MERGED_FOOTER}`;
+          // `updatedAt` stays: which task a thread worked on last does not change with the merge.
+          if (body.length <= MAX_TASK_BODY_LENGTH) writer.put({ ...task, body });
+        }
+      });
     },
 
     search({ projectId, query, kind, state, limit = DEFAULT_SEARCH_LIMIT }) {

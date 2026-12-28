@@ -206,6 +206,39 @@ describe("work that lands on the session's branch", () => {
     expect(await taskNow(tasks.done.id)).toMatchObject({ closed: "done", takenBy: "done" });
     expect((await taskNow(tasks.active.id)).closed).toBeNull();
   });
+
+  it("notes the merge once on each task an agent closed before it", async () => {
+    const headId = await startThread({ app });
+    const path = await worktreeOf(headId);
+    addNode(headId, "node");
+    const close = (slug: string) =>
+      app.tasks.service().finishBySlug({
+        requestId: nextRequestId(),
+        projectId: app.projectId,
+        slug,
+        note: "In abc1234 on the session's branch.",
+      });
+    const first = await createTask("Parser rewrite");
+    const second = await createTask("Lexer speed");
+    const elsewhere = await createTask("Not this session's");
+    for (const { id, slug } of [first, second]) {
+      expect((await link(id, "node")).status).toBe(200);
+      close(slug);
+    }
+    close(elsewhere.slug);
+    records().updateThread({ id: "node", patch: { lifecycle: "completed" } });
+
+    await writeFile(join(path, "a.ts"), "a\n");
+    repo.git("-C", path, "add", "-A");
+    repo.git("-C", path, "commit", "--quiet", "--no-gpg-sign", "-m", "a");
+    await mergeSession(headId);
+    await mergeSession(headId);
+    const closed = "\n\n**Closed by an agent:** In abc1234 on the session's branch.";
+    const merged = "\n\n**Merged:** this work is in the base branch now.";
+    expect((await taskNow(first.id)).body).toBe(`Parser rewrite${closed}${merged}`);
+    expect((await taskNow(second.id)).body).toBe(`Lexer speed${closed}${merged}`);
+    expect((await taskNow(elsewhere.id)).body).toBe(`Not this session's${closed}`);
+  });
 });
 
 describe("linking a thread to a task", () => {
