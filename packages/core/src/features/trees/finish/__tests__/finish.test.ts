@@ -182,6 +182,17 @@ describe("drop", () => {
     expect((await post("a", "drop")).status).toBe(200);
   });
 
+  it("keeps what waited on a dropped draft waiting for the work before it", async () => {
+    fx = await createRouteFixture();
+    await working("1a");
+    fx.child("2a", { dependsOn: ["1a"] });
+    fx.child("3a", { dependsOn: ["2a"] });
+    expect((await post("2a", "drop")).status).toBe(200);
+    await pause();
+    expect(fx.thread("3a")).toMatchObject({ lifecycle: "draft", dependsOn: ["2a", "1a"] });
+    expect(fx.messages("3a")).toEqual([]);
+  });
+
   it("drops a draft, and refuses a head and a done node", async () => {
     fx = await createBuildFixture();
     await idle("a");

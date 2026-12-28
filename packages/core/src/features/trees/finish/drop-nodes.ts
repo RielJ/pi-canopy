@@ -12,6 +12,7 @@ import type { DropRequest } from "@pi-canopy/shared/threads/thread-requests";
 import type { Logger } from "pino";
 import { conflict, notFound } from "../cards/answer-card";
 import { isOpen } from "../children/child-state";
+import { markDropped } from "../children/mark-dropped";
 import { isWithin } from "../children/subtree";
 import type { TreeLifecycle } from "../close/lifecycle";
 import { canopyNote, nodeName } from "../messages/node-texts";
@@ -61,11 +62,11 @@ export function createDropNodes({
   return ({ ids, onDropped, onShelved }) =>
     cleanup.whileIdle(ids, async () => {
       records.batch(() => {
-        for (const id of ids) {
+        const open = ids.flatMap((id) => {
           const thread = records.getThread(id);
-          if (thread === undefined || !isOpen(thread)) continue;
-          records.updateThread({ id, patch: { lifecycle: "dropped" } });
-        }
+          return thread !== undefined && isOpen(thread) ? [thread] : [];
+        });
+        markDropped(records, open);
         endWaits(ids);
         onDropped?.();
       });
