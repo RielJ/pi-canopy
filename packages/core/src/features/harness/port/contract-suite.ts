@@ -418,24 +418,23 @@ export function runHarnessContract({ name, make }: HarnessContractOptions): void
     retry: (when) => {
       when("retry re-runs the last turn, idempotent on its request id", async (make) => {
         const session = await open(make);
-        const { retry } = grant(session.harness, "retry");
-        expect(
-          await retry({ sessionId: session.sessionId, requestId: request("retry-0") }),
-        ).toEqual({
+        const grantOf = grant(session.harness, "retry");
+        const retry = (id: string) =>
+          grantOf.retry({
+            sessionId: session.sessionId,
+            requestId: request(id),
+            prompt: "Go on where you were.",
+          });
+        expect(await retry("retry-0")).toEqual({
           ok: false,
           error: { kind: "nothing_to_retry" },
         });
         session.fixture.script([textTurn("one"), textTurn("again")]);
         await runTurn(session, { requestId: "r1", text: "first" });
-        const retried = await retry({
-          sessionId: session.sessionId,
-          requestId: request("retry-1"),
-        });
-        if (!retried.ok) throw new Error(`retry failed: ${retried.error.kind}`);
-        await session.log.waitFor("turnEnded", (event) => event.turnId === retried.value.turnId);
-        expect(
-          await retry({ sessionId: session.sessionId, requestId: request("retry-1") }),
-        ).toEqual(retried);
+        const [first] = session.log.ofType("turnEnded");
+        expect(await retry("retry-1")).toMatchObject({ ok: true });
+        await session.log.waitFor("turnEnded", (event) => event.turnId !== first?.turnId);
+        expect(await retry("retry-1")).toMatchObject({ ok: true });
         expect(session.log.ofType("turnStarted")).toHaveLength(2);
       });
     },

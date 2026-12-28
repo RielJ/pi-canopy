@@ -18,7 +18,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import { isCommandText } from "@/features/harness/port/command-text";
 import type { Delivery } from "@/features/harness/port/harness";
-import { RequestIdSchema } from "@/features/harness/port/ids";
+import { type RequestId, RequestIdSchema } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { Store } from "@/features/store/store";
 import type { NodeWaits } from "../cards/node-waits";
@@ -53,6 +53,9 @@ export const isFromUser = (requestId: string): boolean =>
 
 /** Starts the key of a message that lets a cut turn go on (`cut-turns.ts`). */
 export const RESUME_PREFIX = "resume:";
+/** The id of a turn that goes on for whom it was: canopy's resume, or the user's Retry. */
+export const resumeRequestId = (id: string): RequestId =>
+  RequestIdSchema.parse(`${REQUEST_PREFIX}${RESUME_PREFIX}${id}`);
 export const isResume = (requestId: string): boolean =>
   requestId.startsWith(REQUEST_PREFIX + RESUME_PREFIX);
 

@@ -130,6 +130,8 @@ export const ScriptedReply = z.object({
       fails: z.boolean(),
     }),
   ),
+  /** The model fails with this instead of replying. */
+  error: z.string().optional(),
   /** The reply's model id; default the provider's. */
   model: z.string().optional(),
   usage: z
@@ -231,6 +233,12 @@ const extension: ExtensionFactory = (pi) => {
       queueMicrotask(() => {
         void (async () => {
           stream.push({ type: "start", partial: snapshot() });
+          if (reply.error !== undefined) {
+            message.stopReason = "error";
+            message.errorMessage = reply.error;
+            stream.push({ type: "error", reason: "error", error: message });
+            return stream.end(message);
+          }
           for (const block of reply.blocks) {
             if (options?.signal?.aborted === true) return aborted();
             if (block.type === "hold") {

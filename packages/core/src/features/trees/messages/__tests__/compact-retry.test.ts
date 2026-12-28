@@ -117,6 +117,20 @@ it("runs the turn of a done node again, and the node is active for it", async ()
   });
 });
 
+it("keeps a retried turn the user's when the user started it", async () => {
+  fx = await createRouteFixture();
+  fx.fake.script([turn({ kind: "text", text: "one" }), turn({ kind: "text", text: "two" })]);
+  await send(fx.headId, "Go");
+  await eventually(() => expect(fx.thread(fx.headId).lastTurn?.state.kind).toBe("completed"));
+  expect((await retry(fx.headId)).status).toBe(200);
+  await eventually(() =>
+    expect(fx.thread(fx.headId).lastTurn).toMatchObject({
+      by: "user",
+      state: { kind: "completed" },
+    }),
+  );
+});
+
 it("lists the slash commands of a started node, and none for a draft", async () => {
   fx = await createRouteFixture();
   fx.fake.store.commands.add("review");

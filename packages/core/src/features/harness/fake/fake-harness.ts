@@ -664,14 +664,14 @@ export class FakeHarness implements Harness {
     const live = this.live.get(sessionId);
     if (!live) return err(UNKNOWN_SESSION);
     const prior = live.record.delivered.get(requestId);
-    if (prior?.kind === "started") return ok({ turnId: prior.turnId });
+    if (prior !== undefined) return ok(undefined);
     if (live.turn) return err(SESSION_BUSY);
     live.isAsleep = false;
     const parts = live.record.lastUserParts;
     if (!parts) return err({ kind: "nothing_to_retry" } as const);
     const turnId = this.startTurn(live, { sessionId, requestId, parts, whenBusy: "followUp" });
     live.record.delivered.set(requestId, { kind: "started", turnId });
-    return ok({ turnId });
+    return ok(undefined);
   }
 
   private update(sessionId: SessionId, change: (record: FakeSessionRecord) => void) {

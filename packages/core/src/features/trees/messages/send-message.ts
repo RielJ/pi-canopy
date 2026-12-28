@@ -25,10 +25,17 @@ import { openDeps, startChild } from "../children/start-ready";
 import { moveError } from "../editing/move-error";
 import type { Editing } from "../editing/start-editing";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
-import type { NodeOutbox } from "../sessions/node-outbox";
+import { type NodeOutbox, resumeRequestId } from "../sessions/node-outbox";
 import type { NodeSessions, SessionFailure } from "../sessions/node-sessions";
 import type { WorktreeCleanup } from "../worktrees/cleanup";
+import { canopyNote } from "./node-texts";
 import { runnable, threadOf } from "./runnable";
+import type { SentMessages } from "./sent-messages";
+
+const RETRY_TEXT =
+  "Your last turn stopped with an error, and the user asked you to try again. Go on where you " +
+  "were: the last message before the error still stands. A command that was running may have " +
+  "stopped halfway: check what it did before you run it again.";
 
 export interface NodeMessages {
   send(threadId: ThreadId, message: SendMessageRequest): Promise<void>;
@@ -102,6 +109,7 @@ export function createNodeMessages({
   notes,
   editing,
   cleanup,
+  sent,
 }: {
   records: ThreadRecords;
   registry: Pick<HarnessRegistry, "capabilities">;
@@ -111,6 +119,7 @@ export function createNodeMessages({
   notes: Pick<ChildNotes, "clear">;
   editing: Pick<Editing, "moveNow">;
   cleanup: Pick<WorktreeCleanup, "whileIdle">;
+  sent: Pick<SentMessages, "record" | "forget">;
 }): NodeMessages {
   function refuseWaiting(thread: ThreadRecord): void {
     const waitsFor = openDeps(thread, records);
@@ -250,10 +259,23 @@ export function createNodeMessages({
           const { sessionId, harness } = session.value;
           const { retry } = harness.capabilities;
           if (!retry.on) throw unsupported({ capability: "retry", message: retry.reason });
+          const id = resumeRequestId(requestId);
+          const prompt = canopyNote(RETRY_TEXT);
+          // Before the call, like a delivery: the message's event can come while it still runs.
+          sent.record({
+            threadId,
+            requestId: id,
+            parts: [{ type: "text", markdown: prompt }],
+            lead: undefined,
+            isCanopy: true,
+          });
           const run = await sessions.whileWaking(threadId, () =>
-            retry.retry({ sessionId, requestId: RequestIdSchema.parse(requestId) }),
+            retry.retry({ sessionId, requestId: id, prompt }),
           );
-          if (!run.ok) throw turnError(run.error);
+          if (!run.ok) {
+            sent.forget({ threadId, requestId: id });
+            throw turnError(run.error);
+          }
           return true;
         }),
       );

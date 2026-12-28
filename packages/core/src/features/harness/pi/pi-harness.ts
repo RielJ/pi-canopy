@@ -53,6 +53,7 @@ import type {
   ApprovalDecision,
   CapabilityGrants,
   CompactFailure,
+  RetryFailure,
   ForkFailure,
   ForkRequest,
   PendingFailure,
@@ -213,8 +214,6 @@ interface Compaction {
 /** The turn a running pi run carries, saved beside the prompt so a restart keeps its id (F52). */
 const SavedTurn = z.object({ turnId: TurnIdSchema, requestId: RequestIdSchema });
 
-const NOT_BUILT = "The pi adapter does not offer this yet.";
-
 type ApprovalHook = Extract<
   ParamsOut<typeof HostToServer, "canopy.hook">,
   { readonly hook: "approval" }
@@ -272,7 +271,7 @@ export class PiHarness implements Harness {
     setModel: { on: true, setModel: (args) => this.setModel(args) },
     setThinking: { on: true, setThinking: (args) => this.setThinking(args) },
     compact: { on: true, compact: (args) => this.compact(args) },
-    retry: { on: false, reason: NOT_BUILT },
+    retry: { on: true, retry: (args) => this.retry(args) },
     backgroundWork: {
       on: true,
       backgroundRuns: async ({ sessionId }) => {
@@ -1507,6 +1506,32 @@ export class PiHarness implements Harness {
       const { commands } = await connection.request("session.commands", { sessionKey });
       return ok(commands);
     });
+  }
+
+  /**
+   * pi cannot run a turn again from outside, so the session gets `prompt` as a message. pi leaves a
+   * failed reply out of what the model sees, so the model goes on from what came before it.
+   */
+  private async retry(args: {
+    readonly sessionId: SessionId;
+    readonly requestId: RequestId;
+    readonly prompt: string;
+  }): Promise<Result<void, RetryFailure>> {
+    const { sessionId, requestId, prompt } = args;
+    const entries = await this.transcript({ sessionId });
+    if (!entries.ok) return entries;
+    if (!entries.value.some(({ kind }) => kind === "user")) {
+      return err({ kind: "nothing_to_retry" });
+    }
+    const sent = await this.deliver({
+      sessionId,
+      requestId,
+      parts: [{ type: "text", markdown: prompt }],
+      whenBusy: "followUp",
+      onlyWhenFree: true,
+    });
+    if (!sent.ok) return sent;
+    return sent.value.kind === "busy" ? err(SESSION_BUSY) : ok(undefined);
   }
 
   private async compact(args: {
