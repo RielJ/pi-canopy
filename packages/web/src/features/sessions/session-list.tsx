@@ -136,7 +136,9 @@ export function SessionList({
         </Button>
         <AddMenu projectId={projectId} />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
+      {/* Below lg the page scrolls. A scroll container that contains its overscroll would keep the
+          swipe from it, even with nothing of its own to scroll. */}
+      <div className="min-h-0 flex-1 p-2 lg:overflow-y-auto lg:overscroll-contain">
         {chats.isError ? (
           <div role="alert" className="flex flex-col items-start gap-2 p-2.5 text-sm">
             <p className="text-destructive">Couldn't load sessions: {chats.error.message}</p>
