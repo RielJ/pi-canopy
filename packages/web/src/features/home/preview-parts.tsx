@@ -31,7 +31,8 @@ export function PreviewFrame({
         </div>
         {drawing}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain">
+      {/* Below md this is in a sheet that scrolls, and would keep the swipe from it. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-5 md:overflow-y-auto md:overscroll-contain">
         {children}
       </div>
       <div className="flex flex-wrap items-center gap-2">{actions}</div>

@@ -199,7 +199,16 @@ session_list() {
     record list-reaches-end FAIL "last row to the bottom, app header's top: $end px"
   fi
 
+  # The tree page lists the same agents; on a phone that list is its default view.
+  ab open "$ORIGIN/p/$PROJECT_ID/r/$root" >/dev/null
+  wait_jsf 'return all("ul[aria-label=Threads] a").length >= 45;' 30 || true
+  swipes_page list-swipe-tree 'all("ul[aria-label=Threads] a").find((a) => txt(a).includes("Agent 2"))'
+  shot 10-list-tree
+  ab open "$ORIGIN/p/$PROJECT_ID/terminal" >/dev/null
+
   ab set viewport 1280 900 >/dev/null
+  wait_jsf "$LISTLIB return !!list() && rows().length > 0;" 15 || true
+  click_el "$LISTLIB return rows().find((a) => a.pathname.includes('/r/$root/'))?.closest('li').querySelector('button[aria-expanded=false]');" || true
   wait_jsf "$LISTLIB return inner().scrollHeight > inner().clientHeight + 300;" 10 || true
   js 'scrollTo(0, 0)' >/dev/null
   at="$(jsf "$LISTLIB const r = inner().getBoundingClientRect(); return Math.round(r.left + 100) + ' ' + Math.round(r.top + 200);")"
@@ -207,7 +216,7 @@ session_list() {
   with_timeout 30 bun "$HERE/wheel.ts" "$(ab get cdp-url)" "$ORIGIN" $at 40 10 || true
   sleep 0.7
   end="$(jsf "$LISTLIB return Math.round(inner().scrollTop) + ' ' + Math.round(scrollY);")"
-  shot 10-list-desktop
+  shot 11-list-desktop
   if [[ "$end" =~ ^[0-9]+\ 0$ ]] && ((${end% *} >= 200)); then
     record list-desktop PASS "the list scrolled ${end% *} px in its column; the page stayed"
   else

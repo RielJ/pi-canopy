@@ -184,7 +184,8 @@ function BranchEditor({
               Kept from the stored plan. Untick to drop one; to order new work, nest it under the
               node it waits for.
             </FieldDescription>
-            <div className="flex max-h-48 flex-col gap-2 overflow-y-auto overscroll-contain">
+            {/* No overscroll-contain: a short list would keep the swipe from the page. */}
+            <div className="flex max-h-48 flex-col gap-2 overflow-y-auto">
               {options.map((option) => {
                 const checkboxId = `${id}-${optionId(option.dep)}`;
                 return (

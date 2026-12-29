@@ -222,7 +222,8 @@ function SkillCard({
       ) : null}
 
       <Disclosure label="SKILL.md" defaultOpen={!many}>
-        <div className="max-h-80 overflow-y-auto overscroll-contain rounded-md bg-muted/40 p-3">
+        {/* No overscroll-contain: a short file would keep the swipe from the page around it. */}
+        <div className="max-h-80 overflow-y-auto rounded-md bg-muted/40 p-3">
           <Markdown text={skillMdBody(item.skillMd)} />
         </div>
       </Disclosure>

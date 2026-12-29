@@ -284,7 +284,8 @@ function SkillSearch({
             <ul
               aria-label="Catalog skills"
               aria-busy={catalog.isFetching || q !== typed}
-              className="flex max-h-80 flex-col overflow-y-auto overscroll-contain has-[[data-preview]]:max-h-none"
+              // No overscroll-contain: a short list would keep the swipe from the page.
+              className="flex max-h-80 flex-col overflow-y-auto has-[[data-preview]]:max-h-none"
             >
               {hits.map((hit) =>
                 hit.id === source ? (

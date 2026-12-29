@@ -182,7 +182,8 @@ export function HomePage() {
           <div className="flex min-h-0 flex-1">
             <Command.List
               label={isFirstRun ? "Folders" : "Projects and folders"}
-              className="min-h-0 w-full overflow-y-auto overscroll-contain p-2 md:w-[46%] md:max-w-120 md:shrink-0 md:border-r"
+              // Below md the page scrolls; a scroll container here would keep the swipe from it.
+              className="min-h-0 w-full p-2 md:w-[46%] md:max-w-120 md:shrink-0 md:overflow-y-auto md:overscroll-contain md:border-r"
             >
               {sections.map((section) => (
                 <Command.Group

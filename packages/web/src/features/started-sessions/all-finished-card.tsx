@@ -37,7 +37,8 @@ export function AllFinishedCard({ threadId, summary }: { threadId: string; summa
         <FlagIcon aria-hidden className="size-4 shrink-0 text-primary" />
         Everything is finished
       </h3>
-      <div className="max-h-60 min-w-0 overflow-y-auto overscroll-contain text-sm">
+      {/* No overscroll-contain: a short summary would keep the swipe from the page. */}
+      <div className="max-h-60 min-w-0 overflow-y-auto text-sm">
         <Markdown text={summary} />
       </div>
       <div className="flex flex-wrap items-center gap-2">

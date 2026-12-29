@@ -135,7 +135,9 @@ export function ThreadList({
   };
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+    // The page scrolls the list at every width: nothing above it has a fixed height. As a scroll
+    // container with contained overscroll it would keep every swipe and wheel from the page.
+    <div className="flex-1">
       {/* Arrow keys move between the row links (roving tabindex); the list only delegates them. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <ul

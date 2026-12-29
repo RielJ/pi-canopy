@@ -26,7 +26,8 @@ export function CommentPlace({ at, className }: { at: PickedLines; className?: s
 export function CommentQuote({ quote }: { quote: string }) {
   if (quote.trim() === "") return null;
   return (
-    <pre className="max-h-40 overflow-y-auto overscroll-contain border-l-2 pl-2.5 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+    // No overscroll-contain: a short quote would keep the swipe from the page.
+    <pre className="max-h-40 overflow-y-auto border-l-2 pl-2.5 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-muted-foreground">
       {quote}
     </pre>
   );
