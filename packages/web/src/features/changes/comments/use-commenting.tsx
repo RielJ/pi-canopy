@@ -94,7 +94,13 @@ export function useCommenting({
               setOpen({
                 nodeId,
                 at,
-                suggestedTarget: targetOf({ at, nodeId, nodes: treeNodes, lines }),
+                suggestedTarget: targetOf({
+                  at,
+                  nodeId,
+                  headId: threadId,
+                  nodes: treeNodes,
+                  lines,
+                }),
                 initialText: text.current,
               }),
     };
