@@ -66,7 +66,7 @@ export function createChildLanding({
   worktrees: Pick<Worktrees, "ensure" | "touch">;
   folders: Pick<NodeFolders, "above">;
   reads: Pick<ReadFiles, "moved">;
-  snapshots: Pick<Snapshots, "settled">;
+  snapshots: Pick<Snapshots, "settled" | "landed">;
   /** The saved check commands of the project at `repoPath`. */
   checksOf: (repoPath: string) => CheckCommands | undefined;
   checks: LandingChecks;
@@ -144,12 +144,15 @@ export function createChildLanding({
               },
             }
           : {}),
-        onMove: ({ branch, files }) =>
-          reads.moved(
-            branch === "child"
-              ? { ownerId: child.id, files }
-              : { ownerId: target.threadId, files, landedBy: child.id },
-          ),
+        onMove: (move) => {
+          const { files } = move;
+          if (move.branch === "child") {
+            reads.moved({ ownerId: child.id, files });
+            return;
+          }
+          snapshots.landed(target.threadId, { from: move.from, to: move.to });
+          reads.moved({ ownerId: target.threadId, files, landedBy: child.id });
+        },
       });
       switch (landed.kind) {
         case "landed":

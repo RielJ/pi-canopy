@@ -15,15 +15,17 @@ import type {
 } from "@pi-canopy/shared/changes/changes";
 import { isSecretPath } from "@/features/files/secret-files";
 import type { TreeSnapshot } from "../snapshots/shadow-repo";
-import type { TurnSnapshots } from "../snapshots/turn-snapshots";
+import type { Landing, TurnSnapshots } from "../snapshots/turn-snapshots";
 import {
   type CommitDiff,
+  commitsBetween,
   diffTrees,
   type FileVersion,
   isSameVersion,
   type PathChange,
   readCommits,
   readTexts,
+  treesOf,
   type TreeDiff,
 } from "./git-objects";
 import { createLineHistory } from "./line-history";
@@ -34,10 +36,11 @@ const SHORT_SHA = 7;
 
 const shortSha = (sha: string): string => sha.slice(0, SHORT_SHA);
 
-type Turn = {
+/** A part of a turn; the whole turn when nothing landed during it. */
+type Part = {
   readonly turn: number;
   readonly diff: TreeDiff;
-  /** Made during the turn, oldest first. */
+  /** Made during it, oldest first. */
   readonly commits: readonly CommitDiff[];
 };
 
@@ -68,37 +71,67 @@ function endOf(
     : { end: next.before, recorded: "partly" };
 }
 
+type Span = { readonly from: TreeSnapshot; readonly to: TreeSnapshot };
+
+/**
+ * What the node did itself between two snapshots: the parts before, between and after the landings.
+ * Canopy lands only in a clean folder, so the folder was exactly the commit at both ends of each.
+ */
+async function ownSpans(
+  gitDir: string,
+  { from, to }: Span,
+  landings: readonly Landing[],
+): Promise<Span[]> {
+  if (landings.length === 0 || from.head === to.head) return [{ from, to }];
+  const commits = await commitsBetween(gitDir, { from: from.head, to: to.head });
+  const during = landings.filter((landing) => commits.has(landing.to));
+  const trees = await treesOf(
+    gitDir,
+    during.flatMap((landing) => [landing.from, landing.to]),
+  );
+  const spans: Span[] = [];
+  let start = from;
+  for (const landing of during) {
+    const before = trees.get(landing.from);
+    const after = trees.get(landing.to);
+    if (before === undefined || after === undefined) continue;
+    spans.push({ from: start, to: { tree: before, head: landing.from } });
+    start = { tree: after, head: landing.to };
+  }
+  return [...spans, { from: start, to }];
+}
+
 /** The steps of `path` that the scope shows, and the later ones, which tell what is outdated. */
-function stepsOf(path: string, turns: readonly Turn[], scope: ChangesScope): FileStep[] {
-  const ofTurn = ({ turn, diff, commits }: Turn): FileStep[] => {
+function stepsOf(path: string, parts: readonly Part[], scope: ChangesScope): FileStep[] {
+  const ofPart = ({ turn, diff, commits }: Part): FileStep[] => {
     const change = diff.get(path) ?? null;
     const own = commits.filter((commit) => commit.diff.has(path)).map(({ sha }) => sha);
     return change === null && own.length === 0 ? [] : [{ turn, change, commits: own }];
   };
-  if (scope.kind === "all") return turns.flatMap(ofTurn);
-  if (scope.kind === "turn") return turns.filter(({ turn }) => turn >= scope.turn).flatMap(ofTurn);
-  const at = turns.findIndex(({ commits }) => commits.some(({ sha }) => isNamed(sha, scope)));
-  const inTurn = turns[at];
-  if (inTurn === undefined) return [];
-  const from = inTurn.commits.findIndex(({ sha }) => isNamed(sha, scope));
-  const own = inTurn.commits.slice(from).flatMap(({ sha, diff }): FileStep[] => {
+  if (scope.kind === "all") return parts.flatMap(ofPart);
+  if (scope.kind === "turn") return parts.filter(({ turn }) => turn >= scope.turn).flatMap(ofPart);
+  const at = parts.findIndex(({ commits }) => commits.some(({ sha }) => isNamed(sha, scope)));
+  const part = parts[at];
+  if (part === undefined) return [];
+  const from = part.commits.findIndex(({ sha }) => isNamed(sha, scope));
+  const own = part.commits.slice(from).flatMap(({ sha, diff }): FileStep[] => {
     const change = diff.get(path);
-    return change === undefined ? [] : [{ turn: inTurn.turn, change, commits: [sha] }];
+    return change === undefined ? [] : [{ turn: part.turn, change, commits: [sha] }];
   });
-  const atEnd = inTurn.diff.get(path)?.after;
+  const atEnd = part.diff.get(path)?.after;
   const last = own.at(-1)?.change?.after ?? null;
   const rest: FileStep[] =
     atEnd === undefined || isSameVersion(last, atEnd)
       ? []
-      : [{ turn: inTurn.turn, change: { before: last, after: atEnd }, commits: [] }];
-  return [...own, ...rest, ...turns.slice(at + 1).flatMap(ofTurn)];
+      : [{ turn: part.turn, change: { before: last, after: atEnd }, commits: [] }];
+  return [...own, ...rest, ...parts.slice(at + 1).flatMap(ofPart)];
 }
 
 const isNamed = (sha: string, { commit }: { readonly commit: string }): boolean =>
   sha.startsWith(commit);
 
-function pathsIn(turns: readonly Turn[], scope: ChangesScope): string[] {
-  const diffs = turns.flatMap(({ turn, diff, commits }) => {
+function pathsIn(parts: readonly Part[], scope: ChangesScope): string[] {
+  const diffs = parts.flatMap(({ turn, diff, commits }) => {
     if (scope.kind === "all") return [diff];
     if (scope.kind === "turn") return turn === scope.turn ? [diff] : [];
     return commits.filter(({ sha }) => isNamed(sha, scope)).map((commit) => commit.diff);
@@ -108,9 +141,10 @@ function pathsIn(turns: readonly Turn[], scope: ChangesScope): string[] {
 
 /** The file as the scope found it and left it. Undefined when the scope did not change it. */
 function edgesOf(steps: readonly FileStep[], scope: ChangesScope): PathChange | undefined {
-  const changes = steps.flatMap(({ change }) => (change === null ? [] : [change]));
+  const shown = scope.kind === "turn" ? steps.filter(({ turn }) => turn === scope.turn) : steps;
+  const changes = shown.flatMap(({ change }) => (change === null ? [] : [change]));
   const [first] = changes;
-  const last = scope.kind === "all" ? changes.at(-1) : first;
+  const last = scope.kind === "commit" ? first : changes.at(-1);
   if (first === undefined || last === undefined) return undefined;
   return { before: first.before, after: last.after };
 }
@@ -144,39 +178,48 @@ function hunksOf(
     }
     for (const sha of commits) history.committed(shortSha(sha));
   }
-  const shown = scope.kind === "all" ? null : steps[0]?.turn;
-  return shown === null || shown === undefined ? history.allTurns() : history.oneTurn(shown);
+  if (scope.kind === "all") return history.allTurns();
+  return scope.kind === "turn" ? history.oneTurn(scope.turn) : history.firstStep();
 }
 
 export async function readNodeChanges({
   gitDir,
   recorded,
+  landings,
   live,
   scope,
 }: {
   readonly gitDir: string;
   readonly recorded: readonly TurnSnapshots[];
+  /** Oldest first. What they brought is not the node's own. */
+  readonly landings: readonly Landing[];
   /** The folder now, when the last turn still runs. */
   readonly live: TreeSnapshot | undefined;
   readonly scope: ChangesScope;
 }): Promise<NodeChanges> {
   const ends = recorded.map((turn, at) => ({ turn, ...endOf(turn, recorded[at + 1], live) }));
+  const spans = (
+    await Promise.all(
+      ends.map(async ({ turn, end }) => {
+        const own = await ownSpans(gitDir, { from: turn.before, to: end ?? turn.before }, landings);
+        return own.map((span) => ({ turn: turn.turn, ...span }));
+      }),
+    )
+  ).flat();
   const diffs = await diffTrees(
     gitDir,
-    ends.map(({ turn, end }) => ({ from: turn.before.tree, to: (end ?? turn.before).tree })),
+    spans.map(({ from, to }) => ({ from: from.tree, to: to.tree })),
   );
-  const turns = await Promise.all(
-    ends.map(async ({ turn, end }, at): Promise<Turn> => {
-      const heads = { from: turn.before.head, to: (end ?? turn.before).head };
-      return {
-        turn: turn.turn,
-        diff: diffs[at] ?? new Map(),
-        commits: await readCommits(gitDir, heads),
-      };
-    }),
+  const missing = new Set(spans.filter((_, at) => diffs[at] === undefined).map(({ turn }) => turn));
+  const parts = await Promise.all(
+    spans.map(async ({ turn, from, to }, at): Promise<Part> => ({
+      turn,
+      diff: diffs[at] ?? new Map(),
+      commits: await readCommits(gitDir, { from: from.head, to: to.head }),
+    })),
   );
-  const files = pathsIn(turns, scope).flatMap((path) => {
-    const steps = stepsOf(path, turns, scope);
+  const files = pathsIn(parts, scope).flatMap((path) => {
+    const steps = stepsOf(path, parts, scope);
     const edges = edgesOf(steps, scope);
     const change = edges === undefined ? null : changeOf(edges);
     if (edges === undefined || change === null) return [];
@@ -208,11 +251,11 @@ export async function readNodeChanges({
     await setImmediate();
   }
   return {
-    turns: ends.map(({ turn, recorded: state }, at) => ({
+    turns: ends.map(({ turn, recorded: state }) => ({
       turn: turn.turn,
-      recorded: diffs[at] === undefined ? "not" : state,
+      recorded: missing.has(turn.turn) ? "not" : state,
     })),
-    commits: turns.flatMap(({ commits }) => commits.map(({ sha }) => shortSha(sha))),
+    commits: parts.flatMap(({ commits }) => commits.map(({ sha }) => shortSha(sha))),
     files: shown,
   };
 }

@@ -30,6 +30,8 @@ export interface LineHistory {
   /** What the node changed across its turns. A line it added and removed again is left out. */
   allTurns(): DiffHunk[];
   oneTurn(turn: number): DiffHunk[];
+  /** What the first step changed. */
+  firstStep(): DiffHunk[];
 }
 
 /** A text's lines. The break at its end does not start another one. */
@@ -102,6 +104,27 @@ export function createLineHistory(first: readonly string[]): LineHistory {
   const turnOf = (step: number | null): number | null =>
     step === null ? null : (steps[step]?.turn ?? null);
 
+  /** What the node changed in these steps, both included. */
+  const between = (first: number, last: number): DiffHunk[] => {
+    const isOwn = (step: number): boolean => step >= first && turnOf(step) !== null;
+    return hunksOf(
+      lines.flatMap(({ text, born, bornCommit, died, diedCommit }): Shown[] => {
+        if (born > last || (died !== null && died < first)) return [];
+        if (died !== null && died <= last) {
+          const turn = turnOf(died);
+          if (turn === null || isOwn(born)) return [];
+          return [{ kind: "remove", text, source: { turn, commit: diedCommit } }];
+        }
+        const later = turnOf(died);
+        const changed = later === null ? {} : { changedInTurn: later };
+        const turn = isOwn(born) ? turnOf(born) : null;
+        return turn === null
+          ? [{ kind: "context", text, ...changed, source: null }]
+          : [{ kind: "add", text, ...changed, source: { turn, commit: bornCommit } }];
+      }),
+    );
+  };
+
   return {
     step(turn, after) {
       const step = steps.push({ turn }) - 1;
@@ -156,21 +179,10 @@ export function createLineHistory(first: readonly string[]): LineHistory {
       );
     },
     oneTurn(turn) {
-      const step = steps.findIndex((each) => each.turn === turn);
-      if (step === -1) return [];
-      return hunksOf(
-        lines.flatMap(({ text, born, bornCommit, died, diedCommit }): Shown[] => {
-          if (born > step || (died !== null && died < step)) return [];
-          if (died === step) {
-            return [{ kind: "remove", text, source: { turn, commit: diedCommit } }];
-          }
-          const later = turnOf(died);
-          const changed = later === null ? {} : { changedInTurn: later };
-          return born === step
-            ? [{ kind: "add", text, ...changed, source: { turn, commit: bornCommit } }]
-            : [{ kind: "context", text, ...changed, source: null }];
-        }),
-      );
+      const isOfTurn = (step: Step): boolean => step.turn === turn;
+      const first = steps.findIndex(isOfTurn);
+      return first === -1 ? [] : between(first, steps.findLastIndex(isOfTurn));
     },
+    firstStep: () => between(0, 0),
   };
 }

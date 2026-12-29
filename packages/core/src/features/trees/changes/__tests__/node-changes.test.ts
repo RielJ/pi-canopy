@@ -6,13 +6,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TurnIdSchema } from "@/features/harness/port/ids";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "@/lib/git/testing/temp-repo";
 import { createShadowRepo, type ShadowRepo, type TreeSnapshot } from "../../snapshots/shadow-repo";
-import type { TurnSnapshots } from "../../snapshots/turn-snapshots";
+import type { Landing, TurnSnapshots } from "../../snapshots/turn-snapshots";
 import { readNodeChanges } from "../node-changes";
 
 let dir: string;
 let repo: TempRepo;
 let shadow: ShadowRepo;
 let recorded: TurnSnapshots[];
+let landings: Landing[];
 let refs = 0;
 beforeEach(async () => {
   dir = await tempDir("pi-canopy-changes-");
@@ -22,6 +23,7 @@ beforeEach(async () => {
   repo.commit("first");
   shadow = createShadowRepo({ dataDir: join(dir, "data") });
   recorded = [];
+  landings = [];
 });
 afterEach(() => removeDir(dir));
 
@@ -45,7 +47,25 @@ async function turn(work: () => Promise<unknown>, fields: Partial<TurnSnapshots>
 }
 
 const changes = async (scope: ChangesScope = { kind: "all" }, live?: TreeSnapshot) =>
-  readNodeChanges({ gitDir: await shadow.gitDirOf(repo.path), recorded, live, scope });
+  readNodeChanges({
+    gitDir: await shadow.gitDirOf(repo.path),
+    recorded,
+    landings,
+    live,
+    scope,
+  });
+
+/** What canopy does when a child is done: its commit moves the node's clean folder forward. */
+async function land(work: () => Promise<unknown>): Promise<void> {
+  const from = repo.git("rev-parse", "HEAD").trim();
+  repo.git("switch", "--quiet", "-c", "child");
+  await work();
+  const to = repo.commit("child");
+  repo.git("switch", "--quiet", "main");
+  repo.git("merge", "--ff-only", "--quiet", to);
+  repo.git("branch", "--delete", "child");
+  landings.push({ from, to });
+}
 
 const SIGN = { context: " ", add: "+", remove: "-" };
 const print = (files: readonly FileChange[]) =>
@@ -89,6 +109,34 @@ describe("node changes", () => {
     await turn(() => repo.write("a.txt", "one\ntwo\nmine\nhand\nlast\n"));
     expect(print((await changes()).files)).toEqual([
       ["modified a.txt", " one", " two", "+mine", " hand", "+last"],
+    ]);
+  });
+
+  it("leaves out what a child landed during a turn", async () => {
+    const own: string[] = [];
+    await turn(async () => {
+      await repo.write("a.txt", "one\ntwo\nmine\n");
+      own.push(repo.commit("before").slice(0, 7));
+      await land(async () => {
+        await repo.write("a.txt", "child\none\ntwo\nmine\n");
+        await repo.write("child.txt", "child\n");
+      });
+      await repo.write("a.txt", "child\none\ntwo\nmine\nlast\n");
+      own.push(repo.commit("after").slice(0, 7));
+    });
+    await turn(() => repo.write("b.txt", "b\n"));
+    const all = await changes();
+    expect(all.commits).toEqual(own);
+    expect(print(all.files)).toEqual([
+      ["modified a.txt", " child", " one", " two", "+mine", "+last"],
+      ["added b.txt", "+b"],
+    ]);
+    expect(print((await changes({ kind: "turn", turn: 1 })).files)).toEqual([
+      ["modified a.txt", " child", " one", " two", "+mine", "+last"],
+    ]);
+    expect(all.turns).toEqual([
+      { turn: 1, recorded: "full" },
+      { turn: 2, recorded: "full" },
     ]);
   });
 

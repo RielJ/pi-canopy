@@ -956,6 +956,24 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // Each time canopy moved a node's branch to a child's commit, so that work done during the
+    // node's own turn is not shown as the node's (`features/trees/changes/node-changes.ts`).
+    id: 52,
+    name: "snapshot_landings",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE snapshot_landings (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          from_head TEXT NOT NULL,
+          to_head TEXT NOT NULL,
+          landed_at INTEGER NOT NULL,
+          UNIQUE (thread_id, to_head)
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

@@ -174,10 +174,15 @@ async function mergeInto(
 }
 
 /** A branch canopy just moved, or is merging into, and the files that brings to it. */
-export type BranchMove = {
-  readonly branch: "child" | "target";
-  readonly files: readonly string[];
-};
+export type BranchMove =
+  | { readonly branch: "child"; readonly files: readonly string[] }
+  | {
+      readonly branch: "target";
+      readonly files: readonly string[];
+      /** Its commit before and after. */
+      readonly from: string;
+      readonly to: string;
+    };
 
 async function filesIn(cwd: string, range: string): Promise<string[]> {
   const out = await must(cwd, ["diff", "--name-only", "--no-renames", "-z", range, "--"]);
@@ -220,14 +225,14 @@ export async function landBranch(input: {
     const landing = await filesIn(worktree, `${tip}..${sha}`);
     if (holders.length === 0) {
       await must(repoPath, ["update-ref", "-m", `canopy: land ${sha}`, ref, sha, tip]);
-      onMove?.({ branch: "target", files: landing });
+      onMove?.({ branch: "target", files: landing, from: tip, to: sha });
       return { kind: "landed", sha };
     }
     if ((await isDirty(ownerPath)) || (await isMerging(ownerPath))) {
       return { kind: "checked_out", path: ownerPath, dirty: true };
     }
     await must(ownerPath, ["merge", "--ff-only", "--quiet", sha]);
-    onMove?.({ branch: "target", files: landing });
+    onMove?.({ branch: "target", files: landing, from: tip, to: sha });
     return { kind: "landed", sha };
   };
 

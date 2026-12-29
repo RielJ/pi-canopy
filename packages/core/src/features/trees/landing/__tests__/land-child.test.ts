@@ -132,6 +132,12 @@ describe("a build child that is done", () => {
     fx.nodes.scheduler.kick(fx.headId);
     await becomes("b", "completed");
     expect(show(headBranch(), "README.md")).toBe("from a and b\n");
+
+    // The head's Changes view leaves out these two moves of its branch.
+    const [first, second, ...more] = fx.nodes.snapshots.landings(fx.headId);
+    expect(more).toEqual([]);
+    expect(first?.from).toBe(fx.baseSha);
+    expect(second).toEqual({ from: first?.to, to: fx.repo.git("rev-parse", headBranch()).trim() });
   });
 
   it(

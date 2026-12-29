@@ -80,6 +80,37 @@ export async function diffTrees(
   return lines.map((line) => diffs.get(line));
 }
 
+/** The tree of each commit; a commit that is gone has none. */
+export async function treesOf(
+  gitDir: string,
+  commits: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  if (commits.length === 0) return new Map();
+  const result = await runGit({
+    cwd: gitDir,
+    args: ["cat-file", "--batch-check=%(objectname)"],
+    stdin: commits.map((commit) => `${commit}^{tree}\n`).join(""),
+  });
+  if (result.kind !== "ok") return new Map();
+  const trees = result.stdout.split("\n");
+  return new Map(
+    commits.flatMap((commit, at): [string, string][] => {
+      const tree = trees[at] ?? "";
+      return /^[0-9a-f]+$/.test(tree) ? [[commit, tree]] : [];
+    }),
+  );
+}
+
+/** Every commit in `to` and not in `from`, those of merged branches too. */
+export async function commitsBetween(
+  gitDir: string,
+  { from, to }: { readonly from: string; readonly to: string },
+): Promise<ReadonlySet<string>> {
+  if (from === to) return new Set();
+  const result = await runGit({ cwd: gitDir, args: ["rev-list", to, `^${from}`, "--"] });
+  return new Set(result.kind === "ok" ? result.stdout.split("\n") : []);
+}
+
 export type CommitDiff = { readonly sha: string; readonly diff: TreeDiff };
 
 /** The commits in `to` and not in `from`, oldest first, each against its first parent. */
