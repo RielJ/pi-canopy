@@ -16,7 +16,9 @@ import type { CheckRecords } from "./check-records";
 const RUN_LIMIT_MS = 10 * 60_000;
 /** What the node is shown of a failure, and how much of it is compared. */
 const KEPT_LINES = 60;
+const KEPT_LINE_LENGTH = 300;
 const COMPARED_LINES = 5000;
+const COMPARED_LINE_LENGTH = 20_000;
 const WATCH_MS = 1000;
 
 /**
@@ -57,21 +59,32 @@ export interface LandingChecks {
 
 type FailureIn = { readonly failure: CommandFailure; readonly folder: string };
 
-/** Without what differs between two runs of the same failure: the folder, times and positions. */
+/** `a.ts:12:5`, `a.ts(12,5)`, and the `12:5` that starts a line below its file's name. */
+const POSITION = /(?<=\.\w+)(?::\d+(?::\d+)?|\(\d+,\d+\))|^\s*\d+:\d+\b/g;
+/** `1.2s`, `350 ms`, `09:53:41`. */
+const TIME = /\b\d+(?:\.\d+)?\s?m?s\b|\b\d\d:\d\d:\d\d\b/g;
+
+/**
+ * Without what differs between two runs of the same failure: the folder, positions and times. Other
+ * numbers stay: a count can be all that tells of a new error.
+ */
 const comparableLines = ({ failure, folder }: FailureIn): string[] =>
   failure.output
     .split("\n")
-    .map((line) => line.replaceAll(folder, "").replaceAll(/(?<!\w)\d+(?:ms|s)?\b/g, ""));
+    .map((line) => line.replaceAll(folder, "").replaceAll(TIME, "").replaceAll(POSITION, ""));
 
 /**
- * Whether the node's work adds nothing to how the branch above fails. The exit code alone does not
- * say: `make` ends with 2 for a type error and for a missing tool.
+ * Whether nothing in the output shows that the node's work adds to how the branch above fails. The
+ * exit code alone does not say: `make` ends with 2 for a type error and for a missing tool. A check
+ * that does not print what it found can still hide a new error; the note to the parent says so.
  */
 function addsNothing(own: FailureIn, above: FailureIn): boolean {
   if (own.failure.how !== above.failure.how) return false;
+  // Cut off: a new error can be in what is missing.
+  const shown = own.failure.output.split("\n");
+  if (shown.length >= COMPARED_LINES) return false;
+  if (shown.some((line) => line.length >= COMPARED_LINE_LENGTH)) return false;
   const lines = comparableLines(own);
-  // Cut off at the start: a new error can be in what is missing.
-  if (lines.length >= COMPARED_LINES) return false;
   const left = new Map<string, number>();
   for (const line of comparableLines(above)) left.set(line, (left.get(line) ?? 0) + 1);
   return lines.every((line) => {
@@ -83,7 +96,11 @@ function addsNothing(own: FailureIn, above: FailureIn): boolean {
 
 const shortened = (failure: CommandFailure): CommandFailure => ({
   ...failure,
-  output: failure.output.split("\n").slice(-KEPT_LINES).join("\n"),
+  output: failure.output
+    .split("\n")
+    .slice(-KEPT_LINES)
+    .map((line) => line.slice(0, KEPT_LINE_LENGTH))
+    .join("\n"),
 });
 
 export function createLandingChecks({
@@ -111,8 +128,14 @@ export function createLandingChecks({
     // One after another: together they hold one place in the queue.
     for (const command of commands) {
       if (signal.aborted) break;
-      const run = { command, cwd, timeoutMs: limitMs, keptLines: COMPARED_LINES, signal };
-      const failure = await runCommand(run);
+      const failure = await runCommand({
+        command,
+        cwd,
+        timeoutMs: limitMs,
+        keptLines: COMPARED_LINES,
+        keptLineLength: COMPARED_LINE_LENGTH,
+        signal,
+      });
       if (failure !== undefined) failures.push(failure);
     }
     return failures;
@@ -145,11 +168,11 @@ export function createLandingChecks({
         });
         try {
           failures = await runAll(wanted, worktree, signal);
-          const folder =
-            failures.length === 0 || signal.aborted ? undefined : await without(signal);
+          // One that was stopped cannot be compared, so it is not run again.
+          const failed = failures.flatMap((each) => (each.isFinished ? [each.command] : []));
+          const folder = failed.length === 0 || signal.aborted ? undefined : await without(signal);
           if (folder !== undefined) {
             try {
-              const failed = failures.map(({ command }) => command);
               const above = await runAll(failed, folder.path, signal);
               failures = failures.map((failure) => {
                 const other = above.find(({ command }) => command === failure.command);

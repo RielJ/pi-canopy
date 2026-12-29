@@ -52,6 +52,10 @@ export interface ChildLanding {
   stop(): void;
 }
 
+/** The outputs matched, but a check that does not print what it found shows no new error. */
+const MAY_HIDE =
+  "Its output shows nothing new, but a check that does not name what it found can hide an error of this node.";
+
 const hasCommands = (commands: CheckCommands): boolean =>
   Object.values(commands).some((command) => command !== undefined);
 
@@ -168,7 +172,7 @@ export function createChildLanding({
               kind: "landed",
               note:
                 `Its work is merged although ${failing} fails on it: that already ` +
-                `failed on \`${target.branch}\` before.`,
+                `failed on \`${target.branch}\` before. ${MAY_HIDE}`,
             };
           }
           return !runsChecks && hasCommands(commands)
@@ -192,7 +196,7 @@ export function createChildLanding({
               `\`git merge ${own.branch}\` in that folder.` +
               (failing === ""
                 ? ""
-                : ` ${failing} fails on it: that already failed on \`${target.branch}\` before.`),
+                : ` ${failing} fails on it: that already failed on \`${target.branch}\` before. ${MAY_HIDE}`),
           };
         case "conflict":
         case "failed":

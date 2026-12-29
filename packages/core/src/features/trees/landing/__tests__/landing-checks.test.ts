@@ -201,6 +201,7 @@ describe("checks before a landing", () => {
     await isDone("a");
     expect(onHead("a.txt")).toBe(true);
     await eventually(() => expect(toHead()).toContain("already failed on"));
+    expect(toHead()).toContain("can hide an error of this node");
     expect(fx.repo.git("worktree", "list")).not.toContain("scratch");
   });
 
@@ -217,7 +218,7 @@ describe("checks before a landing", () => {
     // As `make` does, both failures end with the same code.
     commands = {
       typecheck:
-        'e=0; for f in broken mine; do [ -f $f ] && echo "$PWD/$f:$RANDOM bad" && e=2; done; exit $e',
+        'e=0; for f in broken mine; do [ -f $f ] && echo "$PWD/$f.ts:$RANDOM:5 bad" && e=2; done; exit $e',
     };
     await start("a");
     await breakHead();
@@ -232,6 +233,22 @@ describe("checks before a landing", () => {
     fx.fake.release({ sessionId: sessionOf("a") });
     await isDone("a");
     expect(onHead("a.txt")).toBe(true);
+  });
+
+  it.each([
+    ["only in a count", 'n=1; [ -f mine ] && n=4; echo "$n lint errors, 0 allowed"; exit 1'],
+    [
+      "only far along a line",
+      'printf "Not formatted: %0400d" 0; [ -f mine ] && printf " mine"; echo; exit 1',
+    ],
+    ["only after the time limit", "echo started; sleep 30"],
+  ])("holds a node up when its error shows %s", async (_where, typecheck) => {
+    commands = { typecheck };
+    await start("a");
+    fx.fake.script([{ steps: [], usage: null }, HELD]);
+    await finish("a", "mine");
+    await eventually(() => expect(notesTo(child("a").id)).toHaveLength(1));
+    expect(onHead("mine")).toBe(false);
   });
 
   it("leaves no folder behind when a check made one read-only", async () => {
