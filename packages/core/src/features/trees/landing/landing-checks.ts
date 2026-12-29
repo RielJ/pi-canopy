@@ -59,8 +59,11 @@ export interface LandingChecks {
 
 type FailureIn = { readonly failure: CommandFailure; readonly folder: string };
 
-/** `a.ts:12:5`, `a.ts(12,5)`, and the `12:5` that starts a line below its file's name. */
-const POSITION = /(?<=\.\w+)(?::\d+(?::\d+)?|\(\d+,\d+\))|^\s*\d+:\d+\b/g;
+/**
+ * `a.ts:12:5`, `a.ts:12: text`, `a.ts(12,5)`, and the `12:5` that starts a line below its file's
+ * name. Not a bare `a.ts:12`, which can be the count of `grep -c`.
+ */
+const POSITION = /(?<=\.\w+)(?::\d+(?::\d+\b|(?=:))|\(\d+,\d+\))|^\s*\d+:\d+\b/g;
 /** `1.2s`, `350 ms`, `09:53:41`. */
 const TIME = /\b\d+(?:\.\d+)?\s?m?s\b|\b\d\d:\d\d:\d\d\b/g;
 

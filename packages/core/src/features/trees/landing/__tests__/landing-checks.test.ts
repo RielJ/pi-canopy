@@ -241,7 +241,9 @@ describe("checks before a landing", () => {
       "only far along a line",
       'printf "Not formatted: %0400d" 0; [ -f mine ] && printf " mine"; echo; exit 1',
     ],
+    ["only in a file's count", 'n=1; [ -f mine ] && n=4; echo "src/a.ts:$n"; exit 1'],
     ["only after the time limit", "echo started; sleep 30"],
+    ["only after it was killed", "echo started; kill -9 $$"],
   ])("holds a node up when its error shows %s", async (_where, typecheck) => {
     commands = { typecheck };
     await start("a");

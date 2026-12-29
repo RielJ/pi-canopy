@@ -8,7 +8,7 @@ export type CommandFailure = {
   readonly command: string;
   /** `ended with exit code 1`, `was stopped after 600 s`. */
   readonly how: string;
-  /** False when it was stopped: what it would have found is not known. */
+  /** False when it was stopped or killed: what it would have found is not known. */
   readonly isFinished: boolean;
   /** Its last lines; empty when it printed nothing. */
   readonly output: string;
@@ -63,5 +63,5 @@ export async function runCommand({
   }
   if (ended.code === 0) return undefined;
   const how = ended.error ?? `ended with ${ended.signal ?? `exit code ${ended.code}`}`;
-  return { command, how, isFinished: true, output };
+  return { command, how, isFinished: ended.code !== null, output };
 }
