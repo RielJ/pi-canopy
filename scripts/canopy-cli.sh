@@ -321,10 +321,14 @@ snapshot() {
   local chats needs
   chats=$(api GET "/chats?rootId=$1&archived=true") || return 1
   needs=$(api GET "/threads/$1/needs-you") || return 1
-  jq -c --arg busy "$BUSY" --argjson needs "$needs" '{
+  # An idle node whose own children still work waits for their reports: it has not stopped either.
+  jq -c --arg busy "$BUSY" --argjson needs "$needs" '
+    ([.chats[] | select(.status.kind | test($busy)) | .parentId]) as $parents
+    | {
     open: $needs.open,
     nodes: (.chats | map({(.id): {
-      busy: (.status.kind | test($busy)),
+      busy: ((.status.kind | test($busy))
+        or (.status.kind == "idle" and (.id as $id | $parents | index($id) != null))),
       key: "\(.status.kind) \(.status.cause // "") \(.messageCount)",
       line: "\(.id)\t\(.status.kind)\(if .status.cause then " (\(.status.cause))" else "" end)\t\(.title)"
     }}) | add // {})}' <<<"$chats"
