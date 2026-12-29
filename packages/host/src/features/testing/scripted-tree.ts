@@ -18,6 +18,9 @@
  * `separate`: the HEAD proposes two sessions. Each commits its file. The HEAD hears that the first
  * was merged, then that the second was closed, and proposes that everything is finished.
  *
+ * `scroll`: the HEAD proposes four leads, each of which adds ten agents, for a session list longer
+ * than a phone.
+ *
  * `always-allow`: two reads, one after the other, in a folder outside the worktree.
  */
 import { tmpdir } from "node:os";
@@ -51,6 +54,15 @@ const buildsFile = (name: string): readonly ScriptStep[] => [
   say(`Committed ${name}.txt.`),
 ];
 
+const LEAD_BRIEF = "scripted: lead ten agents";
+/** The first answers "ok" without a report, so the nine that wait for it stay drafts. */
+const TEN_AGENTS = Array.from({ length: 10 }, (_, index) => ({
+  title: `Agent ${index + 1}`,
+  brief: "scripted: one of many",
+  mode: "discuss",
+  dependsOn: index === 0 ? [] : [0],
+}));
+
 const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
   "core: grow a tree": [
     tools("call_propose", "propose_children", {
@@ -72,6 +84,21 @@ const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
       ],
     }),
     say("Three children proposed."),
+  ],
+  "scroll: many agents": [
+    tools("call_propose", "propose_children", {
+      children: [1, 2, 3, 4].map((lead) => ({
+        title: `Lead ${lead}`,
+        brief: LEAD_BRIEF,
+        mode: "discuss",
+        lead: true,
+      })),
+    }),
+    say("Four leads proposed."),
+  ],
+  [LEAD_BRIEF]: [
+    tools("call_propose_ten", "propose_children", { children: TEN_AGENTS }),
+    say("Ten agents added."),
   ],
   "core: build two features": [
     tools("call_sessions", "start_sessions", {

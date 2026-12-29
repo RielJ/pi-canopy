@@ -3,12 +3,16 @@
  * `agent-browser mouse wheel` does not reach the element under the mouse, and one process per event
  * is slower than a hand.
  *
- *   bun wheel.ts <browser CDP url> <page origin> <x> <y> <deltaY> <count>
+ * With `touch`, one finger goes down at the point, moves by -deltaY `count` times and lifts, so the
+ * browser itself decides what the swipe scrolls. A wheel can scroll a page that a finger cannot.
+ *
+ *   bun wheel.ts <browser CDP url> <page origin> <x> <y> <deltaY> <count> [touch]
  */
-const [cdpUrl, origin, ...numbers] = process.argv.slice(2);
-const [x, y, deltaY, count] = numbers.map(Number);
+const [cdpUrl, origin, ...rest] = process.argv.slice(2);
+const isTouch = rest[4] === "touch";
+const [x = 0, y = 0, deltaY = 0, count] = rest.slice(0, 4).map(Number);
 if (cdpUrl === undefined || origin === undefined || count === undefined || Number.isNaN(count)) {
-  throw new Error("usage: wheel.ts <cdp url> <origin> <x> <y> <deltaY> <count>");
+  throw new Error("usage: wheel.ts <cdp url> <origin> <x> <y> <deltaY> <count> [touch]");
 }
 
 type Reply = { id?: number; result?: unknown; error?: { message: string } };
@@ -45,10 +49,25 @@ const { sessionId } = await send<{ sessionId: string }>("Target.attachToTarget",
   flatten: true,
 });
 const sent: Promise<unknown>[] = [];
+const touch = (type: string, touchPoints: object[]) =>
+  send("Input.dispatchTouchEvent", { type, touchPoints }, sessionId);
+if (isTouch) {
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true }, sessionId);
+  await touch("touchStart", [{ x, y }]);
+}
 for (let i = 0; i < count; i += 1) {
-  const wheel = { type: "mouseWheel", x, y, deltaX: 0, deltaY };
-  sent.push(send("Input.dispatchMouseEvent", wheel, sessionId));
+  if (isTouch) {
+    sent.push(touch("touchMove", [{ x, y: y - deltaY * (i + 1) }]));
+  } else {
+    const wheel = { type: "mouseWheel", x, y, deltaX: 0, deltaY };
+    sent.push(send("Input.dispatchMouseEvent", wheel, sessionId));
+  }
   await Bun.sleep(16);
 }
 await Promise.all(sent);
+if (isTouch) {
+  // Held still first, so the lift starts no fling.
+  await Bun.sleep(120);
+  await touch("touchEnd", []);
+}
 socket.close();

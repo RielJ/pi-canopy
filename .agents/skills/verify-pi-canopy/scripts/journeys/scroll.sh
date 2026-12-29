@@ -1,8 +1,10 @@
 # shellcheck shell=bash
 # scroll: the reader's wheel moves a transcript up and it stays there: in a finished session, just
 # after opening it, with a card in place of the composer, while a reply streams, and in one of two
-# panes; it still opens at its end and follows output there. Sourced by journey.sh. The scripted
-# replies are in packages/host/src/features/testing/scripted-scroll.ts.
+# panes; it still opens at its end and follows output there. Then a finger scrolls a long session
+# list on a phone. Sourced by journey.sh. The scripted replies are in
+# packages/host/src/features/testing/scripted-scroll.ts, the session with many agents in
+# scripted-tree.ts.
 
 # Shared page code. `box` is what scrolls: the focused pane's chat column. `gap` is how far it is
 # from its end; it does not change when rows above the view get their real height.
@@ -132,6 +134,86 @@ const phoneGap = () => { const d = document.documentElement; return Math.round(d
 const readRow = () => all("[data-row-key]", shown()).find((r) => { const c = r.getBoundingClientRect(); return c.top <= 280 && c.bottom > 280; });
 const lastLine = () => Math.max(0, ...[...(shown()?.textContent ?? "").matchAll(/line (\d+)/g)].map((m) => Number(m[1])));
 '
+
+# The session list. On a phone the window scrolls it, under the sticky app header.
+LISTLIB='
+const list = () => document.querySelector("nav[aria-label=Sessions]");
+const rows = () => all("a[href*=\"/t/\"]", list());
+const agentRow = () => rows().find((a) => txt(a).includes("Agent 2"));
+const inner = () => list().lastElementChild;
+'
+
+# swipe X Y PX COUNT: one finger goes down at X,Y and moves up PX, COUNT times.
+swipe() {
+  with_timeout 30 bun "$HERE/wheel.ts" "$(ab get cdp-url)" "$ORIGIN" "$1" "$2" "$3" "$4" touch
+}
+
+# swipes_page STEP ELEMENT: records STEP: a finger that goes down on ELEMENT (page code) and moves
+# up 300 px scrolls the page.
+swipes_page() {
+  local at after
+  js 'scrollTo(0, 0)' >/dev/null
+  sleep 0.3
+  at="$(jsf "$LISTLIB const r = ($2)?.getBoundingClientRect(); return r ? Math.round(r.left + r.width / 2) + ' ' + Math.round(r.top + r.height / 2) : 'none';")"
+  # shellcheck disable=SC2086
+  [[ "$at" == none ]] || swipe $at 20 15 || true
+  sleep 0.5
+  after="$(js 'Math.round(scrollY)')"
+  if [[ "$after" =~ ^[0-9]+$ ]] && ((after >= 200)); then
+    record "$1" PASS "a 300 px swipe from $at moved the page $after px"
+  else
+    record "$1" FAIL "a 300 px swipe from $at moved the page $after px"
+  fi
+}
+
+# session_list: a session with 44 agents in the list. On a phone a finger scrolls the page from any
+# row to the last one; from 1024 px the list scrolls in its own column.
+session_list() {
+  local root end at _
+  if ! { start_chat "scroll: many agents" && approve_split; }; then
+    record list-setup FAIL "no session with agents: $(jsf 'return flat().slice(-300);' 2>/dev/null)"
+    return
+  fi
+  root="$(js "location.pathname.split('/r/')[1]?.split('/')[0] ?? ''")"
+  ab set viewport 390 844 >/dev/null
+  ab open "$ORIGIN/p/$PROJECT_ID/terminal" >/dev/null
+  wait_jsf "$LISTLIB return !!list() && rows().length > 0;" 15 || true
+  click_el "$LISTLIB return rows().find((a) => a.pathname.includes('/r/$root/'))?.closest('li').querySelector('button[aria-expanded=false]');" || true
+  if wait_jsf "$LISTLIB return rows().filter((a) => a.pathname.includes('/r/$root/')).length >= 45;" 60; then
+    record list-setup PASS "$(jsf "$LISTLIB return rows().length + ' rows, page ' + document.documentElement.scrollHeight + ' px tall';")"
+  else
+    record list-setup FAIL "$(jsf "$LISTLIB return rows().length + ' rows: ' + txt(list()).slice(0, 300);" 2>/dev/null)"
+    return
+  fi
+  swipes_page list-swipe-header 'list().firstElementChild'
+  swipes_page list-swipe-row 'rows()[0]'
+  swipes_page list-swipe-agent 'agentRow()'
+  shot 08-list-swiped
+  for _ in $(seq 1 12); do swipe 150 700 30 18 || true; done
+  sleep 0.5
+  end="$(jsf "$LISTLIB return Math.round(innerHeight - rows().at(-1).getBoundingClientRect().bottom) + ' ' + Math.round(document.querySelector('header').getBoundingClientRect().top);")"
+  shot 09-list-end
+  if [[ "$end" =~ ^[0-9]+\ 0$ ]]; then
+    record list-reaches-end PASS "the last row ends ${end% *} px above the bottom; the app header is at the top"
+  else
+    record list-reaches-end FAIL "last row to the bottom, app header's top: $end px"
+  fi
+
+  ab set viewport 1280 900 >/dev/null
+  wait_jsf "$LISTLIB return inner().scrollHeight > inner().clientHeight + 300;" 10 || true
+  js 'scrollTo(0, 0)' >/dev/null
+  at="$(jsf "$LISTLIB const r = inner().getBoundingClientRect(); return Math.round(r.left + 100) + ' ' + Math.round(r.top + 200);")"
+  # shellcheck disable=SC2086
+  with_timeout 30 bun "$HERE/wheel.ts" "$(ab get cdp-url)" "$ORIGIN" $at 40 10 || true
+  sleep 0.7
+  end="$(jsf "$LISTLIB return Math.round(inner().scrollTop) + ' ' + Math.round(scrollY);")"
+  shot 10-list-desktop
+  if [[ "$end" =~ ^[0-9]+\ 0$ ]] && ((${end% *} >= 200)); then
+    record list-desktop PASS "the list scrolled ${end% *} px in its column; the page stayed"
+  else
+    record list-desktop FAIL "list, page scrolled: $end px"
+  fi
+}
 
 # phone_returns LONG OTHER: on a phone, by the links a reader taps (journeys/session.sh). Records
 # phone-keeps-place: scrolled up in LONG, then OTHER, then LONG again: the same row at the same
@@ -296,6 +378,14 @@ journey_scroll() {
     else
       record panes FAIL "$(panes_text)"
     fi
+  fi
+
+  # 7. The session list, with many agents in one session. In a new browser: after this many steps
+  # the old one can have stopped drawing (browser_draws), and then no swipe moves anything.
+  if need add-project list-setup; then
+    close_browsers "$BROWSER_SESSION" || true
+    ensure_paired
+    session_list
   fi
   ab set viewport 1280 900 >/dev/null
 }
