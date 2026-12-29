@@ -59,6 +59,11 @@ export const resumeRequestId = (id: string): RequestId =>
 export const isResume = (requestId: string): boolean =>
   requestId.startsWith(REQUEST_PREFIX + RESUME_PREFIX);
 
+/** Starts the key of a message that tells a node its brief changed (`edit-tools.ts`). */
+export const UPDATE_PREFIX = "node-update:";
+export const isBriefUpdate = (requestId: string | undefined): boolean =>
+  requestId?.startsWith(REQUEST_PREFIX + UPDATE_PREFIX) ?? false;
+
 /** The key a stored message was posted under. Undefined for a message the user typed. */
 export const outboxKeyOf = (requestId: string): string | undefined =>
   requestId.startsWith(REQUEST_PREFIX) ? requestId.slice(REQUEST_PREFIX.length) : undefined;

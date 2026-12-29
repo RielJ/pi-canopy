@@ -12,7 +12,7 @@
  */
 import { doneWhenText, leadNote } from "../messages/node-texts";
 import type { ThreadPatch, ThreadRecords } from "../records/thread-records";
-import type { NodeOutbox } from "../sessions/node-outbox";
+import { type NodeOutbox, UPDATE_PREFIX } from "../sessions/node-outbox";
 import {
   defineNodeTool,
   type NodeTool,
@@ -182,7 +182,7 @@ function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string)
   if (tells) {
     deps.notes.clear(target.id);
     deps.outbox.post({
-      key: `node-update:${key}`,
+      key: `${UPDATE_PREFIX}${key}`,
       threadId: target.id,
       text: leadNote({
         kind: "update from",

@@ -52,7 +52,13 @@ import { type NodeToolSet, toolNamesFor } from "../tools/tool-list";
 import type { Worktrees } from "../worktrees/worktrees";
 import { createCutTurns } from "./cut-turns";
 import { createNodeFolders, type NodeFolders } from "./node-folders";
-import { createNodeOutbox, isFromUser, isResume, type NodeOutbox } from "./node-outbox";
+import {
+  createNodeOutbox,
+  isBriefUpdate,
+  isFromUser,
+  isResume,
+  type NodeOutbox,
+} from "./node-outbox";
 import { createNodeSessions, type NodeSessions } from "./node-sessions";
 import { createSessionSleep, type SessionSleep } from "./session-sleep";
 import { isActivityEvent } from "../sync/session-watch";
@@ -181,7 +187,7 @@ export function createNodeRuntime({
       }
       // A resume only lets the turn that reported go on.
       if (event.type === "userMessage" && !isResume(event.requestId)) {
-        unblock({ records, notes }, threadId);
+        unblock({ records, notes }, { threadId, isNewBrief: isBriefUpdate(event.requestId) });
       }
       // Before the rest: a card its harness stopped waiting for must not keep the node parked below.
       harnessCards.onEvent(threadId, event);

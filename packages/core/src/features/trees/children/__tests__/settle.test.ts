@@ -230,6 +230,26 @@ describe("report", () => {
     expect(state("a")).toBe("active");
   });
 
+  it("needs a new report when it reported before the changed brief reached it", async () => {
+    fx.fake.script([turn(HOLD, report("Did the old brief."), HOLD), turn(HOLD)]);
+    await propose([talk("a")]);
+    await vi.waitFor(() => expect(messagesTo(fx, child("a").id)).toHaveLength(1));
+    await callTool(fx, {
+      threadId: fx.headId,
+      name: "update_node",
+      callId: "update",
+      input: { threadId: "a", brief: "Do more." },
+    });
+    // Its turn still runs, so the new brief waits while it reports on the old one.
+    fx.fake.release({ sessionId: sessionOf("a") });
+    await vi.waitFor(() => expect(child("a").report).toBe("Did the old brief."));
+    fx.fake.release({ sessionId: sessionOf("a") });
+    await vi.waitFor(() => expect(messagesTo(fx, child("a").id)).toHaveLength(2));
+    fx.fake.release({ sessionId: sessionOf("a") });
+    await pause();
+    expect(child("a")).toMatchObject({ lifecycle: "active", reportedAt: null });
+  });
+
   it("keeps a child that reported open while its session cannot be reached", async () => {
     fx.fake.script([turn(report("Done."), HOLD)]);
     await propose([talk("a")]);
