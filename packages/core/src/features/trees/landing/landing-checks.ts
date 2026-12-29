@@ -1,7 +1,8 @@
 /**
  * Runs the project's saved checks on a node's work before it lands: in the node's own folder, with
- * the branch it lands on merged in. A check that also fails on that branch without the node's work
- * does not hold the node up.
+ * the branch it lands on merged in. A check that fails the same way on that branch without the
+ * node's work does not hold the node up. That second run gets a fresh folder: in the one of the node
+ * above, old packages or half-done edits could make it fail too.
  *
  * Checks take minutes. They wait in the machine's queue like any heavy command, and they stop when
  * the node moves on or the server stops.
@@ -39,11 +40,15 @@ export interface LandingChecks {
     readonly worktree: string;
     /** The commit in the worktree. */
     readonly sha: string;
-    /** A clean folder that holds the branch above without this work; undefined when none does. */
-    readonly without: () => Promise<string | undefined>;
+    /** A fresh folder with the branch above without this work; undefined when there is none. */
+    readonly without: (
+      signal: AbortSignal,
+    ) => Promise<{ readonly path: string; remove(): Promise<void> } | undefined>;
     /** False once the node changed, so its work must not land now. */
     readonly isCurrent: () => boolean;
   }): Promise<CheckVerdict>;
+  /** Stops the node's check. None starts until the function it answers is called. */
+  pause(threadId: ThreadId): () => void;
   /** Stops the checks that run. No check runs after it. */
   stop(): void;
 }
@@ -60,6 +65,9 @@ export function createLandingChecks({
   const closing = new AbortController();
   /** The last verdict per node: every kick of its tree asks again. */
   const verdicts = new Map<ThreadId, { readonly key: string; readonly verdict: CheckVerdict }>();
+  const running = new Map<ThreadId, AbortController>();
+  /** How many callers paused each node. */
+  const paused = new Map<ThreadId, number>();
 
   async function runAll(
     commands: readonly string[],
@@ -82,12 +90,14 @@ export function createLandingChecks({
       const wanted = [commands.typecheck, commands.lint, commands.test].filter(
         (command) => command !== undefined,
       );
+      if (paused.has(child.id)) return { kind: "stopped" };
       // A message to the node may have changed what the check depends on outside git.
       const key = JSON.stringify([sha, child.messageCount, wanted]);
       const known = verdicts.get(child.id);
       if (known?.key === key) return known.verdict;
 
       const moved = new AbortController();
+      running.set(child.id, moved);
       const signal = AbortSignal.any([closing.signal, moved.signal]);
       const watch = setInterval(() => {
         if (!isCurrent()) moved.abort();
@@ -102,16 +112,26 @@ export function createLandingChecks({
         });
         try {
           failures = await runAll(wanted, worktree, signal);
-          const folder = failures.length === 0 || signal.aborted ? undefined : await without();
+          const folder =
+            failures.length === 0 || signal.aborted ? undefined : await without(signal);
           if (folder !== undefined) {
-            const failed = failures.map(({ command }) => command);
-            alreadyFailing = (await runAll(failed, folder, signal)).map(({ command }) => command);
+            try {
+              const failed = failures.map(({ command }) => command);
+              const above = await runAll(failed, folder.path, signal);
+              // Another exit code is another problem, such as a tool that is missing there.
+              alreadyFailing = failed.filter((command, index) =>
+                above.some((each) => each.command === command && each.how === failures[index]?.how),
+              );
+            } finally {
+              await folder.remove();
+            }
           }
         } finally {
           await release();
         }
       } finally {
         clearInterval(watch);
+        running.delete(child.id);
       }
       if (signal.aborted || !isCurrent()) return { kind: "stopped" };
 
@@ -127,6 +147,15 @@ export function createLandingChecks({
         );
       }
       return verdict;
+    },
+    pause(threadId) {
+      paused.set(threadId, (paused.get(threadId) ?? 0) + 1);
+      running.get(threadId)?.abort();
+      return () => {
+        const left = (paused.get(threadId) ?? 1) - 1;
+        if (left > 0) paused.set(threadId, left);
+        else paused.delete(threadId);
+      };
     },
     stop: () => closing.abort(),
   };

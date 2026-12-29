@@ -7,6 +7,7 @@
  * project without saved checks lands at once. The full tests run only for a lead, on the combined work
  * of the nodes below it.
  */
+import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { CheckCommands } from "@pi-canopy/shared/project-setup/project-setup";
 import type { CommandFailure } from "@/features/previews/run-command";
 import { createKeyedLock } from "@/lib/keyed-lock";
@@ -18,7 +19,7 @@ import { commitsSince } from "../worktrees/worktree-git";
 import type { Worktrees } from "../worktrees/worktrees";
 import type { CheckRecords } from "./check-records";
 import type { CheckVerdict, LandingChecks } from "./landing-checks";
-import { commitWork, isCleanAt, landBranch } from "./landing-git";
+import { commitWork, landBranch } from "./landing-git";
 
 export type ChildLandResult =
   /** The child has no work of its own to land. */
@@ -45,6 +46,8 @@ export interface ChildLanding {
       readonly runsChecks: boolean;
     },
   ): Promise<ChildLandResult>;
+  /** Stops the child's checks. None starts until the function it answers is called. */
+  pauseChecks(threadId: ThreadId): () => void;
   /** Stops the checks that run. */
   stop(): void;
 }
@@ -63,7 +66,7 @@ export function createChildLanding({
   checkRecords,
 }: {
   records: Pick<ThreadRecords, "getTree" | "listThreads">;
-  worktrees: Pick<Worktrees, "ensure" | "touch">;
+  worktrees: Pick<Worktrees, "checkOut" | "ensure" | "touch">;
   folders: Pick<NodeFolders, "above">;
   reads: Pick<ReadFiles, "moved">;
   snapshots: Pick<Snapshots, "settled" | "landed">;
@@ -82,6 +85,7 @@ export function createChildLanding({
           parentId === id && mode === "build" && lifecycle === "completed",
       );
   return {
+    pauseChecks: (threadId) => checks.pause(threadId),
     stop: () => checks.stop(),
     async land(child, { isCurrent, runsChecks }) {
       if (ownWorktree(child) !== "edit") return { kind: "nothing" };
@@ -133,11 +137,8 @@ export function createChildLanding({
                   commands,
                   worktree: own.path,
                   sha,
-                  // Never the user's own folder: a check may write files.
-                  without: async () =>
-                    target.path !== tree.repo.path && (await isCleanAt(target.path, tip))
-                      ? target.path
-                      : undefined,
+                  without: (signal) =>
+                    worktrees.checkOut({ threadId: child.id, commit: tip, signal }),
                   isCurrent,
                 });
                 return seen.verdict.kind === "passed";
@@ -154,16 +155,19 @@ export function createChildLanding({
           reads.moved({ ownerId: target.threadId, files, landedBy: child.id });
         },
       });
+      const failing =
+        seen.verdict?.kind === "passed"
+          ? seen.verdict.alreadyFailing.map((command) => `\`${command}\``).join(" and ")
+          : "";
       switch (landed.kind) {
         case "landed":
           // The files canopy just wrote there are not a person's edits.
           worktrees.touch(target.threadId);
-          if (seen.verdict?.kind === "passed" && seen.verdict.alreadyFailing.length > 0) {
-            const failing = seen.verdict.alreadyFailing.map((command) => `\`${command}\``);
+          if (failing !== "") {
             return {
               kind: "landed",
               note:
-                `Its work is merged although ${failing.join(" and ")} fails on it: that already ` +
+                `Its work is merged although ${failing} fails on it: that already ` +
                 `failed on \`${target.branch}\` before.`,
             };
           }
@@ -185,7 +189,10 @@ export function createChildLanding({
               (landed.dirty
                 ? `\`${landed.path}\` has uncommitted changes. Commit them, then run `
                 : `that branch is checked out in \`${landed.path}\`. Commit what is there, then run `) +
-              `\`git merge ${own.branch}\` in that folder.`,
+              `\`git merge ${own.branch}\` in that folder.` +
+              (failing === ""
+                ? ""
+                : ` ${failing} fails on it: that already failed on \`${target.branch}\` before.`),
           };
         case "conflict":
         case "failed":

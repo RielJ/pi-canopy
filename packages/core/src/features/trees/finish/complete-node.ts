@@ -190,10 +190,15 @@ export function createCompleteNode(
   }
 
   return async (threadId, request) => {
+    // Refused already: its checks go on.
+    if (completable(threadId) === undefined) return;
     const treeId = records.getThread(threadId)?.treeId;
+    // They hold the lock below for minutes, and the user's word needs none.
+    const resumeChecks = landing.pauseChecks(threadId);
     try {
       await scheduler.alone(threadId, () => complete(threadId, request));
     } finally {
+      resumeChecks();
       if (treeId !== undefined) scheduler.kick(treeId);
     }
   };

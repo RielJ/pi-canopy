@@ -1,6 +1,6 @@
 /** The worktree fixture's store, repo and tree, with node sessions on the fake harness. */
 import type { JsonObject } from "@pi-canopy/shared/json";
-import type { CheckCommands } from "@pi-canopy/shared/project-setup/project-setup";
+import type { CheckCommands, WorktreeSetup } from "@pi-canopy/shared/project-setup/project-setup";
 import { type Logger, pino } from "pino";
 import { type MockInstance, vi } from "vitest";
 import { FakeHarness } from "@/features/harness/fake/fake-harness";
@@ -37,6 +37,7 @@ export async function createNodeFixture(
     checksOf,
     takeSlot,
     checkLimitMs,
+    setupOf,
     asksSplits = false,
   }: {
     headMode?: "discuss" | "build";
@@ -49,11 +50,13 @@ export async function createNodeFixture(
     checksOf?: () => CheckCommands;
     takeSlot?: TakeSlot;
     checkLimitMs?: number;
+    /** Absent: a new worktree gets nothing but its checkout. */
+    setupOf?: () => WorktreeSetup;
     /** The head's splits wait for the user, as in the app. Off: `propose_children` adds at once. */
     asksSplits?: boolean;
   } = {},
 ): Promise<NodeFixture> {
-  const fx = await createWorktreeFixture({ headMode });
+  const fx = await createWorktreeFixture({ headMode, setupOf });
   if (!asksSplits) fx.records.updateTree({ id: fx.headId, patch: { splitsUnasked: true } });
   const runtimes: NodeRuntime[] = [];
   const log = pino({ level: "silent" });

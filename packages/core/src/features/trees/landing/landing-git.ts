@@ -103,13 +103,6 @@ async function unmergedFiles(worktree: string): Promise<string[]> {
 const isMerging = async (worktree: string): Promise<boolean> =>
   (await commitOf(worktree, "MERGE_HEAD")) !== undefined;
 
-/** Whether the folder has exactly `sha`, with nothing changed in it. */
-export async function isCleanAt(worktree: string, sha: string): Promise<boolean> {
-  if ((await commitOf(worktree, "HEAD")) !== sha) return false;
-  const status = await runGit({ cwd: worktree, args: ["status", "--porcelain"] });
-  return status.kind === "ok" && status.stdout.trim() === "";
-}
-
 const isDirty = async (worktree: string): Promise<boolean> =>
   (await must(worktree, ["status", "--porcelain"])).trim() !== "";
 

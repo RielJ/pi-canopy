@@ -48,9 +48,16 @@ async function install(args: {
   readonly command: string;
   readonly path: string;
   readonly timeoutMs: number;
+  readonly signal: AbortSignal | undefined;
 }): Promise<string | undefined> {
-  const { command, path, timeoutMs } = args;
-  const failure = await runCommand({ command, cwd: path, timeoutMs, keptLines: KEPT_LINES });
+  const { command, path, timeoutMs, signal } = args;
+  const failure = await runCommand({
+    command,
+    cwd: path,
+    timeoutMs,
+    keptLines: KEPT_LINES,
+    ...(signal === undefined ? {} : { signal }),
+  });
   if (failure === undefined) return undefined;
   const output = failure.output === "" ? "" : ` The end of its output:\n\n${failure.output}`;
   return `The install command \`${command}\` ${failure.how}.${output}`;
@@ -62,18 +69,23 @@ export async function prepareWorktree({
   path,
   setup,
   timeoutMs = INSTALL_TIMEOUT_MS,
+  signal,
 }: {
   readonly repoPath: string;
   readonly path: string;
   readonly setup: WorktreeSetup;
   readonly timeoutMs?: number;
+  /** Stops the install, which then counts as failed. */
+  readonly signal?: AbortSignal;
 }): Promise<string | null> {
   const copies = await Promise.all(
     setup.copyFiles.map((file) => copyOne({ repoPath, path, file })),
   );
   // After the copies: an install can need one, such as `.npmrc`.
   const installed =
-    setup.install === null ? undefined : await install({ command: setup.install, path, timeoutMs });
+    setup.install === null
+      ? undefined
+      : await install({ command: setup.install, path, timeoutMs, signal });
   const problems = [...copies, installed].filter((problem) => problem !== undefined);
   return problems.length === 0 ? null : problems.join("\n");
 }

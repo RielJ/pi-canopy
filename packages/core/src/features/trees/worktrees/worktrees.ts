@@ -13,11 +13,13 @@
  * removed gets it back on the branch it kept (CL-6).
  */
 import { createHash } from "node:crypto";
+import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { WorktreeSetup } from "@pi-canopy/shared/project-setup/project-setup";
 import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
+import { runGit } from "@/lib/git/run-git";
 import { mergeBranches } from "../landing/landing-git";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { prepareWorktree } from "./prepare-worktree";
@@ -83,6 +85,17 @@ export interface Worktrees {
     readonly threadId: ThreadId;
     readonly kind: WorktreeKind;
   }): WorktreeRecord | undefined;
+  /**
+   * A folder of its own at `commit`, made ready like a node's, to run the project's checks on that
+   * commit alone. Undefined when it could not be made ready: a check that fails there says nothing.
+   * Not on record: the caller removes it.
+   */
+  checkOut(input: {
+    /** The node whose work is checked. One folder at a time per node. */
+    readonly threadId: ThreadId;
+    readonly commit: string;
+    readonly signal: AbortSignal;
+  }): Promise<{ readonly path: string; remove(): Promise<void> } | undefined>;
   /** What went wrong when the worktree at `path` was made ready; null when nothing did. */
   setupProblemAt(path: string): string | null;
   /** Notes that canopy changed the folder, so a later check does not take it for a person (CL-4). */
@@ -305,6 +318,35 @@ export function createWorktrees({
       return started;
     },
     recordOf: (args) => worktrees.get(args),
+    async checkOut({ threadId, commit, signal }) {
+      const treeId = records.getThread(threadId)?.treeId;
+      const repoPath = treeId === undefined ? undefined : records.getTree(treeId)?.repo.path;
+      if (treeId === undefined || repoPath === undefined) return undefined;
+      if (!SAFE_SEGMENT.test(treeId) || !SAFE_SEGMENT.test(threadId)) return undefined;
+      const path = await canonicalPath(
+        join(resolve(dataDir), "scratch", treeId, `checks-${threadId}`),
+      );
+      const remove = async (): Promise<void> => {
+        try {
+          await rm(path, { recursive: true, force: true });
+        } catch (err) {
+          log.warn({ err, threadId, path }, "a folder for checks was not removed");
+        }
+        await runGit({ cwd: repoPath, args: ["worktree", "prune"] });
+      };
+      // A server that stopped halfway can have left one, on another commit.
+      await remove();
+      const added = await addWorktree({ repoPath, path, branch: null, startPoint: commit });
+      const setup = setupOf(repoPath);
+      let problem: string | null = added.kind === "failed" ? added.message : null;
+      if (problem === null && setup !== undefined) {
+        problem = await prepareWorktree({ repoPath, path, setup, signal });
+      }
+      if (problem === null) return { path, remove };
+      if (!signal.aborted) log.warn({ threadId, path, problem }, "no folder to compare checks in");
+      await remove();
+      return undefined;
+    },
     setupProblemAt: (path) => worktrees.setupProblemAt(path),
     touch: (threadId) => worktrees.touch({ threadId, at: now() }),
     markLanded: (threadId) => worktrees.markLanded({ threadId, at: now() }),

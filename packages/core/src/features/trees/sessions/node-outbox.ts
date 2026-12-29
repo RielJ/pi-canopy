@@ -91,7 +91,10 @@ export interface NodeOutbox {
     readonly threadId: ThreadId;
     readonly text: string;
   }): void;
-  /** The user stopped the node: what waits for it becomes a rider, so it starts no turn. */
+  /**
+   * The user stopped the node: what waits for it becomes a rider, so it starts no turn. A report it
+   * wrote before it read a changed brief no longer stands.
+   */
   holdBack(threadId: ThreadId): void;
   /** Takes back a message that did not reach its node yet, held back or not. */
   withdraw(key: string): void;
@@ -464,10 +467,22 @@ export function createNodeOutbox({
     holdBack(threadId) {
       // What waits for a dropped node is discarded.
       if (isDropped(threadId)) return;
-      db.prepare(
-        `UPDATE node_outbox SET key = '${RIDER_PREFIX}' || key
-           WHERE thread_id = ? AND NOT ${IS_RIDER}`,
-      ).run(threadId);
+      records.batch(() => {
+        db.prepare(
+          `UPDATE node_outbox SET key = '${RIDER_PREFIX}' || key
+             WHERE thread_id = ? AND NOT ${IS_RIDER}`,
+        ).run(threadId);
+        const update = `${RIDER_PREFIX}${UPDATE_PREFIX}`;
+        const isUnread = db
+          .prepare(
+            "SELECT 1 FROM node_outbox WHERE thread_id = ? AND substr(key, 1, ?) = ? LIMIT 1",
+          )
+          .get(threadId, update.length, update);
+        const thread = records.getThread(threadId);
+        if (isUnread === undefined || thread?.lifecycle !== "active") return;
+        if (thread.reportedAt === null) return;
+        records.updateThread({ id: threadId, patch: { reportedAt: null } });
+      });
     },
     withdraw,
     postRider: (rider) => post({ ...rider, key: `${RIDER_PREFIX}${rider.key}` }),

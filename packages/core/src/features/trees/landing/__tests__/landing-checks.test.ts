@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { CheckCommands } from "@pi-canopy/shared/project-setup/project-setup";
+import type { CheckCommands, WorktreeSetup } from "@pi-canopy/shared/project-setup/project-setup";
 import { RequestIdSchema } from "@pi-canopy/shared/route";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScriptedTurn } from "@/features/harness/port/contract-fixture";
@@ -25,13 +25,14 @@ const TYPECHECK = "if [ -f broken ]; then echo 'broken is not typed'; exit 2; fi
 let fx: NodeFixture;
 let commands: CheckCommands;
 /** What runs when a check gets its place in the queue. */
-let onSlot: () => Promise<void>;
+let onSlot: (signal: AbortSignal) => Promise<void>;
+let setup: WorktreeSetup;
 let slots: { load: string; isHeld: boolean }[];
 
-const takeSlot: TakeSlot = async ({ load }) => {
+const takeSlot: TakeSlot = async ({ load, signal }) => {
   const slot = { load, isHeld: true };
   slots.push(slot);
-  await onSlot();
+  await onSlot(signal);
   return async () => {
     slot.isHeld = false;
   };
@@ -41,10 +42,12 @@ beforeEach(async () => {
   commands = { typecheck: TYPECHECK };
   onSlot = async () => {};
   slots = [];
+  setup = { install: null, copyFiles: [] };
   fx = await createNodeFixture(undefined, {
     checksOf: () => commands,
     takeSlot,
     checkLimitMs: 2000,
+    setupOf: () => setup,
   });
 });
 afterEach(() => fx.close());
@@ -115,6 +118,27 @@ async function finish(title: string, ...files: string[]): Promise<void> {
 const isDone = (title: string) =>
   eventually(() => expect(child(title).lifecycle).toBe("completed"));
 
+const completeNode = () =>
+  createCompleteNode({
+    ...fx.nodes,
+    records: fx.records,
+    worktrees: fx.worktrees,
+    log: fx.log,
+    summaryOf: async () => ({ ok: true, value: undefined }),
+  });
+
+/** A check that needs `.deps`, a file git ignores, as installed packages are. */
+async function needDeps(): Promise<void> {
+  await writeFile(join(fx.repo.path, ".git", "info", "exclude"), ".deps\n");
+  commands = { typecheck: `[ -f .deps ] || exit 127; ${TYPECHECK}` };
+}
+
+async function breakHead(): Promise<void> {
+  await writeFile(join(headFolder(), "broken"), "old\n");
+  fx.repo.git("-C", headFolder(), "add", "broken");
+  fx.repo.git("-C", headFolder(), "commit", "--quiet", "-m", "broken");
+}
+
 describe("checks before a landing", () => {
   it("keeps failing work off the branch above, says why, and lands it once fixed", async () => {
     await start("a");
@@ -167,14 +191,37 @@ describe("checks before a landing", () => {
   });
 
   it("does not hold a node up for what already failed above it", async () => {
+    setup = { install: "touch .deps", copyFiles: [] };
+    await needDeps();
     await start("a");
-    await writeFile(join(headFolder(), "broken"), "old\n");
-    fx.repo.git("-C", headFolder(), "add", "broken");
-    fx.repo.git("-C", headFolder(), "commit", "--quiet", "-m", "broken");
+    await breakHead();
+    // The folder above is not what is judged: only its branch is.
+    await rm(join(headFolder(), ".deps"), { force: true });
     await finish("a", "a.txt");
     await isDone("a");
     expect(onHead("a.txt")).toBe(true);
     await eventually(() => expect(toHead()).toContain("already failed on"));
+    expect(fx.repo.git("worktree", "list")).not.toContain("scratch");
+  });
+
+  it("holds a node up when the check cannot run without its work", async () => {
+    await needDeps();
+    await start("a");
+    fx.fake.script([{ steps: [], usage: null }, HELD]);
+    await finish("a", ".deps", "broken");
+    await eventually(() => expect(notesTo(child("a").id)).toHaveLength(1));
+    expect([child("a").lifecycle, onHead("broken")]).toEqual(["active", false]);
+  });
+
+  it("names the failing check when the folder above has uncommitted changes", async () => {
+    await start("a");
+    await breakHead();
+    await writeFile(join(headFolder(), "README.md"), "half done\n");
+    await finish("a", "a.txt");
+    await isDone("a");
+    expect(onHead("a.txt")).toBe(false);
+    await eventually(() => expect(toHead()).toContain("has uncommitted changes"));
+    expect(toHead()).toContain(`\`${TYPECHECK}\` fails on it`);
   });
 
   it("checks again when the branch above moved during a check", async () => {
@@ -268,13 +315,7 @@ describe("checks before a landing", () => {
     await start("a");
     await writeFile(join(folder("a"), "broken"), "a\n");
     fx.fake.release({ sessionId: sessionOf("a") });
-    const complete = createCompleteNode({
-      ...fx.nodes,
-      records: fx.records,
-      worktrees: fx.worktrees,
-      log: fx.log,
-      summaryOf: async () => ({ ok: true, value: undefined }),
-    });
+    const complete = completeNode();
     await vi.waitFor(
       () => complete(child("a").id, { requestId: RequestIdSchema.parse("r1"), summary: "Good." }),
       8000,
@@ -282,5 +323,17 @@ describe("checks before a landing", () => {
     expect([child("a").lifecycle, slots]).toEqual(["completed", []]);
     await eventually(() => expect(toHead()).toContain("without the project's checks"));
     expect(existsSync(join(headFolder(), "broken"))).toBe(true);
+  });
+
+  it("stops a check that waits for the machine when the user marks its node done", async () => {
+    onSlot = (signal) =>
+      new Promise((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+    await start("a");
+    await finish("a", "broken");
+    await eventually(() => expect(slots).toHaveLength(1));
+    const request = { requestId: RequestIdSchema.parse("r1"), summary: "Good." };
+    await completeNode()(child("a").id, request);
+    expect([child("a").lifecycle, onHead("broken")]).toEqual(["completed", true]);
+    expect(notesTo(child("a").id)).toEqual([]);
   });
 });

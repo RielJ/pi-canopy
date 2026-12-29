@@ -250,6 +250,24 @@ describe("report", () => {
     expect(child("a")).toMatchObject({ lifecycle: "active", reportedAt: null });
   });
 
+  it("needs a new report when the user stops it before the changed brief reached it", async () => {
+    fx.fake.script([turn(HOLD, report("Did the old brief."), HOLD)]);
+    await propose([talk("a")]);
+    await vi.waitFor(() => expect(messagesTo(fx, child("a").id)).toHaveLength(1));
+    await callTool(fx, {
+      threadId: fx.headId,
+      name: "update_node",
+      callId: "update",
+      input: { threadId: "a", brief: "Do more." },
+    });
+    fx.fake.release({ sessionId: sessionOf("a") });
+    await vi.waitFor(() => expect(child("a").report).toBe("Did the old brief."));
+    await fx.nodes.sessions.stopRun(child("a").id);
+    await pause();
+    expect(child("a")).toMatchObject({ lifecycle: "active", reportedAt: null });
+    expect(messagesTo(fx, child("a").id)).toHaveLength(1);
+  });
+
   it("keeps a child that reported open while its session cannot be reached", async () => {
     fx.fake.script([turn(report("Done."), HOLD)]);
     await propose([talk("a")]);
