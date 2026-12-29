@@ -416,6 +416,11 @@ export const ServerToHost = {
       compacting: z.boolean().optional(),
       /** The session's live pi children now, like the last `session.children`. */
       children: z.array(PiChild).optional(),
+      /**
+       * The `bash` commands that run now, also those whose call was answered before they ended.
+       * Absent from hosts of older releases.
+       */
+      commands: z.array(z.object({ ageMs: z.number().nonnegative() })).optional(),
       /** The dialogs that wait for an answer now. Absent from hosts of older releases. */
       dialogs: z.array(DialogRequest).optional(),
     }),

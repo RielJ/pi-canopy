@@ -153,6 +153,8 @@ interface LiveSession {
   compacting: boolean;
   /** Set while the session waits {@link CHILD_GRACE_MS} after its last pi child exited. */
   childGrace: ReturnType<typeof setTimeout> | undefined;
+  /** The commands of its `bash` calls that run now, by call id. */
+  readonly shellCalls: Map<string, string>;
   /** `requestId`s pi already accepted (`canopy.request` entries). */
   markers: RequestMarkers;
   /** Sends still waiting on pi, so a concurrent resend waits for the first instead of doubling. */
@@ -187,7 +189,11 @@ export class SessionRegistry {
     this.dialogs = new HostDialogs(options.sendDialog ?? (() => undefined), (key) =>
       this.refreshStatus(key),
     );
-    this.children = new ChildTracker(this.scope, (key) => this.childrenChanged(key));
+    this.children = new ChildTracker(
+      this.scope,
+      (key) => this.childrenChanged(key),
+      (key) => this.sessions.get(key)?.shellCalls.values() ?? [],
+    );
   }
 
   /** Stops watching child processes. Call after {@link closeAll} when the host stops. */
@@ -342,6 +348,7 @@ export class SessionRegistry {
       running: false,
       compacting: false,
       childGrace: undefined,
+      shellCalls: new Map(),
       markers: new RequestMarkers(sessionManager),
       inFlight: new Map(),
       policy,
@@ -359,6 +366,11 @@ export class SessionRegistry {
       } else if (event.type === "agent_settled") {
         live.running = false;
         this.refreshStatus(sessionKey);
+      } else if (event.type === "tool_execution_start") {
+        const command: unknown = event.toolName === "bash" ? event.args?.command : undefined;
+        if (typeof command === "string") live.shellCalls.set(event.toolCallId, command);
+      } else if (event.type === "tool_execution_end") {
+        live.shellCalls.delete(event.toolCallId);
       } else if (event.type === "compaction_start") {
         live.compacting = true;
       } else if (event.type === "compaction_end") {
@@ -584,6 +596,7 @@ export class SessionRegistry {
       status: live.status,
       compacting: live.compacting,
       children: this.childList(live.key),
+      commands: this.children.commandAges(live.key).map((ageMs) => ({ ageMs })),
       dialogs: this.dialogs.openFor(live.key),
     };
   }

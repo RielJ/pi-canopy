@@ -3,6 +3,7 @@ import type { JsonObject } from "@pi-canopy/shared/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScriptedStep, ScriptedTurn } from "@/features/harness/port/contract-fixture";
 import type { ThreadRecord } from "../../records/thread-records";
+import { COMMAND_WAIT_MS } from "../remind";
 import {
   callTool,
   createNodeFixture,
@@ -72,6 +73,21 @@ describe("a child that stops without a report", () => {
     expect(reminders("a")).toBe(1);
     expect(countOf(fx.headId, SILENT)).toBe(1);
     expect(child("a").lifecycle).toBe("active");
+  });
+
+  it("waits for a command it left running, but not for one that never ends", async () => {
+    fx.fake.script([turn(HOLD)]);
+    await propose(node("a"));
+    await started("a");
+    fx.fake.setCommandAges({ sessionId: sessionOf("a"), ages: [2 * COMMAND_WAIT_MS, 1000] });
+    fx.fake.release({ sessionId: sessionOf("a") });
+    await settled();
+    expect(reminders("a")).toBe(0);
+    expect(countOf(fx.headId, SILENT)).toBe(0);
+    // The short one ended; the dev server beside it is no excuse.
+    fx.fake.setCommandAges({ sessionId: sessionOf("a"), ages: [2 * COMMAND_WAIT_MS] });
+    await settled();
+    await eventually(() => expect(reminders("a")).toBe(1));
   });
 
   it("starts over when its brief changes", async () => {

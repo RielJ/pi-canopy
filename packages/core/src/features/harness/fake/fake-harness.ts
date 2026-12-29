@@ -153,6 +153,7 @@ interface LiveSession {
   compaction: Compaction | null;
   readonly followUps: Delivery[];
   readonly background: Map<BackgroundRunId, BackgroundRunRef>;
+  commandAges: readonly number[];
 }
 
 /** The assistant entry a turn is writing; a steer closes it so the reply lands after the steer. */
@@ -332,6 +333,18 @@ export class FakeHarness implements Harness {
   startCompaction({ sessionId }: { readonly sessionId: SessionId }): void {
     const live = this.live.get(sessionId);
     if (live && !live.compaction) this.beginCompaction(live);
+  }
+
+  /** The shell commands that run beside the session's turns, by age. */
+  setCommandAges({
+    sessionId,
+    ages,
+  }: {
+    readonly sessionId: SessionId;
+    readonly ages: readonly number[];
+  }): void {
+    const live = this.live.get(sessionId);
+    if (live) live.commandAges = ages;
   }
 
   finishBackground({
@@ -535,6 +548,10 @@ export class FakeHarness implements Harness {
     return ok(first ? { kind: "background", runs: [first, ...rest] } : { kind: "idle" });
   }
 
+  async commandAges({ sessionId }: { readonly sessionId: SessionId }): Promise<readonly number[]> {
+    return this.live.get(sessionId)?.commandAges ?? [];
+  }
+
   subscribe({
     sessionId,
     listener,
@@ -693,6 +710,7 @@ export class FakeHarness implements Harness {
       compaction: null,
       followUps: [],
       background: new Map(),
+      commandAges: [],
     });
   }
 

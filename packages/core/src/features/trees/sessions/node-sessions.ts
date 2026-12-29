@@ -149,6 +149,8 @@ export interface NodeSessions {
    * node's subagents can still run then.
    */
   isQuiet(threadId: ThreadId): Promise<boolean>;
+  /** How long each shell command that the node left running has been running. */
+  commandAges(threadId: ThreadId): Promise<readonly number[]>;
   /** Whether the harness has the node's session open, so a turn can run in it. Attaches nothing. */
   isHeld(threadId: ThreadId): Promise<boolean>;
   /**
@@ -607,6 +609,13 @@ export function createNodeSessions({
       const { sessionId, harness } = session.value;
       const activity = await harness.activity({ sessionId });
       return activity.ok && activity.value.kind === "idle";
+    },
+
+    async commandAges(threadId) {
+      const session = await ensureSession(threadId);
+      if (!session.ok) return [];
+      const { sessionId, harness } = session.value;
+      return harness.commandAges({ sessionId });
     },
 
     isHeld,

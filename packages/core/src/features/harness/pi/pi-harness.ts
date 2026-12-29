@@ -906,6 +906,21 @@ export class PiHarness implements Harness {
     return this.started.then(() => this.manager);
   }
 
+  async commandAges({ sessionId }: { readonly sessionId: SessionId }): Promise<readonly number[]> {
+    const live = this.known(sessionId);
+    if (live?.open === undefined) return [];
+    try {
+      const { commands = [] } = await live.open.host.connection.request("session.replay", {
+        sessionKey: live.ref.key,
+        sinceSeq: Number.MAX_SAFE_INTEGER,
+      });
+      return commands.map(({ ageMs }) => ageMs);
+    } catch {
+      // The host went away, and its commands with it.
+      return [];
+    }
+  }
+
   private known(sessionId: SessionId): LiveSession | undefined {
     const ref = decodeSessionId(sessionId);
     return ref === undefined ? undefined : this.sessions.get(ref.key);

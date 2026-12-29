@@ -251,6 +251,12 @@ export interface Harness {
   activity(args: {
     readonly sessionId: SessionId;
   }): Promise<Result<SessionActivity, UnknownSession>>;
+  /**
+   * How long each shell command of the session that still runs has been running. One can outlive its
+   * turn: it is not part of `activity`, because a forgotten dev server would keep a node open. None
+   * for a session that sleeps or a harness that cannot tell.
+   */
+  commandAges(args: { readonly sessionId: SessionId }): Promise<readonly number[]>;
 
   /**
    * Streams the session's events from now on. First come the `askRequested` of the asks that wait

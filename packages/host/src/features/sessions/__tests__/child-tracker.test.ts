@@ -6,7 +6,8 @@ import { Type } from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SCRIPTED_MODEL_REF } from "@/features/testing/scripted-provider";
 import { createTestHost, type TestHost } from "@/features/testing/test-host";
-import { isPiChild } from "../child-tracker";
+import { quote } from "shell-quote";
+import { isPiChild, runsCommand } from "../child-tracker";
 import type { StatusUpdate } from "../session-registry";
 
 /** How long the fake children live: long enough to see the session wait on them. */
@@ -115,6 +116,35 @@ describe("isPiChild", () => {
     expect(isPiChild(["pi", "--mode", "rpc"])).toBe(false);
     expect(isPiChild(["/usr/bin/node", "server.js", "--mode", "json"])).toBe(false);
     expect(isPiChild(["/bin/sh", "-c", "pi --mode json"])).toBe(false);
+  });
+});
+
+describe("bash commands", () => {
+  it("knows a command the machine queue wrapped", () => {
+    const command = `node -e 'console.log("a")'`;
+    const wrapped = quote(["pi-check", "run", "--", "bash", "-c", command]);
+    expect(runsCommand(["/bin/bash", "-c", `echo $$ >/tmp/x; ${wrapped}`], [command])).toBe(true);
+    expect(runsCommand(["/bin/bash", "-c", "node server.js"], [command])).toBe(false);
+  });
+
+  it("lists a bash command until its shell ends, and never a dev server", async () => {
+    const h = await hostWithTools();
+    h.provider.push(
+      {
+        kind: "tools",
+        calls: [
+          { name: "bash", arguments: { command: "sleep 0.4" }, id: "call_bash" },
+          { name: "bg_server", arguments: {}, id: "call_server" },
+        ],
+      },
+      { kind: "text", text: "Started." },
+    );
+    await h.registry.open(openParams(h, "pt_a"));
+    await h.registry.prompt({ sessionKey: "pt_a", text: "run it" });
+    const commands = () => h.registry.replay({ sessionKey: "pt_a", sinceSeq: 0 }).commands;
+    // The fake dev server runs at the same time and is not listed.
+    await vi.waitFor(() => expect(commands()).toEqual([{ ageMs: expect.any(Number) }]));
+    await vi.waitFor(() => expect(commands()).toEqual([]));
   });
 });
 

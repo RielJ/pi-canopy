@@ -42,7 +42,10 @@ export function createChildScheduler(
   deps: SettleDeps & {
     readonly outbox: NodeOutbox;
     readonly cutTurns: Pick<CutTurns, "recover">;
-    readonly sessions: Pick<NodeSessions, "attachHeld" | "ensureSession" | "isQuiet">;
+    readonly sessions: Pick<
+      NodeSessions,
+      "attachHeld" | "commandAges" | "ensureSession" | "isQuiet"
+    >;
     readonly editing: Pick<Editing, "isPending" | "moveIfPending">;
     readonly owns: Pick<OwnsCheck, "check">;
     readonly asks: Pick<Asks, "chaseWhenQuiet" | "owesAnswer">;
@@ -55,6 +58,19 @@ export function createChildScheduler(
   /** The children being settled; `again` when one was asked for meanwhile. */
   const settling = new Map<ThreadId, { again: boolean }>();
   const alone = createKeyedLock();
+  /** One timer per child that waits for a command it left running. */
+  const waiting = new Map<ThreadId, NodeJS.Timeout>();
+
+  function askAgain(threadId: ThreadId, ms: number): void {
+    if (stopped) return;
+    clearTimeout(waiting.get(threadId));
+    const timer = setTimeout(() => {
+      waiting.delete(threadId);
+      inBackground(() => settle(threadId));
+    }, ms);
+    timer.unref();
+    waiting.set(threadId, timer);
+  }
 
   const inBackground = (work: () => Promise<void>): void => {
     // Not in the caller's stack: a harness starts a queued message right after it emits `turnEnded`.
@@ -83,7 +99,7 @@ export function createChildScheduler(
     }
     const settled =
       thread.reportedAt === null
-        ? await remindWhenQuiet(deps, threadId)
+        ? await remindWhenQuiet({ ...deps, askAgain }, threadId)
         : await settleWhenQuiet(deps, threadId);
     // Its dependents start, and its parent may have waited for nothing else.
     if (settled === "done") kick(thread.treeId);
@@ -170,6 +186,8 @@ export function createChildScheduler(
     },
     async stop() {
       stopped = true;
+      for (const timer of waiting.values()) clearTimeout(timer);
+      waiting.clear();
       unsubscribe?.();
       unsubscribe = undefined;
       await Promise.all(running);
