@@ -3,7 +3,8 @@
  *
  * - A child starts when everything it depends on is done or dropped, and only while fewer than
  *   the project's build limit of the tree's children run. The rest wait, in the order they were proposed. A
- *   parked child does not count; after its answer it runs again even when the wave is full.
+ *   parked or blocked child does not count; after its answer, or the message that helps it, it runs
+ *   again even when the wave is full.
  * - None starts while the head waits to move into its worktree: their work lands on its branch.
  * - Settling a child starts what it unblocked and nothing further: a node behind a node behind it
  *   waits for that node to finish.
@@ -13,7 +14,7 @@ import type { NodeWaits } from "../cards/node-waits";
 import { briefText } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
-import { isAwaited, isOpen } from "./child-state";
+import { isAwaited, isBlocked, isOpen } from "./child-state";
 
 /** Children of one tree that may run at once, for a tree in the project at `repoPath`. */
 export type ChildLimitOf = (repoPath: string) => number;
@@ -52,12 +53,12 @@ export function startChild(
     const reports = [...child.dependsOn, ...child.buildsOn].flatMap((id) => {
       const from = records.getThread(id);
       if (from === undefined || from.report === null || from.lifecycle !== "completed") return [];
-      return [{ from, text: from.report }];
+      return [{ from, text: from.report, notChecked: from.notChecked }];
     });
     outbox.post({
       key: `child-start:${child.id}`,
       threadId: child.id,
-      text: briefText(child.brief, reports),
+      text: briefText({ brief: child.brief, doneWhen: child.doneWhen }, reports),
     });
   }
 }
@@ -87,7 +88,7 @@ export function startReady({
   const open = new Set(members.filter(isOpen).map((thread) => thread.id));
   const children = members.filter(isAwaited).toSorted((a, b) => a.order - b.order);
   let running = children.filter(
-    (child) => child.lifecycle === "active" && !waits.isParked(child.id),
+    (child) => child.lifecycle === "active" && !waits.isParked(child.id) && !isBlocked(child),
   ).length;
   const limit = limitOf(tree.repo.path);
   const started: ThreadId[] = [];

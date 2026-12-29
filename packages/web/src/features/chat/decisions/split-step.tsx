@@ -41,7 +41,8 @@ function AgentRow({
   onEdit: () => void;
   onRemove: () => void;
 }) {
-  const { title, brief, mode, lead, profile, skills = [], owns = [], buildsOn = [], task } = agent;
+  const { title, brief, mode, lead, profile, task } = agent;
+  const { doneWhen = [], skills = [], owns = [], buildsOn = [] } = agent;
   return (
     <>
       <div className="flex min-w-0 items-start gap-1">
@@ -84,8 +85,18 @@ function AgentRow({
         {profile === undefined ? null : <Badge variant="outline">{profile}</Badge>}
       </div>
       {task === undefined &&
-      owns.length + waits.length + buildsOn.length + skills.length === 0 ? null : (
+      doneWhen.length + owns.length + waits.length + buildsOn.length + skills.length ===
+        0 ? null : (
         <dl className="flex flex-col gap-1 text-xs">
+          {doneWhen.length === 0 ? null : (
+            <Fact label="Done when">
+              <ul dir="auto" className="flex flex-col gap-1">
+                {[...new Set(doneWhen)].map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </Fact>
+          )}
           {task === undefined ? null : (
             <Fact label="Works on">
               <span className="font-mono">{task}</span>

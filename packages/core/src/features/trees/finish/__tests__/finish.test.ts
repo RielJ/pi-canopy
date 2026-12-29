@@ -88,6 +88,21 @@ describe("complete", () => {
     expect(fx.messages(fx.headId).join("\n")).not.toContain("Reply of a.");
   });
 
+  it("completes a blocked node, and starts what waited for it", async () => {
+    fx = await createRouteFixture();
+    fx.child("a");
+    fx.child("b", { dependsOn: ["a"] });
+    const call = { kind: "toolCall", name: "report", toolKind: "other", paths: [] } as const;
+    const args = { result: "blocked", text: "No key." };
+    fx.fake.script([turn({ ...call, args, output: "" })]);
+    await post("a", "start");
+    await headHears("blocked report from");
+    await eventually(async () => expect((await post("a", "complete")).status).toBe(200));
+    expect(fx.thread("a")).toMatchObject({ lifecycle: "completed", reportResult: "done" });
+    await headHears("as done.\n\nNo key.");
+    await eventually(() => expect(fx.thread("b").lifecycle).toBe("active"));
+  });
+
   it("says what holds the node", async () => {
     fx = await createBuildFixture();
     await working("a");
@@ -180,6 +195,17 @@ describe("drop", () => {
     await eventually(() => expect(fx.messages("b")).toContain("Do b."));
     expect((await post("a", "drop", { requestId: "same" })).status).toBe(200);
     expect((await post("a", "drop")).status).toBe(200);
+  });
+
+  it("keeps what waited on a dropped draft waiting for the work before it", async () => {
+    fx = await createRouteFixture();
+    await working("1a");
+    fx.child("2a", { dependsOn: ["1a"] });
+    fx.child("3a", { dependsOn: ["2a"] });
+    expect((await post("2a", "drop")).status).toBe(200);
+    await pause();
+    expect(fx.thread("3a")).toMatchObject({ lifecycle: "draft", dependsOn: ["2a", "1a"] });
+    expect(fx.messages("3a")).toEqual([]);
   });
 
   it("drops a draft, and refuses a head and a done node", async () => {

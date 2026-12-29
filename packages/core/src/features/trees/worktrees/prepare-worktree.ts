@@ -6,14 +6,12 @@
 import { constants, type Stats } from "node:fs";
 import { copyFile, lstat, mkdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { stripVTControlCharacters } from "node:util";
 import type { WorktreeSetup } from "@pi-canopy/shared/project-setup/project-setup";
-import { previewEnv, spawnPreview } from "@/features/previews/preview-process";
+import { runCommand } from "@/features/previews/run-command";
 import { runGit } from "@/lib/git/run-git";
 
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
 const KEPT_LINES = 15;
-const KEPT_LINE_LENGTH = 300;
 
 const missing = (): undefined => undefined;
 
@@ -50,36 +48,19 @@ async function install(args: {
   readonly command: string;
   readonly path: string;
   readonly timeoutMs: number;
+  readonly signal: AbortSignal | undefined;
 }): Promise<string | undefined> {
-  const { command, path, timeoutMs } = args;
-  const lines: string[] = [];
-  const child = spawnPreview({
+  const { command, path, timeoutMs, signal } = args;
+  const failure = await runCommand({
     command,
     cwd: path,
-    // Package managers ask nothing when they run in CI.
-    env: previewEnv({ CI: "true" }),
-    onLine(line) {
-      const text = stripVTControlCharacters(line).trimEnd().slice(0, KEPT_LINE_LENGTH);
-      if (text === "") return;
-      lines.push(text);
-      if (lines.length > KEPT_LINES) lines.shift();
-    },
+    timeoutMs,
+    keptLines: KEPT_LINES,
+    ...(signal === undefined ? {} : { signal }),
   });
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<"late">((resolve) => {
-    timer = setTimeout(() => resolve("late"), timeoutMs);
-  });
-  const ended = await Promise.race([child.exited, late]);
-  clearTimeout(timer);
-  // Also after a normal end: the command can leave a process behind.
-  await child.stop();
-  if (ended !== "late" && ended.code === 0) return undefined;
-  const how =
-    ended === "late"
-      ? `was stopped after ${Math.round(timeoutMs / 1000)} s`
-      : (ended.error ?? `ended with ${ended.signal ?? `exit code ${ended.code}`}`);
-  const output = lines.length === 0 ? "" : ` The end of its output:\n\n${lines.join("\n")}`;
-  return `The install command \`${command}\` ${how}.${output}`;
+  if (failure === undefined) return undefined;
+  const output = failure.output === "" ? "" : ` The end of its output:\n\n${failure.output}`;
+  return `The install command \`${command}\` ${failure.how}.${output}`;
 }
 
 /** What went wrong, for the node that works in the folder; null when nothing did. */
@@ -88,18 +69,23 @@ export async function prepareWorktree({
   path,
   setup,
   timeoutMs = INSTALL_TIMEOUT_MS,
+  signal,
 }: {
   readonly repoPath: string;
   readonly path: string;
   readonly setup: WorktreeSetup;
   readonly timeoutMs?: number;
+  /** Stops the install, which then counts as failed. */
+  readonly signal?: AbortSignal;
 }): Promise<string | null> {
   const copies = await Promise.all(
     setup.copyFiles.map((file) => copyOne({ repoPath, path, file })),
   );
   // After the copies: an install can need one, such as `.npmrc`.
   const installed =
-    setup.install === null ? undefined : await install({ command: setup.install, path, timeoutMs });
+    setup.install === null
+      ? undefined
+      : await install({ command: setup.install, path, timeoutMs, signal });
   const problems = [...copies, installed].filter((problem) => problem !== undefined);
   return problems.length === 0 ? null : problems.join("\n");
 }

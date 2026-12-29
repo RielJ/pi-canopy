@@ -189,7 +189,12 @@ describe("a user's fork below a child", () => {
     expect(messagesTo(fx, threadId)).toEqual(["Do a.", "try the other way"]);
 
     const report = (id: string) =>
-      callTool(fx, { threadId: id, name: "report", callId: `report-${id}`, input: { text: "ok" } });
+      callTool(fx, {
+        threadId: id,
+        name: "report",
+        callId: `report-${id}`,
+        input: { result: "done", text: "ok" },
+      });
     await report(a.id);
     fx.nodes.scheduler.wentQuiet(a.id);
     await vi.waitFor(() => expect(thread(a.id).lifecycle).toBe("completed"));
@@ -199,7 +204,12 @@ describe("a user's fork below a child", () => {
     await fx.nodes.stop();
     const after = await fx.restart();
     after.nodes.start();
-    await callTool(after, { threadId, name: "report", callId: "fork", input: { text: "ok" } });
+    await callTool(after, {
+      threadId,
+      name: "report",
+      callId: "fork",
+      input: { result: "done", text: "ok" },
+    });
     after.nodes.scheduler.wentQuiet(threadId);
     await vi.waitFor(() => expect(thread(threadId).lifecycle).toBe("completed"));
   });

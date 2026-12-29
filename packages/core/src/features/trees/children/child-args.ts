@@ -19,9 +19,17 @@ export const ChildTaskSchema = TaskSlugSchema.optional().describe(
 const ProposedChildSchema = z.strictObject({
   title: Title.describe("Short title for the node card. Unique among your children."),
   brief: Text.describe(
-    "The child's first message: the goal, the acceptance bar, what is out of scope, and the " +
-      "context it needs. It sees nothing else of your conversation.",
+    "The child's first message: the goal, what is out of scope, and the context it needs. It " +
+      "sees nothing else of your conversation.",
   ),
+  doneWhen: z
+    .array(Text)
+    .optional()
+    .describe(
+      "What must be true at the end, one short check per entry, such as a command that passes. The " +
+        "child gets it with its brief, and you get it back with its report. Give it to every " +
+        "build child.",
+    ),
   mode: ThreadModeSchema.describe("build to change code; discuss to explore and decide."),
   lead: z
     .boolean()
@@ -115,6 +123,13 @@ export const UpdateNodeArgsSchema = z
       "The whole new brief. A node that has not started starts from it; a started one gets it as " +
         "its next message.",
     ),
+    doneWhen: z
+      .array(Text)
+      .optional()
+      .describe(
+        "Everything that must be true at the end, replacing the old list. A started node gets it " +
+          "as its next message.",
+      ),
     dependsOn: z
       .array(NodeRef)
       .optional()
@@ -136,8 +151,8 @@ export const UpdateNodeArgsSchema = z
       .describe("Repository paths to add to what a Build node owns."),
   })
   .refine(
-    ({ title, brief, dependsOn, buildsOn, owns }) =>
-      [title, brief, dependsOn, buildsOn, owns].some((field) => field !== undefined),
-    { message: "Give at least one of title, brief, dependsOn, buildsOn, owns" },
+    ({ title, brief, doneWhen, dependsOn, buildsOn, owns }) =>
+      [title, brief, doneWhen, dependsOn, buildsOn, owns].some((field) => field !== undefined),
+    { message: "Give at least one of title, brief, doneWhen, dependsOn, buildsOn, owns" },
   );
 export type UpdateNodeArgs = z.output<typeof UpdateNodeArgsSchema>;

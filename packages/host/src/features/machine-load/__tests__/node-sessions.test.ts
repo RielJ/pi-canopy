@@ -66,6 +66,13 @@ it("a heavy command waits while the machine is full, and gives its slot back", a
   await again?.release();
 });
 
+it("a heavy command that also waits for another session is refused at once", async () => {
+  await run("echo it ran; true || tsc; canopy wait abc");
+  await h.waitForEvent((event) => typeOf(event) === "agent_settled");
+  expect(JSON.stringify(ended())).toContain("call of its own");
+  expect(JSON.stringify(ended())).not.toContain("it ran");
+});
+
 it("a light command does not wait", async () => {
   await run("echo it ran");
   await h.waitForEvent((event) => typeOf(event) === "agent_settled");

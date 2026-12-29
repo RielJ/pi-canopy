@@ -3,13 +3,15 @@
  * that reported and went quiet (`children/settle.ts`), with the user's word in place of the report.
  *
  * The user's word reaches the parent once the work landed or conflicts. A conflict keeps the child
- * open and counts as its report, so the child only resolves it and ends its turn.
+ * open and counts as its report, so the child only resolves it and ends its turn. The project's
+ * checks do not hold up the user's word; the parent is told that they did not run.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { CompleteRequest } from "@pi-canopy/shared/threads/thread-requests";
 import { ApiRouteError } from "@/app/errors";
 import { conflict, notFound } from "../cards/answer-card";
 import type { SessionActivity } from "@/features/harness/port/harness";
+import { isBlocked } from "../children/child-state";
 import type { ChildScheduler } from "../children/scheduler";
 import {
   applyLanding,
@@ -122,6 +124,8 @@ export function createCompleteNode(
   /** What the parent gets. Undefined when the node's own report went there already. */
   async function wordFor(child: Child, summary: string | undefined): Promise<string | undefined> {
     if (summary !== undefined) return summary;
+    // Its parent only knows that it is blocked.
+    if (isBlocked(child)) return child.report ?? undefined;
     if (child.reportedAt !== null) return undefined;
     const found = await summaryOf(child.id);
     if (!found.ok) throw sessionError(found.error);
@@ -138,7 +142,7 @@ export function createCompleteNode(
     const word = await wordFor(before, summary);
     // Before its work lands: after that its commits are on the branch above it too.
     await owns.check(threadId);
-    const landed = await landing.land(before);
+    const landed = await landing.land(before, { isCurrent: () => true, runsChecks: false });
     if (landed.kind === "failed") {
       throw new ApiRouteError({
         status: 500,
@@ -157,7 +161,11 @@ export function createCompleteNode(
         throw conflict("This node changed while its work landed. Try again.");
       }
       if (child.reportedAt === null) {
-        records.updateThread({ id: threadId, patch: { reportedAt: now() } });
+        // What an older report did not check is not about these words.
+        const patch = { reportedAt: now(), reportResult: "done", notChecked: [] } as const;
+        records.updateThread({ id: threadId, patch });
+      } else if (isBlocked(child)) {
+        records.updateThread({ id: threadId, patch: { reportResult: "done" } });
       }
       if (word !== undefined) {
         records.updateThread({ id: threadId, patch: { report: word } });
@@ -182,10 +190,15 @@ export function createCompleteNode(
   }
 
   return async (threadId, request) => {
+    // Refused already: its checks go on.
+    if (completable(threadId) === undefined) return;
     const treeId = records.getThread(threadId)?.treeId;
+    // They hold the lock below for minutes, and the user's word needs none.
+    const resumeChecks = landing.pauseChecks(threadId);
     try {
       await scheduler.alone(threadId, () => complete(threadId, request));
     } finally {
+      resumeChecks();
       if (treeId !== undefined) scheduler.kick(treeId);
     }
   };

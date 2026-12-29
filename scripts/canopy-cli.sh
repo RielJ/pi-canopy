@@ -3,10 +3,14 @@
 # the web app uses. Needs curl and jq.
 #
 #   canopy-cli.sh trees [--project NAME]       roots, newest first
-#   canopy-cli.sh nodes <tree>                 every node in a tree
+#   canopy-cli.sh nodes <tree>                 every node in a tree, and how long each has worked
 #   canopy-cli.sh read <node> [--last N]       status and the last N assistant replies (default 1)
 #   canopy-cli.sh send <node> <text> [--when-busy followUp|steer|interrupt] [--force] [--wait]
 #   canopy-cli.sh wait <node> [--timeout SECS] waits until no run is active, then prints `read`
+#   canopy-cli.sh watch <tree> [--state FILE] [--timeout SECS]
+#                                              waits until the tree needs something, prints it, exits
+#   canopy-cli.sh cards <tree>                 the open cards: questions, approvals, build choices
+#   canopy-cli.sh answer <tree> <card> <reply>... [--note TEXT]
 #
 # <tree> and <node> take a thread ID or a URL copied from the web app (`/r/<root>` is the tree's
 # HEAD, `/t/<thread>` that node). `--json` before the command prints raw JSON.
@@ -17,6 +21,15 @@
 #
 # It uses the contract routes: GET /roots, /chats, /threads/:id/header, /threads/:id/rows and
 # POST /threads/:id/messages (packages/shared/src/features/**/*-routes.ts).
+#
+# `watch` ends on a new card, on a node that stopped working (done, failed, your turn), or once
+# nothing in the tree runs. Run it in the background and its exit is the tree's message to you. With
+# --state it remembers what it reported, so the next `watch` misses nothing and repeats nothing.
+#
+# `answer` replies: approve or deny (--note says why) for an approval, yes or no for a confirm, the
+# option's label for a select (several when it allows them), an option name for a build choice, and
+# text for the rest. `reject` refuses a prompt or a build choice. A node must not answer for the
+# user, so `answer` stops inside a canopy session.
 #
 # `send` defaults to --when-busy followUp, so a busy node finishes its run first. `interrupt`
 # stops the run and needs --force.
@@ -58,6 +71,7 @@ api() {
   for attempt in 1 2; do
     [[ -s "$token_file" ]] || mint_token
     local args=(-sS -X "$method" -w '\n%{http_code}' -H "authorization: Bearer $(cat "$token_file")")
+    [[ "$method" == GET ]] && args+=(--max-time 60)
     [[ -n "$body" ]] && args+=(-H 'content-type: application/json' --data "$body")
     out=$(curl "${args[@]}" "$base/api$path")
     code="${out##*$'\n'}"
@@ -129,9 +143,16 @@ cmd_nodes() {
   root_id=$(thread_row "$id" | jq -r .rootId)
   threads=$(api GET "/chats?rootId=$root_id&archived=true")
   if ((json)); then echo "$threads"; return; fi
-  jq -r '.chats | sort_by(.lastActivityAt) | reverse[]
-    | [.id, (if .kind == "head" then "head" else .mode end),
-       .status.kind, "parent=\(.parentId // "-")", .title] | @tsv' <<<"$threads"
+  # `worked`: only time it built or discussed. A node at work now also counts since `.work.since`.
+  jq -r 'def worked: if . == null then "-" else
+      ((.ms + (if .since then ([now * 1000 - .since, 0] | max) else 0 end)) / 60000 | floor)
+      | if . < 1 then "<1m" elif . < 60 then "\(.)m"
+        else "\(. / 60 | floor)h \(. % 60 | tostring | if length < 2 then "0" + . else . end)m" end
+    end;
+    .chats | sort_by(.lastActivityAt) | reverse[]
+    | [.id, (if .number then "#\(.number)" else "-" end),
+       (if .kind == "head" then "head" else .mode end),
+       .status.kind, "worked=\(.work | worked)", "parent=\(.parentId // "-")", .title] | @tsv' <<<"$threads"
 }
 
 cmd_read() {
@@ -164,7 +185,8 @@ cmd_read() {
 # started and waits for a sibling or a free place (waiting_on_sibling): it is not finished. A
 # background run or a compaction shows as building or discussing (threadStatus). Kinds are
 # THREAD_STATUS_PRECEDENCE in packages/shared/src/features/threads/thread-status.ts.
-busy() { [[ "$1" =~ ^(completing|checking|checks_queued|waiting_on_node|waiting_on_parent|waiting_on_sibling|building|discussing|splitting|queued)$ ]]; }
+BUSY='^(completing|checking|checks_queued|waiting_on_node|waiting_on_parent|waiting_on_sibling|building|discussing|splitting|queued)$'
+busy() { [[ "$1" =~ $BUSY ]]; }
 
 cmd_wait() {
   local ref="" timeout=1800
@@ -210,6 +232,156 @@ cmd_send() {
   if ((json)); then echo "$out"; else echo "sent to $id"; fi
 }
 
+# print_cards: open Needs-you items on stdin (a JSON array), as text.
+print_cards() {
+  jq -r '.[] | .card as $c
+    | "card \($c.id // $c.askId // $c.callId)\t\($c.kind)\t\(.node.title)",
+      (if $c.kind == "approval" then "\($c.tool): \($c.reason)\n\($c.detail)"
+       elif $c.kind == "ask" then $c.question
+       elif $c.kind == "prompt" then [$c.prompt.title, $c.prompt.message // empty] | join("\n")
+       elif $c.kind == "build" then "\($c.reason)\nrecommended: \($c.recommended // "none")"
+       else $c.path end | split("\n")[] | "  \(.)"),
+      (if $c.kind == "approval" then "approve | deny"
+       elif $c.kind == "build" then $c.options | join(" | ")
+       elif $c.kind != "prompt" then empty
+       elif $c.prompt.kind == "select" then $c.prompt.options | map(.label) | join(" | ")
+       elif $c.prompt.kind == "confirm" then "yes | no"
+       else empty end | "  reply: \(.)")'
+}
+
+root_of() {
+  local id
+  id=$(resolve "$1")
+  thread_row "$id" | jq -r .rootId
+}
+
+cmd_cards() {
+  [[ $# == 1 ]] || die "usage: cards <tree>"
+  local root_id open
+  root_id=$(root_of "$1")
+  open=$(api GET "/threads/$root_id/needs-you" | jq -c .open)
+  if ((json)); then echo "$open"; else print_cards <<<"$open"; fi
+}
+
+cmd_answer() {
+  local usage="usage: answer <tree> <card> <reply>... [--note TEXT]" note="" args=()
+  while (($#)); do
+    case $1 in
+      --note) note=${2:-}; shift; shift || die "$usage" ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  ((${#args[@]} >= 3)) || die "$usage"
+  [[ -z "${PI_CANOPY_HOST:-}" ]] || die "a canopy session cannot answer cards: they are the user's to answer"
+  local root_id card kind path body replies
+  root_id=$(root_of "${args[0]}")
+  card=$(api GET "/threads/$root_id/needs-you" | jq -c --arg c "${args[1]}" \
+    '.open[] | select((.card.id // .card.askId) == $c)')
+  [[ -n "$card" ]] || die "no open card '${args[1]}' in this tree; list them with: cards"
+  kind=$(jq -r '.card | if .kind == "prompt" then .prompt.kind else .kind end' <<<"$card")
+  replies=$(jq -nc '$ARGS.positional' --args -- "${args[@]:2}")
+  [[ "$kind" == select || ${#args[@]} == 3 ]] || die "a $kind card takes one reply; quote it"
+  [[ -z "$note" || "$kind/${args[2]}" == approval/deny ]] || die "--note goes with deny on an approval"
+  # shellcheck disable=SC2016 # a jq program
+  body=$(jq -c --arg kind "$kind" --argjson replies "$replies" --arg note "$note" \
+    --arg r "cli-$(date +%s)-$$-$RANDOM" '
+    .card as $c | $replies[0] as $reply
+    | if $kind == "ask" then {requestId: $r, askId: $c.askId, answer: $reply}
+      else {requestId: $r, answer: (
+        if $kind == "approval" and ($reply == "approve" or $reply == "deny") then
+          {kind: "approval", approve: ($reply == "approve")}
+          + (if $note == "" then {} else {note: $note} end)
+        elif $kind == "approval" then error("reply approve or deny")
+        elif $kind == "select" and ($replies - ($c.prompt.options | map(.label)) | length == 0) then
+          {kind: "select", choices: $replies}
+        elif $kind != "ask" and $replies == ["reject"] then {kind: "reject"}
+        elif $kind == "select" then error("reply with one of its options, or reject")
+        elif $kind == "confirm" and ($reply == "yes" or $reply == "no") then
+          {kind: "confirm", value: ($reply == "yes")}
+        elif $kind == "confirm" then error("reply yes, no or reject")
+        elif $kind == "build" and any($c.options[]; . == $reply) then
+          {kind: "build", choice: $reply}
+          + (if $reply == "split" then {agents: $c.split.agents} else {} end)
+          + (if $reply == "separate" then {sessions: $c.sessions} else {} end)
+        elif $kind == "build" then error("reply with one of its options, or reject")
+        else {kind: "text", text: $reply} end)}
+      end' <<<"$card" 2>&1) || die "${body#jq: error (at *): }"
+  if [[ "$kind" == ask ]]; then
+    path="/threads/$(jq -r .node.threadId <<<"$card")/ask-answer"
+  else
+    path="/cards/${args[1]}/answer"
+  fi
+  body=$(api POST "$path" "$body")
+  if ((json)); then echo "$body"; else echo "answered ${args[1]}"; fi
+}
+
+# snapshot <root>: {nodes: {id: {busy, key, line}}, open: [Needs-you items]}. `key` changes whenever
+# the node ran, also when the run started and ended between two polls.
+snapshot() {
+  local chats needs
+  chats=$(api GET "/chats?rootId=$1&archived=true") || return 1
+  needs=$(api GET "/threads/$1/needs-you") || return 1
+  # An idle node whose own children still work waits for their reports: it has not stopped either.
+  jq -c --arg busy "$BUSY" --argjson needs "$needs" '
+    ([.chats[] | select(.status.kind | test($busy)) | .parentId]) as $parents
+    | {
+    open: $needs.open,
+    nodes: (.chats | map({(.id): {
+      busy: ((.status.kind | test($busy))
+        or (.status.kind == "idle" and (.id as $id | $parents | index($id) != null))),
+      key: "\(.status.kind) \(.status.cause // "") \(.messageCount)",
+      line: "\(.id)\t\(.status.kind)\(if .status.cause then " (\(.status.cause))" else "" end)\t\(.title)"
+    }}) | add // {})}' <<<"$chats"
+}
+
+cmd_watch() {
+  local ref="" timeout=1800 state=""
+  while (($#)); do
+    case $1 in
+      --timeout) timeout=$2; shift 2 ;;
+      --state) state=$2; shift 2 ;;
+      *) ref=$1; shift ;;
+    esac
+  done
+  [[ -n "$ref" ]] || die "usage: watch <tree> [--state FILE] [--timeout SECS]"
+  local root_id start=$SECONDS before="" now news seen=0 failed=0
+  root_id=$(root_of "$ref")
+  [[ -z "$state" || ! -s "$state" ]] || before=$(jq -c . "$state") || die "$state is not a watch state"
+  while :; do
+    if now=$(snapshot "$root_id" 2>/dev/null) && [[ -n "$now" ]]; then
+      failed=0
+      # A first watch reports the cards that are open already, and the nodes that stop from now on.
+      [[ -n "$before" ]] || before=$(jq -c '.open = []' <<<"$now")
+      news=$(jq -c --argjson old "$before" '
+        ($old.open | map(.card.key)) as $known
+        | {nodes: [.nodes | to_entries[] | select(.value.busy | not)
+             | select(.value.key != $old.nodes[.key].key) | .value.line],
+           cards: [.open[] | select(.card.key as $k | $known | index($k) | not)],
+           settled: ([.nodes[] | select(.busy)] | length == 0)}' <<<"$now")
+      # Twice in a row: between two runs of a node with a message queued it looks finished.
+      if jq -e '.settled or (.nodes + .cards | length > 0)' <<<"$news" >/dev/null; then
+        seen=$((seen + 1))
+      else
+        seen=0
+      fi
+      ((seen < 2)) || break
+    else
+      # A server restart takes a moment; a dead server does not come back.
+      failed=$((failed + 1))
+      ((failed < 60)) || die "the server at $base has not answered for 60 tries"
+    fi
+    ((SECONDS - start < timeout)) || die "nothing new in ${timeout}s"
+    sleep 5
+  done
+  if [[ -n "$state" ]]; then
+    printf '%s\n' "$now" >"$state.tmp.$$" && mv "$state.tmp.$$" "$state"
+  fi
+  if ((json)); then echo "$news"; return; fi
+  jq -r '.nodes[] | "node \(.)"' <<<"$news"
+  jq -c .cards <<<"$news" | print_cards
+  jq -r 'if .settled then "settled: nothing in this tree is running" else empty end' <<<"$news"
+}
+
 [[ "${1:-}" == --json ]] && { json=1; shift; }
 cmd=${1:-}
 shift || true
@@ -219,5 +391,8 @@ case $cmd in
   read) cmd_read "$@" ;;
   send) cmd_send "$@" ;;
   wait) cmd_wait "$@" ;;
-  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; [[ -z "$cmd" ]] || exit 1 ;;
+  watch) cmd_watch "$@" ;;
+  cards) cmd_cards "$@" ;;
+  answer) cmd_answer "$@" ;;
+  *) sed -n '2,/^set -/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; [[ -z "$cmd" ]] || exit 1 ;;
 esac

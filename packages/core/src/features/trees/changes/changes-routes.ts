@@ -48,7 +48,7 @@ export function registerChangesRoutes({
   api: Hono<ApiEnv>;
   records: Pick<ThreadRecords, "getThread" | "getTree" | "listThreads">;
   readModel: Pick<ReadModel, "treeNodes" | "review">;
-  snapshots: Pick<Snapshots, "list" | "current" | "gitDirOf">;
+  snapshots: Pick<Snapshots, "list" | "landings" | "current" | "gitDirOf">;
 }): void {
   function threadOf(id: ThreadId): ThreadRecord {
     const thread = records.getThread(id);
@@ -65,7 +65,13 @@ export function registerChangesRoutes({
     const live = isRunning ? await snapshots.current(thread.id) : undefined;
     const gitDir = await snapshots.gitDirOf(tree.repo.path);
     // Listed again: the turn can have ended in the meantime.
-    return readNodeChanges({ gitDir, recorded: snapshots.list(thread.id), live, scope });
+    return readNodeChanges({
+      gitDir,
+      recorded: snapshots.list(thread.id),
+      landings: snapshots.landings(thread.id),
+      live,
+      scope,
+    });
   }
 
   registerRoute<typeof contractRoutes.changes, ApiEnv>(

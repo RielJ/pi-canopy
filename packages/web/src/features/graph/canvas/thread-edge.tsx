@@ -33,6 +33,7 @@ const SIGNAL = {
   completing: "running",
   checking: "running",
   needs_you: "attention",
+  blocked: "attention",
   failed: "failed",
   done: "done",
   merged: "done",

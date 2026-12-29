@@ -47,15 +47,29 @@ function argAfter(argv: readonly string[], flag: string): string | undefined {
   return at === -1 ? undefined : argv[at + 1];
 }
 
+/**
+ * Whether `argv` runs one of `commands`. The machine queue can wrap a command as a quoted argument
+ * of its own (`clashing-commands.ts`), so quotes and backslashes do not count.
+ */
+export function runsCommand(argv: readonly string[], commands: Iterable<string>): boolean {
+  const bare = (text: string) => text.replaceAll(/['"\\]/g, "");
+  const line = bare(argv.join(" "));
+  return [...commands].some((command) => command.trim() !== "" && line.includes(bare(command)));
+}
+
 export class ChildTracker {
   private readonly live = new Map<number, TrackedChild>();
   /** Every live child process with its session, pi or not. */
   private readonly processes = new Map<ChildProcess, string>();
+  /** The live shells of `bash` calls and when each started. One can outlive its call. */
+  private readonly shells = new Map<ChildProcess, { sessionKey: string; startedAt: number }>();
 
   constructor(
     private readonly scope: SessionScope,
     /** A session's count of live pi children changed. */
     private readonly onChange: (sessionKey: string) => void,
+    /** The commands of the session's `bash` calls that run now. */
+    private readonly commandsOf: (sessionKey: string) => Iterable<string> = () => [],
   ) {
     subscribe(CHANNEL, this.listener);
   }
@@ -76,6 +90,13 @@ export class ChildTracker {
     return [...this.processes.values()].includes(sessionKey);
   }
 
+  /** How long each `bash` command of the session that still runs has been running. */
+  commandAges(sessionKey: string): number[] {
+    return [...this.shells.values()]
+      .filter((shell) => shell.sessionKey === sessionKey)
+      .map(({ startedAt }) => Math.max(0, Date.now() - startedAt));
+  }
+
   dispose(): void {
     unsubscribe(CHANNEL, this.listener);
   }
@@ -88,7 +109,13 @@ export class ChildTracker {
     if (child === undefined) return;
     child.once("spawn", () => {
       this.processes.set(child, sessionKey);
-      child.once("exit", () => this.processes.delete(child));
+      if (runsCommand(child.spawnargs, this.commandsOf(sessionKey))) {
+        this.shells.set(child, { sessionKey, startedAt: Date.now() });
+      }
+      child.once("exit", () => {
+        this.processes.delete(child);
+        this.shells.delete(child);
+      });
       const { pid } = child;
       if (pid === undefined || !isPiChild(child.spawnargs)) return;
       const tracked = { pid, sessionKey, sessionFile: argAfter(child.spawnargs, "--session") };

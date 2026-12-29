@@ -108,6 +108,18 @@ export function askPlace(
   );
 }
 
+/** Asks for what must be true at the end of each build child that came without it. */
+export function doneWhenWarning(children: readonly ProposedChild[]): string | undefined {
+  const without = children.filter(
+    ({ mode, doneWhen = [] }) => mode === "build" && doneWhen.length === 0,
+  );
+  if (without.length === 0) return undefined;
+  return (
+    `Without \`doneWhen\`: ${without.map(({ title }) => `"${title}"`).join(", ")}. Once added, ` +
+    "give each a short list of what must be true at the end with `update_node`."
+  );
+}
+
 /**
  * Writes the children and starts the ready ones. Runs inside a batch; kick the tree once it
  * committed. The value says, per child, whether it started and what it waits for.
@@ -151,6 +163,7 @@ export function addChildren({
       role: roleOf(child),
       lifecycle: "draft",
       brief: child.brief,
+      doneWhen: child.doneWhen ?? [],
       order: next,
       owns: child.owns ?? [],
       runSettings: runSettings[index] ?? {},

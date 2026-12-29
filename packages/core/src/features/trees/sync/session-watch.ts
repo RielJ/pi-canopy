@@ -19,6 +19,7 @@ export function isActivityEvent(event: HarnessEvent): boolean {
     case "backgroundIdle":
     case "compactionStarted":
     case "compactionEnded":
+    case "queueChanged":
       return true;
     default:
       return false;

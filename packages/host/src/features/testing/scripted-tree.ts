@@ -120,7 +120,7 @@ const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
   [BUILD_BRIEF]: [
     tools("call_write_a", "write", { path: "a.txt", content: "a\n" }),
     tools("call_outside", "write", { path: OUTSIDE_FILE, content: "x\n" }),
-    tools("call_report_a", "report", { text: "Wrote `a.txt`." }),
+    tools("call_report_a", "report", { result: "done", text: "Wrote `a.txt`." }),
     say("Done."),
   ],
   [DISCUSS_BRIEF]: [tools("call_start_editing", "start_editing", {}), say("Moving.")],
@@ -131,7 +131,7 @@ const BY_PREFIX: readonly (readonly [string, readonly ScriptStep[]])[] = [
   // late answer to `pick` must still get the default reply.
   [
     "[canopy] The user approved ",
-    [tools("call_report_a", "report", { text: "Wrote `a.txt`." }), say("Done.")],
+    [tools("call_report_a", "report", { result: "done", text: "Wrote `a.txt`." }), say("Done.")],
   ],
   // `restart`: the only journey whose session builds in the project folder.
   [
@@ -154,7 +154,7 @@ const BY_PREFIX: readonly (readonly [string, readonly ScriptStep[]])[] = [
     "[canopy] You are now in your own worktree",
     [
       tools("call_write_b", "write", { path: "b.txt", content: "b\n" }),
-      tools("call_report_b", "report", { text: "Wrote `b.txt`." }),
+      tools("call_report_b", "report", { result: "done", text: "Wrote `b.txt`." }),
       say("Done."),
     ],
   ],

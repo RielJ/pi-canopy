@@ -6,8 +6,9 @@
  * `[canopy]` too. Call it only for a message `sent-messages.ts` knows canopy sent.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import type { CommandFailure } from "@/features/previews/run-command";
 import type { UserBody } from "@/features/transcript/user-rows";
-import type { ThreadRecord } from "../records/thread-records";
+import type { ReportResult, ThreadRecord } from "../records/thread-records";
 import { readReviewText } from "../review/review-text";
 
 export type NodeRef = {
@@ -46,19 +47,61 @@ export const leadNote = (args: {
   readonly text: string;
 }): string => `[${args.kind} "${args.title}"] ${args.text}`;
 
-export const reportText = (from: NodeRef, text: string): string =>
-  `[report from ${nodeName(from)}]\n\n${text}`;
+/** What a node reported. */
+export type Report = { readonly text: string; readonly notChecked: readonly string[] };
 
-/** A brief, and below it what the nodes it waited for or builds on reported. */
-export const briefText = (
-  brief: string,
-  reports: readonly { readonly from: NodeRef; readonly text: string }[],
-): string =>
-  reports.length === 0
-    ? brief
-    : `${brief}\n\n${canopyNote("What the nodes you build on reported:")}\n\n${reports
-        .map(({ from, text }) => `${nodeName(from)}:\n\n${text}`)
-        .join("\n\n")}`;
+const listed = (items: readonly string[]): string => items.map((item) => `- ${item}`).join("\n");
+
+const reportBody = ({ text, notChecked }: Report): string =>
+  notChecked.length === 0 ? text : `${text}\n\nNot checked:\n\n${listed(notChecked)}`;
+
+/** What must be true at the end, as the node reads it. */
+export const doneWhenText = (doneWhen: readonly string[]): string =>
+  `This must be true before you report \`done\`:\n\n${listed(doneWhen)}`;
+
+/** Below the report of a blocked node: what its parent can do. */
+const BLOCKED_HELP = `\n\n${canopyNote(
+  "This node stays open, nothing of its work was merged, and what waits for it keeps waiting. " +
+    "You can answer its open question with `reply`, talk to it with `ask`, or give it a new brief " +
+    "with `update_node`: each lets it work on. When a waiting node does not need it, take it out " +
+    "of that node's `dependsOn` with `update_node`. To give up on it, use `remove_node`.",
+)}`;
+
+/** A report as the parent gets it, with what the node's brief said must be true at the end. */
+export function reportText(
+  from: NodeRef,
+  {
+    result,
+    doneWhen = [],
+    ...report
+  }: Report & { readonly result: ReportResult; readonly doneWhen?: readonly string[] },
+): string {
+  const asked =
+    doneWhen.length === 0 ? "" : `\n\nIts brief asked for this at the end:\n\n${listed(doneWhen)}`;
+  const body = `${reportBody(report)}${asked}`;
+  return result === "blocked"
+    ? `[blocked report from ${nodeName(from)}]\n\n${body}${BLOCKED_HELP}`
+    : `[report from ${nodeName(from)}]\n\n${body}`;
+}
+
+/**
+ * A brief, below it what must be true at the end, then what the nodes it waited for or builds on
+ * reported.
+ */
+export function briefText(
+  { brief, doneWhen }: { readonly brief: string; readonly doneWhen: readonly string[] },
+  reports: readonly (Report & { readonly from: NodeRef })[] = [],
+): string {
+  const parts = [brief];
+  if (doneWhen.length > 0) parts.push(doneWhenText(doneWhen));
+  if (reports.length > 0) {
+    parts.push(
+      canopyNote("What the nodes you build on reported:"),
+      ...reports.map(({ from, ...report }) => `${nodeName(from)}:\n\n${reportBody(report)}`),
+    );
+  }
+  return parts.join("\n\n");
+}
 
 export const questionText = (args: {
   readonly from: NodeRef;
@@ -126,6 +169,20 @@ export const conflictText = (files: readonly string[]): string =>
       "not need to report again.",
   );
 
+/** What the project's checks said about a node's work, for the node itself. */
+export const checksFailedText = (failures: readonly CommandFailure[]): string =>
+  canopyNote(
+    "The project's checks fail on your work, so it was not merged. The branch it lands on is " +
+      `merged into your worktree, where they ran.\n\n${failures
+        .map(({ command, how, output }) =>
+          output === ""
+            ? `\`${command}\` ${how} and printed nothing.`
+            : `\`${command}\` ${how}. The end of its output:\n\n\`\`\`\n${output}\n\`\`\``,
+        )
+        .join("\n\n")}\n\nFix this and end your turn; canopy runs the checks again and lands ` +
+      "your work. You do not need to report again.",
+  );
+
 /** Texts sent before nodes had numbers have none. */
 const NAME = String.raw`(?:#\d+ )?"(.*?)" \((\S+?)\)`;
 /** Texts with another node's words: its title, its id, then the words. */
@@ -156,6 +213,9 @@ const FROM_NODES = [
   },
 ] as const;
 
+/** The help below it is for the parent, not for the user. */
+const BLOCKED_REPORT = new RegExp(String.raw`^\[blocked report from ${NAME}\]\n\n([\s\S]*)$`);
+
 /** The user's own words, after what canopy put before them. */
 const USER_ANSWER = /^\[canopy\] The user answered(?: your question ".*")?:\n\n([\s\S]*)$/;
 const CONFLICT = /^\[canopy\] Your work conflicts with the branch it lands on\. /;
@@ -179,6 +239,17 @@ export function readNodeText(text: string): UserBody {
     if (title !== undefined && fromThreadId !== undefined && summary !== undefined) {
       return { kind: "pulled", via, fromThreadId, title, summary };
     }
+  }
+  const [, title, fromThreadId, blocked] = BLOCKED_REPORT.exec(text) ?? [];
+  if (title !== undefined && fromThreadId !== undefined && blocked !== undefined) {
+    const words = blocked.endsWith(BLOCKED_HELP) ? blocked.slice(0, -BLOCKED_HELP.length) : blocked;
+    return {
+      kind: "pulled",
+      via: "roll_up",
+      fromThreadId,
+      title,
+      summary: `**Blocked.**\n\n${words}`,
+    };
   }
   const answer = USER_ANSWER.exec(text)?.[1];
   if (answer !== undefined) return { kind: "user", text: answer };

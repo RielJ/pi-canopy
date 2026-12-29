@@ -18,7 +18,7 @@ export const report: ScriptedStep = {
   name: "report",
   toolKind: "other",
   paths: [],
-  args: { text: "Done." },
+  args: { result: "done", text: "Done." },
   output: "",
 };
 export const eventually = <T>(check: () => T | Promise<T>): Promise<T> =>

@@ -89,6 +89,8 @@ export type ThreadRecord = {
   readonly dismissedTags: readonly Tag[];
   readonly runSettings: RunSettings;
   readonly brief: string | null;
+  /** What must be true when it is done, for the node and whoever checks it. */
+  readonly doneWhen: readonly string[];
   readonly worktreePath: string | null;
   /** The harness's session for this node; `null` until `harness.start` returned one. */
   readonly sessionId: SessionId | null;
@@ -105,6 +107,10 @@ export type ThreadRecord = {
   readonly owns: readonly string[];
   /** When a child last reported to its parent; null while its current work is not reported. */
   readonly reportedAt: Ts | null;
+  /** How that report ended. Says nothing while `reportedAt` is null; see `isBlocked`. */
+  readonly reportResult: ReportResult;
+  /** What the last report says the node did not check. */
+  readonly notChecked: readonly string[];
   /** The parent's row a user's fork was made at. Null for other nodes and for older forks. */
   readonly forkAnchor: string | null;
   /** The kind of the new task the tree started on. Null for every other thread. */
@@ -118,6 +124,10 @@ export type ThreadRecord = {
   readonly createdAt: Ts;
   readonly lastActivityAt: Ts;
 };
+
+/** `blocked`: the node cannot go on, so its report does not finish it. */
+export const ReportResultSchema = z.enum(["done", "blocked"]);
+export type ReportResult = z.infer<typeof ReportResultSchema>;
 
 /**
  * A new thread. The tree's head thread has the tree's id and no parent. Without a `role` it gets
@@ -136,6 +146,7 @@ export type NewThread = Pick<
       | "tags"
       | "runSettings"
       | "brief"
+      | "doneWhen"
       | "worktreePath"
       | "sessionId"
       | "dependsOn"
@@ -177,6 +188,7 @@ export type ThreadPatch = Partial<
     | "dismissedTags"
     | "runSettings"
     | "brief"
+    | "doneWhen"
     | "worktreePath"
     | "sessionId"
     | "messageCount"
@@ -185,6 +197,8 @@ export type ThreadPatch = Partial<
     | "buildsOn"
     | "owns"
     | "reportedAt"
+    | "reportResult"
+    | "notChecked"
     | "report"
     | "pendingCompletion"
     | "completionDismissedAt"
@@ -327,6 +341,7 @@ const ThreadRowSchema = z.object({
   dismissed_tags: jsonColumn(z.array(TagSchema)),
   run_settings: jsonColumn(RunSettingsSchema),
   brief: nullable(z.string()),
+  done_when: jsonColumn(z.array(z.string())),
   worktree_path: nullable(z.string()),
   session_id: nullable(SessionIdSchema),
   message_count: z.number().int().min(0),
@@ -334,6 +349,8 @@ const ThreadRowSchema = z.object({
   child_order: z.number().int().min(0),
   owns: jsonColumn(z.array(z.string().min(1))),
   reported_at: nullable(z.number()),
+  report_result: ReportResultSchema,
+  not_checked: jsonColumn(z.array(z.string())),
   fork_anchor: nullable(z.string()),
   new_task_kind: nullable(NewTaskKindSchema),
   report: nullable(z.string().min(1)),
@@ -373,6 +390,7 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     dismissedTags: row.dismissed_tags,
     runSettings: row.run_settings,
     brief: row.brief,
+    doneWhen: row.done_when,
     worktreePath: row.worktree_path,
     sessionId: row.session_id,
     messageCount: row.message_count,
@@ -382,6 +400,8 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     order: row.child_order,
     owns: row.owns,
     reportedAt: row.reported_at,
+    reportResult: row.report_result,
+    notChecked: row.not_checked,
     forkAnchor: row.fork_anchor,
     newTaskKind: row.new_task_kind,
     report: row.report,
@@ -420,12 +440,15 @@ const THREAD_COLUMNS = [
   ["dismissedTags", "dismissed_tags"],
   ["runSettings", "run_settings"],
   ["brief", "brief"],
+  ["doneWhen", "done_when"],
   ["worktreePath", "worktree_path"],
   ["sessionId", "session_id"],
   ["messageCount", "message_count"],
   ["lastTurn", "last_turn"],
   ["owns", "owns"],
   ["reportedAt", "reported_at"],
+  ["reportResult", "report_result"],
+  ["notChecked", "not_checked"],
   ["report", "report"],
   ["pendingCompletion", "pending_completion"],
   ["completionDismissedAt", "completion_dismissed_at"],
@@ -484,8 +507,9 @@ export function createThreadRecords({
     db.prepare(
       `INSERT INTO threads (id, tree_id, parent_id, kind, title, mode, role, lifecycle, tags,
          run_settings, brief, worktree_path, session_id, child_order, owns, created_at,
-         last_activity_at, title_is_placeholder, fork_anchor, new_task_kind, number)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+         last_activity_at, title_is_placeholder, fork_anchor, new_task_kind, done_when,
+         was_reopened, was_blocked, number)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0,
          (SELECT last_number FROM trees WHERE id = ?))`,
     ).run(
       thread.id,
@@ -508,6 +532,7 @@ export function createThreadRecords({
       thread.hasPlaceholderTitle === true ? 1 : 0,
       thread.forkAnchor ?? null,
       thread.newTaskKind ?? null,
+      JSON.stringify(thread.doneWhen ?? []),
       thread.treeId,
     );
     const { dependsOn = [], buildsOn = [] } = thread;
@@ -670,6 +695,15 @@ export function createThreadRecords({
         }
         if (patch.title !== undefined) {
           db.prepare("UPDATE threads SET title_is_placeholder = 0 WHERE id = ?").run(id);
+        }
+        // For the tree's metrics. The nodes above a reopened one are active again too, but keep
+        // their report: only the node itself was reopened. Null stays null: its past is unknown.
+        const isReopened = before.lifecycle === "completed" && patch.lifecycle === "active";
+        if (isReopened && patch.reportedAt === null) {
+          db.prepare("UPDATE threads SET was_reopened = was_reopened | 1 WHERE id = ?").run(id);
+        }
+        if (patch.reportResult === "blocked") {
+          db.prepare("UPDATE threads SET was_blocked = was_blocked | 1 WHERE id = ?").run(id);
         }
         if (patch.dependsOn !== undefined || patch.buildsOn !== undefined) {
           const { dependsOn = before.dependsOn, buildsOn = before.buildsOn } = patch;

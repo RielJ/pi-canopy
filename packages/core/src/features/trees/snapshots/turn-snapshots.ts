@@ -29,6 +29,10 @@ const HOLD_MS = 3_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_MS = 30 * DAY_MS;
 
+const LandingRowSchema = z
+  .object({ from_head: z.string(), to_head: z.string() })
+  .transform((row): Landing => ({ from: row.from_head, to: row.to_head }));
+
 const TurnRowSchema = z.object({
   turn: z.number(),
   turn_id: TurnIdSchema,
@@ -53,7 +57,14 @@ export type TurnSnapshots = {
   readonly startedAt: number;
 };
 
+/** Canopy moved a node's branch from one commit to the other: the work of a node below it. */
+export type Landing = { readonly from: string; readonly to: string };
+
 export interface Snapshots {
+  /** Work landed on the node's branch, maybe during its turn: that work is not the node's own. */
+  landed(threadId: ThreadId, landing: Landing): void;
+  /** Oldest first. None from before canopy recorded them. */
+  landings(threadId: ThreadId): Landing[];
   /** Records the folder before the message is delivered. Resolves within `HOLD_MS`; never rejects. */
   hold(threadId: ThreadId, requestId: RequestId): Promise<void>;
   onEvent(threadId: ThreadId, event: HarnessEvent): void;
@@ -285,6 +296,17 @@ export function createSnapshots({
         default:
       }
     },
+    landed(threadId, { from, to }) {
+      db.prepare(
+        `INSERT OR IGNORE INTO snapshot_landings (thread_id, from_head, to_head, landed_at)
+           VALUES (?, ?, ?, ?)`,
+      ).run(threadId, from, to, now());
+    },
+    landings: (threadId) =>
+      db
+        .prepare("SELECT from_head, to_head FROM snapshot_landings WHERE thread_id = ? ORDER BY id")
+        .all(threadId)
+        .map((row) => LandingRowSchema.parse(row)),
     async settled(threadId) {
       await chains.get(threadId);
     },

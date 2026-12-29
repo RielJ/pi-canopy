@@ -32,9 +32,13 @@ import { createNodeRemoval } from "../children/remove-node";
 import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
 import type { ChildLimitOf } from "../children/start-ready";
+import { unblock } from "../children/unblock";
 import { createDecisionTools } from "../decisions/decision-tools";
 import { createEditing, type Editing } from "../editing/start-editing";
+import { createCheckRecords } from "../landing/check-records";
 import { type ChildLanding, createChildLanding } from "../landing/land-child";
+import { createLandingChecks, type TakeSlot } from "../landing/landing-checks";
+import { createMergeAnywayTool } from "../landing/merge-anyway";
 import { createNeedsYou, type NeedsYou } from "../needs-you/needs-you";
 import { createSentMessages, type SentMessages } from "../messages/sent-messages";
 import { createOwnsCheck, type OwnsCheck } from "../owns/owns-check";
@@ -48,9 +52,17 @@ import { type NodeToolSet, toolNamesFor } from "../tools/tool-list";
 import type { Worktrees } from "../worktrees/worktrees";
 import { createCutTurns } from "./cut-turns";
 import { createNodeFolders, type NodeFolders } from "./node-folders";
-import { createNodeOutbox, isFromUser, isResume, type NodeOutbox } from "./node-outbox";
+import {
+  createNodeOutbox,
+  isBriefUpdate,
+  isFromUser,
+  isResume,
+  type NodeOutbox,
+} from "./node-outbox";
 import { createNodeSessions, type NodeSessions } from "./node-sessions";
 import { createSessionSleep, type SessionSleep } from "./session-sleep";
+import { isActivityEvent } from "../sync/session-watch";
+import { createWorkClock, type WorkClock } from "../work-time/work-clock";
 
 export interface NodeRuntime {
   readonly sessions: NodeSessions;
@@ -79,6 +91,8 @@ export interface NodeRuntime {
   /** Ends what removed nodes wait on, and passes on what they had to answer. Use inside a batch. */
   readonly endWaits: (ids: readonly ThreadId[]) => void;
   readonly needsYou: NeedsYou;
+  /** How long each node has worked. */
+  readonly workClock: WorkClock;
   /** Picks up what a stopped server left behind. Does not wait for it. */
   start(): void;
   stop(): Promise<void>;
@@ -89,7 +103,9 @@ export function createNodeRuntime({
   records,
   registry,
   worktrees,
-  checksOf,
+  checksOf = () => undefined,
+  takeSlot,
+  checkLimitMs,
   limitOf = () => DEFAULT_BUILD_CAP,
   allowedReads = NO_ALLOWED_READS,
   dataDir,
@@ -106,6 +122,10 @@ export function createNodeRuntime({
   worktrees: Worktrees;
   /** The check commands of the project at `repoPath`. */
   checksOf?: ((repoPath: string) => CheckCommands | undefined) | undefined;
+  /** Waits for room on the machine before checks run. Absent: they run at once. */
+  takeSlot?: TakeSlot | undefined;
+  /** Tests: a check that runs longer is stopped, and failed. */
+  checkLimitMs?: number | undefined;
   /** The build limit of the project at `repoPath`. Asked at every start. */
   limitOf?: ChildLimitOf | undefined;
   /** Absent: every read outside a worktree asks, and nothing can be allowed for good. */
@@ -165,6 +185,10 @@ export function createNodeRuntime({
       if (event.type === "userMessage" && event.requestId !== undefined) {
         sent.claim({ threadId, requestId: event.requestId, entry: event.entry });
       }
+      // A resume only lets the turn that reported go on.
+      if (event.type === "userMessage" && !isResume(event.requestId)) {
+        unblock({ records, notes }, { threadId, isNewBrief: isBriefUpdate(event.requestId) });
+      }
       // Before the rest: a card its harness stopped waiting for must not keep the node parked below.
       harnessCards.onEvent(threadId, event);
       // Before `wentQuiet` below, which can land the node's work.
@@ -204,6 +228,7 @@ export function createNodeRuntime({
       }
       // No `touch`: a compaction writes nothing to the folder, so what changed there is a person's.
       if (event.type === "compactionEnded") scheduler.wentQuiet(threadId);
+      if (isActivityEvent(event)) workClock.check(threadId);
     },
   });
   const reads = createReadFiles({ store, records, worktrees, log });
@@ -221,6 +246,7 @@ export function createNodeRuntime({
     log,
     now,
   });
+  const workClock = createWorkClock({ store, records, registry, waits, log, now });
   const sleep = createSessionSleep({ records, sessions, outbox, waits, log, now });
   const notes = createChildNotes({ store, outbox, now });
   const editing = createEditing({
@@ -257,7 +283,17 @@ export function createNodeRuntime({
     notes,
     advance,
   });
-  const landing = createChildLanding({ records, worktrees, folders, reads, snapshots });
+  const checkRecords = createCheckRecords({ store, now });
+  const landing = createChildLanding({
+    records,
+    worktrees,
+    folders,
+    reads,
+    snapshots,
+    checksOf,
+    checks: createLandingChecks({ records: checkRecords, takeSlot, limitMs: checkLimitMs }),
+    checkRecords,
+  });
   const scheduler = createChildScheduler({
     cutTurns,
     editing,
@@ -334,6 +370,7 @@ export function createNodeRuntime({
     propose_children: createProposeChildrenTool({ ...proposing, hasProfiles: true }),
     remove_node: removal.tool,
     ...createEditTools({ records, outbox, scheduler, notes }),
+    merge_anyway: createMergeAnywayTool({ records, notes, checks: checkRecords, scheduler }),
     start_editing: editing.tool,
     propose_build: buildChoices.tool,
     start_sessions: buildChoices.sessionsTool,
@@ -366,12 +403,17 @@ export function createNodeRuntime({
     waits,
     endWaits,
     needsYou: createNeedsYou({ records, cards, asks: askStore }),
+    workClock,
     start() {
       scheduler.start();
       snapshots.start();
       sleep.start();
+      workClock.start();
     },
     async stop() {
+      workClock.stop();
+      // First: the scheduler waits for the landings on their way.
+      landing.stop();
       await Promise.all([scheduler.stop(), sleep.stop(), outbox.stop()]);
       sessions.stop();
       await snapshots.stop();

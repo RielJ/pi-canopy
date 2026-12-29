@@ -298,6 +298,27 @@ describe("remove_node", () => {
     expect(states("b")).toEqual(["dropped"]);
   });
 
+  it("passes on what the removed nodes still waited for", async () => {
+    fx.fake.script([HELD, HELD]);
+    await call("propose_children", {
+      children: [
+        talk("1A"),
+        talk("2A", { dependsOn: [0] }),
+        talk("3A", { dependsOn: [1] }),
+        talk("4A", { dependsOn: [2] }),
+      ],
+    });
+    await started("1A");
+    await call("remove_node", { threadId: "2A", reason: "Not needed." });
+    expect(states("1A", "2A", "3A")).toEqual(["active", "dropped", "draft"]);
+    expect(child("3A").dependsOn).toEqual([child("2A").id, child("1A").id]);
+    await call("remove_node", { threadId: "3A", reason: "Not needed." });
+    expect(states("4A")).toEqual(["draft"]);
+    finish("1A");
+    expect(states("4A")).toEqual(["active"]);
+    await started("4A");
+  });
+
   it("never starts a node removed before its session began", async () => {
     await fx.nodes.sessions.ensureSession(fx.headId);
     // No message leaves while this runs.
@@ -384,6 +405,31 @@ describe("what a child builds on", () => {
     const result = await call("update_node", { threadId: "b", buildsOn: [] });
     expect(result.text).toBe('Updated "b": buildsOn.');
     expect(buildsOn("b")).toEqual([]);
+  });
+});
+
+describe("doneWhen", () => {
+  it("goes with the brief, and a started node hears when it changes", async () => {
+    fx.fake.script([HELD, HELD]);
+    const added = await call("propose_children", {
+      children: [
+        talk("a", { mode: "build", doneWhen: ["Tests pass", "Docs say so"] }),
+        talk("b", { mode: "build", dependsOn: [0] }),
+        talk("c", { dependsOn: [0] }),
+      ],
+    });
+    // Only the build child without it, and it is still added.
+    expect(added.text).toContain('Without `doneWhen`: "b".');
+    expect(states("a", "b", "c")).toEqual(["active", "draft", "draft"]);
+    const first =
+      "Do a.\n\nThis must be true before you report `done`:\n\n- Tests pass\n- Docs say so";
+    await vi.waitFor(() => expect(messagesTo(fx, child("a").id)).toEqual([first]));
+
+    const changed = await call("update_node", { threadId: "a", doneWhen: ["Lint passes"] });
+    expect(changed.text).toBe(
+      'Updated "a": doneWhen. It started, so its next message says what changed.',
+    );
+    expect(child("a").doneWhen).toEqual(["Lint passes"]);
   });
 });
 

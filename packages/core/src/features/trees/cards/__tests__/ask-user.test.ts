@@ -201,7 +201,7 @@ describe("a parked child", () => {
     await propose(1, "discuss");
     const { id } = child("n0");
     await eventually(() => expect(messagesTo(fx, id)).toEqual(["Do n0."]));
-    await call("report", { text: "Did it." }, id);
+    await call("report", { result: "done", text: "Did it." }, id);
     await call("ask_user", { question: "What name?" }, id);
     fx.fake.release({ sessionId: child("n0").sessionId ?? fail() });
     await pause();

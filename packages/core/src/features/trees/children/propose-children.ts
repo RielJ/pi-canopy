@@ -7,7 +7,7 @@ import type { ChildTasks } from "@/features/tasks/child-tasks";
 import type { BuildChoices } from "../build-choice/propose-build";
 import type { ThreadRecords } from "../records/thread-records";
 import { defineLoadingTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
-import { addChildren, askPlace, checkChildren } from "./add-children";
+import { addChildren, askPlace, checkChildren, doneWhenWarning } from "./add-children";
 import { ProposeChildrenArgsSchema, ProposeProfiledChildrenArgsSchema } from "./child-args";
 import type { ChildSettings } from "./child-settings";
 import type { ChildScheduler } from "./scheduler";
@@ -69,7 +69,11 @@ export function createProposeChildrenTool({
       });
       if (!added.ok) return toolError(added.error);
       const { treeId } = checked.value.tree.editor;
-      return { ...toolText(added.value), afterCommit: async () => scheduler.kick(treeId) };
+      const warning = doneWhenWarning(children);
+      return {
+        ...toolText(warning === undefined ? added.value : `${added.value}\n${warning}`),
+        afterCommit: async () => scheduler.kick(treeId),
+      };
     },
   });
 }

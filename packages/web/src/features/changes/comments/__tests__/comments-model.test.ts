@@ -56,7 +56,13 @@ describe("the node a comment goes to", () => {
   });
   const target = (at: ReturnType<typeof pick>, ...nodes: TreeChangesNode[]) => {
     if (at === undefined) throw new Error("nothing picked");
-    return targetOf({ at, nodeId: "own", nodes: [node("own", ...HUNK.lines), ...nodes], lines });
+    return targetOf({
+      at,
+      nodeId: "own",
+      headId: "own",
+      nodes: [node("own", ...HUNK.lines), ...nodes],
+      lines,
+    });
   };
 
   it("is the node whose file it is, unless another one changed the line", () => {
@@ -67,5 +73,18 @@ describe("the node a comment goes to", () => {
   it("is the node that replaced an added line, or that wrote an unchanged one", () => {
     expect(target(pick("new", 21), node("b", { kind: "remove", text: "after" }))).toBe("b");
     expect(target(pick("new", 20), node("b", { kind: "add", text: "open" }))).toBe("b");
+  });
+
+  // A node below that lands while the head's turn runs: that turn's snapshots show its lines too.
+  it("is the node below that added the line, not the head it landed on", () => {
+    const at = pick("new", 21);
+    const landed = node("b", { kind: "add", text: "after" });
+    expect(target(at, landed)).toBe("b");
+    const lead = { ...node("own", ...HUNK.lines), subHeadId: null };
+    const under = { ...landed, subHeadId: lead.threadId };
+    if (at === undefined) throw new Error("nothing picked");
+    const from = { at, nodeId: "own", headId: "root", lines };
+    expect(targetOf({ ...from, nodes: [lead, under] })).toBe("b");
+    expect(targetOf({ ...from, nodes: [lead, landed] })).toBe("own");
   });
 });

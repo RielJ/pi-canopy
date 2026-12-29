@@ -3,11 +3,14 @@
  * the session's transcript, which is where the harness keeps both.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import { z } from "zod";
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
 import { ok, type Result } from "@/features/harness/port/result";
-import { ReportArgsSchema } from "../children/report";
 import type { ThreadRecords } from "../records/thread-records";
 import type { NodeSessions, SessionFailure } from "../sessions/node-sessions";
+
+/** Only the text: a report from before `result` existed has nothing else. */
+const ReportedSchema = z.object({ text: z.string().trim().min(1) });
 
 /** Undefined when the node has written nothing yet. */
 export type SummaryOf = (threadId: ThreadId) => Promise<Result<string | undefined, SessionFailure>>;
@@ -18,7 +21,7 @@ export function lastSummary(entries: readonly TranscriptEntry[]): string | undef
     if (entry.kind !== "assistant") continue;
     for (const part of entry.parts.toReversed()) {
       if (part.type !== "toolCall" || part.name !== "report" || part.status !== "done") continue;
-      const args = ReportArgsSchema.safeParse(part.args);
+      const args = ReportedSchema.safeParse(part.args);
       if (args.success) return args.data.text;
     }
     const text = entry.parts

@@ -64,6 +64,15 @@ export const TreeMetricsViewSchema = z.object({
     }),
   ),
   needsYou: z.object({ stops: Count, open: Count, totalWaitMs: Count, maxWaitMs: Count }),
+  /** Times the project's checks kept a node's work from landing. Null when none ran. */
+  failedChecks: Count.nullable(),
+  /** Nodes that were done and got new work. Null when the tree has nodes from before it was kept. */
+  reopenedNodes: Count.nullable(),
+  /** Nodes that ever reported they were blocked. Null like `reopenedNodes`. */
+  blockedNodes: Count.nullable(),
+  mergedNodes: Count,
+  /** All tokens of the tree, cached ones too, per merged node. Null when either is unknown. */
+  tokensPerMergedNode: z.number().min(0).nullable(),
   startedAt: TsSchema.nullable(),
   endedAt: TsSchema.nullable(),
 });

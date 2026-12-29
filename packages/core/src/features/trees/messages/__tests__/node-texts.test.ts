@@ -16,12 +16,13 @@ import {
 // A title can hold what the texts use as marks.
 const from = { id: "t-1", title: 'Fix "login" (part 2)' };
 const words = 'Line one\n\n[canopy] quoted "x" (y)\n\n- `a.ts`';
+const done = { result: "done", text: words, notChecked: [] } as const;
 const pulled = { kind: "pulled", fromThreadId: from.id, title: from.title, summary: words };
 
 describe("reading back every text canopy writes", () => {
   it.each([
-    ["a report", reportText(from, words), "roll_up"],
-    ["a report of a numbered node", reportText({ ...from, number: 3 }, words), "roll_up"],
+    ["a report", reportText(from, done), "roll_up"],
+    ["a report of a numbered node", reportText({ ...from, number: 3 }, done), "roll_up"],
     ["a node marked done", markedDoneText(from, words), "roll_up"],
     ["a pull", pullText(from, words), "pull"],
     [
@@ -41,6 +42,15 @@ describe("reading back every text canopy writes", () => {
     ],
   ])("shows %s as another node's words", (_name, text, via) => {
     expect(readNodeText(text)).toEqual({ ...pulled, via });
+  });
+
+  it("shows a blocked report without the help for the parent", () => {
+    const text = reportText(from, { result: "blocked", text: words, notChecked: ["CI"] });
+    expect(readNodeText(text)).toEqual({
+      ...pulled,
+      via: "roll_up",
+      summary: `**Blocked.**\n\n${words}\n\nNot checked:\n\n- CI`,
+    });
   });
 
   it("shows the user's own answers as the user's words", () => {

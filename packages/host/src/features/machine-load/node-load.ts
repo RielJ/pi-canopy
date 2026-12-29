@@ -15,8 +15,8 @@
  */
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { heaviest, type Load } from "./heavy-commands";
-import type { HeldSlots, MachineSlots } from "./machine-slots";
+import { heaviest } from "./heavy-commands";
+import type { HeldSlots, Load, MachineSlots } from "./machine-slots";
 
 /**
  * After this the command runs without a slot: a stuck holder must not stop the others. Long enough
@@ -24,17 +24,22 @@ import type { HeldSlots, MachineSlots } from "./machine-slots";
  */
 const MAX_WAIT_MS = 60 * 60_000;
 const SHELL_POLL_MS = 1_000;
+const SHORT_WAIT_MS = 1_000;
 
 export interface NodeLoadOptions {
   slots: MachineSlots;
   maxWaitMs?: number;
   shellPollMs?: number;
+  /** Called when the node starts and stops waiting for a slot; not for a wait under a second. */
+  onQueue?: (isWaiting: boolean) => void;
 }
 
 export interface Waited {
   ms: number;
   /** False when the wait ended without the slots: too long, or stopped. */
   got: boolean;
+  /** Set when a timing was refused: the node's own background services that still run. */
+  services?: readonly string[];
 }
 
 interface Call {
@@ -81,28 +86,41 @@ export class NodeLoad {
   private idling = 0;
   /** Commands of extensions that hold or wait for a slot. */
   private readonly borrowed = new Set<Promise<unknown>>();
+  /** Names of background services among them, by borrow id. */
+  private readonly services = new Map<string, string>();
   private readonly closing = new AbortController();
   /** One change of `held` at a time: two at once would each take a slot, and one would be lost. */
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly options: NodeLoadOptions) {}
 
-  /** Waits for what `load` needs unless the node has it. */
+  /**
+   * Waits for what `load` needs unless the node has it. Refuses a timing while a background service
+   * of this node runs: only the node can stop it, and it cannot while it waits here.
+   */
   async start(toolCallId: string, load: Load, signal: AbortSignal | undefined): Promise<Waited> {
+    if (load === "quiet" && this.services.size > 0) {
+      return { ms: 0, got: false, services: [...this.services.values()] };
+    }
     // A timing must not run beside a check of its own node. Those never wait for this call.
     if (load === "quiet") await orAbort(Promise.all(this.borrowed), signal);
     this.calls.set(toolCallId, { load });
     return this.hold(signal);
   }
 
-  /** Waits like {@link start}, for a command an extension runs itself. Call the answer at its end. */
-  async borrow(load: Load, signal: AbortSignal | undefined): Promise<() => void> {
+  /**
+   * Waits like {@link start}, for a command an extension runs itself. Call the answer at its end.
+   * `service` names a command that goes on in the background after its tool call.
+   */
+  async borrow(load: Load, signal: AbortSignal | undefined, service?: string): Promise<() => void> {
     this.nextBorrow += 1;
     const id = `borrow-${this.nextBorrow}`;
     const ended = Promise.withResolvers<void>();
     this.borrowed.add(ended.promise);
+    if (service !== undefined) this.services.set(id, service);
     const end = () => {
       this.borrowed.delete(ended.promise);
+      this.services.delete(id);
       ended.resolve();
       void this.drop(id);
     };
@@ -197,11 +215,18 @@ export class NodeLoad {
     if (load === undefined || (has !== undefined && heaviest([has, load]) === has)) return true;
     if (signal.aborted) return false;
     await this.release();
-    const held = await this.options.slots.take({
-      load,
-      signal,
-      maxWaitMs: this.options.maxWaitMs ?? MAX_WAIT_MS,
-    });
+    const { onQueue } = this.options;
+    let isTold = false;
+    const tell = setTimeout(() => {
+      isTold = true;
+      onQueue?.(true);
+    }, SHORT_WAIT_MS);
+    const held = await this.options.slots
+      .take({ load, signal, maxWaitMs: this.options.maxWaitMs ?? MAX_WAIT_MS })
+      .finally(() => {
+        clearTimeout(tell);
+        if (isTold) onQueue?.(false);
+      });
     // The session closed or the last call ended while this one waited.
     if (this.closing.signal.aborted || this.calls.size === 0) await held?.release();
     else this.held = held;

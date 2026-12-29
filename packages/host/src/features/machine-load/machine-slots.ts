@@ -12,7 +12,12 @@ import { availableParallelism, totalmem } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { check, lock } from "proper-lockfile";
-import type { Load } from "./heavy-commands";
+
+/**
+ * `part`: a few can run side by side. `full`: a whole test suite, which uses every core by itself.
+ * `quiet`: a timing, which nothing else may disturb.
+ */
+export type Load = "part" | "full" | "quiet";
 
 const STALE_MS = 10_000;
 const LOCK_OPTIONS = { realpath: false, stale: STALE_MS, update: 3_000, retries: 0 } as const;

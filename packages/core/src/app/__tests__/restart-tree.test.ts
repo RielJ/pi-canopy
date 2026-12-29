@@ -29,7 +29,7 @@ const REPORT: ScriptedStep = {
   name: "report",
   toolKind: "other",
   paths: [],
-  args: { text: "Did it." },
+  args: { result: "done", text: "Did it." },
   output: "",
 };
 const REPORTED = `[report from #2 "a" (${CHILD})]\n\nDid it.`;

@@ -185,7 +185,12 @@ export interface BackgroundRunRef {
  */
 export type SessionActivity =
   | { readonly kind: "idle" }
-  | { readonly kind: "running"; readonly turnId: TurnId }
+  | {
+      readonly kind: "running";
+      readonly turnId: TurnId;
+      /** A command of the turn waits for other work on this machine to end. */
+      readonly isQueued?: true;
+    }
   /** No turn runs and the history is being summarized, until `compactionEnded`. */
   | { readonly kind: "compacting" }
   | {
@@ -246,6 +251,12 @@ export interface Harness {
   activity(args: {
     readonly sessionId: SessionId;
   }): Promise<Result<SessionActivity, UnknownSession>>;
+  /**
+   * How long each shell command of the session that still runs has been running. One can outlive its
+   * turn: it is not part of `activity`, because a forgotten dev server would keep a node open. None
+   * for a session that sleeps or a harness that cannot tell.
+   */
+  commandAges(args: { readonly sessionId: SessionId }): Promise<readonly number[]>;
 
   /**
    * Streams the session's events from now on. First come the `askRequested` of the asks that wait

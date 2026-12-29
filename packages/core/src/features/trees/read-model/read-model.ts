@@ -36,6 +36,7 @@ import { countStarted, type StartedCount, startedSessions } from "../build-choic
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
 import type { ReviewApprovals } from "../review/review-approvals";
 import { reviewView } from "../review/review-view";
+import type { WorkClock } from "../work-time/work-clock";
 import { lastReplyText, turnResult } from "./users-move";
 import {
   chatRow,
@@ -100,6 +101,7 @@ export function createReadModel({
   news,
   approvals,
   sleepOf,
+  workOf,
   log,
 }: {
   records: ThreadRecords;
@@ -119,6 +121,8 @@ export function createReadModel({
   approvals?: Pick<ReviewApprovals, "approvedAt">;
   /** Whether a thread's session sleeps. Absent: every session shows as awake. */
   sleepOf?: NodeSessions["sleepState"];
+  /** Absent: no view says how long a node worked. */
+  workOf?: WorkClock["workOf"];
   /** Absent: a transcript that cannot be read is not logged. */
   log?: Pick<Logger, "warn">;
 }): ReadModel {
@@ -316,7 +320,13 @@ export function createReadModel({
           tree,
           activity,
           standing,
-          summary: threadSummary({ thread, shortId: shortId(thread.id), status, sleep }),
+          summary: threadSummary({
+            thread,
+            shortId: shortId(thread.id),
+            status,
+            sleep,
+            work: workOf?.(thread.id),
+          }),
         };
       }),
     );

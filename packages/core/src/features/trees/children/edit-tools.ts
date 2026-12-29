@@ -5,13 +5,14 @@
  * - Move changes the parent. A started node keeps its session and reports to the new parent.
  *   Dependencies are between siblings only, so a node with an open one moves only after
  *   `update_node` clears it.
- * - Update changes the title, the brief, what a waiting node depends on, what a node builds on, or
- *   adds owned paths. A started node gets a new brief or owned paths as its next message. A node
- *   that no longer waits for another still builds on it, so it keeps its place in the tree.
+ * - Update changes the title, the brief, what must be true at the end, what a waiting node depends
+ *   on, what a node builds on, or adds owned paths. A started node gets a new brief, a new list of
+ *   what must be true, or owned paths as its next message. A node that no longer waits for another
+ *   still builds on it, so it keeps its place in the tree.
  */
-import { leadNote } from "../messages/node-texts";
+import { doneWhenText, leadNote } from "../messages/node-texts";
 import type { ThreadPatch, ThreadRecords } from "../records/thread-records";
-import type { NodeOutbox } from "../sessions/node-outbox";
+import { type NodeOutbox, UPDATE_PREFIX } from "../sessions/node-outbox";
 import {
   defineNodeTool,
   type NodeTool,
@@ -162,6 +163,15 @@ function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string)
     changed.push("brief");
     messages.push(`Your brief changed. The whole new brief:\n\n${args.brief}`);
   }
+  if (args.doneWhen !== undefined && args.doneWhen.join("\n") !== target.doneWhen.join("\n")) {
+    patch = { ...patch, doneWhen: args.doneWhen };
+    changed.push("doneWhen");
+    messages.push(
+      args.doneWhen.length === 0
+        ? "The list of what must be true at the end is gone. Go by your brief."
+        : `What must be true at the end changed. ${doneWhenText(args.doneWhen)}`,
+    );
+  }
 
   const tells = started && messages.length > 0;
   // Changed work needs a new report before the node is done.
@@ -172,7 +182,7 @@ function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string)
   if (tells) {
     deps.notes.clear(target.id);
     deps.outbox.post({
-      key: `node-update:${key}`,
+      key: `${UPDATE_PREFIX}${key}`,
       threadId: target.id,
       text: leadNote({
         kind: "update from",
@@ -215,9 +225,10 @@ export function createEditTools(deps: Deps): {
     update_node: defineNodeTool({
       name: "update_node",
       description:
-        "Change a node below you that is not done: its title, its brief, which siblings a node " +
-        "that has not started waits for, which siblings it builds on, or the paths a Build node " +
-        "owns (owns adds paths). A started node gets the new brief or owns as its next message.",
+        "Change a node below you that is not done: its title, its brief, what must be true at the " +
+        "end, which siblings a node that has not started waits for, which siblings it builds on, " +
+        "or the paths a Build node owns (owns adds paths). A started node gets the new brief, " +
+        "doneWhen or owns as its next message.",
       args: UpdateNodeArgsSchema,
       execute(args, call) {
         const edit = openTarget({ records, editorId: call.threadId, ref: args.threadId });

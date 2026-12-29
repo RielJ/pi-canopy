@@ -868,6 +868,112 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // How the node's last report ended, and what it says it did not check (`features/trees/children/
+    // report.ts`). A report from before this could only mean done.
+    id: 47,
+    name: "report_result",
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE threads ADD COLUMN report_result TEXT NOT NULL DEFAULT 'done';
+        ALTER TABLE threads ADD COLUMN not_checked TEXT NOT NULL DEFAULT '[]';
+      `);
+    },
+  },
+  {
+    // How long each node has worked (`features/trees/work-time/work-clock.ts`). Nodes from before
+    // this get the length of their recorded turns, less the time a turn stood still for the user. A
+    // turn that still runs counts up to now; the work clock goes on from there.
+    id: 48,
+    name: "node_work",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE node_work (
+          thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+          worked_ms INTEGER NOT NULL
+        ) STRICT;
+        WITH turns AS (
+          SELECT recorded.thread_id, recorded.started_at, coalesce(recorded.ended_at,
+              CASE WHEN json_extract(threads.last_turn, '$.state.kind') = 'running'
+                AND recorded.turn = (SELECT max(turn) FROM turn_snapshots AS newer
+                  WHERE newer.thread_id = recorded.thread_id)
+              THEN CAST(unixepoch('subsec') * 1000 AS INTEGER) END) AS ended_at
+            FROM turn_snapshots AS recorded JOIN threads ON threads.id = recorded.thread_id
+        )
+        INSERT INTO node_work (thread_id, worked_ms)
+          SELECT turns.thread_id, sum(max(0, turns.ended_at - turns.started_at - coalesce((
+            SELECT sum(min(coalesce(cards.answered_at, turns.ended_at), turns.ended_at)
+                - max(cards.created_at, turns.started_at))
+              FROM cards
+              WHERE cards.thread_id = turns.thread_id
+                AND cards.created_at < turns.ended_at
+                AND coalesce(cards.answered_at, turns.ended_at) > turns.started_at
+                AND (json_extract(cards.card, '$.kind') = 'approval'
+                  OR (json_extract(cards.card, '$.kind') = 'prompt'
+                    AND json_extract(cards.card, '$.origin') = 'harness'))
+          ), 0)))
+          FROM turns WHERE turns.ended_at IS NOT NULL
+          GROUP BY turns.thread_id;
+      `);
+    },
+  },
+  {
+    // What must be true when the node is done, beside its brief (`features/trees/children/
+    // child-args.ts`).
+    id: 49,
+    name: "done_when",
+    up: (db) => {
+      db.exec("ALTER TABLE threads ADD COLUMN done_when TEXT NOT NULL DEFAULT '[]'");
+    },
+  },
+  {
+    // What the checks before a landing said, and failures a lead merged anyway, with why
+    // (`features/trees/landing/check-records.ts`).
+    id: 50,
+    name: "landing_checks",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE landing_checks (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          result TEXT NOT NULL CHECK (result IN ('passed', 'failed', 'forced')),
+          detail TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX landing_checks_thread ON landing_checks (thread_id, result);
+      `);
+    },
+  },
+  {
+    // Whether a node was ever reopened after it was done, and ever reported that it is blocked
+    // (`features/trees/metrics/tree-counts.ts`). Null for nodes from before this: nobody kept it.
+    id: 51,
+    name: "node_history",
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE threads ADD COLUMN was_reopened INTEGER;
+        ALTER TABLE threads ADD COLUMN was_blocked INTEGER;
+      `);
+    },
+  },
+  {
+    // Each time canopy moved a node's branch to a child's commit, so that work done during the
+    // node's own turn is not shown as the node's (`features/trees/changes/node-changes.ts`).
+    id: 52,
+    name: "snapshot_landings",
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE snapshot_landings (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          from_head TEXT NOT NULL,
+          to_head TEXT NOT NULL,
+          landed_at INTEGER NOT NULL,
+          UNIQUE (thread_id, to_head)
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

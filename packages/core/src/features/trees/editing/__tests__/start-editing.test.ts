@@ -81,7 +81,7 @@ describe("start_editing", () => {
       threadId: child().id,
       name: "report",
       callId: "r",
-      input: { text: "Done." },
+      input: { result: "done", text: "Done." },
     });
     fx.fake.release({ sessionId: session().sessionId });
     await eventually(() => expect(child().lifecycle).toBe("completed"));
@@ -116,7 +116,12 @@ describe("start_editing", () => {
     const b = below();
     if (b?.worktreePath == null || b.sessionId === null) throw new Error("b did not start");
     await writeFile(join(b.worktreePath, "b.txt"), "b\n");
-    await callTool(fx, { threadId: b.id, name: "report", callId: "rb", input: { text: "Done." } });
+    await callTool(fx, {
+      threadId: b.id,
+      name: "report",
+      callId: "rb",
+      input: { result: "done", text: "Done." },
+    });
     fx.fake.release({ sessionId: b.sessionId });
     await eventually(() => expect(below()?.lifecycle).toBe("completed"));
     const head = fx.records.getThread(fx.headId)?.worktreePath ?? "";
@@ -153,7 +158,10 @@ describe("start_editing", () => {
   });
 
   it("does not settle a node that reported while its move waits", async () => {
-    await boot([turn(call("start_editing"), call("report", { text: "Will edit." })), turn(HOLD)]);
+    await boot([
+      turn(call("start_editing"), call("report", { result: "done", text: "Will edit." })),
+      turn(HOLD),
+    ]);
     await eventually(() => expect(messages()).toHaveLength(2));
     expect(child()).toMatchObject({ lifecycle: "active", role: "build" });
   });

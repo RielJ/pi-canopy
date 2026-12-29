@@ -55,6 +55,17 @@ describe("ThreadCard: a thread that has taken a task (tracker FR-G2)", () => {
   });
 });
 
+describe("ThreadCard: how long the node has worked", () => {
+  it("shows the time so far, and counts on only while it works", () => {
+    const minute = 60_000;
+    const stopped = renderCard(graphNode("a", { title: "A", work: { ms: 65 * minute } }));
+    expect(stopped).toHaveTextContent("· 1h 05m");
+    cleanup();
+    const work = { ms: 10 * minute, since: Date.now() - 2.5 * minute };
+    expect(renderCard(graphNode("b", { title: "B", work }))).toHaveTextContent("· 12m");
+  });
+});
+
 describe("ThreadCard: a feature root's review state (pi-kit RS-5)", () => {
   it.each([
     ["ready_for_review", { kind: "idle" }, "Ready for review"],

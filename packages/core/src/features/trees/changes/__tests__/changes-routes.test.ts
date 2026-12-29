@@ -50,7 +50,8 @@ const tree = async (id: string, query = "") =>
   TreeChangesResponseSchema.parse(await read(`/threads/${id}/changes/tree${query}`));
 
 it("shows a node's changes while it runs, after, and once its folder is gone", async () => {
-  const path = await working("a");
+  // Canopy does not remind a side quest that ends its turn: a reminder would start turn 2.
+  const path = await working("a", { kind: "side_quest" });
   const running = await changes("a");
   expect(running).toMatchObject({
     scope: { kind: "all" },
