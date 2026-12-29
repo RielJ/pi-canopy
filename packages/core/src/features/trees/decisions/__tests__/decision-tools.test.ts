@@ -40,9 +40,10 @@ async function siblings(): Promise<[string, string]> {
   );
   const [one, two] = ids;
   if (one === undefined || two === undefined) throw new Error("no children");
+  // Only the brief: a child whose first turn ended already may have canopy's reminder as well.
   await vi.waitFor(() => {
-    expect(messagesTo(fx, one)).toHaveLength(1);
-    expect(messagesTo(fx, two)).toHaveLength(1);
+    expect(messagesTo(fx, one)[0]).toBe("Do One.");
+    expect(messagesTo(fx, two)[0]).toBe("Do Two.");
   });
   return [one, two];
 }
