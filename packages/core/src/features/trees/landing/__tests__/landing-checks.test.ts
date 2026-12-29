@@ -1,6 +1,6 @@
 /** The project's checks before a child's work lands, on real repositories with scripted commands. */
 import { existsSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import { chmod, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CheckCommands, WorktreeSetup } from "@pi-canopy/shared/project-setup/project-setup";
 import { RequestIdSchema } from "@pi-canopy/shared/route";
@@ -211,6 +211,40 @@ describe("checks before a landing", () => {
     await finish("a", ".deps", "broken");
     await eventually(() => expect(notesTo(child("a").id)).toHaveLength(1));
     expect([child("a").lifecycle, onHead("broken")]).toEqual(["active", false]);
+  });
+
+  it("holds a node up for an error of its own when the branch above fails too", async () => {
+    // As `make` does, both failures end with the same code.
+    commands = {
+      typecheck:
+        'e=0; for f in broken mine; do [ -f $f ] && echo "$PWD/$f:$RANDOM bad" && e=2; done; exit $e',
+    };
+    await start("a");
+    await breakHead();
+    fx.fake.script([{ steps: [], usage: null }, HELD]);
+    await finish("a", "mine");
+    await eventually(() => expect(notesTo(child("a").id)).toHaveLength(1));
+    expect(notesTo(child("a").id)[0]).toContain("fails on the branch above too");
+    expect(onHead("mine")).toBe(false);
+
+    await rm(join(folder("a"), "mine"));
+    await writeFile(join(folder("a"), "a.txt"), "a\n");
+    fx.fake.release({ sessionId: sessionOf("a") });
+    await isDone("a");
+    expect(onHead("a.txt")).toBe(true);
+  });
+
+  it("leaves no folder behind when a check made one read-only", async () => {
+    commands = { typecheck: "mkdir -p cache/m && touch cache/m/x && chmod 555 cache/m; exit 1" };
+    await writeFile(join(fx.repo.path, ".git", "info", "exclude"), "cache\n");
+    await start("a");
+    await finish("a", "a.txt");
+    await isDone("a");
+    expect(fx.repo.git("worktree", "list")).not.toContain("scratch");
+    expect(existsSync(join(fx.dataDir, "scratch", fx.headId, `checks-${child("a").id}`))).toBe(
+      false,
+    );
+    await chmod(join(folder("a"), "cache", "m"), 0o755);
   });
 
   it("names the failing check when the folder above has uncommitted changes", async () => {

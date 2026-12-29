@@ -61,6 +61,9 @@ export const isResume = (requestId: string): boolean =>
 
 /** Starts the key of a message that tells a node its brief changed (`edit-tools.ts`). */
 export const UPDATE_PREFIX = "node-update:";
+const HELD_UPDATE = `${RIDER_PREFIX}${UPDATE_PREFIX}`;
+/** A changed brief of one node that was held back. */
+const IS_HELD_UPDATE = `thread_id = ? AND substr(key, 1, ${HELD_UPDATE.length}) = '${HELD_UPDATE}'`;
 export const isBriefUpdate = (requestId: string | undefined): boolean =>
   requestId?.startsWith(REQUEST_PREFIX + UPDATE_PREFIX) ?? false;
 
@@ -96,6 +99,12 @@ export interface NodeOutbox {
    * wrote before it read a changed brief no longer stands.
    */
   holdBack(threadId: ThreadId): void;
+  /**
+   * For a node that reported while a changed brief was held back, as after a slash command, which
+   * takes no rider: the brief becomes a message again and the report no longer stands. False when
+   * there is no such brief.
+   */
+  releaseUpdate(threadId: ThreadId): boolean;
   /** Takes back a message that did not reach its node yet, held back or not. */
   withdraw(key: string): void;
   /**
@@ -472,17 +481,29 @@ export function createNodeOutbox({
           `UPDATE node_outbox SET key = '${RIDER_PREFIX}' || key
              WHERE thread_id = ? AND NOT ${IS_RIDER}`,
         ).run(threadId);
-        const update = `${RIDER_PREFIX}${UPDATE_PREFIX}`;
         const isUnread = db
-          .prepare(
-            "SELECT 1 FROM node_outbox WHERE thread_id = ? AND substr(key, 1, ?) = ? LIMIT 1",
-          )
-          .get(threadId, update.length, update);
+          .prepare(`SELECT 1 FROM node_outbox WHERE ${IS_HELD_UPDATE} LIMIT 1`)
+          .get(threadId);
         const thread = records.getThread(threadId);
         if (isUnread === undefined || thread?.lifecycle !== "active") return;
         if (thread.reportedAt === null) return;
         records.updateThread({ id: threadId, patch: { reportedAt: null } });
       });
+    },
+    releaseUpdate(threadId) {
+      const thread = records.getThread(threadId);
+      if (thread?.lifecycle !== "active" || thread.reportedAt === null) return false;
+      let isReleased = false;
+      records.batch(() => {
+        const { changes } = db
+          .prepare(
+            `UPDATE node_outbox SET key = substr(key, ${RIDER_PREFIX.length + 1}) WHERE ${IS_HELD_UPDATE}`,
+          )
+          .run(threadId);
+        isReleased = Number(changes) > 0;
+        if (isReleased) records.updateThread({ id: threadId, patch: { reportedAt: null } });
+      });
+      return isReleased;
     },
     withdraw,
     postRider: (rider) => post({ ...rider, key: `${RIDER_PREFIX}${rider.key}` }),

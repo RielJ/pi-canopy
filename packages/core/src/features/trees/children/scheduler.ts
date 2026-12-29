@@ -97,6 +97,10 @@ export function createChildScheduler(
       await outbox.flush(thread.treeId);
       return;
     }
+    if (outbox.releaseUpdate(threadId)) {
+      await outbox.flush(thread.treeId);
+      return;
+    }
     const settled =
       thread.reportedAt === null
         ? await remindWhenQuiet({ ...deps, askAgain }, threadId)

@@ -1,8 +1,8 @@
 /**
  * Runs the project's saved checks on a node's work before it lands: in the node's own folder, with
- * the branch it lands on merged in. A check that fails the same way on that branch without the
- * node's work does not hold the node up. That second run gets a fresh folder: in the one of the node
- * above, old packages or half-done edits could make it fail too.
+ * the branch it lands on merged in. A check that fails with the same output on that branch, without
+ * the node's work, does not hold the node up. That second run gets a fresh folder: in the one of
+ * the node above, old packages or half-done edits could make it fail too.
  *
  * Checks take minutes. They wait in the machine's queue like any heavy command, and they stop when
  * the node moves on or the server stops.
@@ -14,7 +14,9 @@ import type { ThreadRecord } from "../records/thread-records";
 import type { CheckRecords } from "./check-records";
 
 const RUN_LIMIT_MS = 10 * 60_000;
+/** What the node is shown of a failure, and how much of it is compared. */
 const KEPT_LINES = 60;
+const COMPARED_LINES = 5000;
 const WATCH_MS = 1000;
 
 /**
@@ -53,6 +55,37 @@ export interface LandingChecks {
   stop(): void;
 }
 
+type FailureIn = { readonly failure: CommandFailure; readonly folder: string };
+
+/** Without what differs between two runs of the same failure: the folder, times and positions. */
+const comparableLines = ({ failure, folder }: FailureIn): string[] =>
+  failure.output
+    .split("\n")
+    .map((line) => line.replaceAll(folder, "").replaceAll(/(?<!\w)\d+(?:ms|s)?\b/g, ""));
+
+/**
+ * Whether the node's work adds nothing to how the branch above fails. The exit code alone does not
+ * say: `make` ends with 2 for a type error and for a missing tool.
+ */
+function addsNothing(own: FailureIn, above: FailureIn): boolean {
+  if (own.failure.how !== above.failure.how) return false;
+  const lines = comparableLines(own);
+  // Cut off at the start: a new error can be in what is missing.
+  if (lines.length >= COMPARED_LINES) return false;
+  const left = new Map<string, number>();
+  for (const line of comparableLines(above)) left.set(line, (left.get(line) ?? 0) + 1);
+  return lines.every((line) => {
+    const count = left.get(line) ?? 0;
+    left.set(line, count - 1);
+    return count > 0;
+  });
+}
+
+const shortened = (failure: CommandFailure): CommandFailure => ({
+  ...failure,
+  output: failure.output.split("\n").slice(-KEPT_LINES).join("\n"),
+});
+
 export function createLandingChecks({
   records,
   takeSlot = async () => async () => {},
@@ -78,7 +111,7 @@ export function createLandingChecks({
     // One after another: together they hold one place in the queue.
     for (const command of commands) {
       if (signal.aborted) break;
-      const run = { command, cwd, timeoutMs: limitMs, keptLines: KEPT_LINES, signal };
+      const run = { command, cwd, timeoutMs: limitMs, keptLines: COMPARED_LINES, signal };
       const failure = await runCommand(run);
       if (failure !== undefined) failures.push(failure);
     }
@@ -104,7 +137,7 @@ export function createLandingChecks({
       }, WATCH_MS);
       watch.unref();
       let failures: CommandFailure[];
-      let alreadyFailing: string[] = [];
+      const alreadyFailing: string[] = [];
       try {
         const release = await takeSlot({
           load: commands.test === undefined ? "part" : "full",
@@ -118,10 +151,17 @@ export function createLandingChecks({
             try {
               const failed = failures.map(({ command }) => command);
               const above = await runAll(failed, folder.path, signal);
-              // Another exit code is another problem, such as a tool that is missing there.
-              alreadyFailing = failed.filter((command, index) =>
-                above.some((each) => each.command === command && each.how === failures[index]?.how),
-              );
+              failures = failures.map((failure) => {
+                const other = above.find(({ command }) => command === failure.command);
+                if (other === undefined) return failure;
+                const there = { failure: other, folder: folder.path };
+                if (addsNothing({ failure, folder: worktree }, there)) {
+                  alreadyFailing.push(failure.command);
+                  return failure;
+                }
+                const how = `${failure.how} (it fails on the branch above too, with other output)`;
+                return { ...failure, how };
+              });
             } finally {
               await folder.remove();
             }
@@ -135,7 +175,9 @@ export function createLandingChecks({
       }
       if (signal.aborted || !isCurrent()) return { kind: "stopped" };
 
-      const own = failures.filter(({ command }) => !alreadyFailing.includes(command));
+      const own = failures
+        .filter(({ command }) => !alreadyFailing.includes(command))
+        .map(shortened);
       const verdict: CheckVerdict =
         own.length === 0 ? { kind: "passed", alreadyFailing } : { kind: "failed", failures: own };
       verdicts.set(child.id, { key, verdict });

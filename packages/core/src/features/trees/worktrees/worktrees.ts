@@ -23,6 +23,7 @@ import { runGit } from "@/lib/git/run-git";
 import { mergeBranches } from "../landing/landing-git";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { prepareWorktree } from "./prepare-worktree";
+import { makeDeletable } from "./work-folder-files";
 import { addWorktree, canonicalPath, commitOf } from "./worktree-git";
 import type { WorktreeKind, WorktreeRecord, WorktreeRecords } from "./worktree-records";
 
@@ -327,8 +328,13 @@ export function createWorktrees({
         join(resolve(dataDir), "scratch", treeId, `checks-${threadId}`),
       );
       const remove = async (): Promise<void> => {
+        const removeAll = () => rm(path, { recursive: true, force: true });
         try {
-          await rm(path, { recursive: true, force: true });
+          await removeAll().catch(async () => {
+            // A check can leave read-only folders, as Go's module cache is.
+            await makeDeletable(path);
+            await removeAll();
+          });
         } catch (err) {
           log.warn({ err, threadId, path }, "a folder for checks was not removed");
         }
@@ -339,6 +345,8 @@ export function createWorktrees({
       const added = await addWorktree({ repoPath, path, branch: null, startPoint: commit });
       const setup = setupOf(repoPath);
       let problem: string | null = added.kind === "failed" ? added.message : null;
+      // One that could not be removed is on another commit.
+      if (added.kind === "ok" && !added.created) problem = "The folder of an older check is there.";
       if (problem === null && setup !== undefined) {
         problem = await prepareWorktree({ repoPath, path, setup, signal });
       }

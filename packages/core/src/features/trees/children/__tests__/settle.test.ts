@@ -4,7 +4,7 @@ import type { JsonObject } from "@pi-canopy/shared/json";
 import { DEFAULT_BUILD_CAP } from "@pi-canopy/shared/settings/project-settings";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScriptedStep, ScriptedTurn } from "@/features/harness/port/contract-fixture";
-import type { SessionId } from "@/features/harness/port/ids";
+import { RequestIdSchema, type SessionId } from "@/features/harness/port/ids";
 import type { ThreadRecord } from "../../records/thread-records";
 import {
   callTool,
@@ -266,6 +266,19 @@ describe("report", () => {
     await pause();
     expect(child("a")).toMatchObject({ lifecycle: "active", reportedAt: null });
     expect(messagesTo(fx, child("a").id)).toHaveLength(1);
+
+    // Nothing goes before a slash command, so its turn can report without the new brief too.
+    // Its parent reads the first report in a turn of its own, from the same script.
+    await vi.waitFor(() => expect(messagesTo(fx, fx.headId)).toHaveLength(1));
+    fx.fake.script([turn(report("Committed.")), turn(HOLD), turn(HOLD)]);
+    await fx.nodes.outbox.deliver(child("a").id, {
+      requestId: RequestIdSchema.parse("typed"),
+      parts: [{ type: "text", markdown: "/skill:commit" }],
+      whenBusy: "followUp",
+    });
+    await vi.waitFor(() => expect(messagesTo(fx, child("a").id).at(-1)).toContain("Do more."));
+    await pause();
+    expect(child("a")).toMatchObject({ lifecycle: "active", reportedAt: null });
   });
 
   it("keeps a child that reported open while its session cannot be reached", async () => {
