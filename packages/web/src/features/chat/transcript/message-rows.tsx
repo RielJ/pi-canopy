@@ -35,6 +35,8 @@ import { formatDuration, thinkingParts } from "./work/thinking";
 import { ToolBlock, type StreamedCall } from "../content/tool-block";
 import { PlanAtToolCall } from "@/features/plans/plans-context";
 import { RunAtToolCall } from "@/features/background-runs/runs-context";
+import { useSessionRootId } from "@/features/panes/pane";
+import { ThreadLink } from "@/features/thread-links/thread-link";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/canopy-tools/threads-tools";
 import { FILE_TASK_TOOL_NAME } from "@pi-canopy/shared/canopy-tools/file-task";
 import { FiledTaskCard, filedTaskResult } from "@/features/tasks/filed-task-card";
@@ -580,16 +582,19 @@ const ANSWERED_FROM: Record<QuestionAnswer["from"], string> = {
  * here (C5b) shows the answer under the line and opens to the question.
  */
 function PulledSummaryRow({
+  fromThreadId,
   title,
   summary,
   via,
   answer,
 }: {
+  fromThreadId: string;
   title: string;
   summary: string;
   via: PulledVia;
   answer: QuestionAnswer | undefined;
 }) {
+  const rootId = useSessionRootId();
   return (
     <Collapsible
       data-role="pulled-summary"
@@ -598,7 +603,14 @@ function PulledSummaryRow({
       <div className="flex items-center gap-2">
         <ArrowDownToLineIcon aria-hidden className="size-3.5 shrink-0" />
         <span className="min-w-0 font-medium text-foreground/90 [overflow-wrap:anywhere]">
-          {PULLED_LABEL[via]} {title}
+          {PULLED_LABEL[via]}{" "}
+          {rootId === undefined ? (
+            title
+          ) : (
+            <ThreadLink target={{ kind: "route", rootId, threadId: fromThreadId }}>
+              {title}
+            </ThreadLink>
+          )}
         </span>
         <CollapsibleTrigger className="ml-auto flex min-h-8 shrink-0 items-center gap-1 rounded-md px-1.5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11 [@media(hover:hover)]:hover:text-foreground">
           <ChevronRightIcon
@@ -718,6 +730,7 @@ function StaticRowBody({
     case "pulled":
       return (
         <PulledSummaryRow
+          fromThreadId={row.fromThreadId}
           title={row.title}
           summary={row.summary}
           via={row.via}

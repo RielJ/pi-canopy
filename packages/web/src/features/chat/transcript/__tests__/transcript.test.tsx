@@ -22,6 +22,7 @@ import {
   type ThreadView,
 } from "@/mocks/thread-fixtures";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/canopy-tools/threads-tools";
+import type { ThreadLink } from "@/features/thread-links/thread-link";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { VirtuosoMockContext } from "react-virtuoso";
@@ -41,6 +42,19 @@ vi.mock("../../content/markdown", () => ({
       </div>
     );
   },
+}));
+
+vi.mock("@/features/panes/pane", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/panes/pane")>()),
+  useSessionRootId: () => "r1",
+}));
+
+vi.mock("@/features/thread-links/thread-link", () => ({
+  ThreadLink: ({ target, children }: ComponentProps<typeof ThreadLink>) => (
+    <a href={target.kind === "route" ? `/r/${target.rootId}/t/${target.threadId}` : target.shortId}>
+      {children}
+    </a>
+  ),
 }));
 
 /** The reply's usage line, found by its screen-reader prefix "Usage:". */
@@ -182,7 +196,9 @@ describe("Transcript", () => {
         }),
       ),
     );
-    const line = await screen.findByText("Pulled summary from Map literals");
+    const line = await screen.findByText("Map literals");
+    expect(line).toHaveAttribute("href", "/r/r1/t/t-lit");
+    expect(line.parentElement).toHaveTextContent("Pulled summary from Map literals");
     const row = line.closest("[data-row-key]");
     if (!(row instanceof HTMLElement)) throw new Error("no pulled-summary row");
     expect(within(row).queryByTestId("markdown")).toBeNull();
@@ -212,7 +228,8 @@ describe("Transcript", () => {
         }),
       ),
     );
-    const line = await screen.findByText("Question from Tokens");
+    const line = await screen.findByText("Tokens");
+    expect(line.parentElement).toHaveTextContent("Question from Tokens");
     const row = line.closest("[data-row-key]");
     if (!(row instanceof HTMLElement)) throw new Error("no question row");
     const answer = within(row).getByText("Answered from this thread's records, without waking it");
