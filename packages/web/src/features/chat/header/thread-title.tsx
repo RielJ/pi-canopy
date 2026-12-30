@@ -99,6 +99,11 @@ export function ThreadTitle({
       </h1>
     );
   }
+  // No short id here: a chat's title says its place in the tree or nothing.
+  const tag =
+    thread === undefined || thread.parentId === null
+      ? undefined
+      : nodeTag({ nodeLabel: thread.nodeLabel, number: thread.number });
   return (
     <h1 className="flex min-w-0 text-sm font-medium">
       <DropdownMenu>
@@ -109,12 +114,12 @@ export function ThreadTitle({
             title={title}
             className="-mx-1 flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
           >
-            {thread === undefined || thread.parentId === null ? null : (
+            {tag === undefined ? null : (
               <span
-                title={numberHint(thread)}
+                title={numberHint(thread ?? {})}
                 className="shrink-0 font-mono text-xs font-normal text-muted-foreground"
               >
-                {nodeTag(thread)}
+                {tag}{" "}
               </span>
             )}
             <span className="truncate">{title}</span>

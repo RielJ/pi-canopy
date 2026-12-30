@@ -329,8 +329,8 @@ describe("fork group card actions", () => {
     await userEvent.click(within(card).getByRole("button", { name: "Pull 1 completed now" }));
 
     expect(
-      await screen.findByText("Pulled summary from Branch A", { selector: "[data-row-key] *" }),
-    ).toBeInTheDocument();
+      await screen.findByText("Pulled summary from", { selector: "[data-row-key] *" }),
+    ).toHaveTextContent(/^Pulled summary from Branch A$/);
     await waitFor(() =>
       expect(within(card).queryByRole("button", { name: /completed now/ })).toBeNull(),
     );

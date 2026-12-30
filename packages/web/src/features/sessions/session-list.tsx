@@ -363,7 +363,7 @@ export function SessionRowView({
         )}
       >
         {/* A session's HEAD is always `HEAD`, so only the nodes below one say their ID. */}
-        {isSession ? null : (
+        {isSession || (thread.nodeLabel ?? thread.number) === undefined ? null : (
           <span
             title={numberHint(thread)}
             className="font-mono text-xs font-normal text-muted-foreground"
