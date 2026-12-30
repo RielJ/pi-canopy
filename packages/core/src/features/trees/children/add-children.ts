@@ -8,6 +8,7 @@ import type { RunSettings } from "../records/run-settings";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { ThreadRole } from "../roles/roles";
 import { type PlannedPlace, placeFields, planPlaces, pushDown } from "./placement";
+import { byThreadId, pausedBy } from "./paused";
 import type { ChildScheduler } from "./scheduler";
 import { type Found, readSubtree, type Subtree } from "./subtree";
 
@@ -196,15 +197,19 @@ export function addChildren({
   const started = new Set(scheduler.startReady(editor.treeId));
 
   const after = readSubtree({ records, editorId });
+  const now = byThreadId(after.ok ? after.value.members : []);
   const lines = children.map((child, index) => {
     const id = ids.get(index) ?? "?";
     const record = records.getThread(id);
     const waits = after.ok && record !== undefined ? after.value.links(record).waitsOn : [];
+    const paused = record === undefined ? [] : pausedBy(record, now);
     const state = started.has(id)
       ? "started"
-      : after.ok && waits.length > 0
-        ? `waits on ${after.value.titles(waits)}`
-        : "queued: the project's build limit is reached";
+      : paused.length > 0
+        ? `paused, because it waits for dropped work: ${paused.map(idAndTitle).join(", ")}`
+        : after.ok && waits.length > 0
+          ? `waits on ${after.value.titles(waits)}`
+          : "queued: the project's build limit is reached";
     const model = child.model === undefined ? undefined : record?.runSettings.model;
     const runsWith = model === undefined ? "" : ` (${model.provider}/${model.id})`;
     const problem = notLinked.get(id);

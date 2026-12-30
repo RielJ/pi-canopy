@@ -162,9 +162,18 @@ export const CompleteRequestSchema = z.object({
 });
 export type CompleteRequest = z.infer<typeof CompleteRequestSchema>;
 
+/**
+ * What happens to the nodes that come after a dropped one and have not started: they keep their
+ * place, they take its place, or they are dropped too.
+ */
+export const AfterDropSchema = z.enum(["stay", "up", "drop"]);
+export type AfterDrop = z.infer<typeof AfterDropSchema>;
+
 export const DropRequestSchema = z.object({
   requestId: RequestIdSchema,
   reason: TextSchema.optional(),
+  /** Absent: `stay`. */
+  after: AfterDropSchema.optional(),
 });
 export type DropRequest = z.infer<typeof DropRequestSchema>;
 

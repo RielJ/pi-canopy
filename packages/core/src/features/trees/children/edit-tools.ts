@@ -8,6 +8,7 @@
  *   for, or adds owned paths. A started node gets a new brief, a new list of what must be true, or
  *   owned paths as its next message. A changed wait never changes a node's place in the tree.
  */
+import type { ThreadId } from "@pi-canopy/shared/keys";
 import { doneWhenText, leadNote } from "../messages/node-texts";
 import type { ThreadPatch, ThreadRecords } from "../records/thread-records";
 import { type NodeOutbox, UPDATE_PREFIX } from "../sessions/node-outbox";
@@ -26,6 +27,7 @@ import {
 } from "./child-args";
 import type { ChildNotes } from "./child-notes";
 import { moveNode } from "./move-place";
+import { byThreadId, pausedBy, waitText } from "./paused";
 import { patchProblem } from "./placement";
 import type { ChildScheduler } from "./scheduler";
 import { type Found, type OpenTarget, openTarget } from "./subtree";
@@ -36,6 +38,19 @@ type Deps = {
   readonly scheduler: ChildScheduler;
   readonly notes: Pick<ChildNotes, "clear">;
 };
+
+/** Says so when the node waits for dropped work after the edit. */
+function pausedNote(records: ThreadRecords, id: ThreadId): string {
+  const node = records.getThread(id);
+  if (node === undefined) return "";
+  const members = byThreadId(records.listThreads({ treeId: node.treeId, archived: true }));
+  const paused = pausedBy(node, members);
+  if (paused.length === 0) return "";
+  return (
+    ` It is paused, because it waits for dropped work: ${paused.map((dep) => waitText(node, dep)).join(", ")}. ` +
+    "Change `waitsFor` with `update_node`."
+  );
+}
 
 function move(
   { records, scheduler }: Deps,
@@ -55,7 +70,7 @@ function move(
   if (!moved.ok) return toolError(moved.error);
   const startsNow = scheduler.startReady(target.treeId).includes(target.id);
   return {
-    ...toolText(`${moved.value}${startsNow ? " It starts now." : ""}`),
+    ...toolText(`${moved.value}${startsNow ? " It starts now." : pausedNote(records, target.id)}`),
     afterCommit: async () => scheduler.kick(target.treeId),
   };
 }
@@ -176,7 +191,7 @@ function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string)
         `Updated "${args.title ?? target.title}": ${changed.join(", ") || "nothing changed"}.`,
         ...(tells ? ["It started, so its next message says what changed."] : []),
         ...(unblocked.includes(target.id) ? ["It starts now."] : []),
-      ].join(" "),
+      ].join(" ") + pausedNote(deps.records, target.id),
     ),
     afterCommit: async () => deps.scheduler.kick(target.treeId),
   };

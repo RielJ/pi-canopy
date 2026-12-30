@@ -178,7 +178,7 @@ describe("drop", () => {
     fx = await createRouteFixture();
     const a = await working("a");
     const below = await working("below", { parentId: "a" });
-    fx.child("b", { dependsOn: ["a"] });
+    fx.child("b", { afterId: "a", dependsOn: ["a"] });
     const { sessionId } = fx.session("a");
     expect((await post("a", "drop", { reason: "Wrong idea.", requestId: "same" })).status).toBe(
       200,
@@ -200,12 +200,36 @@ describe("drop", () => {
   it("keeps what waited on a dropped draft waiting for the work before it", async () => {
     fx = await createRouteFixture();
     await working("1a");
-    fx.child("2a", { dependsOn: ["1a"] });
-    fx.child("3a", { dependsOn: ["2a"] });
+    fx.child("2a", { afterId: "1a", dependsOn: ["1a"] });
+    fx.child("3a", { afterId: "2a", dependsOn: ["2a"] });
     expect((await post("2a", "drop")).status).toBe(200);
     await pause();
     expect(fx.thread("3a")).toMatchObject({ lifecycle: "draft", dependsOn: ["2a", "1a"] });
     expect(fx.messages("3a")).toEqual([]);
+  });
+
+  it("does what the user chose with the nodes after it, and pauses what else needed it", async () => {
+    fx = await createRouteFixture();
+    await working("first");
+    const after = (id: string, afterId: string) => fx.child(id, { afterId, dependsOn: [afterId] });
+    after("second", "first");
+    after("third", "second");
+    after("fourth", "third");
+    fx.child("other", { dependsOn: ["second"], needs: { second: "its colours" } });
+
+    expect((await post("second", "drop", { after: "up" })).status).toBe(200);
+    await pause();
+    expect(fx.thread("third")).toMatchObject({
+      lifecycle: "draft",
+      afterId: "first",
+      dependsOn: ["first"],
+    });
+    expect(fx.thread("other").lifecycle).toBe("draft");
+    expect((await post("third", "drop", { after: "drop" })).status).toBe(200);
+    expect(fx.thread("fourth").lifecycle).toBe("dropped");
+    await headHears("They chose that the nodes after it take its place.");
+    await headHears('"other" waited for 2A "second" (its colours)');
+    await headHears('They chose to drop the nodes after it too: 4A "fourth".');
   });
 
   it("drops a draft, and refuses a head and a done node", async () => {

@@ -1,58 +1,219 @@
 /**
- * What waited on a dropped node takes over what that node still waited for, so a drop never lets a
- * node start before that work is there. Shared by `remove_node` and the user's drop.
+ * Drops nodes, and does what was chosen with the nodes after them (D1). Shared by `remove_node`, the
+ * user's drop and delete.
  *
- * The wait on the dropped node stays in the record: it holds nothing up now, and holds again when
- * the user reopens that node. No wait is removed because another one covers it.
- *
- * It cannot make a loop: a new wait only shortens a path that `dependsOn` already has.
+ * - The nodes after a dropped one take over what it still waited for, so a drop never lets one start
+ *   before that work is there (D2). A node with any other wait for it is paused (`paused.ts`).
+ * - The wait on the dropped node stays in the record. It holds again when the user reopens it.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
-import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import type { AfterDrop } from "@pi-canopy/shared/threads/thread-requests";
+import { canopyNote, idAndTitle } from "../messages/node-texts";
+import type { ThreadPatch, ThreadRecord, ThreadRecords } from "../records/thread-records";
+import type { NodeOutbox } from "../sessions/node-outbox";
 import { isOpen } from "./child-state";
+import { byThreadId, type Members, pausedBy, pausedText, runningLead } from "./paused";
+import { patchProblem } from "./placement";
+
+type Records = Pick<ThreadRecords, "listThreads" | "updateThread">;
 
 /** A draft, or a dropped draft, which the user can reopen. */
 const canWait = ({ lifecycle, sessionId }: ThreadRecord): boolean =>
   lifecycle === "draft" || (lifecycle === "dropped" && sessionId === null);
 
+export type Dropped = {
+  /** Every node that is dropped now, the ones after the target included. */
+  readonly nodes: readonly ThreadRecord[];
+  /** With `drop`: the nodes after them that stay, because work in them has started. */
+  readonly kept: readonly ThreadRecord[];
+  /** The nodes this drop paused. */
+  readonly paused: readonly ThreadRecord[];
+  /** The tree as it is now. */
+  readonly members: Members;
+};
+
+/** The nodes after the target that go too, with all below them, and those that stay. */
+function linesAfter(
+  members: readonly ThreadRecord[],
+  targetId: ThreadId,
+): Pick<Dropped, "nodes" | "kept"> {
+  const nodes: ThreadRecord[] = [];
+  const kept: ThreadRecord[] = [];
+  const seen = new Set([targetId]);
+  const within = (id: ThreadId): ThreadRecord[] =>
+    members
+      .filter((node) => node.parentId === id && isOpen(node))
+      .flatMap((node) => [node, ...within(node.id)]);
+  const line = [targetId];
+  for (let above = line.pop(); above !== undefined; above = line.pop()) {
+    for (const node of members) {
+      if (node.afterId !== above || !isOpen(node) || seen.has(node.id)) continue;
+      seen.add(node.id);
+      const whole = [node, ...within(node.id)];
+      if (whole.some(({ lifecycle }) => lifecycle === "active")) {
+        kept.push(node);
+        continue;
+      }
+      nodes.push(...whole);
+      line.push(node.id);
+    }
+  }
+  return { nodes, kept };
+}
+
+/** A deleted node takes the waits for it along, so whatever waited for it takes over its open ones. */
+function behindDeleted(waiter: ThreadRecord, members: Members, gone: ReadonlySet<ThreadId>) {
+  const waits = new Map<ThreadId, string | undefined>();
+  const seen = new Set<ThreadId>([waiter.id]);
+  const stack = waiter.dependsOn.filter((id) => gone.has(id));
+  for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
+    if (seen.has(at)) continue;
+    seen.add(at);
+    const node = members.get(at);
+    for (const id of node?.dependsOn ?? []) {
+      const dep = members.get(id);
+      if (gone.has(id)) stack.push(id);
+      else if (dep !== undefined && isOpen(dep) && !waiter.dependsOn.includes(id)) {
+        waits.set(id, waits.get(id) ?? node?.needs[id]);
+      }
+    }
+  }
+  waits.delete(waiter.id);
+  return waits;
+}
+
+/** What a node after a dropped one takes over, with the reasons. */
+function inherited(waiter: ThreadRecord, members: Members, gone: ReadonlySet<ThreadId>) {
+  const waits = new Map<ThreadId, string | undefined>();
+  const seen = new Set<ThreadId>();
+  for (let at = waiter.startedEarly ? null : waiter.afterId; at !== null && !seen.has(at);) {
+    seen.add(at);
+    const above = members.get(at);
+    // An older drop passed its waits on already, and its lead can have removed them since.
+    if (above === undefined || !gone.has(at)) break;
+    for (const id of above.dependsOn) {
+      const dep = members.get(id);
+      if (dep === undefined || id === waiter.id || waiter.dependsOn.includes(id)) continue;
+      const isPlace = id === above.afterId;
+      // A dropped one it waited for paused it, so that pauses the node after it too.
+      if (isOpen(dep) || (dep.lifecycle === "dropped" && !isPlace)) {
+        waits.set(id, waits.get(id) ?? above.needs[id]);
+      }
+    }
+    at = above.startedEarly ? null : above.afterId;
+  }
+  return waits;
+}
+
 /**
- * Marks open nodes of one tree dropped and passes on their waits. Runs inside a batch, before
- * anything starts.
+ * Drops `within`, the target with every open node below it, and handles what waited for them. Runs
+ * inside a batch, before anything starts.
  */
 export function markDropped(
-  records: Pick<ThreadRecords, "listThreads" | "updateThread">,
-  dropped: readonly ThreadRecord[],
-): void {
-  const [first] = dropped;
-  if (first === undefined) return;
-  for (const { id } of dropped) records.updateThread({ id, patch: { lifecycle: "dropped" } });
-  const members = records.listThreads({ treeId: first.treeId, archived: true });
-  const byId = new Map(members.map((thread) => [thread.id, thread]));
-  const gone = new Set(dropped.map(({ id }) => id));
+  records: Records,
+  {
+    target,
+    within,
+    after = "stay",
+    isDeleted = false,
+  }: {
+    readonly target: ThreadRecord;
+    readonly within: readonly ThreadRecord[];
+    readonly after?: AfterDrop | undefined;
+    /** Their records go right after this. */
+    readonly isDeleted?: boolean | undefined;
+  },
+): Dropped {
+  const list = () => records.listThreads({ treeId: target.treeId, archived: true });
+  const before = list();
+  const line = after === "drop" ? linesAfter(before, target.id) : { nodes: [], kept: [] };
+  const nodes = [...new Map([...within, ...line.nodes].map((node) => [node.id, node])).values()];
+  const gone = new Set(nodes.map(({ id }) => id));
+  const wasPaused = new Set(
+    before.filter((node) => pausedBy(node, byThreadId(before)).length > 0).map(({ id }) => id),
+  );
+  for (const id of gone) records.updateThread({ id, patch: { lifecycle: "dropped" } });
 
-  /** The open nodes behind the dropped ones it waits for, through every dropped node between. */
-  function inherited(waiter: ThreadRecord): ThreadId[] {
-    const found = new Set<ThreadId>();
-    const seen = new Set<ThreadId>();
-    const stack = waiter.dependsOn.filter((id) => gone.has(id));
-    for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
-      if (seen.has(at)) continue;
-      seen.add(at);
-      const node = byId.get(at);
-      if (node === undefined || node.id === waiter.id) continue;
-      if (isOpen(node)) found.add(node.id);
-      else if (node.lifecycle === "dropped") stack.push(...node.dependsOn);
+  const members = byThreadId(list());
+  for (const waiter of members.values()) {
+    if (!canWait(waiter)) continue;
+    const isMovedUp =
+      after === "up" && waiter.afterId === target.id && waiter.lifecycle === "draft";
+    const waits = (isDeleted ? behindDeleted : inherited)(waiter, members, gone);
+    if (waits.size === 0 && !isMovedUp) continue;
+    const place = ((): Required<Pick<ThreadPatch, "afterId" | "startedEarly">> => {
+      const { afterId, startedEarly } = isMovedUp ? target : waiter;
+      return {
+        afterId,
+        startedEarly:
+          afterId !== null &&
+          (startedEarly || waiter.startedEarly) &&
+          // It asked for that one itself.
+          !(isMovedUp && waiter.dependsOn.includes(afterId)),
+      };
+    })();
+    const patchWith = (added: readonly ThreadId[]): ThreadPatch => ({
+      ...place,
+      dependsOn: [
+        ...(place.afterId === null || place.startedEarly ? [] : [place.afterId]),
+        ...waiter.dependsOn.filter((id) => !(isMovedUp && id === target.id)),
+        ...added,
+      ],
+      needs: Object.fromEntries(
+        added.flatMap((id) => {
+          const need = waits.get(id);
+          return need === undefined ? [] : [[id, need] as const];
+        }),
+      ),
+    });
+    // Only what a started node waited for before can make a loop, when that one was reopened.
+    const added: ThreadId[] = [];
+    for (const id of waits.keys()) {
+      const patch = patchWith([...added, id]);
+      if (patchProblem([...members.values()], new Map([[waiter.id, patch]])) === undefined) {
+        added.push(id);
+      }
     }
-    return [...found].filter((id) => !waiter.dependsOn.includes(id));
+    records.updateThread({ id: waiter.id, patch: patchWith(added) });
   }
 
-  for (const waiter of members) {
-    if (!canWait(waiter)) continue;
-    const added = inherited(waiter);
-    if (added.length === 0) continue;
-    records.updateThread({
-      id: waiter.id,
-      patch: { dependsOn: [...waiter.dependsOn, ...added] },
+  const now = byThreadId(list());
+  const paused = isDeleted
+    ? []
+    : [...now.values()].filter((node) => !wasPaused.has(node.id) && pausedBy(node, now).length > 0);
+  return { nodes, kept: line.kept, paused, members: now };
+}
+
+/** Posts one message to each lead of paused nodes, except the one that reads about them anyway. */
+export function tellPausedLeads(
+  outbox: Pick<NodeOutbox, "post">,
+  {
+    dropped: { paused, members },
+    target,
+    readerId,
+    key,
+  }: {
+    readonly dropped: Dropped;
+    readonly target: ThreadRecord;
+    /** Gets the text this returns. */
+    readonly readerId: ThreadId;
+    /** Unique per drop. */
+    readonly key: string;
+  },
+): string | undefined {
+  const byLead = new Map<ThreadId, ThreadRecord[]>();
+  for (const node of paused) {
+    const leadId = runningLead(node, members) ?? readerId;
+    byLead.set(leadId, [...(byLead.get(leadId) ?? []), node]);
+  }
+  for (const [leadId, nodes] of byLead) {
+    if (leadId === readerId) continue;
+    outbox.post({
+      key: `paused:${key}:${leadId}`,
+      threadId: leadId,
+      text: canopyNote(`${idAndTitle(target)} was dropped.\n\n${pausedText(nodes, members)}`),
     });
   }
+  const mine = byLead.get(readerId);
+  return mine === undefined ? undefined : pausedText(mine, members);
 }

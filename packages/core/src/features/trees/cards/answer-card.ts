@@ -261,6 +261,7 @@ export function createCardAnswers({
           leadId: threadId,
           targetId: purpose.targetId,
           title: purpose.title,
+          after: purpose.after,
           isYes: answer.kind === "confirm" && answer.value,
           key: `card-answer:${card.id}`,
         });

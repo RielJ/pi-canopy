@@ -367,6 +367,62 @@ describe("remove_node", () => {
     await started("4A");
   });
 
+  it("moves the nodes after it up, or removes the ones that have not started", async () => {
+    fx.fake.script([HELD, HELD, HELD]);
+    await call("propose_children", {
+      children: [
+        talk("one"),
+        talk("two", { after: "one" }),
+        talk("three", { after: "two" }),
+        talk("four", { after: "three" }),
+        talk("five", { after: "four" }),
+        talk("runs", { after: "three" }),
+      ],
+    });
+    await started("one");
+    await call("remove_node", { threadId: "2A", reason: "Not needed.", after: "up" });
+    expect(child("three")).toMatchObject({
+      lifecycle: "draft",
+      afterId: child("one").id,
+      dependsOn: [child("one").id],
+    });
+    await call("update_node", { threadId: "runs", startEarly: true });
+    await started("runs");
+    expect(
+      await call("remove_node", { threadId: "3A", reason: "Not needed.", after: "drop" }),
+    ).toMatchObject({
+      text: expect.stringMatching(
+        /Also removed.*"four", .*"five"\.\nNot removed, because their work has started: .*"runs"/,
+      ),
+    });
+    expect(states("four", "five", "runs")).toEqual(["dropped", "dropped", "active"]);
+  });
+
+  it("pauses any other node that waited for it until its lead changes the wait", async () => {
+    fx.fake.script([HELD]);
+    limit = 1;
+    await call("propose_children", {
+      children: [
+        talk("one"),
+        talk("colours"),
+        talk("page", { independent: true, waitsFor: [{ node: "colours", need: "the file" }] }),
+      ],
+    });
+    await started("one");
+    expect(await call("remove_node", { threadId: "colours", reason: "Not needed." })).toMatchObject(
+      {
+        text: expect.stringContaining('"page" waited for 1B "colours" (the file)'),
+      },
+    );
+    finish("one");
+    expect(states("page")).toEqual(["draft"]);
+    // Reopened, it is an ordinary wait again.
+    fx.records.updateThread({ id: child("colours").id, patch: { lifecycle: "completed" } });
+    expect(fx.records.batch(() => fx.nodes.scheduler.startReady(fx.headId))).toEqual([
+      child("page").id,
+    ]);
+  });
+
   it("never starts a node removed before its session began", async () => {
     await fx.nodes.sessions.ensureSession(fx.headId);
     // No message leaves while this runs.

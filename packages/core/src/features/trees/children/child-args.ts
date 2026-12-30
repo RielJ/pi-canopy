@@ -3,6 +3,7 @@ import { MAX_SPLIT_AGENTS } from "@pi-canopy/shared/cards/split";
 import { OwnedPathSchema } from "@pi-canopy/shared/plans/owned-path";
 import { TaskSlugSchema } from "@pi-canopy/shared/tasks/task";
 import { ThreadModeSchema } from "@pi-canopy/shared/threads/thread-fields";
+import { AfterDropSchema } from "@pi-canopy/shared/threads/thread-requests";
 import { z } from "zod";
 
 /** Children one `propose_children` call may add. */
@@ -115,6 +116,11 @@ const NodeRef = Text.describe(
 export const RemoveNodeArgsSchema = z.strictObject({
   threadId: NodeRef,
   reason: Text.describe("Why the node is no longer needed."),
+  after: AfterDropSchema.optional().describe(
+    "What happens to the nodes that come after it and have not started. stay (default): they keep " +
+      "their place. up: they take its place. drop: they are removed too, with the ones after them. " +
+      "With stay and up they wait for what it still waited for.",
+  ),
 });
 
 export const MoveNodeArgsSchema = z

@@ -42,7 +42,9 @@ export function createDeleteThread({
     await outbox.between(treeId, async () => {
       const ids = nodesWithin(records, confirmed(threadId, confirm)).map(({ id }) => id);
       const { wipCommits, worktreeFailures } = await dropNodes({
+        targetId: threadId,
         ids,
+        isDeleted: true,
         // Its siblings that waited for it start on this change.
         onShelved: () =>
           records.batch(() => {
