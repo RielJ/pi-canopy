@@ -7,7 +7,7 @@
  * made-up file, `[not shown]`, lists the files past the size limit and the secret ones.
  */
 import { spawn } from "node:child_process";
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isSecretPath } from "@/features/files/secret-files";
@@ -166,7 +166,11 @@ export function folderDiff({
       const args = ["rev-parse", "--git-path", "index"];
       const own = (await git({ cwd: path, env: {} }, args)).trim();
       // The copy keeps what git knows of unchanged files, so it does not read them all again.
+      // Git reads a file again when it changed no earlier than the index, so a newer copy would hide
+      // an edit of the same size. Whole seconds, read first: the copy is never newer.
+      const written = Math.floor((await stat(resolve(path, own))).mtimeMs / 1000);
       await copyFile(resolve(path, own), index);
+      await utimes(index, written, written);
       const env = { GIT_INDEX_FILE: index };
       // Drops the unmerged entries of a conflict; the files with their markers are what is shown.
       await git({ cwd: path, env }, ["read-tree", "--reset", "HEAD"]);
