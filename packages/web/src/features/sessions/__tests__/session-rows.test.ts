@@ -70,16 +70,16 @@ const drawn = (list: readonly SessionGroup[]) =>
   );
 
 describe("sessionGroups", () => {
-  // The graph's shape (`treeEdges`): the two never disagree on what is below what.
-  it("puts a node below the deepest one it continues, as the graph does", () => {
+  // The graph's shape (`treeLines`): the two never disagree on what is below what.
+  it("puts a node below the one it comes after, as the graph does", () => {
     const list = groups(
       [
         session("web", { number: 1 }),
         thread("contract", { number: 2, lifecycle: "completed", status: { kind: "done" } }),
-        thread("select", { number: 3, continues: ["contract"] }),
-        thread("arrange", { number: 4, continues: ["contract"] }),
+        thread("select", { number: 3, afterId: "contract" }),
+        thread("arrange", { number: 4, afterId: "contract" }),
         thread("fixes", { number: 5 }),
-        thread("paste", { number: 6, continues: ["select", "fixes"] }),
+        thread("paste", { number: 6, afterId: "select" }),
       ],
       { currentId: "web" },
     );
@@ -103,7 +103,7 @@ describe("sessionGroups", () => {
           ...Array.from({ length }, (_, index) =>
             thread(`n${index + 2}`, {
               number: index + 2,
-              ...(index === 0 ? {} : { continues: [`n${index + 1}`] }),
+              ...(index === 0 ? {} : { afterId: `n${index + 1}` }),
             }),
           ),
         ],
@@ -112,12 +112,12 @@ describe("sessionGroups", () => {
     expect([1, 6, 8, 12, 30].map(chain)).toEqual([20, 20, 15, 10, 8]);
   });
 
-  it("keeps a node at its parent when the one it continues is put away", () => {
+  it("keeps a node at its parent when the one it comes after is put away", () => {
     const list = groups(
       [
         session("web", { number: 1 }),
         thread("old", { number: 2, archived: true }),
-        thread("next", { number: 3, continues: ["old"] }),
+        thread("next", { number: 3, afterId: "old" }),
       ],
       { currentId: "web" },
     );

@@ -6,13 +6,18 @@ import { threadListRows } from "../thread-list-rows";
 //  head (waiting)
 //  ├ a "Alpha" (building)
 //  │ └ c "Gamma" (done)
-//  └ b "Beta" (waiting_on_sibling), depends on a
+//  └ b "Beta" (waiting_on_sibling), after a
 //  other (a second root)
 const nodes = new Map<string, TreeNode>(
   [
     graphNode("head", { title: "Root", status: { kind: "waiting", settled: 0, total: 2 } }),
     graphNode("a", { parentId: "head", title: "Alpha", status: { kind: "building" } }),
-    graphNode("b", { parentId: "head", title: "Beta", status: { kind: "waiting_on_sibling" } }),
+    graphNode("b", {
+      parentId: "head",
+      afterId: "a",
+      title: "Beta",
+      status: { kind: "waiting_on_sibling" },
+    }),
     graphNode("c", { parentId: "a", title: "Gamma", status: { kind: "done" } }),
     graphNode("other", { rootId: "r2", title: "Other root" }),
   ].map((n) => [n.id, n]),
@@ -53,7 +58,7 @@ describe("threadListRows", () => {
   });
 
   it("keeps no settled thread under Hide settled for one that waited on it", () => {
-    const after = graphNode("d", { parentId: "head", title: "Delta" });
+    const after = graphNode("d", { parentId: "head", afterId: "c2", title: "Delta" });
     const all = new Map([...nodes, [after.id, after]]);
     const links = [...edges, graphEdge("parent", "head", "d"), graphEdge("dependency", "c2", "d")];
     all.set("c2", graphNode("c2", { parentId: "head", status: { kind: "done" } }));

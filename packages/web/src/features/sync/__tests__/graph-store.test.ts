@@ -41,6 +41,10 @@ describe("graph store", () => {
     expect(second.nodes.get("a")).toBe(nodeA);
     expect(second.topology).toBe(first.topology);
 
+    // A move is one: it changes a line.
+    graph.applyPatch(graphPatch({ upsertNodes: [graphNode("b", { afterId: "a" })] }));
+    expect(graph.store.getState().topology).toBe(second.topology + 1);
+
     graph.applyPatch(
       graphPatch({
         upsertNodes: [graphNode("c", { parentId: "a" })],
@@ -52,7 +56,7 @@ describe("graph store", () => {
     const third = graph.store.getState();
     expect([...third.nodes.keys()]).toEqual(["a", "c"]);
     expect([...third.edges.keys()]).toEqual(["parent:a:c"]);
-    expect(third.topology).toBe(second.topology + 1);
+    expect(third.topology).toBe(second.topology + 2);
   });
 
   it("keeps node identity across a reset that repeats the same values", () => {

@@ -1,8 +1,8 @@
+import { SAMPLE_DRAWN, SAMPLE_TREE } from "@pi-canopy/shared/places/sample-tree";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
 import { graphEdge, graphNode, growRootGraph } from "@/mocks/graph-mock";
 import { CARD_HEIGHT, CARD_WIDTH, ROOT_GAP, ROW_GAP, layoutGraph } from "../layout";
-import { startedEdges } from "@/features/threads/started-by";
 
 // The bundled build runs ELK on this thread; the app runs the same code in a Web Worker.
 const elk = new ELK();
@@ -67,8 +67,7 @@ describe("layoutGraph", () => {
       ["started-1", "starter"],
       ["started-2", "starter"],
     ]);
-    const edges = [graphEdge("parent", "started-2", "agent"), ...startedEdges(started)];
-    const { positions, tree } = await layoutGraph({ elk, nodes, edges });
+    const { positions, tree } = await layoutGraph({ elk, nodes, edges: [], started });
     const row = (id: string) => (positions.get(id)?.y ?? Number.NaN) / (CARD_HEIGHT + ROW_GAP);
     expect(["starter", "started-1", "started-2", "agent"].map(row)).toEqual([0, 1, 1, 2]);
     expect(tree).toHaveLength(3);
@@ -79,7 +78,8 @@ describe("layoutGraph", () => {
     const { positions, tree } = await layoutGraph({
       elk,
       nodes: [graphNode("started", { rootId: "started" })],
-      edges: startedEdges(new Map([["started", "gone"]])),
+      edges: [],
+      started: new Map([["started", "gone"]]),
     });
     expect(positions.get("started")).toEqual({ x: 0, y: 0 });
     expect(tree).toEqual([]);
@@ -99,23 +99,39 @@ describe("layoutGraph", () => {
     expect(leftOfSecond - (rightOfFirst + CARD_WIDTH)).toBeGreaterThanOrEqual(ROOT_GAP);
   });
 
-  // Spec §1's "Auto-run dependent sibling tasks": six nodes under the HEAD, four of them in a
-  // chain of "waits on" links.
-  it("puts a node one row below the node it waits on (FR-G1)", async () => {
-    const children = ["n1", "n2", "n3", "n4", "n5", "n6"];
-    const nodes = [graphNode("head"), ...children.map((id) => graphNode(id, { parentId: "head" }))];
-    const edges = [
-      ...children.map((id) => graphEdge("parent", "head", id)),
-      graphEdge("dependency", "n1", "n2"),
-      graphEdge("dependency", "n2", "n3"),
-      graphEdge("dependency", "n3", "n4"),
-    ];
-    const { positions, tree } = await layoutGraph({ elk, nodes, edges });
-    const row = (id: string) => (positions.get(id)?.y ?? Number.NaN) / (CARD_HEIGHT + ROW_GAP);
-    expect(["head", ...children].map(row)).toEqual([0, 1, 2, 3, 4, 1, 1]);
-    expect(tree.map((edge) => `${edge.source}>${edge.target}`).toSorted()).toEqual(
-      ["head>n1", "n1>n2", "n2>n3", "n3>n4", "head>n5", "head>n6"].toSorted(),
+  // The other half of this check is in `core/src/features/trees/children/__tests__/list-nodes.test.ts`.
+  it("draws the sample tree as `list_nodes` shows it: a wait lowers a card, not its line", async () => {
+    const nodes = SAMPLE_TREE.map(({ id, parentId, afterId }) =>
+      graphNode(id, { parentId, ...(afterId === null ? {} : { afterId }) }),
     );
+    const edges = SAMPLE_TREE.flatMap(({ id, dependsOn }) =>
+      dependsOn.map((source) => graphEdge("dependency", source, id)),
+    );
+    const { positions, tree, rows } = await layoutGraph({ elk, nodes, edges });
+    const rowOf = (id: string) => rows.find(({ y }) => y === positions.get(id)?.y)?.row;
+    expect(
+      tree.map(({ source, target }) => ({ id: target, above: source, row: rowOf(target) })),
+    ).toEqual(SAMPLE_DRAWN);
+    expect(overlapping(positions)).toEqual([]);
+  });
+
+  it("leaves out a row whose cards are all hidden, and keeps the numbers of the others", async () => {
+    const nodes = [
+      graphNode("head"),
+      graphNode("a", { parentId: "head" }),
+      graphNode("b", { parentId: "head", afterId: "a" }),
+    ];
+    const { rows, tree } = await layoutGraph({
+      elk,
+      nodes,
+      edges: [],
+      isShown: (id) => id !== "a",
+    });
+    expect(rows).toEqual([
+      { row: 0, y: 0 },
+      { row: 2, y: CARD_HEIGHT + ROW_GAP },
+    ]);
+    expect(tree).toMatchObject([{ source: "head", target: "b" }]);
   });
 
   // thread-structure FR-G3: a tree, each parent centred over its children, children in the

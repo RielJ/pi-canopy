@@ -1,6 +1,6 @@
 /**
- * The sibling each node is drawn under, from its links: the rule of the graph's `treeEdges`, for
- * data that stores no place. Both must agree (`web/src/features/graph/layout/__tests__`).
+ * The sibling each node was drawn under before places were stored, from its links. The migration
+ * stores these, so no node moved.
  */
 
 export type LinkedNode = {

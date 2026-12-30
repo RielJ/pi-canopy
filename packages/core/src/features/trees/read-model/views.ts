@@ -112,6 +112,7 @@ export function threadSummary(args: {
     nodeLabel: thread.label,
     rootId: thread.treeId,
     parentId: thread.parentId,
+    ...(thread.afterId === null ? {} : { afterId: thread.afterId }),
     kind: thread.kind,
     title: thread.title,
     mode: thread.mode,
@@ -178,12 +179,10 @@ export function chatRow(args: {
   readonly tree: TreeRecord;
 }): ChatRow {
   const { summary, thread, tree } = args;
-  const continues = continuedBy(thread);
   return {
     ...summary,
     harness: tree.harness,
     messageCount: thread.messageCount,
-    ...(continues.length === 0 ? {} : { continues }),
     ...withClosed(tree),
   };
 }

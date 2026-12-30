@@ -1,7 +1,7 @@
 import type { TreeEdge, TreeNode } from "@pi-canopy/shared/tree/tree";
 import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
 import { keptThreadIds, matchesFilter, type ThreadFilter } from "../filter/filter";
-import { type TreeEdge as Link, treeEdges } from "../layout/tree";
+import { treeLines } from "../layout/tree";
 
 /** One row of the list view (W8, §8): a thread, its depth in the tree, and what it waits on. */
 export type ThreadListRow = {
@@ -15,7 +15,7 @@ export type ThreadListRow = {
 
 /**
  * The list view's rows: every thread that matches the filter, plus each ancestor that places one
- * in the tree, depth first in store order (heads first), in the graph's shape (`treeEdges`). With
+ * in the tree, depth first in store order (heads first), in the graph's shape (`treeLines`). With
  * no filter, that is every thread. A session another one started is under its starter. A thread
  * whose parent is not in the graph starts its own tree.
  */
@@ -25,20 +25,14 @@ export function threadListRows(
   filter: ThreadFilter,
   started: StartedBy = NONE_STARTED,
 ): ThreadListRow[] {
-  const links = [...edges];
   // As on the canvas, "Hide settled" takes threads out before the tree is made.
   const kept = keptThreadIds(nodes, filter);
-  const placed = [...nodes.values()].filter((node) => kept?.has(node.id) ?? true);
-  const parents = placed.flatMap((node): Link[] => {
-    const source = node.parentId ?? started.get(node.id);
-    if (source === undefined) return [];
-    return [{ id: `parent:${node.id}`, kind: "parent", source, target: node.id }];
-  });
+  const isShown = (id: string) => kept?.has(id) ?? true;
   const above = new Map(
-    treeEdges({
-      nodes: placed,
-      edges: [...parents, ...links.filter((edge) => edge.kind !== "parent")],
-    }).map((edge) => [edge.target, edge.source]),
+    treeLines({ nodes: nodes.values(), isShown, started }).map((line) => [
+      line.target,
+      line.source,
+    ]),
   );
   const parentOf = (node: TreeNode): TreeNode | undefined => nodes.get(above.get(node.id) ?? "");
   const matched = new Set<string>();
@@ -63,7 +57,7 @@ export function threadListRows(
   }
 
   const waitsOn = new Map<string, string[]>();
-  for (const edge of links) {
+  for (const edge of edges) {
     if (edge.kind !== "dependency") continue;
     const title = nodes.get(edge.source)?.title;
     if (title !== undefined) waitsOn.set(edge.target, [...(waitsOn.get(edge.target) ?? []), title]);

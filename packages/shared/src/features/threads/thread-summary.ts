@@ -34,6 +34,8 @@ export const ThreadSummarySchema = z.object({
   nodeLabel: z.string().optional(),
   rootId: TreeIdSchema,
   parentId: ThreadIdSchema.nullable(),
+  /** The node with the same lead that it comes after. Absent when its line goes to its lead. */
+  afterId: ThreadIdSchema.optional(),
   kind: ThreadKindSchema,
   title: z.string(),
   mode: ThreadModeSchema,

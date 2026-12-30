@@ -26,6 +26,7 @@ function seededGraph() {
         }),
         graphNode("b", {
           parentId: "head",
+          afterId: "a",
           kind: "fork",
           title: "Bravo",
           label: "THREAD",

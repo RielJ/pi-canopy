@@ -46,12 +46,7 @@ import { GraphToolbar } from "./toolbar/graph-toolbar";
 import { useFreshRoots } from "@/features/threads/fresh-roots";
 import { useRoots } from "@/features/threads/queries";
 import { useKeptValue } from "@/lib/use-kept-value";
-import {
-  NONE_STARTED,
-  startedBy,
-  startedEdges,
-  type StartedBy,
-} from "@/features/threads/started-by";
+import { NONE_STARTED, startedBy, type StartedBy } from "@/features/threads/started-by";
 import { hiddenRootIds, pickerRoots } from "./toolbar/put-away-roots";
 import { useActiveProject } from "@/features/projects/active-project";
 import { CardTasksContext, useCardTasks } from "./canvas/card-task";
@@ -60,6 +55,7 @@ import { TreeRootsContext } from "./canvas/node-menu";
 import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
 import { ThreadList } from "./list/thread-list";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { RowNumbers } from "./canvas/row-numbers";
 import { edgeTone, ThreadEdge, type ThreadFlowEdge } from "./canvas/thread-edge";
 import { ThreadNode, type ThreadFlowNode } from "./canvas/thread-node";
 
@@ -297,15 +293,16 @@ export function GraphCanvas({
     let current = true;
     const state = graph.store.getState();
     const keep = keptThreadIds(state.nodes, { hideSettled });
-    const shown = (id: string) =>
+    const isShown = (id: string) =>
       (keep?.has(id) ?? true) && !hiddenRoots.has(state.nodes.get(id)?.rootId ?? "");
-    const nodes = [...state.nodes.values()].filter((node) => shown(node.id));
-    // The graph is a tree (thread-structure FR-G1): a node that waits on siblings hangs under the
-    // deepest, else under its fork parent. Hovering it rings the others.
-    const links = [...state.edges.values(), ...startedEdges(started)].filter(
-      (edge) => shown(edge.source) && shown(edge.target),
-    );
-    void layoutGraph({ elk: layoutEngine(), nodes, edges: links }).then((result) => {
+    // A line shows a node's place only. Hovering a card rings the nodes it waits on.
+    void layoutGraph({
+      elk: layoutEngine(),
+      nodes: state.nodes.values(),
+      edges: state.edges.values(),
+      isShown,
+      started,
+    }).then((result) => {
       if (!current) return;
       const flowEdges = result.tree.map((edge): ThreadFlowEdge => ({
         id: edge.id,
@@ -489,7 +486,8 @@ function Canvas({
       {/* The shell gives `main` only a min-height, so React Flow's `height: 100%` needs a box
           with a definite height: an absolute one inside a flex-1 relative one. */}
       <div className="relative min-h-0 flex-1">
-        <div className="thread-graph absolute inset-0" data-layout-ms={Math.round(layout.ms)}>
+        <div className="thread-graph absolute inset-0 flex" data-layout-ms={Math.round(layout.ms)}>
+          <RowNumbers rows={layout.rows} />
           <ReactFlow<ThreadFlowNode, ThreadFlowEdge>
             nodes={nodes}
             edges={edges}
@@ -507,6 +505,7 @@ function Canvas({
             deleteKeyCode={null}
             onPaneClick={() => view.setState({ lineage: null, blocking: null, dependedOn: null })}
             aria-label="Thread graph"
+            className="min-w-0 flex-1"
           >
             <Background gap={24} size={1} />
             {focusTitle === undefined ? null : (

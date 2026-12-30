@@ -5,6 +5,7 @@ import { statusTone } from "@/features/threads/status-chip";
 import { useStore } from "zustand";
 import { cn } from "@/lib/utils";
 import { edgeMatchesFilter } from "../filter/filter";
+import { ROW_GAP } from "../layout/layout";
 import { useEdgeEmphasis, useGraphContext } from "./graph-context";
 
 /** A parent edge. It carries no data: its look comes from its child card's thread. */
@@ -73,9 +74,9 @@ const CORNER = 10;
 const round = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * An org-chart path (FR-G3): a trunk down from the parent's bottom centre to the bar halfway
- * between the rows, along the bar, then a drop to the child. Every child of one parent sits in
- * the next row, so siblings share the trunk and the bar and a wide fan reads as one row.
+ * An org-chart path (FR-G3): a trunk down from the parent's bottom centre to the bar in the gap
+ * below its row, along the bar, then a drop to the child, past other rows when a wait put the
+ * child further down. So siblings share the trunk and the bar and a wide fan reads as one row.
  */
 export function busPath(
   source: { x: number; y: number },
@@ -123,7 +124,7 @@ export function ThreadEdge({
   );
   const emphasis = useEdgeEmphasis(view, source, target, matched);
   const end = { x: targetX, y: targetY + HANDLE_OFFSET };
-  const bus = sourceY + (targetY - sourceY) / 2;
+  const bus = sourceY + Math.min(targetY - sourceY, ROW_GAP) / 2;
   const path = busPath({ x: sourceX, y: sourceY }, end, bus);
   const lit = emphasis === "lit";
   const dim = emphasis === "dim";

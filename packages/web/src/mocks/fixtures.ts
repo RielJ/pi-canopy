@@ -133,6 +133,7 @@ export function sampleData(now: number): {
       title: "Cookie sessions with better-auth one-time tokens",
       messageCount: 9,
       status: { kind: "needs_you", cause: "ask_user" },
+      afterId: "t-router",
       dependsOn: ["t-router"],
       tags: ["auth", "server"],
       // Tracker FR-G2: it has taken task-4, so its card shows the Bug chip and "unblocks 1".
@@ -150,6 +151,7 @@ export function sampleData(now: number): {
       status: { kind: "queued", position: 1 },
       // W7.2: the retried build waits for a worktree, so the chat shows it as a queued bubble.
       queuedMessage: { text: "Retry the build now that the router merged.", imageCount: 0 },
+      afterId: "t-router",
       dependsOn: ["t-router", "t-theme"],
       lastActivityAt: now - 3 * HOUR,
     }),

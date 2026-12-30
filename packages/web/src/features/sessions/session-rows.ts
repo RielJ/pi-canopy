@@ -1,4 +1,4 @@
-import { type TreeEdge, treeEdges } from "@/features/graph/layout/tree";
+import { treeLines } from "@/features/graph/layout/tree";
 import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
 import { statusTone, type StatusTone } from "@/features/threads/status-chip";
 import type { Shell } from "@pi-canopy/shared/shells/shell";
@@ -142,7 +142,7 @@ export function neighboursOf(
 
 /**
  * The open sessions of a project with their agents nested below them (SE-3), in the graph's shape
- * (`treeEdges`): one that continues another is below it. `threads` are the open rows of
+ * (`treeLines`): one that comes after another is below it. `threads` are the open rows of
  * `GET /chats`. A session opens when it holds `currentId` or a session that was started
  * from it, an agent always, unless the user chose otherwise. Sessions with the newest activity
  * anywhere below them come first; agents keep the order they were made in, then come the shells, then
@@ -188,28 +188,16 @@ export function sessionGroups(
     else siblings.push(thread);
   };
 
-  const links = open.flatMap((thread): TreeEdge[] => {
-    if (thread.id === thread.rootId) return [];
-    const link = (kind: TreeEdge["kind"], source: string): TreeEdge => ({
-      id: `${kind}:${source}:${thread.id}`,
-      kind,
-      source,
-      target: thread.id,
-    });
-    // An agent whose parent is put away still shows, at its session.
-    const hasParent = thread.parentId !== null && byId.has(thread.parentId);
-    return [
-      link("parent", hasParent && thread.parentId !== null ? thread.parentId : thread.rootId),
-      ...(thread.continues ?? []).map((id) => link("dependency", id)),
-    ];
-  });
   const parentOf = new Map(
-    treeEdges({ nodes: open, edges: links }).map((edge) => [edge.target, edge.source]),
+    treeLines({ nodes: threads, isShown: (id) => byId.has(id) }).map((line) => [
+      line.target,
+      line.source,
+    ]),
   );
   const agentsBelow = new Map<string, ChatRow[]>();
   for (const thread of open) {
     if (thread.id === thread.rootId) continue;
-    // One in a cycle has no edge: it shows at its session too.
+    // One whose parent is not in the list still shows, at its session.
     hang(thread, parentOf.get(thread.id) ?? thread.rootId, agentsBelow);
   }
   const startedBelow = new Map<string, ChatRow[]>();

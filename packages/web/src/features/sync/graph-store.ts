@@ -10,7 +10,8 @@ export type GraphState = {
   /** The trees (roots) in scope, from `trees.patch`; empty until one arrives. */
   readonly trees: ReadonlyMap<string, TreeSummary>;
   /**
-   * Bumps when a node or edge is added or removed, never on a field change (a status update).
+   * Bumps when a node or edge is added or removed or a node gets another place, never on another
+   * field change (a status update).
    * The canvas reruns layout only when this changes (spec §6.7).
    */
   readonly topology: number;
@@ -125,6 +126,10 @@ export function createGraphSync(rootId: string | undefined, projectId?: string):
         const sameIds = (a: ReadonlyMap<string, unknown>, b: ReadonlyMap<string, unknown>) =>
           a.size === b.size && [...a.keys()].every((id) => b.has(id));
         changedShape = !sameIds(nodes, state.nodes) || !sameIds(edges, state.edges);
+      }
+      for (const { id, afterId } of patch.upsertNodes) {
+        const old = state.nodes.get(id);
+        if (old !== undefined && old.afterId !== afterId) changedShape = true;
       }
       // A map that ends up with the objects it had keeps its identity, so what reads the whole
       // map (the Chats refetch, crumbs, changed-file counts) does not rerun for the other map's
