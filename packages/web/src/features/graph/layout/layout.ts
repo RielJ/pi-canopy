@@ -118,7 +118,8 @@ export async function layoutGraph({
     return top;
   };
 
-  const rowOf = drawnRows({ nodes: all, edges, tree });
+  // Hidden cards count too, so the drawn lines are not enough.
+  const rowOf = drawnRows({ nodes: all, edges, tree: treeLines({ nodes: all, started }) });
   const usedRows = [...new Set([...rootOf.keys()].map(rowOf))].toSorted((a, b) => a - b);
   /** Where each row is on the canvas, counted from 0 without the empty ones. */
   const levelOfRow = new Map(usedRows.map((row, level) => [row, level]));
