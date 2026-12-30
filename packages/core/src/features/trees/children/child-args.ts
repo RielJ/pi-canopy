@@ -117,12 +117,30 @@ export const RemoveNodeArgsSchema = z.strictObject({
   reason: Text.describe("Why the node is no longer needed."),
 });
 
-export const MoveNodeArgsSchema = z.strictObject({
-  threadId: NodeRef,
-  parentId: NodeRef.describe(
-    "The new parent: yourself or a node below you, not the moved node or one below it.",
-  ),
-});
+export const MoveNodeArgsSchema = z
+  .strictObject({
+    threadId: NodeRef,
+    after: NodeRef.optional().describe(
+      "The node it comes after from now on, with the same lead. It waits for that one instead of " +
+        "the one it came after.",
+    ),
+    before: NodeRef.optional().describe(
+      "The node it goes in front of, with the same lead and not started either.",
+    ),
+    independent: z.literal(true).optional().describe("It comes after no node any more."),
+    only: z
+      .boolean()
+      .optional()
+      .describe(
+        "true: the nodes after it stay and close the gap. Default: they move along with it.",
+      ),
+  })
+  .refine(
+    ({ after, before, independent }) =>
+      [after, before, independent].filter((place) => place !== undefined).length === 1,
+    { message: "Give one of after, before, independent" },
+  );
+export type MoveNodeArgs = z.output<typeof MoveNodeArgsSchema>;
 
 export const UpdateNodeArgsSchema = z
   .strictObject({

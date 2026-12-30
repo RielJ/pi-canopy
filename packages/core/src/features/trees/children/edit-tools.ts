@@ -2,9 +2,8 @@
  * `move_node` and `update_node`: a lead edits the nodes below it. `remove-node.ts` has the third
  * edit.
  *
- * - Move changes the parent. A started node keeps its session and reports to the new parent.
- *   Dependencies are between siblings only, so a node with an open one moves only after
- *   `update_node` clears it.
+ * - Move gives a node that has not started another place below the same lead (`move-place.ts`). A
+ *   node never changes its lead: its ID starts with the lead's.
  * - Update changes the title, the brief, what must be true at the end, what a waiting node waits
  *   for, or adds owned paths. A started node gets a new brief, a new list of what must be true, or
  *   owned paths as its next message. A changed wait never changes a node's place in the tree.
@@ -19,9 +18,14 @@ import {
   type ToolOutcome,
   toolText,
 } from "../tools/define-tool";
-import { MoveNodeArgsSchema, type UpdateNodeArgs, UpdateNodeArgsSchema } from "./child-args";
+import {
+  type MoveNodeArgs,
+  MoveNodeArgsSchema,
+  type UpdateNodeArgs,
+  UpdateNodeArgsSchema,
+} from "./child-args";
 import type { ChildNotes } from "./child-notes";
-import { isOpen, stateName } from "./child-state";
+import { moveNode } from "./move-place";
 import { patchProblem } from "./placement";
 import type { ChildScheduler } from "./scheduler";
 import { type Found, type OpenTarget, openTarget } from "./subtree";
@@ -34,54 +38,25 @@ type Deps = {
 };
 
 function move(
-  deps: Deps,
+  { records, scheduler }: Deps,
   { tree, target }: OpenTarget,
-  parentRef: string,
-  key: string,
+  { after, before, only }: MoveNodeArgs,
 ): ToolOutcome {
-  const parent = tree.at(parentRef);
-  if (!parent.ok) return toolError(parent.error);
-  const { id: parentId, title: parentTitle } = parent.value;
-  if (tree.isWithin(parentId, target.id)) {
-    return toolError(`"${target.title}" cannot move under itself or a node below it.`);
+  const ref = before ?? after;
+  const beside = ref === undefined ? undefined : tree.find(ref);
+  if (ref !== undefined && beside === undefined) {
+    return toolError(`No node in this tree is "${ref}". Call list_nodes for the IDs.`);
   }
-  if (parentId === target.parentId) {
-    return toolError(`"${target.title}" is already under "${parentTitle}".`);
-  }
-  if (!isOpen(parent.value)) {
-    return toolError(`"${parentTitle}" is already ${stateName(parent.value)}.`);
-  }
-  const { waitsOn, waitedOnBy } = tree.links(target);
-  if (waitsOn.length > 0 || waitedOnBy.length > 0) {
-    const parts = [
-      ...(waitsOn.length > 0 ? [`it waits on ${tree.titles(waitsOn)}`] : []),
-      ...(waitedOnBy.length > 0 ? [`${tree.titles(waitedOnBy)} wait(s) on it`] : []),
-    ];
-    return toolError(
-      `"${target.title}" has sibling dependencies: ${parts.join("; ")}. Dependencies stay ` +
-        "between siblings: clear them with update_node first, then move it.",
-    );
-  }
-  // What is left in `dependsOn` are settled siblings; they hold nothing up.
-  deps.records.updateThread({ id: target.id, patch: { parentId, dependsOn: [] } });
-  const started = target.lifecycle === "active";
-  if (started) {
-    deps.outbox.post({
-      key: `node-move:${key}`,
-      threadId: target.id,
-      text: leadNote({
-        kind: "moved by",
-        title: tree.editor.title,
-        text: `You now report to "${parentTitle}".`,
-      }),
-    });
-  }
+  const to =
+    before !== undefined && beside !== undefined
+      ? { beforeId: beside.id }
+      : { afterId: beside?.id ?? null };
+  const moved = moveNode(records, { targetId: target.id, to, only: only === true });
+  if (!moved.ok) return toolError(moved.error);
+  const startsNow = scheduler.startReady(target.treeId).includes(target.id);
   return {
-    ...toolText(
-      `Moved "${target.title}" under "${parentTitle}".` +
-        (started ? " It keeps its session; its next message says so." : ""),
-    ),
-    afterCommit: async () => deps.scheduler.kick(target.treeId),
+    ...toolText(`${moved.value}${startsNow ? " It starts now." : ""}`),
+    afterCommit: async () => scheduler.kick(target.treeId),
   };
 }
 
@@ -216,13 +191,14 @@ export function createEditTools(deps: Deps): {
     move_node: defineNodeTool({
       name: "move_node",
       description:
-        "Move a node below you that is not done, with the nodes below it, under a new parent: " +
-        "you or another node below you. A started node keeps its session and reports to the new " +
-        "parent. Clear its sibling dependencies with update_node first.",
+        "Give a node below you that has not started another place below the same lead: after a " +
+        "node, before one, or after none. The nodes after it move along unless you set `only`. Its " +
+        "ID and its other waits stay. To give work to another lead, remove the node and add a new " +
+        "one there.",
       args: MoveNodeArgsSchema,
       execute(args, call) {
         const edit = openTarget({ records, editorId: call.threadId, ref: args.threadId });
-        return edit.ok ? move(deps, edit.value, args.parentId, call.key) : toolError(edit.error);
+        return edit.ok ? move(deps, edit.value, args) : toolError(edit.error);
       },
     }),
     update_node: defineNodeTool({

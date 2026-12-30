@@ -75,6 +75,7 @@ import { registerGraphTopic } from "./sync/graph-topic";
 import { registerThreadTopic } from "./sync/thread-topic";
 import { registerTagRoutes } from "./tags/tag-routes";
 import { createDeleteThread } from "./thread-edits/delete-thread";
+import { createMoveThread } from "./thread-edits/move-thread";
 import { createPatchThread } from "./thread-edits/patch-thread";
 import { registerThreadEditRoutes } from "./thread-edits/thread-edit-routes";
 import { createNameThread } from "./titles/name-thread";
@@ -327,6 +328,7 @@ export function createTreesFeature({
       const approve = createApproveReview({ records, readModel, approvals, replays });
       registerReviewRoutes({ api, records, drafts, sendReview, approve });
       const patchThread = createPatchThread({ records, ...nodes, cleanup, log });
+      const moveThread = createMoveThread({ records, scheduler: nodes.scheduler });
       const savedSessions = createSavedSessions({
         records,
         readModel,
@@ -421,7 +423,14 @@ export function createTreesFeature({
         dropNode,
       });
       registerPullRoutes({ api, once, pullSummary });
-      registerThreadEditRoutes({ api, once, patchThread, deleteThread, readModel });
+      registerThreadEditRoutes({
+        api,
+        once,
+        patchThread,
+        moveThread,
+        deleteThread,
+        readModel,
+      });
       registerTagRoutes({ api, records, readModel });
       registerSidePanelRoutes({
         api,

@@ -116,8 +116,7 @@ export function createNodeRemoval({
       name: "remove_node",
       description:
         "Remove a node below you that is not done, with every open node below it; their runs " +
-        "stop. When one of them has started, the user is asked first. To keep a child of it, " +
-        "move_node that child first.",
+        "stop. When one of them has started, the user is asked first.",
       args: RemoveNodeArgsSchema,
       execute({ threadId: ref, reason }, { threadId, key }) {
         const found = openTarget({ records, editorId: threadId, ref });

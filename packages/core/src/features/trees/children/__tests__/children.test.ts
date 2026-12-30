@@ -382,22 +382,61 @@ describe("remove_node", () => {
 });
 
 describe("move_node", () => {
-  it("moves a started node and tells it, but not one with sibling dependencies", async () => {
+  /** a and z run; b, c and d wait in one line behind a, and c also waits for z. */
+  const line = async () => {
     fx.fake.script([HELD, HELD]);
     await call("propose_children", {
-      children: [talk("a", { lead: true }), talk("b"), talk("c", { after: "a" })],
+      children: [
+        talk("a", { lead: true }),
+        talk("z"),
+        talk("b", { after: "a" }),
+        talk("c", { after: "b", waitsFor: [{ node: "z", need: "its part" }] }),
+        talk("d", { after: "c" }),
+      ],
     });
-    await started("b");
-    await call("move_node", { threadId: "b", parentId: "a" });
-    expect(child("b").parentId).toBe(child("a").id);
-    fx.fake.release({ sessionId: child("b").sessionId ?? fail() });
-    await vi.waitFor(() =>
-      expect(messagesTo(fx, child("b").id)[1]).toContain('You now report to "a".'),
+  };
+  const all = ["a", "z", "b", "c", "d"];
+  const labels = () => all.map((title) => child(title).label);
+  const places = () =>
+    all.map((title) => fx.records.getThread(child(title).afterId ?? "")?.title ?? null);
+  const waits = (title: string) =>
+    child(title).dependsOn.map((id) => fx.records.getThread(id)?.title);
+
+  it("moves a node with the ones after it, and keeps its other waits and every ID", async () => {
+    await line();
+    const before = labels();
+    const moved = await call("move_node", { threadId: "c", after: "z" });
+    expect(moved.text).toBe(
+      `${child("c").label} "c" now comes after ${child("z").label} "z". ` +
+        `It no longer waits for ${child("b").label} "b".`,
     );
-    const stuck = await call("move_node", { threadId: "c", parentId: "b" });
-    expect(stuck.text).toContain('"c" has sibling dependencies: it waits on #2 "a"');
-    const inside = await call("move_node", { threadId: "a", parentId: "b" });
-    expect(inside.text).toBe('"a" cannot move under itself or a node below it.');
+    expect(places()).toEqual([null, null, "a", "z", "c"]);
+    expect(waits("c")).toEqual(["z"]);
+    await call("move_node", { threadId: "c", after: "a" });
+    expect(places()).toEqual([null, null, "a", "a", "c"]);
+    expect(waits("c")).toEqual(["a"]);
+    expect(labels()).toEqual(before);
+  });
+
+  it("moves a node alone, before another one, and closes the gap", async () => {
+    await line();
+    const before = labels();
+    await call("move_node", { threadId: "c", before: "b", only: true });
+    expect(places()).toEqual([null, null, "c", "a", "b"]);
+    expect([waits("b"), waits("c"), waits("d")]).toEqual([["c"], ["a", "z"], ["b"]]);
+    expect(labels()).toEqual(before);
+  });
+
+  it("refuses a started node, a place behind its own followers, and another lead", async () => {
+    await line();
+    await call("propose_children", { children: [talk("in")] }, child("a").id);
+    const refusal = async (input: JsonObject) => (await call("move_node", input)).text;
+    expect(await refusal({ threadId: "a", after: "z" })).toContain("already started");
+    expect(await refusal({ threadId: "b", after: "d" })).toContain("those nodes move along");
+    expect(await refusal({ threadId: "b", after: "in" })).toContain(
+      "Drop the node and add a new one below the other lead.",
+    );
+    expect(places()).toEqual([null, null, "a", "b", "c"]);
   });
 });
 

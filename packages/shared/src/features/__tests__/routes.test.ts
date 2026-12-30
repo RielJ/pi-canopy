@@ -88,6 +88,8 @@ const TASK_LINK_ROUTE_NAMES = [
   "unlinkTask",
 ] as const satisfies readonly ContractRouteName[];
 
+const PLACE_ROUTE_NAMES = ["moveThread"] as const satisfies readonly ContractRouteName[];
+
 /** The route names before the table was split by feature, sorted. */
 const ROUTE_NAMES_BEFORE_SPLIT = [
   "abort",
@@ -234,6 +236,7 @@ describe("contractRoutes", () => {
         ...SHELL_ROUTE_NAMES,
         ...FOLDER_ROUTE_NAMES,
         ...TASK_LINK_ROUTE_NAMES,
+        ...PLACE_ROUTE_NAMES,
       ].sort(),
     );
   });
