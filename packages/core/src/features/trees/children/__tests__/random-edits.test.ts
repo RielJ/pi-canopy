@@ -27,7 +27,7 @@ import { byThreadId, pausedBy, stuckLoops } from "../paused";
 import type { ChildScheduler } from "../scheduler";
 import { readSubtree } from "../subtree";
 
-const SEEDS = 100;
+const SEEDS = 130;
 const TURNS = 30;
 
 let dir: string;
@@ -183,7 +183,10 @@ it("accepts no edit that leaves nodes stuck, and changes a place only when asked
     let titles = 0;
 
     const add = (tree: readonly ThreadRecord[], editor: ThreadRecord, before?: ThreadRecord) => {
-      const mine = tree.filter((node) => node.parentId === editor.id);
+      // Nothing can come after a dropped node.
+      const mine = tree.filter(
+        (node) => node.parentId === editor.id && node.lifecycle !== "dropped",
+      );
       const made: string[] = [];
       const children: JsonObject[] = Array.from({ length: before ? 1 : 1 + random(3) }, () => {
         const title = `n${(titles += 1)}`;
@@ -391,7 +394,9 @@ it("accepts no edit that leaves nodes stuck, and changes a place only when asked
             run: () => use("update_node", { threadId: target.label, ...input }),
           };
         }
-        const beside = pick(tree.filter((node) => node.parentId === target.parentId));
+        const beside = pick(
+          tree.filter((node) => node.parentId === target.parentId && node.lifecycle !== "dropped"),
+        );
         const place: JsonObject =
           beside === undefined || random(6) === 0
             ? { independent: true }

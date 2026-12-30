@@ -161,6 +161,33 @@ describe("thread records", () => {
     expect(() => patchC({ afterId: "inside" })).toThrow("different parents");
   });
 
+  it("keeps a wait that was asked for when that node becomes the one it comes after", () => {
+    createRoot();
+    const add = (id: string, more: Partial<NewThread> = {}) =>
+      records.createThread({
+        id,
+        treeId: "t-root",
+        parentId: "t-root",
+        kind: "fork",
+        title: id,
+        mode: "build",
+        lifecycle: "draft",
+        ...more,
+      });
+    const waitsForA = { afterId: "a", startedEarly: false, dependsOn: ["a"] };
+    add("a", { lifecycle: "active" });
+    add("early", { afterId: "a", startedEarly: true });
+    add("behind", { afterId: "early", dependsOn: ["early", "a"] });
+    add("free", { dependsOn: ["a"] });
+
+    // The place of a node that started early, without its early start.
+    expect(
+      records.updateThread({ id: "free", patch: { afterId: "a", startedEarly: true } }),
+    ).toMatchObject(waitsForA);
+    records.deleteThreads({ treeId: "t-root", ids: ["early"] });
+    expect(records.getThread("behind")).toMatchObject(waitsForA);
+  });
+
   it("updates thread fields and tree fields", () => {
     createRoot();
     const sessionId = SessionIdSchema.parse("pi-1");

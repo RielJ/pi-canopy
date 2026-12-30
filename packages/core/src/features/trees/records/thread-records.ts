@@ -482,10 +482,12 @@ export function linksAfter(
   );
   const startedEarly = ((): boolean => {
     if (afterId === null) return false;
+    // It asked for that one itself, so it waits for it, whatever its place says.
+    const asked = patch.dependsOn ?? (isNewPlace ? before.dependsOn : []);
+    if (asked.includes(afterId)) return false;
     if (patch.startedEarly !== undefined) return patch.startedEarly;
     if (isNewPlace) return false;
     if (patch.dependsOn === undefined) return before.startedEarly;
-    if (patch.dependsOn.includes(afterId)) return false;
     // There is no wait left to lift.
     return before.startedEarly || !isFinished(afterId);
   })();
@@ -556,6 +558,8 @@ function closeGap(
       after = above?.after_id ?? null;
     }
     if (after !== null && leaving.has(after)) after = null;
+    // It asked for that one itself.
+    if (after !== null && node.waitsFor.includes(after)) isEarly = false;
     const hasStarted = node.lifecycle !== "draft";
     const isAfterDone = after !== null && isFinishedLifecycle(byId.get(after)?.lifecycle);
     place.run(after, after !== null && (isEarly || (hasStarted && !isAfterDone)) ? 1 : 0, node.id);

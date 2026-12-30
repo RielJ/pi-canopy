@@ -149,13 +149,11 @@ export function planPlaces({
     const aboveNode = above === null ? undefined : byId.get(above);
     const startedEarly =
       target !== undefined
-        ? target.startedEarly
+        ? target.startedEarly && (above === null || !waits.includes(above))
         : aboveNode !== undefined && isOpen(aboveNode) && !waits.includes(aboveNode.id);
-    // The work and the report of a finished node still reach the node that goes on from it.
-    const finished = continues.filter((link) => {
-      const node = byId.get(link);
-      return node !== undefined && !isOpen(node);
-    });
+    // The work and the report of a finished node still reach the node that goes on from it. A wait
+    // for a dropped one would pause it.
+    const finished = continues.filter((link) => byId.get(link)?.lifecycle === "completed");
     const held = above === null || startedEarly ? [] : [above];
     const dependsOn = [...new Set([...held, ...waits, ...finished])].filter(
       (link) => link !== above || !startedEarly,

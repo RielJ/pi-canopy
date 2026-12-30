@@ -51,17 +51,18 @@ export function givePlaces(db: DatabaseSync): void {
 
 /**
  * `after_id` and `started_early` now say whether a node waits for the one it comes after, so that
- * link goes. A link that never held its node becomes a plain wait. That holds no node: it goes when
- * the node has not started and the other one is still open.
+ * link goes. The others become plain waits, and none may hold a draft that nothing held before. So a
+ * draft loses its links to dropped nodes, which would pause it now, and the links that never held it
+ * unless the other node is completed.
  */
 function linksToWaits(db: DatabaseSync): void {
   db.exec(`
     DELETE FROM thread_deps
       WHERE depends_on = (SELECT after_id FROM threads WHERE id = thread_id);
     DELETE FROM thread_deps
-      WHERE holds = 0
-        AND (SELECT lifecycle FROM threads WHERE id = thread_id) = 'draft'
-        AND (SELECT lifecycle FROM threads WHERE id = depends_on) NOT IN ('completed', 'dropped');
+      WHERE (SELECT lifecycle FROM threads WHERE id = thread_id) = 'draft'
+        AND (SELECT lifecycle = 'dropped' OR (holds = 0 AND lifecycle <> 'completed')
+             FROM threads WHERE id = depends_on);
     UPDATE thread_deps SET holds = 1;
   `);
 }

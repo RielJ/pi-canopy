@@ -506,6 +506,43 @@ describe("move_node", () => {
     expect(labels()).toEqual(before);
   });
 
+  it("refuses a place after a dropped node, which would let it start at once", async () => {
+    await line();
+    await call("remove_node", { threadId: "d", reason: "Not needed." });
+    expect(await call("move_node", { threadId: "c", after: "d" })).toEqual({
+      kind: "error",
+      text: `${child("d").label} "d" is dropped, so nothing can move after it.`,
+    });
+    expect(waits("c")).toEqual(["b", "z"]);
+    const added = await call("propose_children", { children: [talk("e", { after: "d" })] });
+    expect(added.text).toBe(
+      `"e": ${child("d").label} "d" is dropped, so nothing can come after it.`,
+    );
+  });
+
+  it("starts nothing before work it was told to wait for, beside a node that started early", async () => {
+    await line();
+    const forA = [{ node: "a", need: "its file" }];
+    await call("propose_children", {
+      children: [
+        talk("early", { after: "a", waitsFor: [{ node: "z", need: "its part" }] }),
+        talk("moved", { independent: true, waitsFor: forA }),
+      ],
+    });
+    await call("update_node", { threadId: "early", startEarly: true });
+    await call("propose_children", {
+      children: [talk("added", { before: "early", waitsFor: forA })],
+    });
+    expect(waits("added")).toEqual(["a"]);
+    await call("move_node", { threadId: "added", after: "z", only: true });
+    await call("update_node", { threadId: "early", startEarly: true });
+    await call("move_node", { threadId: "moved", before: "early" });
+    expect(waits("moved")).toEqual(["a"]);
+    await call("update_node", { threadId: "b", startEarly: true, waitsFor: forA });
+    expect(waits("b")).toEqual(["a"]);
+    expect(states("added", "moved", "early", "b")).toEqual(["draft", "draft", "draft", "draft"]);
+  });
+
   it("refuses a started node, a place behind its own followers, and another lead", async () => {
     await line();
     await call("propose_children", { children: [talk("in")] }, child("a").id);

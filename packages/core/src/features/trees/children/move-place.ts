@@ -48,6 +48,10 @@ function planMove(
           "lead. Drop the node and add a new one below the other lead.",
       );
     }
+    // The waits of a dropped node do not hold what comes after it, so the target could start at once.
+    if ("afterId" in to && beside.lifecycle === "dropped") {
+      return refuse(`${idAndTitle(beside)} is dropped, so nothing can move after it.`);
+    }
     if ("beforeId" in to && beside.lifecycle !== "draft") {
       return refuse(`${idAndTitle(beside)} already started, so nothing can go before it.`);
     }

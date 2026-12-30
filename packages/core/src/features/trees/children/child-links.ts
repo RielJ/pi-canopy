@@ -64,6 +64,11 @@ export function linkChildren(
             "is not one. To wait for it, name it in `waitsFor`.",
         );
       }
+      if (ref === after && target.kind === "node" && target.node.lifecycle === "dropped") {
+        return refuse(
+          `"${child.title}": ${idAndTitle(target.node)} is dropped, so nothing can come after it.`,
+        );
+      }
       waits.push(target);
     }
     const target = before === undefined ? undefined : targetOf(before);
