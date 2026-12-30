@@ -26,6 +26,9 @@ import {
   type CloseOutcome,
 } from "@pi-canopy/shared/threads/thread-fields";
 import { type NewTaskKind, NewTaskKindSchema } from "@pi-canopy/shared/tree/tree-requests";
+import { drawnAfter } from "@pi-canopy/shared/places/drawn-after";
+import { HEAD_LABEL, labelPrefix, nodeLabel } from "@pi-canopy/shared/places/node-label";
+import { rowsOf } from "@pi-canopy/shared/places/rows";
 import { z } from "zod";
 import { type SessionId, SessionIdSchema } from "@/features/harness/port/ids";
 import type { Store } from "@/features/store/store";
@@ -72,7 +75,13 @@ export type ThreadRecord = {
   readonly treeId: TreeId;
   /** Its number in the tree, for people and models: the HEAD is 1. Never given to another node. */
   readonly number: number;
+  /** Its ID, such as `3A.4A`; `HEAD` for the HEAD. Never changes or goes to another node. */
+  readonly label: string;
   readonly parentId: ThreadId | null;
+  /** The node with the same parent that it is drawn under; null when that is its parent. */
+  readonly afterId: ThreadId | null;
+  /** It does not wait for the open node it comes after. */
+  readonly startedEarly: boolean;
   readonly kind: ThreadKind;
   readonly title: string;
   /** The title is the message's first line, and the model's may replace it. Ends at any title write. */
@@ -328,7 +337,10 @@ const ThreadRowSchema = z.object({
   id: z.string().min(1),
   tree_id: z.string().min(1),
   number: z.number().int().positive(),
+  label: z.string().min(1),
   parent_id: nullable(z.string().min(1)),
+  after_id: nullable(z.string().min(1)),
+  started_early: z.union([z.literal(0), z.literal(1)]),
   kind: ThreadKindSchema,
   title: z.string(),
   title_is_placeholder: z.union([z.literal(0), z.literal(1)]),
@@ -377,7 +389,10 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     id: row.id,
     treeId: row.tree_id,
     number: row.number,
+    label: row.label,
     parentId: row.parent_id,
+    afterId: row.after_id,
+    startedEarly: row.started_early === 1,
     kind: row.kind,
     title: row.title,
     hasPlaceholderTitle: row.title_is_placeholder === 1,
@@ -417,14 +432,113 @@ function writeDeps(
   id: ThreadId,
   { dependsOn, buildsOn }: Pick<ThreadRecord, "dependsOn" | "buildsOn">,
 ): void {
-  db.prepare("DELETE FROM thread_deps WHERE thread_id = ?").run(id);
-  const insert = db.prepare(
-    "INSERT INTO thread_deps (thread_id, depends_on, position, holds) VALUES (?, ?, ?, ?)",
+  const links = [...new Set([...dependsOn, ...buildsOn])];
+  db.prepare(
+    `DELETE FROM thread_deps
+     WHERE thread_id = ? AND depends_on NOT IN (SELECT value FROM json_each(?))`,
+  ).run(id, JSON.stringify(links));
+  // A link that stays keeps its kind, need and state.
+  const write = db.prepare(
+    `INSERT INTO thread_deps (thread_id, depends_on, position, holds) VALUES (?, ?, ?, ?)
+     ON CONFLICT (thread_id, depends_on)
+       DO UPDATE SET position = excluded.position, holds = excluded.holds`,
   );
   const holding = new Set(dependsOn);
-  [...new Set([...dependsOn, ...buildsOn])].forEach((dep, position) =>
-    insert.run(id, dep, position, holding.has(dep) ? 1 : 0),
+  links.forEach((dep, position) => write.run(id, dep, position, holding.has(dep) ? 1 : 0));
+}
+
+const PlaceRowSchema = z.object({
+  id: z.string(),
+  parent_id: nullable(z.string()),
+  after_id: nullable(z.string()),
+  started_early: z.number(),
+  number: z.number(),
+  label: z.string(),
+  archived: z.number(),
+  lifecycle: ThreadLifecycleSchema,
+});
+const LinkRowSchema = z.object({
+  thread_id: z.string(),
+  depends_on: z.string(),
+  holds: z.number(),
+});
+
+function readPlaces(db: DatabaseSync, treeId: TreeId) {
+  const links = db
+    .prepare(
+      `SELECT thread_id, depends_on, holds FROM thread_deps
+       JOIN threads ON threads.id = thread_id WHERE tree_id = ? ORDER BY position`,
+    )
+    .all(treeId)
+    .map((row) => LinkRowSchema.parse(row));
+  return db
+    .prepare(
+      `SELECT id, parent_id, after_id, started_early, number, label, archived, lifecycle
+       FROM threads WHERE tree_id = ?`,
+    )
+    .all(treeId)
+    .map((row) => PlaceRowSchema.parse(row))
+    .map((node) => ({ ...node, links: links.filter((link) => link.thread_id === node.id) }));
+}
+
+/**
+ * Stores the place each node of the tree is drawn at. Links still decide that, so this runs after
+ * every write that can change what the graph draws.
+ */
+function writePlaces(db: DatabaseSync, treeId: TreeId): void {
+  const nodes = readPlaces(db, treeId);
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const places = drawnAfter(
+    nodes.map((node) => ({
+      id: node.id,
+      parentId: node.parent_id,
+      number: node.number,
+      // The graph does not show an archived node, so it draws nothing below one.
+      links: node.links
+        .map((link) => link.depends_on)
+        .filter((id) => node.archived === 1 || byId.get(id)?.archived === 0),
+    })),
   );
+  const write = db.prepare("UPDATE threads SET after_id = ?, started_early = ? WHERE id = ?");
+  for (const node of nodes) {
+    const after = byId.get(places.get(node.id) ?? "");
+    const afterId = after?.id ?? null;
+    const waits = node.links.some((link) => link.depends_on === afterId && link.holds === 1);
+    const isFinished = after?.lifecycle === "completed" || after?.lifecycle === "dropped";
+    const wasEarly = node.started_early === 1 && node.after_id === afterId;
+    const isEarly = afterId !== null && !waits && (!isFinished || wasEarly) ? 1 : 0;
+    if (afterId === node.after_id && isEarly === node.started_early) continue;
+    write.run(afterId, isEarly, node.id);
+  }
+}
+
+/** Gives a new node its ID, once. Its place must be written. */
+function giveLabel(db: DatabaseSync, { id, treeId }: Pick<ThreadRecord, "id" | "treeId">): void {
+  const write = db.prepare("UPDATE threads SET label = ? WHERE id = ?");
+  if (id === treeId) {
+    write.run(HEAD_LABEL, id);
+    return;
+  }
+  const nodes = readPlaces(db, treeId);
+  const parentId = nodes.find((node) => node.id === id)?.parent_id;
+  const leadLabel = nodes.find((node) => node.id === parentId)?.label ?? HEAD_LABEL;
+  const rows = rowsOf(
+    nodes.map((node) => ({
+      id: node.id,
+      parentId: node.parent_id,
+      afterId: node.after_id,
+      waitsFor: node.links.map((link) => link.depends_on),
+    })),
+  );
+  const prefix = labelPrefix({ leadLabel, row: rows.get(id) ?? 1 });
+  const counted = db
+    .prepare(
+      `INSERT INTO label_letters (tree_id, prefix, used) VALUES (?, ?, 1)
+       ON CONFLICT (tree_id, prefix) DO UPDATE SET used = used + 1 RETURNING used`,
+    )
+    .get(treeId, prefix);
+  const { used } = z.object({ used: z.number() }).parse(counted);
+  write.run(nodeLabel({ prefix, nth: used }), id);
 }
 
 /** Each patch field and its column. `dependsOn` and `buildsOn` live in `thread_deps`. */
@@ -537,6 +651,8 @@ export function createThreadRecords({
     );
     const { dependsOn = [], buildsOn = [] } = thread;
     writeDeps(db, thread.id, { dependsOn, buildsOn });
+    writePlaces(db, thread.treeId);
+    giveLabel(db, thread);
   };
 
   return {
@@ -709,6 +825,8 @@ export function createThreadRecords({
           const { dependsOn = before.dependsOn, buildsOn = before.buildsOn } = patch;
           writeDeps(db, id, { dependsOn, buildsOn });
         }
+        const drawnBy = [patch.dependsOn, patch.buildsOn, patch.parentId, patch.archived];
+        if (drawnBy.some((value) => value !== undefined)) writePlaces(db, before.treeId);
         const event = workEventOf(before.lifecycle, patch.lifecycle ?? before.lifecycle);
         if (event !== undefined) onWork?.({ threadId: id, event });
         return mustThread(id);
@@ -726,6 +844,7 @@ export function createThreadRecords({
           db.prepare(
             "DELETE FROM threads WHERE tree_id = ? AND id IN (SELECT value FROM json_each(?))",
           ).run(treeId, JSON.stringify(ids));
+          writePlaces(db, treeId);
         }
       });
       emit([...ids.map((id) => ({ kind: "thread" as const, id })), { kind: "tree", id: treeId }]);

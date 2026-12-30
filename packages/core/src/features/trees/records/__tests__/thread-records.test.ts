@@ -83,6 +83,34 @@ describe("thread records", () => {
     expect(add("c")).toBe(4);
   });
 
+  it("gives each node an ID from its lead and row, and never gives a deleted node's ID again", () => {
+    createRoot();
+    const add = (id: string, parentId = "t-root", dependsOn: string[] = []) =>
+      records.createThread({
+        id,
+        treeId: "t-root",
+        parentId,
+        kind: "fork",
+        title: id,
+        mode: "build",
+        dependsOn,
+      }).label;
+    expect([add("a"), add("b"), add("c", "t-root", ["a"]), add("in", "c")]).toEqual([
+      "1A",
+      "1B",
+      "2A",
+      "2A.3A",
+    ]);
+    records.deleteThreads({ treeId: "t-root", ids: ["b"] });
+    expect(add("d")).toBe("1C");
+
+    // The place moves with the links; the ID stays.
+    const moved = records.updateThread({ id: "c", patch: { dependsOn: [], buildsOn: ["d"] } });
+    expect(moved).toMatchObject({ label: "2A", afterId: "d", startedEarly: true });
+    records.deleteThreads({ treeId: "t-root", ids: ["d"] });
+    expect(records.getThread("c")).toMatchObject({ afterId: null, startedEarly: false });
+  });
+
   it("updates thread fields and tree fields", () => {
     createRoot();
     const sessionId = SessionIdSchema.parse("pi-1");
