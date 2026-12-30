@@ -66,6 +66,8 @@ For the agent that spawns builders. Measured cost of not doing this: `.pi/audit/
 
 The user asked for this (2026-11-23). It overrides the global "never commit unless asked" rule for slice work in this repo. Pushing still needs an explicit ask.
 
+- New tests (user, 2026-12-28): test the main behaviour, bugs that already happened, and anything that could lose work, merge wrongly or skip a permission check. Assume the rest is right: inputs the types rule out, library behaviour, simple pass-through code. Extend an existing test before adding one.
+- Benchmarks (user, 2026-12-28): only for work on speed, once at the end, and only the part that changed.
 - Test per feature, not per slice (user, 2026-12-16). A feature is a set of slices that ship one user-facing thing, such as S42b's run card, peek and graph badge.
   - Per slice: `bun run typecheck` in each package you touched, `bun run lint` from the repo root, `bun fmt <your paths>`, and `bun --bun vitest run <file>` on only the test file you are writing. Skip `just check`, `just test-affected` and browser journeys. Commit the slice once these pass.
   - Once the feature's last slice is in: run `just check` and `just test-affected` once, then its journey once against a kept instance (`driver.sh launch`, then `journey.sh "$RUN" <name>`; never a fresh launch per run). Fix what fails in new commits and rerun only the failing test files or journey.
