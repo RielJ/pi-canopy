@@ -107,6 +107,8 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
       PATH: process.env["PATH"] ?? "",
       HOME: home,
       PI_CANOPY_DATA_DIR: dataDir,
+      // `wait` and `watch` poll every 3 and 5 seconds for a user.
+      PI_CANOPY_POLL_SECS: "0.5",
     };
 
     repoDir = await tempDir("pi-canopy-cli-sh-repo-");

@@ -205,7 +205,7 @@ cmd_wait() {
     ((SECONDS - start < timeout)) || die "timed out after ${timeout}s; still $(thread_row "$id" | jq -r .status.kind)"
     status=$(thread_row "$id" | jq -r .status.kind)
     if busy "$status"; then idle=0; else idle=$((idle + 1)); fi
-    ((idle < 2)) && sleep 3
+    ((idle < 2)) && sleep "${PI_CANOPY_POLL_SECS:-3}"
   done
   cmd_read "$id"
 }
@@ -371,7 +371,7 @@ cmd_watch() {
       ((failed < 60)) || die "the server at $base has not answered for 60 tries"
     fi
     ((SECONDS - start < timeout)) || die "nothing new in ${timeout}s"
-    sleep 5
+    sleep "${PI_CANOPY_POLL_SECS:-5}"
   done
   if [[ -n "$state" ]]; then
     printf '%s\n' "$now" >"$state.tmp.$$" && mv "$state.tmp.$$" "$state"
