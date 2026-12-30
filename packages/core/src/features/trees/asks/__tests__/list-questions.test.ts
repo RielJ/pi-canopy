@@ -35,7 +35,7 @@ async function siblings(): Promise<[string, string]> {
       title,
       brief: `Do ${title}.`,
       mode: "build",
-      buildsOn: [],
+      independent: true,
     })),
   });
   const [one, two] = ["One", "Two"].map(

@@ -60,7 +60,7 @@ const TEN_AGENTS = Array.from({ length: 10 }, (_, index) => ({
   title: `Agent ${index + 1}`,
   brief: "scripted: one of many",
   mode: "discuss",
-  dependsOn: index === 0 ? [] : [0],
+  ...(index === 0 ? {} : { after: "Agent 1" }),
 }));
 
 const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
@@ -68,7 +68,7 @@ const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
     tools("call_propose", "propose_children", {
       children: [
         { title: "Write a", brief: BUILD_BRIEF, mode: "build", owns: ["a.txt"] },
-        { title: "Look", brief: DISCUSS_BRIEF, mode: "discuss", dependsOn: [0] },
+        { title: "Look", brief: DISCUSS_BRIEF, mode: "discuss", after: "Write a" },
       ],
     }),
     say("Two children proposed."),
@@ -79,8 +79,19 @@ const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
     tools("call_propose", "propose_children", {
       children: [
         { title: "Faux part 1", brief: "scripted: part 1", mode: "discuss" },
-        { title: "Faux part 2", brief: "scripted: part 2", mode: "discuss", dependsOn: [0, 2] },
-        { title: "Faux part 3", brief: "scripted: part 3", mode: "discuss", dependsOn: [0] },
+        {
+          title: "Faux part 2",
+          brief: "scripted: part 2",
+          mode: "discuss",
+          after: "Faux part 3",
+          waitsFor: [{ node: "Faux part 1", need: "its answer" }],
+        },
+        {
+          title: "Faux part 3",
+          brief: "scripted: part 3",
+          mode: "discuss",
+          after: "Faux part 1",
+        },
       ],
     }),
     say("Three children proposed."),

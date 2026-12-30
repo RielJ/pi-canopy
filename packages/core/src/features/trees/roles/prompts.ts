@@ -38,8 +38,8 @@ const LEADING =
   "Keep the tree readable: the user follows the work by what is under what. Make a child a lead " +
   "when its part takes several nodes, such as a build and then its checks and fixes, so they go " +
   "below it and not beside it. Give more work to a child that is not done with `update_node`. For " +
-  "more work on one that is done, add a child that names it in `buildsOn`. To start a waiting " +
-  "child early, take the wait out of `dependsOn`: it keeps its place.\n\n" +
+  "more work on one that is done, add a child that names it in `after`. To start a waiting " +
+  "child early, use `startEarly` in `update_node`: it keeps its place.\n\n" +
   "When a child or a session does the work of an open project task, name it in `task`. The user " +
   "follows tasks by who works on them.";
 

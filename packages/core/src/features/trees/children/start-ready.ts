@@ -55,10 +55,14 @@ export function startChild(
       if (from === undefined || from.report === null || from.lifecycle !== "completed") return [];
       return [{ from, text: from.report, notChecked: from.notChecked }];
     });
+    const needs = Object.entries(child.needs).flatMap(([id, need]) => {
+      const from = records.getThread(id);
+      return from?.lifecycle === "completed" ? [{ from, need }] : [];
+    });
     outbox.post({
       key: `child-start:${child.id}`,
       threadId: child.id,
-      text: briefText({ brief: child.brief, doneWhen: child.doneWhen }, reports),
+      text: briefText({ brief: child.brief, doneWhen: child.doneWhen }, reports, needs),
     });
   }
 }

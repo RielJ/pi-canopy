@@ -6,6 +6,7 @@
  * `[canopy]` too. Call it only for a message `sent-messages.ts` knows canopy sent.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import { parseNodeRef } from "@pi-canopy/shared/places/node-label";
 import type { CommandFailure } from "@/features/previews/run-command";
 import type { UserBody } from "@/features/transcript/user-rows";
 import type { ReportResult, ThreadRecord } from "../records/thread-records";
@@ -28,13 +29,37 @@ export const nodeName = ({ title, id, number }: NodeRef): string =>
 export const nodeLabel = ({ title, number }: Pick<ThreadRecord, "title" | "number">): string =>
   `#${number} "${title}"`;
 
-/** The node a model wrote as `#3`, `3`, an id or `thread:<id>`; undefined for anything else. */
+/** `3A "Title"`: a node by its ID. Only the title for one that is not written yet. */
+export const idAndTitle = ({
+  label,
+  title,
+}: Pick<ThreadRecord, "title"> & Partial<Pick<ThreadRecord, "label">>): string =>
+  `${label === undefined ? "" : `${label} `}"${title}"`;
+
+/** The node a model wrote as `3A.4A`, `#3`, `3`, an id or `thread:<id>`; undefined otherwise. */
 export function nodeByRef(nodes: readonly ThreadRecord[], ref: string): ThreadRecord | undefined {
   const bare = ref.trim().replace(/^thread:/, "");
-  const number = /^#?(\d+)$/.exec(bare)?.[1];
-  return nodes.find((node) =>
-    number === undefined ? node.id === bare : node.number === Number(number),
-  );
+  const parsed = parseNodeRef(bare);
+  return nodes.find((node) => {
+    if (node.id === bare) return true;
+    if (parsed === null) return false;
+    return parsed.kind === "label" ? node.label === parsed.label : node.number === parsed.number;
+  });
+}
+
+export type NodeMatch =
+  | { readonly kind: "found"; readonly node: ThreadRecord }
+  /** Several have this title. */
+  | { readonly kind: "many" }
+  | { readonly kind: "none" };
+
+/** As {@link nodeByRef}, then by exact title. */
+export function findNode(nodes: readonly ThreadRecord[], ref: string): NodeMatch {
+  const byRef = nodeByRef(nodes, ref);
+  if (byRef !== undefined) return { kind: "found", node: byRef };
+  const [first, second] = nodes.filter((node) => node.title === ref);
+  if (first === undefined) return { kind: "none" };
+  return second === undefined ? { kind: "found", node: first } : { kind: "many" };
 }
 
 /** A note of canopy's own. */
@@ -59,13 +84,16 @@ const reportBody = ({ text, notChecked }: Report): string =>
 export const doneWhenText = (doneWhen: readonly string[]): string =>
   `This must be true before you report \`done\`:\n\n${listed(doneWhen)}`;
 
+/** How the help below the report of a blocked node starts. Older texts go on differently. */
+const BLOCKED_HELP_START = `\n\n${canopyNote("This node stays open, nothing of its work was merged")}`;
+
 /** Below the report of a blocked node: what its parent can do. */
-const BLOCKED_HELP = `\n\n${canopyNote(
-  "This node stays open, nothing of its work was merged, and what waits for it keeps waiting. " +
-    "You can answer its open question with `reply`, talk to it with `ask`, or give it a new brief " +
-    "with `update_node`: each lets it work on. When a waiting node does not need it, take it out " +
-    "of that node's `dependsOn` with `update_node`. To give up on it, use `remove_node`.",
-)}`;
+const BLOCKED_HELP =
+  `${BLOCKED_HELP_START}, and what waits for it keeps waiting. ` +
+  "You can answer its open question with `reply`, talk to it with `ask`, or give it a new brief " +
+  "with `update_node`: each lets it work on. When a waiting node does not need it, use " +
+  "`update_node` on that node: `startEarly` when it comes after this one, else `waitsFor` without " +
+  "this one. To give up on it, use `remove_node`.";
 
 /** A report as the parent gets it, with what the node's brief said must be true at the end. */
 export function reportText(
@@ -85,15 +113,23 @@ export function reportText(
 }
 
 /**
- * A brief, below it what must be true at the end, then what the nodes it waited for or builds on
- * reported.
+ * A brief, below it what must be true at the end, what it needs from other nodes, then what the
+ * nodes it waited for or comes after reported.
  */
 export function briefText(
   { brief, doneWhen }: { readonly brief: string; readonly doneWhen: readonly string[] },
   reports: readonly (Report & { readonly from: NodeRef })[] = [],
+  needs: readonly { readonly from: NodeRef; readonly need: string }[] = [],
 ): string {
   const parts = [brief];
   if (doneWhen.length > 0) parts.push(doneWhenText(doneWhen));
+  if (needs.length > 0) {
+    parts.push(
+      canopyNote(
+        `You waited for this:\n\n${listed(needs.map(({ from, need }) => `${nodeName(from)}: ${need}`))}`,
+      ),
+    );
+  }
   if (reports.length > 0) {
     parts.push(
       canopyNote("What the nodes you build on reported:"),
@@ -242,7 +278,8 @@ export function readNodeText(text: string): UserBody {
   }
   const [, title, fromThreadId, blocked] = BLOCKED_REPORT.exec(text) ?? [];
   if (title !== undefined && fromThreadId !== undefined && blocked !== undefined) {
-    const words = blocked.endsWith(BLOCKED_HELP) ? blocked.slice(0, -BLOCKED_HELP.length) : blocked;
+    const help = blocked.lastIndexOf(BLOCKED_HELP_START);
+    const words = help === -1 ? blocked : blocked.slice(0, help);
     return {
       kind: "pulled",
       via: "roll_up",

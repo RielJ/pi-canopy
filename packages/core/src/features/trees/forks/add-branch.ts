@@ -11,7 +11,7 @@ import {
   CreatedThreadResponseSchema,
 } from "@pi-canopy/shared/threads/thread-requests";
 import { badRequest, conflict, notFound } from "../cards/answer-card";
-import { placeByLinks } from "../children/place-by-links";
+import { placeFields, planPlaces, pushDown } from "../children/placement";
 import type { ChildScheduler } from "../children/scheduler";
 import type { RequestReplays } from "../create/request-replays";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
@@ -42,22 +42,12 @@ function checkParent(parent: ThreadRecord): void {
   }
 }
 
-/**
- * Siblings only, as for a draft's `dependsOn` (`thread-edits/patch-thread.ts`). Nothing depends on
- * a new node yet, so it closes no cycle.
- */
-function checkDeps(
-  refs: readonly ThreadId[],
-  parent: ThreadRecord,
-  members: readonly ThreadRecord[],
-): ThreadId[] {
+/** Any node of the tree that was not removed, as for a draft (`thread-edits/patch-thread.ts`). */
+function checkDeps(refs: readonly ThreadId[], members: readonly ThreadRecord[]): ThreadId[] {
   const ids = [...new Set(refs)];
   for (const id of ids) {
     const dep = members.find((member) => member.id === id);
     if (dep === undefined) throw badRequest(`dependsOn: no node ${id} in this tree.`);
-    if (dep.parentId !== parent.id) {
-      throw badRequest(`dependsOn: "${dep.title}" is not a branch of "${parent.title}".`);
-    }
     if (dep.lifecycle === "dropped") {
       throw badRequest(`dependsOn: "${dep.title}" was removed from its tree.`);
     }
@@ -90,12 +80,39 @@ export function createAddBranch({
     if (tree.closed !== null) throw conflict("This tree is closed. Reopen it to add a branch.");
     checkParent(parent);
     const members = records.listThreads({ treeId: tree.id, archived: true });
-    const dependsOn = checkDeps(body.dependsOn ?? [], parent, members);
+    const { afterId, beforeId } = body;
+    if (afterId != null && beforeId !== undefined) {
+      throw badRequest("Give `afterId` or `beforeId`, not both.");
+    }
+    const above = members.find((member) => member.id === afterId);
+    if (afterId != null && above?.parentId !== parent.id) {
+      throw badRequest(`afterId: ${afterId} is not a branch of "${parent.title}".`);
+    }
+    const waits = checkDeps(
+      [...(afterId == null ? [] : [afterId]), ...(body.dependsOn ?? [])],
+      members,
+    );
 
     const response: CreatedThreadResponse = { threadId: randomUUID() };
+    const places = planPlaces({
+      members,
+      parentId: parent.id,
+      nodes: [
+        {
+          id: response.threadId,
+          title: body.title,
+          waits,
+          ...(afterId === undefined ? {} : { after: afterId }),
+          ...(beforeId === undefined ? {} : { before: beforeId }),
+        },
+      ],
+    });
+    if (!places.ok) throw conflict(places.error);
+    const [place] = places.value;
+    if (place === undefined) throw new Error("a new branch got no place");
     records.batch(() => {
       records.createThread({
-        id: response.threadId,
+        ...placeFields(place),
         treeId: tree.id,
         parentId: parent.id,
         kind: "fork",
@@ -105,12 +122,9 @@ export function createAddBranch({
         lifecycle: "draft",
         brief: body.brief,
         order: members.reduce((max, node) => Math.max(max, node.order + 1), 0),
-        ...placeByLinks({
-          siblings: members.filter((member) => member.parentId === parent.id),
-          waits: dependsOn,
-        }),
         createdAt: now(),
       });
+      pushDown(records, place);
       replays.save({ route: ADD_BRANCH_ROUTE, requestId: body.requestId, response });
     });
     scheduler.kick(tree.id);

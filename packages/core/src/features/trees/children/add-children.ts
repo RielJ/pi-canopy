@@ -1,21 +1,20 @@
 /** Children a lead adds below itself: the check of the whole list, and the writes. */
 import { randomUUID } from "node:crypto";
+import type { SplitAgent } from "@pi-canopy/shared/cards/split";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { ChildTasks } from "@/features/tasks/child-tasks";
-import { nodeByRef, nodeLabel } from "../messages/node-texts";
+import { idAndTitle, nodeLabel } from "../messages/node-texts";
 import type { RunSettings } from "../records/run-settings";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { ThreadRole } from "../roles/roles";
-import type { ProposedChild } from "./child-args";
-import { isAwaited } from "./child-state";
-import { placeByLinks } from "./place-by-links";
+import { type PlannedPlace, placeFields, planPlaces, pushDown } from "./placement";
 import type { ChildScheduler } from "./scheduler";
 import { type Found, readSubtree, type Subtree } from "./subtree";
 
-const roleOf = (child: ProposedChild): ThreadRole => (child.lead === true ? "lead" : child.mode);
+const roleOf = (child: SplitAgent): ThreadRole => (child.lead === true ? "lead" : child.mode);
 
 /** The call's children ordered so each comes after the ones it depends on; cycles are refused. */
-function creationOrder(children: readonly ProposedChild[]): Found<readonly number[]> {
+function creationOrder(children: readonly SplitAgent[]): Found<readonly number[]> {
   const order: number[] = [];
   const placed = new Set<number>();
   while (order.length < children.length) {
@@ -33,16 +32,17 @@ function creationOrder(children: readonly ProposedChild[]): Found<readonly numbe
   return { ok: true, value: order };
 }
 
-/** One of the editor's children, by title or number. */
-const childByRef = (mine: readonly ThreadRecord[], ref: string): ThreadRecord | undefined =>
-  mine.find((node) => node.title === ref) ?? nodeByRef(mine, ref);
+type PlannedChild = {
+  readonly child: SplitAgent;
+  readonly index: number;
+  readonly place: PlannedPlace;
+  readonly needs: ThreadRecord["needs"];
+};
 
 type CheckedChildren = {
   readonly tree: Subtree;
-  /** The editor's children so far. */
-  readonly mine: readonly ThreadRecord[];
-  /** Indexes, each after the ones it depends on. */
-  readonly order: readonly number[];
+  /** Each after the ones it waits for. */
+  readonly planned: readonly PlannedChild[];
 };
 
 /** Whether the editor can add these children now. Writes nothing. */
@@ -53,7 +53,7 @@ export function checkChildren({
 }: {
   readonly records: ThreadRecords;
   readonly editorId: ThreadId;
-  readonly children: readonly ProposedChild[];
+  readonly children: readonly SplitAgent[];
 }): Found<CheckedChildren> {
   const tree = readSubtree({ records, editorId });
   if (!tree.ok) return tree;
@@ -68,6 +68,10 @@ export function checkChildren({
         "Pick new titles, or use update_node on the existing ones.",
     );
   }
+  const nodeAt = (ref: string): ThreadId | undefined => tree.value.find(ref)?.id;
+  const ids: ThreadId[] = children.map(() => randomUUID());
+  const idOf = (ref: string): ThreadId | undefined =>
+    ids[children.findIndex((child) => child.title === ref)] ?? nodeAt(ref);
   for (const [index, child] of children.entries()) {
     if (child.dependsOn?.includes(index) === true) {
       return refuse(`"${child.title}" cannot wait on itself.`);
@@ -76,41 +80,58 @@ export function checkChildren({
     if (outside !== undefined) {
       return refuse(`"${child.title}": this call has no child at index ${outside}.`);
     }
-    const unknown = [...(child.dependsOnTitles ?? []), ...(child.buildsOn ?? [])].find(
-      (ref) => childByRef(mine, ref) === undefined,
-    );
+    const { dependsOnTitles = [], buildsOn = [], before } = child;
+    const named = [...dependsOnTitles, ...buildsOn, ...(before === undefined ? [] : [before])];
+    const unknown = named.find((ref) => nodeAt(ref) === undefined);
     if (unknown !== undefined) {
-      return refuse(`"${child.title}": none of your earlier children is "${unknown}".`);
+      return refuse(`"${child.title}": no node in this tree is "${unknown}".`);
     }
   }
   const order = creationOrder(children);
-  return order.ok ? { ok: true, value: { tree: tree.value, mine, order: order.value } } : order;
-}
+  if (!order.ok) return order;
 
-/**
- * Asks where the children that name no other child belong, once the editor has children. Only for
- * the model's own call: the user can take a link off in the split card.
- */
-export function askPlace(
-  mine: readonly ThreadRecord[],
-  children: readonly ProposedChild[],
-): string | undefined {
-  if (!mine.some((node) => isAwaited(node) && node.lifecycle !== "dropped")) return undefined;
-  const loose = children.filter(
-    ({ dependsOn = [], dependsOnTitles = [], buildsOn }) =>
-      buildsOn === undefined && dependsOn.length + dependsOnTitles.length === 0,
-  );
-  if (loose.length === 0) return undefined;
-  const isOne = loose.length === 1;
-  return (
-    `You already have children, so say where ${loose.map(({ title }) => `"${title}"`).join(", ")} ` +
-    `${isOne ? "belongs" : "belong"}: \`buildsOn\` with the earlier children ` +
-    `${isOne ? "it continues" : "each continues"}, or [] when it is new work.`
-  );
+  const ordered = order.value.flatMap((index) => {
+    const child = children[index];
+    const id = ids[index];
+    return child === undefined || id === undefined ? [] : [{ child, index, id }];
+  });
+  const places = planPlaces({
+    members,
+    parentId: editor.id,
+    nodes: ordered.map(({ child, id }) => {
+      const { title, dependsOn = [], dependsOnTitles = [], buildsOn = [] } = child;
+      const after = child.after === undefined ? undefined : idOf(child.after);
+      const before = child.before === undefined ? undefined : nodeAt(child.before);
+      return {
+        id,
+        title,
+        waits: [
+          ...dependsOnTitles.flatMap((ref) => nodeAt(ref) ?? []),
+          ...dependsOn.flatMap((at) => ids[at] ?? []),
+        ],
+        continues: buildsOn.flatMap((ref) => nodeAt(ref) ?? []),
+        ...(child.independent === true ? { after: null } : after === undefined ? {} : { after }),
+        ...(before === undefined ? {} : { before }),
+      };
+    }),
+  });
+  if (!places.ok) return places;
+  const planned = places.value.flatMap((place, at) => {
+    const entry = ordered[at];
+    if (entry === undefined) return [];
+    const needs = Object.fromEntries(
+      (entry.child.needs ?? []).flatMap(({ node, need }) => {
+        const id = idOf(node);
+        return id === undefined ? [] : [[id, need] as const];
+      }),
+    );
+    return [{ child: entry.child, index: entry.index, place, needs }];
+  });
+  return { ok: true, value: { tree: tree.value, planned } };
 }
 
 /** Asks for what must be true at the end of each build child that came without it. */
-export function doneWhenWarning(children: readonly ProposedChild[]): string | undefined {
+export function doneWhenWarning(children: readonly SplitAgent[]): string | undefined {
   const without = children.filter(
     ({ mode, doneWhen = [] }) => mode === "build" && doneWhen.length === 0,
   );
@@ -137,25 +158,23 @@ export function addChildren({
   readonly scheduler: Pick<ChildScheduler, "startReady">;
   readonly tasks: Pick<ChildTasks, "take">;
   readonly editorId: ThreadId;
-  readonly children: readonly ProposedChild[];
+  readonly children: readonly SplitAgent[];
   /** One entry per child, in order. */
   readonly runSettings: readonly RunSettings[];
 }): Found<string> {
   const checked = checkChildren({ records, editorId, children });
   if (!checked.ok) return checked;
-  const { tree, mine, order } = checked.value;
+  const { tree, planned } = checked.value;
   const { editor, members } = tree;
 
-  const ids: ThreadId[] = children.map(() => randomUUID());
-  const idAt = (index: number): ThreadId[] => ids.slice(index, index + 1);
+  const ids = new Map(planned.map(({ index, place }) => [index, place.id]));
   const notLinked = new Map<ThreadId, string>();
   let next = members.reduce((max, node) => Math.max(max, node.order + 1), 0);
-  for (const index of order) {
-    const child = children[index];
-    const id = ids[index];
-    if (child === undefined || id === undefined) continue;
+  for (const { child, index, place, needs } of planned) {
+    const { id } = place;
     records.createThread({
-      id,
+      ...placeFields(place),
+      needs,
       treeId: editor.treeId,
       parentId: editor.id,
       kind: "fork",
@@ -168,17 +187,8 @@ export function addChildren({
       order: next,
       owns: child.owns ?? [],
       runSettings: runSettings[index] ?? {},
-      ...placeByLinks({
-        siblings: records
-          .listThreads({ treeId: editor.treeId, archived: true })
-          .filter((node) => node.parentId === editor.id),
-        waits: [
-          ...(child.dependsOnTitles ?? []).flatMap((ref) => childByRef(mine, ref)?.id ?? []),
-          ...(child.dependsOn ?? []).flatMap(idAt),
-        ],
-        continues: (child.buildsOn ?? []).flatMap((ref) => childByRef(mine, ref)?.id ?? []),
-      }),
     });
+    pushDown(records, place);
     const problem = child.task === undefined ? undefined : tasks.take(id, child.task);
     if (problem !== undefined) notLinked.set(id, problem);
     next += 1;
@@ -187,7 +197,7 @@ export function addChildren({
 
   const after = readSubtree({ records, editorId });
   const lines = children.map((child, index) => {
-    const id = ids[index] ?? "?";
+    const id = ids.get(index) ?? "?";
     const record = records.getThread(id);
     const waits = after.ok && record !== undefined ? after.value.links(record).waitsOn : [];
     const state = started.has(id)
@@ -201,11 +211,21 @@ export function addChildren({
     const task = problem === undefined ? "" : `. Its task is not linked: ${problem}`;
     return `- ${record === undefined ? id : nodeLabel(record)}${runsWith}: ${state}${task}`;
   });
+  // The wait for the node it comes after has no reason of its own.
+  const unsaid = planned.flatMap(({ child, place: { afterId }, needs }) => {
+    const above = afterId === null ? undefined : records.getThread(afterId);
+    if (above === undefined || needs[above.id] === undefined) return [];
+    return [
+      `"${child.title}" comes after ${idAndTitle(above)}, so your \`need\` for it is not in its ` +
+        "brief. Add it with `update_node` when the brief does not say it.",
+    ];
+  });
   return {
     ok: true,
     value: [
       `Added ${children.length} ${children.length === 1 ? "child" : "children"}:`,
       ...lines,
+      ...unsaid,
       "Each reports back with `report` when it is done or needs you. End your turn to wait.",
     ].join("\n"),
   };

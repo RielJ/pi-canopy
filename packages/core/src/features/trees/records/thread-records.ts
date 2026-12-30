@@ -468,7 +468,7 @@ function writeWaits(
 type Links = Pick<ThreadRecord, "afterId" | "startedEarly" | "dependsOn">;
 
 /** The place and waits of a node after `patch`, by the rules of {@link ThreadPatch}. */
-function linksAfter(
+export function linksAfter(
   before: Links & Pick<ThreadRecord, "parentId">,
   patch: ThreadPatch,
   isFinished: (id: ThreadId) => boolean,

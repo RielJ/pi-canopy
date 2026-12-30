@@ -49,8 +49,8 @@ function targetOf({
   if (ref === "you") return { ok: true, value: null };
   if (ref === "parent") return { ok: true, value: asker.parentId };
   const members = records.listThreads({ treeId: asker.treeId, archived: true });
+  const byRef = nodeByRef(members, ref);
   const titled = members.filter((thread) => thread.title === ref);
-  const byRef = titled.length > 0 ? undefined : nodeByRef(members, ref);
   const running = titled.filter((thread) => thread.lifecycle === "active");
   const found =
     byRef ?? (titled.length === 1 ? titled[0] : running.length === 1 ? running[0] : undefined);

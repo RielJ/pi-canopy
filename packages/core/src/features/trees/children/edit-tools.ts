@@ -5,8 +5,8 @@
  * - Move changes the parent. A started node keeps its session and reports to the new parent.
  *   Dependencies are between siblings only, so a node with an open one moves only after
  *   `update_node` clears it.
- * - Update changes the title, the brief, what must be true at the end, what a waiting node depends
- *   on, or adds owned paths. A started node gets a new brief, a new list of what must be true, or
+ * - Update changes the title, the brief, what must be true at the end, what a waiting node waits
+ *   for, or adds owned paths. A started node gets a new brief, a new list of what must be true, or
  *   owned paths as its next message. A changed wait never changes a node's place in the tree.
  */
 import { doneWhenText, leadNote } from "../messages/node-texts";
@@ -22,6 +22,7 @@ import {
 import { MoveNodeArgsSchema, type UpdateNodeArgs, UpdateNodeArgsSchema } from "./child-args";
 import type { ChildNotes } from "./child-notes";
 import { isOpen, stateName } from "./child-state";
+import { patchProblem } from "./placement";
 import type { ChildScheduler } from "./scheduler";
 import { type Found, type OpenTarget, openTarget } from "./subtree";
 
@@ -84,26 +85,39 @@ function move(
   };
 }
 
-/** The sibling ids a waiting node will depend on. */
-export function siblingDeps(
+/** What a node that has not started waits for after the edit. Its place stays. */
+function waitsPatch(
   { tree, target }: OpenTarget,
-  refs: readonly string[],
-): Found<readonly string[]> {
-  const ids: string[] = [];
-  for (const ref of refs) {
-    const dep = tree.below(ref);
-    if (!dep.ok) return dep;
-    const { id, title, parentId } = dep.value;
-    if (id === target.id) return { ok: false, error: `"${title}" cannot wait on itself.` };
-    if (parentId !== target.parentId) {
-      return { ok: false, error: `"${title}" is not a sibling of "${target.title}".` };
-    }
-    if (tree.waitsOn(id, target.id)) {
-      return { ok: false, error: `"${title}" already waits on "${target.title}".` };
-    }
-    ids.push(id);
+  { waitsFor, startEarly }: Pick<UpdateNodeArgs, "waitsFor" | "startEarly">,
+): Found<ThreadPatch> {
+  const { afterId } = target;
+  if (startEarly !== undefined && afterId === null) {
+    return {
+      ok: false,
+      error: `"${target.title}" comes after no node, so \`startEarly\` says nothing.`,
+    };
   }
-  return { ok: true, value: ids };
+  const needs: Record<string, string> = {};
+  for (const { node: ref, need } of waitsFor ?? []) {
+    const node = tree.find(ref);
+    if (node === undefined) {
+      return { ok: false, error: `No node in this tree is "${ref}". Call list_nodes for the IDs.` };
+    }
+    if (node.id === target.id) {
+      return { ok: false, error: `"${target.title}" cannot wait on itself.` };
+    }
+    needs[node.id] = need;
+  }
+  const isEarly = startEarly ?? target.startedEarly;
+  const others =
+    waitsFor === undefined ? target.dependsOn.filter((id) => id !== afterId) : Object.keys(needs);
+  const patch: ThreadPatch = {
+    dependsOn: [...(afterId === null || isEarly ? [] : [afterId]), ...others],
+    startedEarly: isEarly,
+    ...(waitsFor === undefined ? {} : { needs }),
+  };
+  const problem = patchProblem(tree.members, new Map([[target.id, patch]]));
+  return problem === undefined ? { ok: true, value: patch } : { ok: false, error: problem };
 }
 
 function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string): ToolOutcome {
@@ -124,14 +138,15 @@ function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string)
     patch = { ...patch, title: args.title };
     changed.push("title");
   }
-  if (args.dependsOn !== undefined) {
+  if (args.waitsFor !== undefined || args.startEarly !== undefined) {
     if (started) {
-      return toolError(`"${target.title}" already started; dependsOn only gates the start.`);
+      return toolError(`"${target.title}" already started; a wait only holds up the start.`);
     }
-    const dependsOn = siblingDeps(edit, args.dependsOn);
-    if (!dependsOn.ok) return toolError(dependsOn.error);
-    patch = { ...patch, dependsOn: dependsOn.value };
-    changed.push("dependsOn");
+    const waits = waitsPatch(edit, args);
+    if (!waits.ok) return toolError(waits.error);
+    patch = { ...patch, ...waits.value };
+    if (args.waitsFor !== undefined) changed.push("waitsFor");
+    if (args.startEarly !== undefined) changed.push("startEarly");
   }
   if (args.owns !== undefined) {
     if (target.mode !== "build") return toolError(`"${target.title}" is not a Build node.`);
@@ -214,7 +229,7 @@ export function createEditTools(deps: Deps): {
       name: "update_node",
       description:
         "Change a node below you that is not done: its title, its brief, what must be true at the " +
-        "end, which siblings a node that has not started waits for, or the paths a Build node owns " +
+        "end, which nodes a node that has not started waits for, or the paths a Build node owns " +
         "(owns adds paths). A started node gets the new brief, doneWhen or owns as its next " +
         "message.",
       args: UpdateNodeArgsSchema,

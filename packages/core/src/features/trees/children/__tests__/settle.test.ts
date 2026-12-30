@@ -72,7 +72,7 @@ describe("a blocked report", () => {
 
   it("starts nothing that waits, tells the parent, and is finished by a later done report", async () => {
     fx.fake.script([turn(blocked("No API key."))]);
-    await propose([talk("a"), talk("b", { dependsOn: [0] })]);
+    await propose([talk("a"), talk("b", { after: "a" })]);
     await vi.waitFor(() => expect(messagesTo(fx, fx.headId)).toHaveLength(1));
     await pause();
     expect([state("a"), state("b")]).toEqual(["active", "draft"]);
@@ -135,7 +135,7 @@ describe("report", () => {
       turn({ kind: "text", text: "Read it." }),
       turn(HOLD),
     ]);
-    await propose([talk("a"), talk("b", { dependsOn: [0] })]);
+    await propose([talk("a"), talk("b", { after: "a" })]);
 
     await vi.waitFor(() =>
       expect(messagesTo(fx, fx.headId)).toEqual([

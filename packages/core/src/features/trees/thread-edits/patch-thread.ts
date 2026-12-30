@@ -2,8 +2,8 @@
  * The user changes a node: its title, tags, settings, mode, what it waits for, or whether it is
  * archived. All fields of one request are checked first and written together, or none is.
  *
- * - `dependsOn` only gates the start, so only a draft takes it, and only between siblings, as for
- *   the lead's own tools (`children/edit-tools.ts`).
+ * - `dependsOn` only gates the start, so only a draft takes it. It can name any node of the tree, as
+ *   for the lead's own tools (`children/edit-tools.ts`), and never changes the node's place.
  * - A draft takes any mode. A started discuss child goes to build by moving into a worktree of its
  *   own when its turn ends (`editing/start-editing.ts`), and shows the new mode from then on. The
  *   head moves during the request, so it must be idle, and hears of it with its next message.
@@ -21,9 +21,8 @@ import type {
 import type { Logger } from "pino";
 import { ApiRouteError } from "@/app/errors";
 import { badRequest, conflict, notFound } from "../cards/answer-card";
-import { siblingDeps } from "../children/edit-tools";
+import { patchProblem } from "../children/placement";
 import type { ChildScheduler } from "../children/scheduler";
-import { readSubtree } from "../children/subtree";
 import { moveError } from "../editing/move-error";
 import type { Editing } from "../editing/start-editing";
 import { type RunSettings, RunSettingsSchema } from "../records/run-settings";
@@ -73,18 +72,14 @@ export function createPatchThread({
     if (thread.lifecycle !== "draft") {
       throw conflict("This node has already started; what it waits for only holds up the start.");
     }
-    // The tree's id is its head's id, and the user edits as the head does.
-    const tree = readSubtree({ records, editorId: thread.treeId });
-    if (!tree.ok) throw badRequest(tree.error);
-    const ids = [...new Set(refs)];
-    const unknown = ids.find((id) => !tree.value.members.some((member) => member.id === id));
+    const members = records.listThreads({ treeId: thread.treeId, archived: true });
+    const dependsOn = [...new Set(refs)];
+    const unknown = dependsOn.find((id) => !members.some((member) => member.id === id));
     if (unknown !== undefined) throw badRequest(`dependsOn: no node ${unknown} in this tree.`);
-    const deps = siblingDeps({ tree: tree.value, target: thread }, ids);
-    if (deps.ok) return deps.value;
-    const isCycle = ids.some((id) => tree.value.waitsOn(id, thread.id));
-    throw isCycle
-      ? new ApiRouteError({ status: 400, code: "cycle", message: deps.error })
-      : badRequest(deps.error);
+    if (dependsOn.includes(thread.id)) throw badRequest(`"${thread.title}" cannot wait on itself.`);
+    const problem = patchProblem(members, new Map([[thread.id, { dependsOn }]]));
+    if (problem === undefined) return dependsOn;
+    throw new ApiRouteError({ status: 400, code: "cycle", message: problem });
   }
 
   /** Whether the new mode needs a move. Throws when the node cannot take it. */

@@ -1,6 +1,6 @@
 /** A tree as the edit tools see it from the node that calls: only the nodes below it. */
 import type { ThreadId } from "@pi-canopy/shared/keys";
-import { nodeByRef, nodeLabel } from "../messages/node-texts";
+import { findNode, nodeByRef, nodeLabel } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { isOpen, stateName } from "./child-state";
 
@@ -11,7 +11,9 @@ export interface Subtree {
   readonly editor: ThreadRecord;
   /** Every thread of the tree, in the order they were proposed. */
   readonly members: readonly ThreadRecord[];
-  /** A node strictly below the editor, by number, id or unique title. */
+  /** Any node of the tree, by ID, number or title. The editor's own children win a shared title. */
+  find(ref: string): ThreadRecord | undefined;
+  /** A node strictly below the editor, by ID, number or unique title. */
   below(ref: string): Found<ThreadRecord>;
   /** `below`, or the editor itself. */
   at(ref: string): Found<ThreadRecord>;
@@ -24,8 +26,6 @@ export interface Subtree {
     readonly waitsOn: readonly ThreadId[];
     readonly waitedOnBy: readonly ThreadId[];
   };
-  /** True when `from` waits on `target`, directly or through others. */
-  waitsOn(from: ThreadId, target: ThreadId): boolean;
 }
 
 /** True when `id` is `ancestorId` or below it. */
@@ -98,18 +98,25 @@ export function readSubtree({
     const inside = members.filter(
       (thread) => thread.id !== editor.id && isWithin(thread.id, editor.id),
     );
-    const [first, second] = inside.filter((thread) => thread.title === ref);
-    const byRef = nodeByRef(inside, ref);
-    if (byRef !== undefined && first === undefined) return { ok: true, value: byRef };
-    if (second !== undefined) {
-      return {
-        ok: false,
-        error: `More than one node below you is titled "${ref}"; use its number from list_nodes.`,
-      };
+    const found = findNode(inside, ref);
+    switch (found.kind) {
+      case "found":
+        return { ok: true, value: found.node };
+      case "many":
+        return {
+          ok: false,
+          error: `More than one node below you is titled "${ref}"; use its number from list_nodes.`,
+        };
+      case "none":
+        return {
+          ok: false,
+          error: `No node below you is "${ref}". Call list_nodes for the numbers.`,
+        };
+      default: {
+        const _exhaustive: never = found;
+        return _exhaustive;
+      }
     }
-    return first === undefined
-      ? { ok: false, error: `No node below you is "${ref}". Call list_nodes for the numbers.` }
-      : { ok: true, value: first };
   };
 
   return {
@@ -117,6 +124,16 @@ export function readSubtree({
     value: {
       editor,
       members,
+      find(ref) {
+        const byRef = nodeByRef(members, ref);
+        if (byRef !== undefined) return byRef;
+        const mine = members.filter((node) => node.parentId === editor.id);
+        for (const nodes of [mine, members]) {
+          const found = findNode(nodes, ref);
+          if (found.kind === "found") return found.node;
+        }
+        return undefined;
+      },
       below,
       at(ref) {
         return nodeByRef([editor], ref) !== undefined || ref === editor.title
@@ -137,17 +154,6 @@ export function readSubtree({
           .filter((other) => openIds.has(other.id) && other.dependsOn.includes(thread.id))
           .map((other) => other.id),
       }),
-      waitsOn(from, target) {
-        const seen = new Set<ThreadId>();
-        const stack = [from];
-        for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
-          if (at === target) return true;
-          if (seen.has(at)) continue;
-          seen.add(at);
-          stack.push(...(byId.get(at)?.dependsOn ?? []));
-        }
-        return false;
-      },
     },
   };
 }

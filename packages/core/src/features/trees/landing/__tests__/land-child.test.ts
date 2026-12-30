@@ -25,8 +25,10 @@ beforeEach(async () => {
 });
 afterEach(() => fx.close());
 
-/** Proposes build children; `dependsOn` are indexes into the list. */
-const propose = (...children: { title: string; dependsOn?: number[] }[]) =>
+type Proposed = { title: string; after?: string; waitsFor?: { node: string; need: string }[] };
+
+/** Proposes build children. */
+const propose = (...children: Proposed[]) =>
   callTool(fx, {
     threadId: fx.headId,
     name: "propose_children",
@@ -108,7 +110,7 @@ describe("a build child that is done", () => {
     const cleanup = createWorktreeCleanup({ records, worktrees, registry, log, now });
     cleanup.start();
     fx.fake.script([HELD]);
-    await propose({ title: "a" }, { title: "b", dependsOn: [0] });
+    await propose({ title: "a" }, { title: "b", after: "a" });
     await started("a");
     const path = folder("a");
     await work("a", { "a.txt": "a\n" });
@@ -219,7 +221,7 @@ describe("below a head without a worktree", () => {
 
   it("leaves the base branch alone and gives a dependent its dependency's files", async () => {
     fx.fake.script([HELD]);
-    await propose({ title: "a" }, { title: "b", dependsOn: [0] });
+    await propose({ title: "a" }, { title: "b", after: "a" });
     await work("a", { "a.txt": "a\n" });
     await becomes("a", "completed");
     await isTold(fx.headId, `is on branch \`${branchOf(child("a").id)}\``);
@@ -230,7 +232,15 @@ describe("below a head without a worktree", () => {
 
   it("does not start a dependent whose dependencies conflict, and names the files", async () => {
     fx.fake.script([HELD, HELD]);
-    await propose({ title: "a" }, { title: "b" }, { title: "c", dependsOn: [0, 1] });
+    await propose(
+      { title: "a" },
+      { title: "b" },
+      {
+        title: "c",
+        after: "a",
+        waitsFor: [{ node: "b", need: "its part" }],
+      },
+    );
     await started("a");
     await started("b");
     await work("a", { "README.md": "from a\n" });
