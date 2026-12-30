@@ -71,6 +71,13 @@ export function isPaused({ status, pausedBy }: Pick<TreeNode, "status" | "paused
   return pausedBy !== undefined && (status.kind === "waiting_on_sibling" || status.kind === "idle");
 }
 
+/** It waits in a loop that never ends. A running lead can be in one too, and keeps its status. */
+function isStuck({ status, stuckWith }: Pick<TreeNode, "status" | "stuckWith">): boolean {
+  return (
+    stuckWith !== undefined && (status.kind === "waiting_on_sibling" || status.kind === "idle")
+  );
+}
+
 /** Settled and total sibling dependencies of a card (thread-structure FR-G4). */
 export type SiblingWait = { readonly settled: number; readonly total: number };
 
@@ -80,10 +87,11 @@ export type SiblingWait = { readonly settled: number; readonly total: number };
  * With all of them done it waits for a free place in the wave, which the plain label says.
  */
 export function cardStatusText(
-  node: Pick<TreeNode, "status" | "waitsFor" | "reviewState" | "pausedBy">,
+  node: Pick<TreeNode, "status" | "waitsFor" | "reviewState" | "pausedBy" | "stuckWith">,
   wait?: SiblingWait,
 ): string {
   if (isPaused(node)) return "Paused";
+  if (isStuck(node)) return "Stuck";
   // Multi-tree Grow FR-V3: a root HEAD held for other trees says so, whatever its own status.
   if (node.waitsFor !== undefined)
     return node.waitsFor.status === "blocked" ? "Blocked" : "Waiting";
@@ -203,6 +211,7 @@ function cardAriaLabel({
   task,
   waitingOn,
   pausedBy,
+  stuckWith,
   needsYou,
   unblocks,
   unblocksIds,
@@ -224,6 +233,7 @@ function cardAriaLabel({
   task: CardTask | undefined;
   waitingOn: string;
   pausedBy: string;
+  stuckWith: string;
   needsYou: number;
   unblocks: number;
   unblocksIds: string;
@@ -233,6 +243,7 @@ function cardAriaLabel({
     ...(cardReviewText(node) === undefined ? [] : [cardReviewText(node)]),
     ...(node.waitsFor === undefined ? [] : [treeWaitText(node.waitsFor)]),
     ...(pausedBy === "" ? [] : [`paused, needs ${spokenLines(pausedBy)}, which is dropped`]),
+    ...(stuckWith === "" ? [] : [`stuck with ${stuckWith}`]),
     ...(waitingOn === "" ? [] : [`waiting on ${spokenLines(waitingOn)}`]),
     ...(node.startedEarly === true ? ["started early"] : []),
     ...(task === undefined
@@ -265,6 +276,7 @@ export function ThreadCard({
   task,
   waitingOn = "",
   pausedBy = "",
+  stuckWith = "",
   wait,
   needsYou = 0,
   unblocksIds = "",
@@ -285,6 +297,8 @@ export function ThreadCard({
   waitingOn?: string;
   /** The dropped nodes that pause it, in the same form; "" for none. */
   pausedBy?: string;
+  /** The IDs of the nodes it waits in a loop with, comma-joined; "" for none. */
+  stuckWith?: string;
   /** Settled and total sibling dependencies; absent when it has none. */
   wait?: SiblingWait;
   /** Children that need you. */
@@ -309,7 +323,13 @@ export function ThreadCard({
   const finished = useTreeFinished(node);
   const needed = isPaused(node) ? pausedBy : "";
   // The card has two lines for these, the title first.
-  const detail = needed === "" ? node.goal : `Needs ${spokenLines(needed)}`;
+  const problem =
+    needed !== ""
+      ? `Needs ${spokenLines(needed)}`
+      : stuckWith !== ""
+        ? `Stuck with ${stuckWith}`
+        : undefined;
+  const detail = problem ?? node.goal;
   return (
     <button
       ref={buttonRef}
@@ -320,6 +340,7 @@ export function ThreadCard({
         task,
         waitingOn,
         pausedBy: needed,
+        stuckWith,
         needsYou,
         unblocks,
         unblocksIds,
@@ -372,7 +393,7 @@ export function ThreadCard({
             dir="auto"
             className={cn(
               "truncate text-start text-micro",
-              needed === "" ? "text-muted-foreground" : "text-foreground",
+              problem === undefined ? "text-muted-foreground" : "text-foreground",
             )}
           >
             {detail}

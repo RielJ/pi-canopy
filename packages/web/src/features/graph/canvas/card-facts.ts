@@ -6,7 +6,7 @@
  * every edge.
  */
 import type { GraphState } from "@/features/sync/graph-store";
-import { tagAndTitle } from "@/features/threads/node-tag";
+import { nodeTag, tagAndTitle } from "@/features/threads/node-tag";
 
 export type CardFacts = {
   /** Ids of the dependencies that are not Done yet, in edge order. */
@@ -141,6 +141,16 @@ export function needLines(state: GraphState, id: string, ids: readonly string[])
       return [need === undefined ? tagAndTitle(node) : `${tagAndTitle(node)} (${need})`];
     })
     .join("\n");
+}
+
+/** `3B, 3B.5A`: the IDs the user sees for `ids`. */
+export function tagsOf(state: Pick<GraphState, "nodes">, ids: readonly string[]): string {
+  return ids
+    .map((id) => {
+      const node = state.nodes.get(id);
+      return (node === undefined ? undefined : nodeTag(node)) ?? id;
+    })
+    .join(", ");
 }
 
 /** Every thread a card depends on, settled or not, and those it builds on: hovering it rings them. */

@@ -204,6 +204,7 @@ function contentCard({
   node,
   waitingOn = "",
   pausedBy,
+  stuckWith,
   wait,
   needsYou = 0,
   unblocksIds,
@@ -211,6 +212,7 @@ function contentCard({
   node: ReturnType<typeof graphNode>;
   waitingOn?: string;
   pausedBy?: string;
+  stuckWith?: string;
   wait?: { settled: number; total: number };
   needsYou?: number;
   unblocksIds?: string;
@@ -220,6 +222,7 @@ function contentCard({
       node={node}
       waitingOn={waitingOn}
       pausedBy={pausedBy}
+      stuckWith={stuckWith}
       wait={wait}
       needsYou={needsYou}
       unblocksIds={unblocksIds}
@@ -278,6 +281,14 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     expect(card).toHaveTextContent("Paused");
     expect(screen.getByText("Needs 3A Colours (the colour file)")).toBeInTheDocument();
     expect(card).toHaveAccessibleName(/paused, needs 3A Colours \(the colour file\)/);
+  });
+
+  it("says which nodes it is stuck with", () => {
+    const stuck = graphNode("n", { status: { kind: "waiting_on_sibling" }, stuckWith: ["b"] });
+    const card = contentCard({ node: stuck, stuckWith: "3B, 3B.5A" });
+    expect(screen.getByText("Stuck")).toBeInTheDocument();
+    expect(screen.getByText("Stuck with 3B, 3B.5A")).toBeInTheDocument();
+    expect(card).toHaveAccessibleName(/stuck with 3B, 3B\.5A/);
   });
 
   it("shows the short ID when the server sent no number", () => {

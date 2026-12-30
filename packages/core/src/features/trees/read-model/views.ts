@@ -312,6 +312,8 @@ export function treeNode(args: {
   readonly badges?: WaitBadges | undefined;
   /** The dropped nodes that keep it from starting. */
   readonly pausedBy?: readonly ThreadId[] | undefined;
+  /** The other nodes of the loop it waits in for ever. */
+  readonly stuckWith?: readonly ThreadId[] | undefined;
   /** The open asks for the user from this node and the ones below it. */
   readonly needsYou?: number | undefined;
   readonly backgroundRuns?: readonly BackgroundRunBadge[] | undefined;
@@ -319,7 +321,7 @@ export function treeNode(args: {
   readonly reviewState?: ReviewState | undefined;
 }): TreeNode {
   const { summary, thread, tree, threads, badges, needsYou = 0, backgroundRuns = [] } = args;
-  const { reviewState, pausedBy = [] } = args;
+  const { reviewState, pausedBy = [], stuckWith = [] } = args;
   return {
     ...summary,
     label: nodeLabel(thread),
@@ -330,6 +332,7 @@ export function treeNode(args: {
     unblocks: threads.filter((other) => other.dependsOn.includes(thread.id)).length,
     ...badges,
     ...(pausedBy.length > 0 ? { pausedBy: [...pausedBy] } : {}),
+    ...(stuckWith.length > 0 ? { stuckWith: [...stuckWith] } : {}),
     ...(reviewState === undefined ? {} : { reviewState }),
     // The contract counts for a head or a sub-head; another node shows its own status.
     ...(needsYou > 0 && thread.role === "lead" ? { needsYou } : {}),

@@ -73,6 +73,8 @@ export const TreeNodeSchema = ThreadSummarySchema.extend({
   waitingOn: z.array(ThreadIdSchema).min(1).optional(),
   /** The dropped nodes it needs: it does not start until its lead changes that. Absent when none. */
   pausedBy: z.array(ThreadIdSchema).min(1).optional(),
+  /** The nodes it is in a loop with: they wait for each other for ever. Absent when none. */
+  stuckWith: z.array(ThreadIdSchema).min(1).optional(),
   waitsFor: WaitsForViewSchema.optional(),
   chain: ChainViewSchema.optional(),
   taskId: z.string().min(1).optional(),

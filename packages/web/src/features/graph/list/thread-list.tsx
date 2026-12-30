@@ -22,14 +22,16 @@ const MAX_INDENT_LEVELS = 8;
 function rowLabel({
   node,
   waitsOn,
+  stuckWith,
   matched,
-}: Pick<ThreadListRow, "node" | "waitsOn" | "matched">): string {
+}: Pick<ThreadListRow, "node" | "waitsOn" | "stuckWith" | "matched">): string {
   const unblocks = unblocksCount(node);
   return [
     threadAriaLabel(node),
     threadFooter(node),
     ...(unblocks > 0 ? [`unblocks ${unblocks}`] : []),
     ...(isPaused(node) ? ["paused, because a node it needs is dropped"] : []),
+    ...(stuckWith === "" ? [] : [`stuck with ${stuckWith}`]),
     ...(waitsOn.length > 0 ? [`waits on ${waitsOn.join(", ")}`] : []),
     ...(node.startedEarly === true ? ["started early"] : []),
     ...(node.nodeLabel === undefined || node.label === "HEAD" ? [] : [`ID ${node.nodeLabel}`]),
@@ -151,7 +153,7 @@ export function ThreadList({
         className="flex flex-col gap-px p-1.5"
         onKeyDown={onKeyDown}
       >
-        {rows.map(({ node, depth, waitsOn, pausedOn, matched }) => {
+        {rows.map(({ node, depth, waitsOn, pausedOn, stuckWith, matched }) => {
           const unblocks = unblocksCount(node);
           return (
             <li key={node.id}>
@@ -163,7 +165,7 @@ export function ThreadList({
                 data-matched={matched}
                 tabIndex={node.id === tabStop ? 0 : -1}
                 onFocus={() => setActiveId(node.id)}
-                aria-label={rowLabel({ node, waitsOn, matched })}
+                aria-label={rowLabel({ node, waitsOn, stuckWith, matched })}
                 style={{
                   paddingLeft: `calc(0.75rem + ${Math.min(depth, MAX_INDENT_LEVELS) * INDENT_REM}rem)`,
                 }}
@@ -228,6 +230,11 @@ export function ThreadList({
                     ) : null}
                   </span>
                 </span>
+                {stuckWith === "" ? null : (
+                  <span aria-hidden className="ps-16 text-xs text-foreground">
+                    Stuck with {stuckWith}
+                  </span>
+                )}
                 {waitsOn.length > 0 ? (
                   <span
                     aria-hidden

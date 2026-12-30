@@ -3,8 +3,7 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 import { useStore } from "zustand";
 import { useGraphNode, useGraphState } from "@/features/sync/sync-provider";
 import { matchesFilter } from "../filter/filter";
-import { nodeTag } from "@/features/threads/node-tag";
-import { cardFacts, needLines, waitingOnIds } from "./card-facts";
+import { cardFacts, needLines, tagsOf, waitingOnIds } from "./card-facts";
 import { useCardTask } from "./card-task";
 import { useGraphContext, useNodeEmphasis } from "./graph-context";
 import { arrowDirection } from "./graph-nav";
@@ -33,15 +32,9 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
   // Primitive selections, so a patch that leaves them equal does not re-render the card.
   const waitingOn = useGraphState(graph, (s) => needLines(s, id, waitingOnIds(s, id)));
   const pausedBy = useGraphState(graph, (s) => needLines(s, id, s.nodes.get(id)?.pausedBy ?? []));
+  const stuckWith = useGraphState(graph, (s) => tagsOf(s, s.nodes.get(id)?.stuckWith ?? []));
   const needsYou = useGraphState(graph, (s) => cardFacts(s, id).needsYou);
-  const unblocksIds = useGraphState(graph, (s) =>
-    cardFacts(s, id)
-      .unblocks.map((other) => {
-        const unblocked = s.nodes.get(other);
-        return (unblocked === undefined ? undefined : nodeTag(unblocked)) ?? other;
-      })
-      .join(", "),
-  );
+  const unblocksIds = useGraphState(graph, (s) => tagsOf(s, cardFacts(s, id).unblocks));
   const waitSettled = useGraphState(graph, (s) => cardFacts(s, id).waitSettled);
   const waitTotal = useGraphState(graph, (s) => cardFacts(s, id).waitTotal);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -83,6 +76,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
           task={task}
           waitingOn={waitingOn}
           pausedBy={pausedBy}
+          stuckWith={stuckWith}
           wait={waitTotal === 0 ? undefined : { settled: waitSettled, total: waitTotal }}
           needsYou={needsYou}
           // A task's own count can differ from the graph's: name the IDs only when they match it.

@@ -1,6 +1,7 @@
 import type { TreeEdge, TreeNode } from "@pi-canopy/shared/tree/tree";
 import { tagAndTitle } from "@/features/threads/node-tag";
 import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
+import { tagsOf } from "../canvas/card-facts";
 import { keptThreadIds, matchesFilter, type ThreadFilter } from "../filter/filter";
 import { treeLines } from "../layout/tree";
 
@@ -12,6 +13,8 @@ export type ThreadListRow = {
   readonly waitsOn: readonly string[];
   /** The ones of `waitsOn` that are dropped and keep it from starting. */
   readonly pausedOn: readonly string[];
+  /** The IDs of the nodes it waits in a loop with; "" for none. */
+  readonly stuckWith: string;
   /** False for an ancestor kept only to place a matching thread in the tree. */
   readonly matched: boolean;
 };
@@ -81,6 +84,7 @@ export function threadListRows(
       depth: item.depth,
       waitsOn: [...(waits?.values() ?? [])],
       pausedOn: (item.node.pausedBy ?? []).flatMap((id) => waits?.get(id) ?? []),
+      stuckWith: tagsOf({ nodes }, item.node.stuckWith ?? []),
       matched: matched.has(item.node.id),
     });
     const kids = children.get(item.node.id) ?? [];
