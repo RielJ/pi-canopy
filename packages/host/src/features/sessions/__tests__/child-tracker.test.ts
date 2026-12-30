@@ -267,8 +267,9 @@ describe("a command its shell left behind", () => {
 
     const other = await leftBehind();
     await other.h.registry.endCommands({ sessionKey: "pt_a" });
-    expect(isAlive(other.pid)).toBe(false);
     expect(commands(other.h)).toEqual([]);
+    // An ended process keeps its number until the system collects it.
+    await vi.waitFor(() => expect(isAlive(other.pid)).toBe(false));
   });
 });
 
