@@ -21,11 +21,13 @@ function seededGraph() {
           parentId: "head",
           kind: "fork",
           title: "Alpha",
+          nodeLabel: "2A",
           label: "THREAD",
           unblocks: 1,
         }),
         graphNode("b", {
           parentId: "head",
+          afterId: "a",
           kind: "fork",
           title: "Bravo",
           label: "THREAD",
@@ -80,8 +82,8 @@ describe("ThreadList", () => {
   it("names the dependency, the status and what a thread unblocks", async () => {
     await renderList();
     const bravo = screen.getByRole("link", { name: /^Thread Bravo/ });
-    expect(bravo).toHaveAccessibleName(expect.stringContaining("waits on Alpha"));
-    expect(bravo).toHaveTextContent("Waits on: Alpha");
+    expect(bravo).toHaveAccessibleName(expect.stringContaining("waits on 2A Alpha"));
+    expect(bravo).toHaveTextContent("Waits on: 2A Alpha");
     const alpha = screen.getByRole("link", { name: /^Thread Alpha/ });
     expect(alpha).toHaveAccessibleName(expect.stringContaining("unblocks 1"));
   });

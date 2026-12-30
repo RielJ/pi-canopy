@@ -96,10 +96,10 @@ describe("add a branch", () => {
     expect(thread(over).lifecycle).toBe("draft");
   });
 
-  it("refuses an unknown dependency, one that is no sibling, and a parent that is done", () => {
+  it("refuses an unknown dependency, one that leaves it stuck, and a parent that is done", () => {
     add("first");
     expect(() => add("a", { dependsOn: ["t-none"] })).toThrow("no node t-none");
-    expect(() => add("b", { dependsOn: [fx.headId] })).toThrow("is not a branch of");
+    expect(() => add("b", { dependsOn: [fx.headId] })).toThrow("for each other for ever");
     fx.records.updateThread({ id: fx.headId, patch: { lifecycle: "completed" } });
     expect(() => add("c")).toThrow("This node is done");
     expect(fx.records.listThreads({ treeId: fx.headId })).toHaveLength(2);

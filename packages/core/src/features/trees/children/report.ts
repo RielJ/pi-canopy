@@ -4,7 +4,7 @@
  */
 import { MESSAGE_TEXT_MAX } from "@pi-canopy/shared/canopy-tools/messaging";
 import { z } from "zod";
-import { reportText } from "../messages/node-texts";
+import { idAndTitle, reportText } from "../messages/node-texts";
 import { ReportResultSchema, type ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
@@ -68,7 +68,7 @@ export function createReportTool({
         text: reportText(me, { result, text, notChecked, doneWhen: me.doneWhen }),
       });
       return {
-        ...toolText(`Sent to "${parent.title}".`),
+        ...toolText(`Sent to ${idAndTitle(parent)}.`),
         afterCommit: async () => scheduler.kick(me.treeId),
       };
     },

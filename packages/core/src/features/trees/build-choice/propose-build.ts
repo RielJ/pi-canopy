@@ -24,7 +24,6 @@ import type { ChildTasks } from "@/features/tasks/child-tasks";
 import { END_YOUR_TURN } from "../cards/ask-user";
 import type { CardContent, CardStore } from "../cards/card-store";
 import { addChildren, checkChildren, doneWhenWarning } from "../children/add-children";
-import type { ProposedChild } from "../children/child-args";
 import type { ChildSettings } from "../children/child-settings";
 import type { ChildScheduler } from "../children/scheduler";
 import type { Editing } from "../editing/start-editing";
@@ -62,7 +61,7 @@ export interface BuildChoices {
     readonly threadId: ThreadId;
     readonly key: string;
     readonly reason: string | undefined;
-    readonly children: readonly ProposedChild[];
+    readonly children: readonly SplitAgent[];
     /** One entry per child, in order. */
     readonly runSettings: readonly RunSettings[];
     readonly profiles: readonly string[];
@@ -109,7 +108,7 @@ const conflict = (message: string): ApiRouteError =>
   new ApiRouteError({ status: 409, code: "conflict", message });
 
 /** The agent as the user reviews it: with the model and the skills its profile brings. */
-function agentOf(child: ProposedChild, { model, startAs }: RunSettings): SplitAgent {
+function agentOf(child: SplitAgent, { model, startAs }: RunSettings): SplitAgent {
   const skills = startAs?.skills?.map(({ name }) => name);
   return {
     ...child,

@@ -36,10 +36,13 @@ export async function reactivate(
     records,
     notes,
     cleanup,
+    onReactivated,
   }: {
     readonly records: ThreadRecords;
     readonly notes: Pick<ChildNotes, "clear">;
     readonly cleanup: Pick<WorktreeCleanup, "whileIdle">;
+    /** Runs in the transaction that makes them active, after they are. */
+    readonly onReactivated?: () => void;
   },
   threadId: ThreadId,
 ): Promise<() => void> {
@@ -59,6 +62,7 @@ export async function reactivate(
         });
         notes.clear(id);
       }
+      onReactivated?.();
     });
     return current;
   });

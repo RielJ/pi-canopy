@@ -26,6 +26,8 @@ const NextRowBase = z.object({
   shortId: ShortIdSchema,
   /** Its number in its tree. */
   number: z.number().int().positive().optional(),
+  /** Its ID in its tree, such as `3A.4A`. */
+  nodeLabel: z.string().optional(),
   rootId: TreeIdSchema,
   title: z.string(),
   /** Rows sort oldest first by this within a group. */

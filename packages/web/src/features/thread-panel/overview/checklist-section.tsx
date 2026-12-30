@@ -1,5 +1,6 @@
 import type { GraphSync } from "@/features/sync/graph-store";
 import { useThreadSync } from "@/features/sync/sync-provider";
+import { nodeTag, numberHint } from "@/features/threads/node-tag";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import type { TreeNode } from "@pi-canopy/shared/tree/tree";
@@ -114,11 +115,12 @@ function ChildrenChecklist({ threadId, graph }: { threadId: string; graph: Graph
         {children.map((child: TreeNode) => (
           <li key={child.id} className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate">
-              {child.number === undefined ? null : (
-                <span className="mr-1.5 font-mono text-xs text-muted-foreground tabular-nums">
-                  #{child.number}
-                </span>
-              )}
+              <span
+                title={numberHint(child)}
+                className="mr-1.5 font-mono text-xs text-muted-foreground tabular-nums"
+              >
+                {nodeTag(child)}
+              </span>
               {child.title}
             </span>
             <ThreadStatusChip status={child.status} className="shrink-0" />

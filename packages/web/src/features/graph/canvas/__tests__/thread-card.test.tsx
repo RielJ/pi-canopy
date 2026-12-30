@@ -203,12 +203,16 @@ describe("ThreadCard: a Needs-you card", () => {
 function contentCard({
   node,
   waitingOn = "",
+  pausedBy,
+  stuckWith,
   wait,
   needsYou = 0,
   unblocksIds,
 }: {
   node: ReturnType<typeof graphNode>;
   waitingOn?: string;
+  pausedBy?: string;
+  stuckWith?: string;
   wait?: { settled: number; total: number };
   needsYou?: number;
   unblocksIds?: string;
@@ -217,6 +221,8 @@ function contentCard({
     <ThreadCard
       node={node}
       waitingOn={waitingOn}
+      pausedBy={pausedBy}
+      stuckWith={stuckWith}
       wait={wait}
       needsYou={needsYou}
       unblocksIds={unblocksIds}
@@ -249,6 +255,40 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     expect(screen.getByText("#6")).toHaveClass("font-mono");
     expect(screen.queryByText("17398")).toBeNull();
     expect(card).toHaveAccessibleName(/^Head Parser, .*, ID #6$/);
+  });
+
+  it("shows the ID, with the old number on hover", () => {
+    const card = contentCard({
+      node: graphNode("n", { label: "THREAD", title: "Parser", number: 14, nodeLabel: "10A.11A" }),
+    });
+    expect(screen.getByText("10A.11A")).toHaveAttribute("title", "Number #14");
+    expect(card).toHaveAccessibleName(/, ID 10A\.11A$/);
+  });
+
+  it("marks a node that started early", () => {
+    const card = contentCard({ node: graphNode("n", { startedEarly: true }) });
+    expect(screen.getByText("early")).toBeInTheDocument();
+    expect(card).toHaveAccessibleName(/, started early/);
+  });
+
+  it("says a node is paused and what it needed, without a hover", () => {
+    const paused = graphNode("n", {
+      goal: "Add the parser.",
+      status: { kind: "waiting_on_sibling" },
+      pausedBy: ["gone"],
+    });
+    const card = contentCard({ node: paused, pausedBy: "3A Colours (the colour file)" });
+    expect(card).toHaveTextContent("Paused");
+    expect(screen.getByText("Needs 3A Colours (the colour file)")).toBeInTheDocument();
+    expect(card).toHaveAccessibleName(/paused, needs 3A Colours \(the colour file\)/);
+  });
+
+  it("says which nodes it is stuck with", () => {
+    const stuck = graphNode("n", { status: { kind: "waiting_on_sibling" }, stuckWith: ["b"] });
+    const card = contentCard({ node: stuck, stuckWith: "3B, 3B.5A" });
+    expect(screen.getByText("Stuck")).toBeInTheDocument();
+    expect(screen.getByText("Stuck with 3B, 3B.5A")).toBeInTheDocument();
+    expect(card).toHaveAccessibleName(/stuck with 3B, 3B\.5A/);
   });
 
   it("shows the short ID when the server sent no number", () => {
@@ -295,16 +335,13 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
   it("counts a sibling wait in the band and names the blockers in the accessible name", () => {
     const card = contentCard({
       node: graphNode("n", { title: "Wire-up", status: { kind: "waiting_on_sibling" } }),
-      waitingOn: "Parser, Lexer",
+      waitingOn: "Parser\nLexer",
       wait: { settled: 1, total: 3 },
     });
     expect(screen.getByText("Waiting 1/3").closest("[data-band]")).not.toBeNull();
     expect(card).not.toHaveTextContent("Parser");
     expect(card).toHaveAccessibleName(/, waiting on Parser, Lexer/);
-    expect(screen.getByText("Waiting 1/3").parentElement).toHaveAttribute(
-      "title",
-      "Waiting on Parser, Lexer",
-    );
+    expect(card).toHaveAttribute("title", "Waiting on\nParser\nLexer");
   });
 
   it("does not count siblings that are all done: it waits for a free place", () => {

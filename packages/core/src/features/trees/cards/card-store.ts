@@ -18,6 +18,7 @@ import {
   type Ts,
   TsSchema,
 } from "@pi-canopy/shared/keys";
+import { AfterDropSchema } from "@pi-canopy/shared/threads/thread-requests";
 import { z } from "zod";
 import { AskIdSchema, SessionIdSchema, TurnIdSchema } from "@/features/harness/port/ids";
 import type { Store } from "@/features/store/store";
@@ -43,7 +44,12 @@ export const CardPurposeSchema = z.discriminatedUnion("kind", [
     callId: z.string().min(1),
   }),
   /** The lead wants to remove started work. */
-  z.object({ kind: z.literal("removeNode"), targetId: ThreadIdSchema, title: z.string() }),
+  z.object({
+    kind: z.literal("removeNode"),
+    targetId: ThreadIdSchema,
+    title: z.string(),
+    after: AfterDropSchema.optional(),
+  }),
   /** The head asks where it may change files. */
   z.object({ kind: z.literal("buildChoice") }),
 ]);

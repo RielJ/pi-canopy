@@ -51,8 +51,3 @@ export function groupsWithChanges(
     return changed(group.node) || children.length > 0 ? [{ node: group.node, children }] : [];
   });
 }
-
-/** `#5 Landing chooser`, or the title alone for a node without a number. */
-export function groupLabel(node: TreeNode): string {
-  return node.number === undefined ? node.title : `#${node.number} ${node.title}`;
-}

@@ -9,6 +9,7 @@ import { storeThreadRow } from "@/features/chat-list/queries";
 import { useActiveProjectId } from "@/features/projects/active-project";
 import { useNewShell } from "@/features/shells/use-new-shell";
 import { useArchiveThread } from "@/features/thread-actions/archive";
+import { nodeTag, numberHint } from "@/features/threads/node-tag";
 import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { copyLink } from "@/lib/copy-link";
@@ -98,6 +99,11 @@ export function ThreadTitle({
       </h1>
     );
   }
+  // No short id here: a chat's title says its place in the tree or nothing.
+  const tag =
+    thread === undefined || thread.parentId === null
+      ? undefined
+      : nodeTag({ nodeLabel: thread.nodeLabel, number: thread.number });
   return (
     <h1 className="flex min-w-0 text-sm font-medium">
       <DropdownMenu>
@@ -108,9 +114,12 @@ export function ThreadTitle({
             title={title}
             className="-mx-1 flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
           >
-            {thread?.number === undefined || thread.parentId === null ? null : (
-              <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground">
-                #{thread.number}
+            {tag === undefined ? null : (
+              <span
+                title={numberHint(thread ?? {})}
+                className="shrink-0 font-mono text-xs font-normal text-muted-foreground"
+              >
+                {tag}{" "}
               </span>
             )}
             <span className="truncate">{title}</span>

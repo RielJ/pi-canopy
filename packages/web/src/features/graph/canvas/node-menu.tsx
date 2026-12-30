@@ -7,6 +7,9 @@ import {
 } from "@/components/ui/context-menu";
 import { useArchiveThread } from "@/features/thread-actions/archive";
 import { DropDialog } from "@/features/thread-actions/confirm-dialogs";
+import { AddBranchDialog } from "@/features/thread-actions/create-branch-dialogs";
+import { MoveAfterDialog } from "@/features/thread-actions/move-dialog";
+import { canMove } from "@/features/thread-actions/node-places";
 import { useCompleteBranch } from "@/features/thread-actions/queries";
 import { isOpenBranch } from "@/features/thread-actions/thread-actions-menu";
 import {
@@ -24,7 +27,9 @@ import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ArchiveXIcon,
+  BetweenHorizontalStartIcon,
   CheckIcon,
+  CornerDownRightIcon,
   LinkIcon,
   MessageSquareIcon,
   RotateCcwIcon,
@@ -42,12 +47,15 @@ export const TreeRootsContext = createContext<readonly TreeSummary[] | undefined
 /** The card fields the menu reads. */
 export type NodeMenuTarget = Pick<
   TreeNode,
-  "id" | "rootId" | "kind" | "title" | "status" | "archived" | "closed"
+  "id" | "rootId" | "parentId" | "kind" | "title" | "status" | "lifecycle" | "archived" | "closed"
 >;
+
+type BranchDialog = "drop" | "moveAfter" | "addBefore";
 
 /**
  * A card's menu: right-click, the context-menu key (or Shift+F10) on a focused card, or a long
- * press on a touch screen. Open chat, Copy link, Complete or Drop an open branch, and Archive; on a
+ * press on a touch screen. Open chat, Copy link, Complete or Drop an open branch, move one that has
+ * not started or add one before it, and Archive; on a
  * root HEAD, Close or Reopen its tree (`POST /threads/:id/close-tree`) in place of Archive.
  * The items mount only while the menu is open, so a closed card holds no mutation.
  */
@@ -63,7 +71,9 @@ export function NodeMenu({
   href: () => string | undefined;
   children: ReactNode;
 }) {
-  const [dropping, setDropping] = useState(false);
+  const [dialog, setDialog] = useState<BranchDialog | null>(null);
+  const branch = { id: node.id, title: node.title };
+  const open = { open: true, onOpenChange: (isOpen: boolean) => isOpen || setDialog(null) };
   const [closing, setClosing] = useState<TreeTarget | null>(null);
   return (
     <>
@@ -77,13 +87,22 @@ export function NodeMenu({
             node={node}
             onOpen={onOpen}
             href={href}
-            onDrop={() => setDropping(true)}
+            onDialog={setDialog}
             onClose={setClosing}
           />
         </ContextMenuContent>
       </ContextMenu>
-      {dropping ? (
-        <DropDialog open onOpenChange={setDropping} branch={{ id: node.id, title: node.title }} />
+      {dialog === "drop" ? <DropDialog {...open} rootId={node.rootId} branch={branch} /> : null}
+      {dialog === "moveAfter" ? (
+        <MoveAfterDialog {...open} rootId={node.rootId} branch={branch} />
+      ) : null}
+      {dialog === "addBefore" && node.parentId !== null ? (
+        <AddBranchDialog
+          {...open}
+          threadId={node.parentId}
+          rootId={node.rootId}
+          spot={{ before: branch }}
+        />
       ) : null}
       {closing === null ? null : (
         <CloseTreeDialog
@@ -100,13 +119,13 @@ function NodeMenuItems({
   node,
   onOpen,
   href,
-  onDrop,
+  onDialog,
   onClose,
 }: {
   node: NodeMenuTarget;
   onOpen: () => void;
   href: () => string | undefined;
-  onDrop: () => void;
+  onDialog: (dialog: BranchDialog) => void;
   onClose: (target: TreeTarget) => void;
 }) {
   const complete = useCompleteBranch();
@@ -128,6 +147,19 @@ function NodeMenuItems({
           Copy link
         </ContextMenuItem>
       )}
+      {canMove(node) ? (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={() => onDialog("moveAfter")}>
+            <CornerDownRightIcon />
+            Move after…
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => onDialog("addBefore")}>
+            <BetweenHorizontalStartIcon />
+            Add before…
+          </ContextMenuItem>
+        </>
+      ) : null}
       {isOpenBranch(node) ? (
         <>
           <ContextMenuSeparator />
@@ -139,7 +171,7 @@ function NodeMenuItems({
             <CheckIcon />
             Complete branch
           </ContextMenuItem>
-          <ContextMenuItem variant="destructive" onSelect={onDrop}>
+          <ContextMenuItem variant="destructive" onSelect={() => onDialog("drop")}>
             <XIcon />
             Drop branch…
           </ContextMenuItem>

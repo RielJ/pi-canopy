@@ -167,9 +167,7 @@ export function createReadFiles({
       text: changedFilesText(
         told.map(({ path, landed_by: by }) => {
           const node = by === null ? undefined : records.getThread(by);
-          return node === undefined
-            ? { path }
-            : { path, landedBy: { id: node.id, title: node.title } };
+          return node === undefined ? { path } : { path, landedBy: node };
         }),
       ),
       delivered() {

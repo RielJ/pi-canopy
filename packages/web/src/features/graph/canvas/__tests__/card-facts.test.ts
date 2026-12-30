@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { GraphState } from "@/features/sync/graph-store";
 import { graphEdge, graphNode } from "@/mocks/graph-mock";
-import { cardFacts } from "../card-facts";
+import { cardFacts, needLines } from "../card-facts";
 
 function state(
   nodes: ReturnType<typeof graphNode>[],
@@ -53,17 +53,12 @@ describe("cardFacts", () => {
       ],
       [
         graphEdge("dependency", "x", "w"),
-        graphEdge("dependency", "y", "w"),
+        { ...graphEdge("dependency", "y", "w"), need: "the colour file" },
         graphEdge("dependency", "missing", "w"),
       ],
     );
-    expect(cardFacts(g, "w")).toEqual({
-      waitingOn: ["y"],
-      waitSettled: 1,
-      waitTotal: 2,
-      needsYou: 0,
-      unblocks: [],
-    });
+    expect(cardFacts(g, "w")).toMatchObject({ waitingOn: ["y"], waitSettled: 1, waitTotal: 2 });
+    expect(needLines(g, "w", ["x", "y", "missing"])).toBe("x Gone\ny Open (the colour file)");
   });
 
   it("counts the children that need you", () => {
@@ -73,13 +68,7 @@ describe("cardFacts", () => {
 
   it("returns one shared empty value for a card with nothing to show", () => {
     expect(cardFacts(graph, "c")).toBe(cardFacts(graph, "d"));
-    expect(cardFacts(graph, "c")).toEqual({
-      waitingOn: [],
-      waitSettled: 0,
-      waitTotal: 0,
-      needsYou: 0,
-      unblocks: [],
-    });
+    expect(cardFacts(graph, "c")).toMatchObject({ waitingOn: [], waitTotal: 0, unblocks: [] });
   });
 
   it("returns the same object for the same state, so a selector stays stable", () => {

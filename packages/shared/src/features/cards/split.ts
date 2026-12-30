@@ -20,10 +20,18 @@ export const SplitAgentSchema = z.object({
   lead: z.boolean().optional(),
   /** What must be done first, by index in the same list. */
   dependsOn: z.array(z.int().min(0)).optional(),
-  /** Agents of earlier splits that must be done first. */
+  /** Nodes of the tree that must be done first, by title or ID. */
   dependsOnTitles: z.array(Name).optional(),
-  /** Agents of earlier splits it continues without waiting for them. */
+  /** Only in cards from before `after`: agents it continues without waiting for them. */
   buildsOn: z.array(Name).optional(),
+  /** Which one of those it comes after, by title or ID. Absent: the one furthest down. */
+  after: Name.optional(),
+  /** It comes after none of them. */
+  independent: z.boolean().optional(),
+  /** It takes the place of this earlier agent, which then comes after it. */
+  before: Name.optional(),
+  /** Why it waits, for the nodes where that was said. */
+  needs: z.array(z.object({ node: Name, need: Name })).optional(),
   owns: z.array(OwnedPathSchema).optional(),
   /** `provider/id`. Absent: the profile's model, else the session's. */
   model: Name.optional(),

@@ -86,6 +86,7 @@ function NextRowItem({ row }: { row: NextRow }) {
     <ThreadRowLayout
       shortId={row.shortId}
       number={row.number}
+      nodeLabel={row.nodeLabel}
       title={row.title}
       rootId={row.rootId}
       threadId={row.threadId}

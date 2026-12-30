@@ -4,12 +4,13 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import type { GraphSync } from "@/features/sync/graph-store";
 import { useGraphState } from "@/features/sync/sync-provider";
+import { numberHint } from "@/features/threads/node-tag";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
 import { activeFilterCount, type ThreadFilter } from "../filter/filter";
 import { NoThreadsMatch, NoThreadsYet } from "../graph-empty";
-import { threadAriaLabel, threadFooter, unblocksCount } from "../canvas/thread-card";
+import { isPaused, threadAriaLabel, threadFooter, unblocksCount } from "../canvas/thread-card";
 import { WorkedTime } from "../worked-time";
 import { threadListRows, type ThreadListRow } from "./thread-list-rows";
 
@@ -21,14 +22,19 @@ const MAX_INDENT_LEVELS = 8;
 function rowLabel({
   node,
   waitsOn,
+  stuckWith,
   matched,
-}: Pick<ThreadListRow, "node" | "waitsOn" | "matched">): string {
+}: Pick<ThreadListRow, "node" | "waitsOn" | "stuckWith" | "matched">): string {
   const unblocks = unblocksCount(node);
   return [
     threadAriaLabel(node),
     threadFooter(node),
     ...(unblocks > 0 ? [`unblocks ${unblocks}`] : []),
+    ...(isPaused(node) ? ["paused, because a node it needs is dropped"] : []),
+    ...(stuckWith === "" ? [] : [`stuck with ${stuckWith}`]),
     ...(waitsOn.length > 0 ? [`waits on ${waitsOn.join(", ")}`] : []),
+    ...(node.startedEarly === true ? ["started early"] : []),
+    ...(node.nodeLabel === undefined || node.label === "HEAD" ? [] : [`ID ${node.nodeLabel}`]),
     ...(matched ? [] : ["doesn't match the filter"]),
   ].join(", ");
 }
@@ -147,7 +153,7 @@ export function ThreadList({
         className="flex flex-col gap-px p-1.5"
         onKeyDown={onKeyDown}
       >
-        {rows.map(({ node, depth, waitsOn, matched }) => {
+        {rows.map(({ node, depth, waitsOn, pausedOn, stuckWith, matched }) => {
           const unblocks = unblocksCount(node);
           return (
             <li key={node.id}>
@@ -159,7 +165,7 @@ export function ThreadList({
                 data-matched={matched}
                 tabIndex={node.id === tabStop ? 0 : -1}
                 onFocus={() => setActiveId(node.id)}
-                aria-label={rowLabel({ node, waitsOn, matched })}
+                aria-label={rowLabel({ node, waitsOn, stuckWith, matched })}
                 style={{
                   paddingLeft: `calc(0.75rem + ${Math.min(depth, MAX_INDENT_LEVELS) * INDENT_REM}rem)`,
                 }}
@@ -179,7 +185,8 @@ export function ThreadList({
                     }}
                   />
                 ) : null}
-                <span aria-hidden className="flex min-w-0 items-start gap-2">
+                {/* On a deep row of a phone the status goes below, so the ID and title keep room. */}
+                <span aria-hidden className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
                   {/* Fixed width, so HEAD, THREAD and DRAFT rows start their titles in line. */}
                   <span className="w-14 shrink-0 truncate pt-0.5 text-xs leading-4 font-medium tracking-wide text-muted-foreground">
                     {node.label}
@@ -188,15 +195,23 @@ export function ThreadList({
                       from its own start. */}
                   <span
                     dir="auto"
-                    className="line-clamp-2 min-w-0 flex-1 text-start text-sm leading-5 font-medium [overflow-wrap:anywhere]"
+                    className="line-clamp-2 min-w-28 flex-1 text-start text-sm leading-5 font-medium [overflow-wrap:anywhere]"
                     title={node.title}
                   >
+                    {node.nodeLabel === undefined || node.label === "HEAD" ? null : (
+                      <span
+                        title={numberHint(node)}
+                        className="font-mono text-xs font-normal whitespace-nowrap text-muted-foreground"
+                      >
+                        {node.nodeLabel}{" "}
+                      </span>
+                    )}
                     {node.title}
                   </span>
                   <ThreadStatusChip
                     status={node.status}
                     sleep={node.sleep}
-                    className="h-5 max-w-36 shrink-0 truncate text-xs"
+                    className="ms-auto h-5 max-w-36 shrink-0 truncate text-xs"
                   />
                 </span>
                 <span
@@ -207,13 +222,31 @@ export function ThreadList({
                     <span className="truncate">{threadFooter(node)}</span>
                     <WorkedTime work={node.work} />
                   </span>
-                  {unblocks > 0 ? (
-                    <span className="shrink-0 font-medium text-primary">unblocks {unblocks}</span>
-                  ) : null}
+                  <span className="flex shrink-0 items-center gap-2">
+                    {node.startedEarly === true ? (
+                      <span className="font-medium text-foreground">started early</span>
+                    ) : null}
+                    {unblocks > 0 ? (
+                      <span className="font-medium text-primary">unblocks {unblocks}</span>
+                    ) : null}
+                  </span>
                 </span>
+                {stuckWith === "" ? null : (
+                  <span aria-hidden className="ps-16 text-xs text-foreground">
+                    Stuck with {stuckWith}
+                  </span>
+                )}
                 {waitsOn.length > 0 ? (
-                  <span aria-hidden className="truncate ps-16 text-xs text-muted-foreground">
-                    Waits on: {waitsOn.join(", ")}
+                  <span
+                    aria-hidden
+                    title={waitsOn.join("\n")}
+                    className={cn(
+                      "ps-16 text-xs",
+                      isPaused(node) ? "text-foreground" : "truncate text-muted-foreground",
+                    )}
+                  >
+                    {isPaused(node) ? "Paused, needs a dropped node: " : "Waits on: "}
+                    {(isPaused(node) ? pausedOn : waitsOn).join(", ")}
                   </span>
                 ) : null}
               </Link>

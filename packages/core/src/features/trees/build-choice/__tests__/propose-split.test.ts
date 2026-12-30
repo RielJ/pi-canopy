@@ -58,7 +58,7 @@ const last = () => messagesTo(fx, fx.headId).at(-1) ?? "";
 
 describe("a split the head proposes", () => {
   it("starts nothing, and offers it with the two places to build alone", async () => {
-    expect(await propose([agent("a"), agent("b", { dependsOn: [0] })])).toMatchObject({
+    expect(await propose([agent("a"), agent("b", { after: "a" })])).toMatchObject({
       kind: "ok",
       text: expect.stringContaining("Nothing started yet"),
     });
@@ -76,7 +76,11 @@ describe("a split the head proposes", () => {
 
   it("moves the head first, then starts the agents as the user left them", async () => {
     fx.fake.script([HELD, HELD, HELD]);
-    await propose([agent("a"), agent("b"), agent("c", { dependsOn: [0, 1] })]);
+    await propose([
+      agent("a"),
+      agent("b"),
+      { ...agent("c", { after: "a" }), waitsFor: [{ node: "b", need: "its part" }] },
+    ]);
     await answer(split([agent("a", { brief: "Do it well." }), agent("c", { dependsOn: [0] })]));
     await eventually(() => expect(last()).toContain("The user approved the split"));
     const head = fx.records.getThread(fx.headId);
@@ -106,7 +110,7 @@ describe("a split the head proposes", () => {
 
     fail();
     await eventually(() => expect(last()).toContain("disk full"));
-    expect(last()).toContain('did not start and are gone: "a"');
+    expect(last()).toContain('did not start and are gone: 1A "a"');
     expect(children()).toEqual([]);
     expect(tree()?.buildChoice).toBeNull();
     // The same titles are free again.
@@ -130,17 +134,19 @@ describe("a split the head proposes", () => {
     await eventually(() => expect(tree()?.buildChoice).toBe("own_worktree"));
     await eventually(() => expect(fx.records.getThread(fx.headId)?.mode).toBe("build"));
 
-    await propose([agent("b", { buildsOn: ["a"] })]);
+    await propose([agent("b", { after: "a" })]);
     expect(openCards()).toMatchObject([
       {
         options: ["split"],
-        split: { movesSession: false, agents: [{ title: "b", buildsOn: ["a"] }] },
+        split: { movesSession: false, agents: [{ title: "b", after: "a" }] },
       },
     ]);
-    // The user can take a link off: only the model's own call must say where a child belongs.
-    await answer(split([agent("b")], { dontAskAgain: true }));
+    // A card from before `after` says `buildsOn`: in that place, without the wait.
+    await answer(split([agent("b", { buildsOn: ["a"] })], { dontAskAgain: true }));
+    const [a, b] = children();
+    expect(b).toMatchObject({ afterId: a?.id, startedEarly: true, dependsOn: [] });
 
-    expect(await propose([agent("c", { buildsOn: [] })])).toMatchObject({
+    expect(await propose([agent("c", { independent: true })])).toMatchObject({
       kind: "ok",
       text: expect.stringContaining("Added 1 child"),
     });

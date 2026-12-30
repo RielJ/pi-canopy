@@ -199,7 +199,9 @@ describe("the worktree of a node that depends on a lead", () => {
       role: "build",
       order: 3,
       lifecycle: "active",
-      buildsOn: ["one", "runs"],
+      afterId: "runs",
+      startedEarly: true,
+      dependsOn: ["one"],
     });
 
     const made = await ensureNext();
@@ -242,7 +244,7 @@ describe("the worktree of a node that depends on a lead", () => {
     await commitIn("first", "README.md", "first\n");
     const made = await ensureNext();
     if (made.kind !== "failed") throw new Error("no conflict");
-    expect(made.message).toContain('The work of "second"');
+    expect(made.message).toContain('The work of 1A.2A "second"');
     expect(made.message).toContain("README.md");
   });
 });

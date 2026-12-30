@@ -1,21 +1,27 @@
 import type { TreeEdge, TreeNode } from "@pi-canopy/shared/tree/tree";
+import { tagAndTitle } from "@/features/threads/node-tag";
 import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
+import { tagsOf } from "../canvas/card-facts";
 import { keptThreadIds, matchesFilter, type ThreadFilter } from "../filter/filter";
-import { type TreeEdge as Link, treeEdges } from "../layout/tree";
+import { treeLines } from "../layout/tree";
 
 /** One row of the list view (W8, §8): a thread, its depth in the tree, and what it waits on. */
 export type ThreadListRow = {
   readonly node: TreeNode;
   readonly depth: number;
-  /** Titles of the threads this one depends on (dependency edges into it), in edge order. */
+  /** The threads this one depends on (dependency edges into it) and why, in edge order. */
   readonly waitsOn: readonly string[];
+  /** The ones of `waitsOn` that are dropped and keep it from starting. */
+  readonly pausedOn: readonly string[];
+  /** The IDs of the nodes it waits in a loop with; "" for none. */
+  readonly stuckWith: string;
   /** False for an ancestor kept only to place a matching thread in the tree. */
   readonly matched: boolean;
 };
 
 /**
  * The list view's rows: every thread that matches the filter, plus each ancestor that places one
- * in the tree, depth first in store order (heads first), in the graph's shape (`treeEdges`). With
+ * in the tree, depth first in store order (heads first), in the graph's shape (`treeLines`). With
  * no filter, that is every thread. A session another one started is under its starter. A thread
  * whose parent is not in the graph starts its own tree.
  */
@@ -25,20 +31,14 @@ export function threadListRows(
   filter: ThreadFilter,
   started: StartedBy = NONE_STARTED,
 ): ThreadListRow[] {
-  const links = [...edges];
   // As on the canvas, "Hide settled" takes threads out before the tree is made.
   const kept = keptThreadIds(nodes, filter);
-  const placed = [...nodes.values()].filter((node) => kept?.has(node.id) ?? true);
-  const parents = placed.flatMap((node): Link[] => {
-    const source = node.parentId ?? started.get(node.id);
-    if (source === undefined) return [];
-    return [{ id: `parent:${node.id}`, kind: "parent", source, target: node.id }];
-  });
+  const isShown = (id: string) => kept?.has(id) ?? true;
   const above = new Map(
-    treeEdges({
-      nodes: placed,
-      edges: [...parents, ...links.filter((edge) => edge.kind !== "parent")],
-    }).map((edge) => [edge.target, edge.source]),
+    treeLines({ nodes: nodes.values(), isShown, started }).map((line) => [
+      line.target,
+      line.source,
+    ]),
   );
   const parentOf = (node: TreeNode): TreeNode | undefined => nodes.get(above.get(node.id) ?? "");
   const matched = new Set<string>();
@@ -62,11 +62,13 @@ export function threadListRows(
     else children.set(parent.id, [...(children.get(parent.id) ?? []), node]);
   }
 
-  const waitsOn = new Map<string, string[]>();
-  for (const edge of links) {
+  const waitsOn = new Map<string, Map<string, string>>();
+  for (const edge of edges) {
     if (edge.kind !== "dependency") continue;
-    const title = nodes.get(edge.source)?.title;
-    if (title !== undefined) waitsOn.set(edge.target, [...(waitsOn.get(edge.target) ?? []), title]);
+    const source = nodes.get(edge.source);
+    if (source === undefined) continue;
+    const text = `${tagAndTitle(source)}${edge.need === undefined ? "" : ` (${edge.need})`}`;
+    waitsOn.set(edge.target, (waitsOn.get(edge.target) ?? new Map()).set(source.id, text));
   }
 
   const rows: ThreadListRow[] = [];
@@ -76,10 +78,13 @@ export function threadListRows(
   for (let item = stack.pop(); item !== undefined; item = stack.pop()) {
     if (seen.has(item.node.id)) continue;
     seen.add(item.node.id);
+    const waits = waitsOn.get(item.node.id);
     rows.push({
       node: item.node,
       depth: item.depth,
-      waitsOn: waitsOn.get(item.node.id) ?? [],
+      waitsOn: [...(waits?.values() ?? [])],
+      pausedOn: (item.node.pausedBy ?? []).flatMap((id) => waits?.get(id) ?? []),
+      stuckWith: tagsOf({ nodes }, item.node.stuckWith ?? []),
       matched: matched.has(item.node.id),
     });
     const kids = children.get(item.node.id) ?? [];

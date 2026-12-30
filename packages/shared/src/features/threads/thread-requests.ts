@@ -84,6 +84,20 @@ export const PatchThreadRequestSchema = z
   );
 export type PatchThreadRequest = z.infer<typeof PatchThreadRequestSchema>;
 
+/** A new place below the same lead, for a node that has not started. */
+export const MoveThreadRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  to: z.union([
+    /** Right after this node, which it then waits for. Null: after none. */
+    z.strictObject({ afterId: ThreadIdSchema.nullable() }),
+    /** Right before this node, which has not started either. */
+    z.strictObject({ beforeId: ThreadIdSchema }),
+  ]),
+  /** The nodes after it stay and close the gap. Default: they move along. */
+  only: z.boolean().optional(),
+});
+export type MoveThreadRequest = z.infer<typeof MoveThreadRequestSchema>;
+
 /** Accept or dismiss one suggested tag. */
 export const TagRequestSchema = z.object({ requestId: RequestIdSchema, tag: TagInputSchema });
 export type TagRequest = z.infer<typeof TagRequestSchema>;
@@ -128,8 +142,15 @@ export const AddBranchRequestSchema = z.object({
   title: TitleSchema,
   brief: TextSchema,
   mode: ThreadModeSchema,
-  /** Threads the branch waits on: live threads in the same tree, not the branch's descendants. */
+  /** Threads of the same tree the branch waits on. */
   dependsOn: z.array(ThreadIdSchema).optional(),
+  /**
+   * The branch it comes after, which it also waits on. Null: none. Absent: the one of `dependsOn`
+   * furthest down.
+   */
+  afterId: ThreadIdSchema.nullable().optional(),
+  /** It takes the place of this branch, which has not started and then comes after it. */
+  beforeId: ThreadIdSchema.optional(),
   /** Without it the branch inherits its parent's setting. */
   execution: BuildExecutionSchema.optional(),
 });
@@ -141,9 +162,18 @@ export const CompleteRequestSchema = z.object({
 });
 export type CompleteRequest = z.infer<typeof CompleteRequestSchema>;
 
+/**
+ * What happens to the nodes that come after a dropped one and have not started: they keep their
+ * place, they take its place, or they are dropped too.
+ */
+export const AfterDropSchema = z.enum(["stay", "up", "drop"]);
+export type AfterDrop = z.infer<typeof AfterDropSchema>;
+
 export const DropRequestSchema = z.object({
   requestId: RequestIdSchema,
   reason: TextSchema.optional(),
+  /** Absent: `stay`. */
+  after: AfterDropSchema.optional(),
 });
 export type DropRequest = z.infer<typeof DropRequestSchema>;
 

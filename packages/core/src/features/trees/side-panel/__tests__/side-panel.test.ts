@@ -1,6 +1,6 @@
 /** Overview, diff and files over HTTP, on a real git repo and the fake harness. */
 import { existsSync } from "node:fs";
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   DiffViewSchema,
@@ -50,6 +50,27 @@ async function read(id: string, path: string) {
 }
 
 describe("diff", () => {
+  it("shows an edit of the same size in the second the index was written", async () => {
+    fx = await createRouteFixture();
+    const { path } = fx.repo;
+    // Git also compares the change time, which a test cannot set.
+    fx.repo.git("config", "core.trustctime", "false");
+    const readme = join(path, "README.md");
+    const at = 1_700_000_000;
+    await writeFile(readme, "one\n");
+    await utimes(readme, at, at);
+    fx.repo.git("add", "README.md");
+    fx.repo.git("commit", "--allow-empty", "-m", "one");
+    await writeFile(readme, "two\n");
+    await utimes(readme, at, at);
+    await utimes(join(path, ".git", "index"), at, at);
+    const baseSha = fx.repo.git("rev-parse", "HEAD").trim();
+    expect(await folderDiff({ path, baseSha })).toEqual({
+      kind: "ok",
+      patch: expect.stringContaining("-one\n+two\n"),
+    });
+  });
+
   it("shows committed, changed and new files, and the same from the branch later", async () => {
     fx = await createRouteFixture();
     const path = await started("a");

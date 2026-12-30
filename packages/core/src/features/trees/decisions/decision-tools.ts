@@ -6,7 +6,7 @@ import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import { z } from "zod";
 import type { Store } from "@/features/store/store";
 import { stateName } from "../children/child-state";
-import { nodeLabel } from "../messages/node-texts";
+import { idAndTitle } from "../messages/node-texts";
 import type { ThreadRecords } from "../records/thread-records";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
 
@@ -70,8 +70,8 @@ export function createDecisionTools({
     const author = records.getThread(threadId);
     if (author === undefined) return "a deleted node";
     return author.lifecycle === "dropped"
-      ? `${nodeLabel(author)}, ${stateName(author)}`
-      : nodeLabel(author);
+      ? `${idAndTitle(author)}, ${stateName(author)}`
+      : idAndTitle(author);
   };
 
   return {

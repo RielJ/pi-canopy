@@ -22,7 +22,19 @@ const pulled = { kind: "pulled", fromThreadId: from.id, title: from.title, summa
 describe("reading back every text canopy writes", () => {
   it.each([
     ["a report", reportText(from, done), "roll_up"],
-    ["a report of a numbered node", reportText({ ...from, number: 3 }, done), "roll_up"],
+    ["a report of a node with an ID", reportText({ ...from, label: "3A.12AB" }, done), "roll_up"],
+    [
+      "a saved report from when nodes had numbers",
+      `[report from #3 "${from.title}" (${from.id})]\n\n${words}`,
+      "roll_up",
+    ],
+    [
+      "a saved question from when nodes had numbers",
+      `[canopy] #14 "${from.title}" (${from.id}) asks you, and waits for the answer. It was meant ` +
+        `for #2 "B" (t-2), which cannot answer now.\n\n${words}\n\nAnswer with \`reply\` and the ` +
+        "ask id `a`.",
+      "question",
+    ],
     ["a node marked done", markedDoneText(from, words), "roll_up"],
     ["a pull", pullText(from, words), "pull"],
     [
@@ -79,12 +91,16 @@ describe("reading back every text canopy writes", () => {
       notice: "custom",
       text: "Canopy told this node: Your turn ended.",
     });
-    expect(readNodeText(leadNote({ kind: "moved by", title: "Lead", text: "Go." }))).toMatchObject({
-      text: 'Moved by "Lead": Go.',
-    });
+    expect(readNodeText('[moved by "Lead"] Go.')).toMatchObject({ text: 'Moved by "Lead": Go.' });
     expect(
-      readNodeText(leadNote({ kind: "update from", title: "Lead", text: "New.\n\nMore." })),
-    ).toMatchObject({ text: 'Update from "Lead": New.\n\nMore.' });
+      readNodeText(
+        leadNote({
+          kind: "update from",
+          from: { label: "HEAD", title: "Lead" },
+          text: "New.\n\nMore.",
+        }),
+      ),
+    ).toMatchObject({ text: 'Update from HEAD "Lead": New.\n\nMore.' });
   });
 
   it("drops the mark of each note when several go together", () => {

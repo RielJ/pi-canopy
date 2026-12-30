@@ -1,9 +1,10 @@
 import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { BackgroundRunBadge } from "@pi-canopy/shared/background-runs/background-runs";
-import { LayersIcon } from "lucide-react";
+import { FastForwardIcon, LayersIcon } from "lucide-react";
 import { useState, type KeyboardEvent, type Ref } from "react";
 import { runToolName } from "@/features/background-runs/run-model";
+import { nodeTag, numberHint } from "@/features/threads/node-tag";
 import { StatusGlyph, statusTone } from "@/features/threads/status-chip";
 import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { formatRelativeTime } from "@/features/chat-list/relative-time";
@@ -37,22 +38,24 @@ export function threadFooter(node: Pick<TreeNode, "label" | "mode" | "modelShort
  * FR-13: shown only when N > 0 and the thread is not Done. Tracker FR-G2: a thread that has taken
  * a task shows the task's count instead, when that is above 0.
  */
-/**
- * The tag a card shows beside its label and that other cards name it by (`unblocks #6`,
- * `waiting on #3`): its number in the tree, `#N`, else its short ID. Undefined: neither was sent.
- */
-export function nodeTag(node: Pick<TreeNode, "number" | "shortId">): string | undefined {
-  return node.number === undefined ? node.shortId : `#${node.number}`;
+/** The tag beside the kind label. The HEAD's ID is that label, so it is not said twice. */
+function cardTag(node: Pick<TreeNode, "label" | "nodeLabel" | "number" | "shortId">) {
+  const tag = nodeTag(node);
+  return tag === node.label ? undefined : tag;
 }
 
 /** How many tags `unblocks` shows on the card before `+N`; the tooltip lists them all. */
 const UNBLOCKS_SHOWN = 3;
+/** Two IDs of 7 characters would push the mode and model out of the footer. */
+const UNBLOCKS_CHARS = 14;
 
-/** `#6, #7, #8 +2`: the first tags of a comma-joined list, then how many more. */
+/** `4A, 4B, 5A +2`: the first tags of a comma-joined list, then how many more. */
 function shownTags(tags: string): string {
   const all = tags.split(", ");
-  const rest = all.length - UNBLOCKS_SHOWN;
-  return rest <= 0 ? tags : `${all.slice(0, UNBLOCKS_SHOWN).join(", ")} +${rest}`;
+  let count = Math.min(all.length, UNBLOCKS_SHOWN);
+  while (count > 1 && all.slice(0, count).join(", ").length > UNBLOCKS_CHARS) count -= 1;
+  const shown = all.slice(0, count).join(", ");
+  return count === all.length ? shown : `${shown} +${all.length - count}`;
 }
 
 export function unblocksCount(
@@ -61,6 +64,18 @@ export function unblocksCount(
 ): number {
   if (task !== undefined && task.unblocks > 0) return task.unblocks;
   return node.status.kind === "done" ? 0 : node.unblocks;
+}
+
+/** It needs a dropped node, and nothing more urgent holds. */
+export function isPaused({ status, pausedBy }: Pick<TreeNode, "status" | "pausedBy">): boolean {
+  return pausedBy !== undefined && (status.kind === "waiting_on_sibling" || status.kind === "idle");
+}
+
+/** It waits in a loop that never ends. A running lead can be in one too, and keeps its status. */
+function isStuck({ status, stuckWith }: Pick<TreeNode, "status" | "stuckWith">): boolean {
+  return (
+    stuckWith !== undefined && (status.kind === "waiting_on_sibling" || status.kind === "idle")
+  );
 }
 
 /** Settled and total sibling dependencies of a card (thread-structure FR-G4). */
@@ -72,9 +87,11 @@ export type SiblingWait = { readonly settled: number; readonly total: number };
  * With all of them done it waits for a free place in the wave, which the plain label says.
  */
 export function cardStatusText(
-  node: Pick<TreeNode, "status" | "waitsFor" | "reviewState">,
+  node: Pick<TreeNode, "status" | "waitsFor" | "reviewState" | "pausedBy" | "stuckWith">,
   wait?: SiblingWait,
 ): string {
+  if (isPaused(node)) return "Paused";
+  if (isStuck(node)) return "Stuck";
   // Multi-tree Grow FR-V3: a root HEAD held for other trees says so, whatever its own status.
   if (node.waitsFor !== undefined)
     return node.waitsFor.status === "blocked" ? "Blocked" : "Waiting";
@@ -193,6 +210,8 @@ function cardAriaLabel({
   node,
   task,
   waitingOn,
+  pausedBy,
+  stuckWith,
   needsYou,
   unblocks,
   unblocksIds,
@@ -207,10 +226,14 @@ function cardAriaLabel({
     | "waitsFor"
     | "shortId"
     | "number"
+    | "nodeLabel"
+    | "startedEarly"
     | "backgroundRuns"
   >;
   task: CardTask | undefined;
   waitingOn: string;
+  pausedBy: string;
+  stuckWith: string;
   needsYou: number;
   unblocks: number;
   unblocksIds: string;
@@ -219,7 +242,10 @@ function cardAriaLabel({
     threadAriaLabel(node),
     ...(cardReviewText(node) === undefined ? [] : [cardReviewText(node)]),
     ...(node.waitsFor === undefined ? [] : [treeWaitText(node.waitsFor)]),
-    ...(waitingOn === "" ? [] : [`waiting on ${waitingOn}`]),
+    ...(pausedBy === "" ? [] : [`paused, needs ${spokenLines(pausedBy)}, which is dropped`]),
+    ...(stuckWith === "" ? [] : [`stuck with ${stuckWith}`]),
+    ...(waitingOn === "" ? [] : [`waiting on ${spokenLines(waitingOn)}`]),
+    ...(node.startedEarly === true ? ["started early"] : []),
     ...(task === undefined
       ? []
       : [`${KIND_LABELS[task.kind]} task${task.others === 0 ? "" : ` and ${task.others} more`}`]),
@@ -229,9 +255,11 @@ function cardAriaLabel({
       ? [unblocksIds === "" ? `unblocks ${unblocks}` : `unblocks ${unblocks}: ${unblocksIds}`]
       : []),
     ...(node.backgroundRuns ?? []).map((run) => `${runBadgeText(run)} running in the background`),
-    ...(nodeTag(node) === undefined ? [] : [`ID ${nodeTag(node)}`]),
+    ...(cardTag(node) === undefined ? [] : [`ID ${cardTag(node)}`]),
   ].join(", ");
 }
+
+const spokenLines = (lines: string) => lines.replaceAll("\n", ", ");
 
 /**
  * React Flow sets `pointer-events: none` on nodes that are not selectable or draggable, so the
@@ -247,6 +275,8 @@ export function ThreadCard({
   node,
   task,
   waitingOn = "",
+  pausedBy = "",
+  stuckWith = "",
   wait,
   needsYou = 0,
   unblocksIds = "",
@@ -263,8 +293,12 @@ export function ThreadCard({
   node: TreeNode;
   /** The task the thread has taken, from the live task list. Absent: none, or not loaded. */
   task?: CardTask;
-  /** Titles of the dependencies not Done yet, comma-joined; "" for none. */
+  /** The dependencies not Done yet with what it needs from each, one per line; "" for none. */
   waitingOn?: string;
+  /** The dropped nodes that pause it, in the same form; "" for none. */
+  pausedBy?: string;
+  /** The IDs of the nodes it waits in a loop with, comma-joined; "" for none. */
+  stuckWith?: string;
   /** Settled and total sibling dependencies; absent when it has none. */
   wait?: SiblingWait;
   /** Children that need you. */
@@ -287,12 +321,37 @@ export function ThreadCard({
   const unblocks = unblocksCount(node, task);
   const tone = cardTone(node.status, node.waitsFor);
   const finished = useTreeFinished(node);
+  const needed = isPaused(node) ? pausedBy : "";
+  // The card has two lines for these, the title first.
+  const problem =
+    needed !== ""
+      ? `Needs ${spokenLines(needed)}`
+      : stuckWith !== ""
+        ? `Stuck with ${stuckWith}`
+        : undefined;
+  const detail = problem ?? node.goal;
   return (
     <button
       ref={buttonRef}
       type="button"
       tabIndex={tabbable ? 0 : -1}
-      aria-label={cardAriaLabel({ node, task, waitingOn, needsYou, unblocks, unblocksIds })}
+      aria-label={cardAriaLabel({
+        node,
+        task,
+        waitingOn,
+        pausedBy: needed,
+        stuckWith,
+        needsYou,
+        unblocks,
+        unblocksIds,
+      })}
+      title={
+        needed !== ""
+          ? `Paused, because this is dropped:\n${needed}`
+          : waitingOn === ""
+            ? undefined
+            : `Waiting on\n${waitingOn}`
+      }
       data-emphasis={emphasis}
       data-depended-on={dependedOn ? "" : undefined}
       aria-current={focused ? "true" : undefined}
@@ -316,29 +375,28 @@ export function ThreadCard({
         focused && "ring-2 ring-primary ring-offset-2 ring-offset-background",
       )}
     >
-      <CardBand
-        node={node}
-        tone={tone}
-        task={task}
-        wait={wait}
-        waitingOn={waitingOn}
-        emphasis={emphasis}
-      />
+      <CardBand node={node} tone={tone} task={task} wait={wait} emphasis={emphasis} />
       <span className="flex min-h-0 flex-1 flex-col gap-1 px-3 pt-1.5 pb-2">
         {/* `dir="auto"`: a right-to-left title reads and clamps from its own start. */}
         <span
           dir="auto"
           className={cn(
             "min-h-0 text-start text-small font-semibold",
-            node.goal === undefined ? "line-clamp-2" : "line-clamp-1",
+            detail === undefined ? "line-clamp-2" : "line-clamp-1",
             emphasis === "dim" ? "text-muted-foreground" : "text-foreground",
           )}
         >
           {node.title}
         </span>
-        {node.goal === undefined ? null : (
-          <span dir="auto" className="truncate text-start text-micro text-muted-foreground">
-            {node.goal}
+        {detail === undefined ? null : (
+          <span
+            dir="auto"
+            className={cn(
+              "truncate text-start text-micro",
+              problem === undefined ? "text-muted-foreground" : "text-foreground",
+            )}
+          >
+            {detail}
           </span>
         )}
         <CardFooter node={node} needsYou={needsYou} unblocks={unblocks} unblocksIds={unblocksIds} />
@@ -377,7 +435,7 @@ function useTreeFinished(node: Pick<TreeNode, "kind" | "status">): boolean {
 /**
  * Band: the state as a tinted strip across the top of the card. Left: the status (FR-G10's
  * Building dot, Done's leaf, Waiting n/m) and how long ago the node last did something. Right:
- * the card's label, its `#N` tag and the task's kind. A Building band runs a bar along its
+ * the card's label, its ID and the task's kind. A Building band runs a bar along its
  * bottom edge (graph.css); both stop under reduced motion.
  */
 function CardBand({
@@ -385,15 +443,12 @@ function CardBand({
   tone,
   task,
   wait,
-  waitingOn,
   emphasis,
 }: {
   node: TreeNode;
   tone: CardTone;
   task: CardTask | undefined;
   wait?: SiblingWait;
-  /** `#3 Parser, #5 Lexer`: the status's tooltip names them. "" for none. */
-  waitingOn: string;
   emphasis: Emphasis;
 }) {
   const KindIcon = task === undefined ? null : KIND_ICONS[task.kind];
@@ -406,10 +461,7 @@ function CardBand({
         emphasis === "dim" ? "border-border/40" : BAND[tone],
       )}
     >
-      <span
-        title={waitingOn === "" ? undefined : `Waiting on ${waitingOn}`}
-        className={cn("flex min-w-0 items-center gap-1 font-semibold", BAND_TEXT[tone])}
-      >
+      <span className={cn("flex min-w-0 items-center gap-1 font-semibold", BAND_TEXT[tone])}>
         {building ? (
           // FR-G10: a pulsing dot beside Building; it holds still under reduced motion.
           <span
@@ -424,10 +476,10 @@ function CardBand({
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-1.5 text-muted-foreground">
         <span className="font-semibold tracking-wider">{node.label}</span>
-        {/* The tag other cards name (`unblocks #6`, `waiting on #3`): `#N` in the tree. */}
-        {nodeTag(node) === undefined ? null : (
-          <span aria-hidden className="font-mono">
-            {nodeTag(node)}
+        {/* The ID other cards name (`unblocks 4B`, `waiting on 3A`). */}
+        {cardTag(node) === undefined ? null : (
+          <span aria-hidden title={numberHint(node)} className="font-mono">
+            {cardTag(node)}
           </span>
         )}
         {task === undefined || KindIcon === null ? null : (
@@ -485,6 +537,15 @@ function CardFooter({
           <span className="flex items-center gap-1 font-semibold text-foreground">
             <span aria-hidden className="size-1.5 rounded-full bg-status-attention" />
             {needsYou} need you
+          </span>
+        ) : null}
+        {node.startedEarly === true ? (
+          <span
+            title="Started early: it did not wait for the node it comes after"
+            className="flex items-center gap-0.5 font-semibold text-foreground"
+          >
+            <FastForwardIcon aria-hidden className="size-3" />
+            early
           </span>
         ) : null}
         {node.reopens === undefined ? null : (

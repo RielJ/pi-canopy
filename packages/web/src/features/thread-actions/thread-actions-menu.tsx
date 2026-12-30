@@ -15,8 +15,10 @@ import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ArchiveXIcon,
+  BetweenHorizontalStartIcon,
   CheckIcon,
   CompassIcon,
+  CornerDownRightIcon,
   EllipsisIcon,
   FolderGit2Icon,
   GitForkIcon,
@@ -39,14 +41,24 @@ import { useReopenTreeAction } from "@/features/tree-close/queries";
 import { useActiveProjectId } from "@/features/projects/active-project";
 import { useNewShell } from "@/features/shells/use-new-shell";
 import { useRoots } from "@/features/threads/queries";
-import { useThreadActions } from "./actions-context";
+import { type ActionDialog, type BranchRef, useThreadActions } from "./actions-context";
 import { useArchiveThread } from "./archive";
+import { canMove } from "./node-places";
 import { useAddAgents, useCompleteBranch, useCompletingIds } from "./queries";
 
 /** The fields of a thread that decide which actions apply. */
 export type ThreadActionTarget = Pick<
   ThreadFacts,
-  "id" | "rootId" | "kind" | "title" | "mode" | "status" | "archived" | "closed"
+  | "id"
+  | "rootId"
+  | "parentId"
+  | "kind"
+  | "title"
+  | "mode"
+  | "status"
+  | "lifecycle"
+  | "archived"
+  | "closed"
 >;
 
 const SETTLED = new Set(["done", "dropped", "completing", "archived"]);
@@ -183,6 +195,13 @@ export function ThreadActionsMenu({
             Run settings
           </DropdownMenuItem>
         )}
+        {thread === undefined || thread.parentId === null || !canMove(thread) ? null : (
+          <PlaceItems
+            branch={{ id: thread.id, title: thread.title }}
+            parentId={thread.parentId}
+            onOpen={(dialog) => openDialog(dialog, trigger.current)}
+          />
+        )}
         {branch === undefined ? null : (
           <>
             <DropdownMenuSeparator />
@@ -233,6 +252,31 @@ export function ThreadActionsMenu({
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** For a branch that has not started: move it, or put a new one in its place. */
+function PlaceItems({
+  branch,
+  parentId,
+  onOpen,
+}: {
+  branch: BranchRef;
+  parentId: string;
+  onOpen: (dialog: ActionDialog) => void;
+}) {
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={() => onOpen({ kind: "moveAfter", branch })}>
+        <CornerDownRightIcon />
+        Move after…
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => onOpen({ kind: "addBefore", branch, parentId })}>
+        <BetweenHorizontalStartIcon />
+        Add before…
+      </DropdownMenuItem>
+    </>
   );
 }
 

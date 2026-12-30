@@ -92,6 +92,9 @@ export type ChangesResponse = z.infer<typeof ChangesResponseSchema>;
 /** One node of a HEAD's subtree in the grouped view (RV-2). */
 export const TreeChangesNodeSchema = NodeChangesSchema.extend({
   threadId: ThreadIdSchema,
+  number: z.number().int().positive().optional(),
+  /** Its ID in its tree, such as `3A.4A`. */
+  nodeLabel: z.string().optional(),
   title: z.string(),
   modelShortName: z.string().nullable(),
   status: ThreadStatusSchema,

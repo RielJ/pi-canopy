@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildNodesIn,
   descendantGroups,
-  groupLabel,
   groupsWithChanges,
   type NodeGroup,
 } from "../head-files-model";
@@ -40,12 +39,5 @@ describe("groupsWithChanges", () => {
     const groups = descendantGroups([head, sub, a, b, c], "head");
     expect(ids(groupsWithChanges(groups, (node) => node.id === "c"))).toEqual([["sub", ["c"]]]);
     expect(groupsWithChanges(groups, () => false)).toEqual([]);
-  });
-});
-
-describe("groupLabel", () => {
-  it("puts the tree number before the title", () => {
-    expect(groupLabel(b)).toBe("#3 B");
-    expect(groupLabel(graphNode("n", { title: "No number", number: undefined }))).toBe("No number");
   });
 });

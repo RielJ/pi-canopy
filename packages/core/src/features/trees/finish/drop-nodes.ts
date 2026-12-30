@@ -8,14 +8,14 @@
  * meanwhile: it could mark a folder as kept before its work is committed.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
-import type { DropRequest } from "@pi-canopy/shared/threads/thread-requests";
+import type { AfterDrop, DropRequest } from "@pi-canopy/shared/threads/thread-requests";
 import type { Logger } from "pino";
 import { conflict, notFound } from "../cards/answer-card";
 import { isOpen } from "../children/child-state";
-import { markDropped } from "../children/mark-dropped";
+import { type Dropped, markDropped, tellPausedLeads } from "../children/mark-dropped";
 import { isWithin } from "../children/subtree";
 import type { TreeLifecycle } from "../close/lifecycle";
-import { canopyNote, nodeName } from "../messages/node-texts";
+import { canopyNote, idAndTitle, nodeName } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeRuntime } from "../sessions/node-runtime";
 import type { Shelved } from "../worktrees/shelve-worktrees";
@@ -31,10 +31,15 @@ export const nodesWithin = (
 
 /** Call it inside the outbox's `between`. */
 export type DropNodes = (args: {
-  /** A finished one among them only has its folder put away. */
+  readonly targetId: ThreadId;
+  /** The target and what is below it. A finished one only has its folder put away. */
   readonly ids: readonly ThreadId[];
+  /** For the nodes after the target. */
+  readonly after?: AfterDrop | undefined;
+  /** Their records go once they are dropped. */
+  readonly isDeleted?: boolean;
   /** Runs in the transaction that drops them, after they are dropped. */
-  readonly onDropped?: () => void;
+  readonly onDropped?: (dropped: Dropped) => void;
   /** Runs when their work is on their branches, before cleanup checks them again. */
   readonly onShelved?: () => void;
 }) => Promise<Shelved>;
@@ -59,22 +64,52 @@ export function createDropNodes({
     }
   }
 
-  return ({ ids, onDropped, onShelved }) =>
+  return ({ targetId, ids, after, isDeleted, onDropped, onShelved }) =>
     cleanup.whileIdle(ids, async () => {
       records.batch(() => {
         const open = ids.flatMap((id) => {
           const thread = records.getThread(id);
           return thread !== undefined && isOpen(thread) ? [thread] : [];
         });
-        markDropped(records, open);
-        endWaits(ids);
-        onDropped?.();
+        const target = records.getThread(targetId);
+        const dropped =
+          target === undefined || open.length === 0
+            ? undefined
+            : markDropped(records, { target, within: open, after, isDeleted });
+        // The nodes after it never ran, so no run or folder of theirs is left to put away.
+        endWaits([...new Set([...ids, ...(dropped?.nodes ?? []).map(({ id }) => id)])]);
+        if (dropped !== undefined) onDropped?.(dropped);
       });
       await Promise.all(ids.map(stopRun));
       const shelved = await shelve(ids);
       onShelved?.();
       return shelved;
     });
+}
+
+/** What the user chose for the nodes after the dropped one. */
+function afterDropText(
+  after: AfterDrop,
+  { kept }: Dropped,
+  later: readonly ThreadRecord[],
+): string {
+  const names = (nodes: readonly ThreadRecord[]) => nodes.map(idAndTitle).join(", ");
+  switch (after) {
+    case "stay":
+      return "They chose that the nodes after it keep their place.";
+    case "up":
+      return "They chose that the nodes after it take its place.";
+    case "drop":
+      return (
+        "They chose to drop the nodes after it too" +
+        `${later.length === 0 ? ", but none could be" : `: ${names(later)}`}.` +
+        (kept.length === 0 ? "" : ` These stay, because their work has started: ${names(kept)}.`)
+      );
+    default: {
+      const _exhaustive: never = after;
+      return _exhaustive;
+    }
+  }
 }
 
 export type DropNode = (threadId: ThreadId, request: DropRequest) => Promise<void>;
@@ -107,7 +142,7 @@ export function createDropNode({
     return { ...thread, parentId };
   }
 
-  return async (threadId, { requestId, reason }) => {
+  return async (threadId, { requestId, reason, after = "stay" }) => {
     const treeId = droppable(threadId)?.treeId;
     if (treeId === undefined) return;
     await outbox.between(treeId, async () => {
@@ -118,16 +153,28 @@ export function createDropNode({
         .map(({ id }) => id);
       const others = ids.length - 1;
       const { wipCommits, worktreeFailures } = await dropNodes({
+        targetId: threadId,
         ids,
-        onDropped() {
+        after,
+        onDropped(dropped) {
+          const key = `${threadId}:${requestId}`;
+          const paused = tellPausedLeads(outbox, {
+            dropped,
+            target,
+            readerId: target.parentId,
+            key,
+          });
+          const lines = [
+            `The user dropped ${nodeName(target)}` +
+              `${others > 0 ? ` and ${others} node(s) below it` : ""}. ` +
+              afterDropText(after, dropped, dropped.nodes.slice(ids.length)),
+            ...(reason === undefined ? [] : [`Why: ${reason}`]),
+            ...(paused === undefined ? [] : [paused]),
+          ];
           outbox.post({
-            key: `drop:${threadId}:${requestId}`,
+            key: `drop:${key}`,
             threadId: target.parentId,
-            text: canopyNote(
-              `The user dropped ${nodeName(target)}` +
-                `${others > 0 ? ` and ${others} node(s) below it` : ""}.` +
-                (reason === undefined ? "" : `\n\nWhy: ${reason}`),
-            ),
+            text: canopyNote(lines.join("\n\n")),
           });
           // What waited on them starts, as after `remove_node`.
           scheduler.startReady(treeId);

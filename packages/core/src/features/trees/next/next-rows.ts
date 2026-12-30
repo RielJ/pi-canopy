@@ -76,8 +76,8 @@ export function nextRows({
     .flatMap((summary): NextRow[] => {
       const place = placeOf(summary);
       if (place === undefined || isBelowArchived(summary)) return [];
-      const { id: threadId, shortId, number, rootId, title, lastActivityAt } = summary;
-      return [{ ...place, threadId, shortId, number, rootId, title, lastActivityAt }];
+      const { id: threadId, shortId, number, nodeLabel, rootId, title, lastActivityAt } = summary;
+      return [{ ...place, threadId, shortId, number, nodeLabel, rootId, title, lastActivityAt }];
     })
     .toSorted(
       (a, b) =>

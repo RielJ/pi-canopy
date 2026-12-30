@@ -5,6 +5,7 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import { preparePrivateSqliteFile } from "@/lib/private-sqlite-file";
+import { givePlaces } from "./places-migration";
 
 /** How long a statement waits on a lock another connection holds, in milliseconds. */
 const BUSY_TIMEOUT_MS = 5_000;
@@ -972,6 +973,34 @@ export const MIGRATIONS: readonly Migration[] = [
           UNIQUE (thread_id, to_head)
         ) STRICT;
       `);
+    },
+  },
+  {
+    // A node's stored place (`after_id`, a node with the same lead) and its ID, such as `3A.4A`.
+    // `label_letters` counts deleted nodes too, so an ID never names a second node.
+    // A `thread_deps` row still names every link, also the one to the `after` node. `need` is what
+    // the node waits for; null for waits from before this. `state` is `open` until the need is
+    // handed over; a wait of kind `all` ends with the other node's lifecycle instead.
+    id: 53,
+    name: "node_places",
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE threads ADD COLUMN after_id TEXT REFERENCES threads(id) ON DELETE SET NULL;
+        ALTER TABLE threads ADD COLUMN started_early INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE threads ADD COLUMN label TEXT NOT NULL DEFAULT '';
+        ALTER TABLE thread_deps ADD COLUMN kind TEXT NOT NULL DEFAULT 'all'
+          CHECK (kind IN ('all', 'one'));
+        ALTER TABLE thread_deps ADD COLUMN need TEXT;
+        ALTER TABLE thread_deps ADD COLUMN state TEXT NOT NULL DEFAULT 'open';
+        CREATE TABLE label_letters (
+          tree_id TEXT NOT NULL REFERENCES trees(id) ON DELETE CASCADE,
+          prefix TEXT NOT NULL,
+          used INTEGER NOT NULL,
+          PRIMARY KEY (tree_id, prefix)
+        ) STRICT;
+      `);
+      givePlaces(db);
+      db.exec("CREATE UNIQUE INDEX threads_label ON threads (tree_id, label)");
     },
   },
 ];

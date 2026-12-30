@@ -1,4 +1,5 @@
 import type { GraphSync } from "@/features/sync/graph-store";
+import { tagAndTitle } from "@/features/threads/node-tag";
 import { statusTone } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import type { TreeNode } from "@pi-canopy/shared/tree/tree";
@@ -11,7 +12,6 @@ import { parseDiff, type DiffFile } from "./files-model";
 import {
   buildNodesIn,
   descendantGroups,
-  groupLabel,
   groupsWithChanges,
   type NodeGroup,
 } from "./head-files-model";
@@ -87,7 +87,7 @@ function Group({
             className={cn("size-3.5 transition-transform duration-150", open && "rotate-90")}
           />
         </span>
-        <span className="min-w-0 flex-1 truncate font-medium">{groupLabel(group.node)}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">{tagAndTitle(group.node)}</span>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {count} {count === 1 ? "file" : "files"}
         </span>
@@ -166,7 +166,7 @@ export function HeadFilesPanel({
     <div className="flex flex-col gap-2">
       {failed.length === 0 ? null : (
         <p role="alert" className="px-2 text-small text-destructive">
-          Couldn't load the changes of {failed.map(groupLabel).join(", ")}.
+          Couldn't load the changes of {failed.map(tagAndTitle).join(", ")}.
         </p>
       )}
       {shown.length > 0 ? (

@@ -3,6 +3,7 @@ import { MAX_SPLIT_AGENTS } from "@pi-canopy/shared/cards/split";
 import { OwnedPathSchema } from "@pi-canopy/shared/plans/owned-path";
 import { TaskSlugSchema } from "@pi-canopy/shared/tasks/task";
 import { ThreadModeSchema } from "@pi-canopy/shared/threads/thread-fields";
+import { AfterDropSchema } from "@pi-canopy/shared/threads/thread-requests";
 import { z } from "zod";
 
 /** Children one `propose_children` call may add. */
@@ -14,6 +15,16 @@ const Text = z.string().trim().min(1);
 export const ChildTaskSchema = TaskSlugSchema.optional().describe(
   "The open project task this is the work of, by slug (search_tasks). Canopy links it, so the user " +
     "sees who works on it, and marks it done when the work is merged.",
+);
+
+const WaitsForSchema = z.array(
+  z.strictObject({
+    node: Text.describe("Its ID (3A.4A), or its exact title."),
+    need: Text.max(300).describe(
+      "What is needed from it, in a few words: the shared colour file. The waiting node reads this " +
+        "in its brief.",
+    ),
+  }),
 );
 
 const ProposedChildSchema = z.strictObject({
@@ -38,26 +49,23 @@ const ProposedChildSchema = z.strictObject({
       "true when the child splits its work into children of its own. With mode build it also has a " +
         "branch of its own, where their work lands. Default false.",
     ),
-  dependsOn: z
-    .array(z.int().min(0))
+  after: Text.optional().describe(
+    "The child of yours it comes after: the one whose work it continues, fixes or checks, done ones " +
+      "too. By ID (3A.4A), or by exact title, also of a child in this call. It starts when that one " +
+      "is done, from its code. From your second call on, give this, `before` or `independent`.",
+  ),
+  independent: z
+    .boolean()
     .optional()
-    .describe(
-      "Children in this call that must be done first, by their index in the list (0 is first).",
-    ),
-  dependsOnTitles: z
-    .array(Title)
-    .optional()
-    .describe(
-      "Children you added in earlier calls that must be done first, by number (#3) or exact title.",
-    ),
-  buildsOn: z
-    .array(Title)
-    .optional()
-    .describe(
-      "Children you added in earlier calls that this one continues, fixes or checks, done ones too, " +
-        "by number (#3) or exact title. It does not wait for them. From your second call on, give " +
-        "this or a dependency; [] means new work that continues none of them.",
-    ),
+    .describe("true when it is new work that comes after none of your children."),
+  before: Text.optional().describe(
+    "A child of an earlier call that has not started. This one takes its place, and that child then " +
+      "comes after this one.",
+  ),
+  waitsFor: WaitsForSchema.optional().describe(
+    "Other nodes that must be done first, besides `after`: any node of the tree, or a child in this " +
+      "call. This does not change its place.",
+  ),
   owns: z
     .array(OwnedPathSchema)
     .optional()
@@ -101,19 +109,42 @@ const childrenOf = <S extends z.ZodType<{ readonly title: string }>>(child: S) =
 export const ProposeChildrenArgsSchema = childrenOf(ProposedChildSchema);
 export const ProposeProfiledChildrenArgsSchema = childrenOf(ProfiledChildSchema);
 
-const NodeRef = Text.describe("A node below you: its number (#3), or its exact title.");
+const NodeRef = Text.describe("A node below you: its ID (3A.4A), or its exact title.");
 
 export const RemoveNodeArgsSchema = z.strictObject({
   threadId: NodeRef,
   reason: Text.describe("Why the node is no longer needed."),
-});
-
-export const MoveNodeArgsSchema = z.strictObject({
-  threadId: NodeRef,
-  parentId: NodeRef.describe(
-    "The new parent: yourself or a node below you, not the moved node or one below it.",
+  after: AfterDropSchema.optional().describe(
+    "What happens to the nodes that come after it and have not started. stay (default): they keep " +
+      "their place. up: they take its place. drop: they are removed too, with the ones after them. " +
+      "With stay and up they wait for what it still waited for.",
   ),
 });
+
+export const MoveNodeArgsSchema = z
+  .strictObject({
+    threadId: NodeRef,
+    after: NodeRef.optional().describe(
+      "The node it comes after from now on, with the same lead. It waits for that one instead of " +
+        "the one it came after.",
+    ),
+    before: NodeRef.optional().describe(
+      "The node it goes in front of, with the same lead and not started either.",
+    ),
+    independent: z.literal(true).optional().describe("It comes after no node any more."),
+    only: z
+      .boolean()
+      .optional()
+      .describe(
+        "true: the nodes after it stay and close the gap. Default: they move along with it.",
+      ),
+  })
+  .refine(
+    ({ after, before, independent }) =>
+      [after, before, independent].filter((place) => place !== undefined).length === 1,
+    { message: "Give one of after, before, independent" },
+  );
+export type MoveNodeArgs = z.output<typeof MoveNodeArgsSchema>;
 
 export const UpdateNodeArgsSchema = z
   .strictObject({
@@ -130,19 +161,15 @@ export const UpdateNodeArgsSchema = z
         "Everything that must be true at the end, replacing the old list. A started node gets it " +
           "as its next message.",
       ),
-    dependsOn: z
-      .array(NodeRef)
+    waitsFor: WaitsForSchema.optional().describe(
+      "Every node it waits for besides the one it comes after, replacing the old list. [] waits for " +
+        "none of them. Its place in the tree stays.",
+    ),
+    startEarly: z
+      .boolean()
       .optional()
       .describe(
-        "Every node it waits for, replacing the old list. [] waits for none. A node you take out " +
-          "stays in buildsOn.",
-      ),
-    buildsOn: z
-      .array(NodeRef)
-      .optional()
-      .describe(
-        "Every sibling it continues without waiting, replacing the old list. A started node takes " +
-          "it too: it only changes its place in the tree.",
+        "true: it does not wait for the node it comes after. Its place stays. false: it waits again.",
       ),
     owns: z
       .array(OwnedPathSchema)
@@ -151,8 +178,8 @@ export const UpdateNodeArgsSchema = z
       .describe("Repository paths to add to what a Build node owns."),
   })
   .refine(
-    ({ title, brief, doneWhen, dependsOn, buildsOn, owns }) =>
-      [title, brief, doneWhen, dependsOn, buildsOn, owns].some((field) => field !== undefined),
-    { message: "Give at least one of title, brief, doneWhen, dependsOn, buildsOn, owns" },
+    ({ threadId: _threadId, ...fields }) =>
+      Object.values(fields).some((field) => field !== undefined),
+    { message: "Give at least one of title, brief, doneWhen, waitsFor, startEarly, owns" },
   );
 export type UpdateNodeArgs = z.output<typeof UpdateNodeArgsSchema>;

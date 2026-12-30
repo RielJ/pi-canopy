@@ -22,7 +22,7 @@ import { ChangesButton } from "@/features/changes/changes-button";
 import { ChangesDialog } from "@/features/changes/changes-dialog";
 import { useChangesRoute } from "@/features/changes/changes-route";
 import { useDiffRoute } from "@/features/thread-panel/files/diff-route";
-import { groupLabel } from "@/features/thread-panel/files/head-files-model";
+import { tagAndTitle } from "@/features/threads/node-tag";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ModelChip } from "@/features/run-settings/model-chip";
 import { ModeChip, RunSettingsPanel } from "@/features/run-settings/run-settings-panel";
@@ -279,7 +279,7 @@ function ChatBody({
                   threadId={diff.nodeId}
                   path={diff.path}
                   activityAt={diffNode?.lastActivityAt}
-                  nodeTitle={diffNode === undefined ? undefined : groupLabel(diffNode)}
+                  nodeTitle={diffNode === undefined ? undefined : tagAndTitle(diffNode)}
                   onClose={diff.close}
                 />
               )

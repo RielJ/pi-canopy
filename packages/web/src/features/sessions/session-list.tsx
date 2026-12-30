@@ -14,6 +14,7 @@ import { useNewShell } from "@/features/shells/use-new-shell";
 import { useSyncClient } from "@/features/sync/sync-provider";
 import { KIND_ICONS } from "@/features/tasks/task-kind";
 import { type ThreadTasks, useThreadTasks } from "@/features/tasks/thread-tasks";
+import { nodeTag, numberHint } from "@/features/threads/node-tag";
 import { useRoots } from "@/features/threads/queries";
 import { startedBy } from "@/features/threads/started-by";
 import { SleepGlyph, StatusGlyph, TONE_TEXT } from "@/features/threads/status-chip";
@@ -357,14 +358,19 @@ export function SessionRowView({
         className={cn(
           ROW_LINK,
           "text-[13px] max-lg:text-[15px]",
+          // Room for the longest ID, `10A.11A`: on a deep row the status gives way first.
+          !isSession && "min-w-16",
           isAsleep && "text-muted-foreground",
           isSession ? (isAsleep ? "font-medium" : "font-semibold") : isCurrent && "font-medium",
         )}
       >
-        {/* A session's HEAD is always #1, so only the nodes below one say their number. */}
-        {thread.number === undefined || isSession ? null : (
-          <span className="font-mono text-xs font-normal text-muted-foreground">
-            #{thread.number}{" "}
+        {/* A session's HEAD is always `HEAD`, so only the nodes below one say their ID. */}
+        {isSession || (thread.nodeLabel ?? thread.number) === undefined ? null : (
+          <span
+            title={numberHint(thread)}
+            className="font-mono text-xs font-normal text-muted-foreground"
+          >
+            {nodeTag(thread)}{" "}
           </span>
         )}
         {thread.title}
@@ -377,7 +383,7 @@ export function SessionRowView({
       {note === undefined && time === undefined ? null : (
         <span
           className={cn(
-            "max-w-1/2 shrink-0 truncate pl-2 text-xs tabular-nums",
+            "max-w-1/2 min-w-0 truncate pl-2 text-xs tabular-nums",
             note?.isUrgent === true ? "font-medium text-status-attention" : "text-muted-foreground",
           )}
         >

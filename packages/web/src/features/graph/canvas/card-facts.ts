@@ -6,6 +6,7 @@
  * every edge.
  */
 import type { GraphState } from "@/features/sync/graph-store";
+import { nodeTag, tagAndTitle } from "@/features/threads/node-tag";
 
 export type CardFacts = {
   /** Ids of the dependencies that are not Done yet, in edge order. */
@@ -21,6 +22,8 @@ export type CardFacts = {
    * (`unblocksOf` in server/src/features/sync/graph.ts), by tree number.
    */
   readonly unblocks: readonly string[];
+  /** What it needs from a dependency, by that one's id, where a reason was given. */
+  readonly needs: ReadonlyMap<string, string>;
 };
 
 const NONE: CardFacts = {
@@ -29,6 +32,7 @@ const NONE: CardFacts = {
   waitTotal: 0,
   needsYou: 0,
   unblocks: [],
+  needs: new Map(),
 };
 
 type GraphNodes = GraphState["nodes"];
@@ -76,17 +80,21 @@ function unblocksOf(state: GraphState): Map<string, string[]> {
 const cache = new WeakMap<GraphState, ReadonlyMap<string, CardFacts>>();
 
 function build(state: GraphState): ReadonlyMap<string, CardFacts> {
-  const waits = new Map<string, { waitingOn: string[]; settled: number; total: number }>();
+  const waits = new Map<
+    string,
+    { waitingOn: string[]; settled: number; total: number; needs: Map<string, string> }
+  >();
   for (const edge of state.edges.values()) {
     if (edge.kind !== "dependency") continue;
     const blocker = state.nodes.get(edge.source);
     if (blocker === undefined) continue;
     let wait = waits.get(edge.target);
     if (wait === undefined) {
-      wait = { waitingOn: [], settled: 0, total: 0 };
+      wait = { waitingOn: [], settled: 0, total: 0, needs: new Map() };
       waits.set(edge.target, wait);
     }
     wait.total += 1;
+    if (edge.need !== undefined) wait.needs.set(edge.source, edge.need);
     // The server's rule (`isBlockingDependency`): Done and dropped dependencies no longer block.
     if (blocker.status.kind === "done" || blocker.status.kind === "dropped") wait.settled += 1;
     else wait.waitingOn.push(edge.source);
@@ -106,6 +114,7 @@ function build(state: GraphState): ReadonlyMap<string, CardFacts> {
       waitTotal: wait?.total ?? 0,
       needsYou: needsYou.get(id) ?? 0,
       unblocks: unblocks.get(id) ?? [],
+      needs: wait?.needs ?? NONE.needs,
     });
   }
   return facts;
@@ -119,6 +128,29 @@ export function cardFacts(state: GraphState, id: string): CardFacts {
     cache.set(state, facts);
   }
   return facts.get(id) ?? NONE;
+}
+
+/** `3A Colours (the shared colour file)`, one line for each of `ids` that is in the graph. */
+export function needLines(state: GraphState, id: string, ids: readonly string[]): string {
+  const { needs } = cardFacts(state, id);
+  return ids
+    .flatMap((other) => {
+      const node = state.nodes.get(other);
+      if (node === undefined) return [];
+      const need = needs.get(other);
+      return [need === undefined ? tagAndTitle(node) : `${tagAndTitle(node)} (${need})`];
+    })
+    .join("\n");
+}
+
+/** `3B, 3B.5A`: the IDs the user sees for `ids`. */
+export function tagsOf(state: Pick<GraphState, "nodes">, ids: readonly string[]): string {
+  return ids
+    .map((id) => {
+      const node = state.nodes.get(id);
+      return (node === undefined ? undefined : nodeTag(node)) ?? id;
+    })
+    .join(", ");
 }
 
 /** Every thread a card depends on, settled or not, and those it builds on: hovering it rings them. */

@@ -83,6 +83,24 @@ describe("dependsOn", () => {
   });
 });
 
+describe("place", () => {
+  it("moves a draft once per request, and refuses a node that started", async () => {
+    fx = await createRouteFixture();
+    await running("first");
+    await running("second");
+    fx.child("a", { afterId: "first", dependsOn: ["first"] });
+    const place = (id: string, body: Record<string, unknown>) =>
+      fx.write("POST", `/threads/${id}/place`, body);
+    const toSecond = { requestId: "same", to: { afterId: "second" } };
+    expect((await place("a", toSecond)).status).toBe(200);
+    expect(fx.thread("a")).toMatchObject({ afterId: "second", dependsOn: ["second"] });
+    expect((await place("a", { to: { afterId: "first" } })).status).toBe(200);
+    expect((await place("a", toSecond)).status).toBe(200);
+    expect(fx.thread("a").afterId).toBe("first");
+    expect((await place("second", { to: { beforeId: "a" } })).status).toBe(409);
+  });
+});
+
 describe("mode", () => {
   it("changes a draft in place", async () => {
     fx = await createRouteFixture();

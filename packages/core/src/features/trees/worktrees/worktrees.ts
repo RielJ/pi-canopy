@@ -21,7 +21,8 @@ import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import { runGit } from "@/lib/git/run-git";
 import { mergeBranches } from "../landing/landing-git";
-import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import { idAndTitle } from "../messages/node-texts";
+import { continuedBy, type ThreadRecord, type ThreadRecords } from "../records/thread-records";
 import { prepareWorktree } from "./prepare-worktree";
 import { makeDeletable } from "./work-folder-files";
 import { addWorktree, canonicalPath, commitOf } from "./worktree-git";
@@ -150,29 +151,30 @@ export function createWorktrees({
    * descendants, each level in `order`. A lead can get its branch after a child was done, and that
    * child's work is not on it.
    */
-  function branchesWithWorkOf(node: ThreadRecord): { branch: string; title: string }[] {
+  function branchesWithWorkOf(node: ThreadRecord): { branch: string; name: string }[] {
     const branchOf = (threadId: ThreadId): string | null =>
       worktrees.get({ threadId, kind: "edit" })?.branch ?? null;
     const own = branchOf(node.id);
-    const mine = own === null ? [] : [{ branch: own, title: node.title }];
+    const mine = own === null ? [] : [{ branch: own, name: idAndTitle(node) }];
     if (own !== null && node.role !== "lead") return mine;
     const members = records.listThreads({ treeId: node.treeId, archived: true });
-    const below = (parentId: ThreadId): { branch: string; title: string }[] =>
+    const below = (parentId: ThreadId): { branch: string; name: string }[] =>
       members
         .filter((member) => member.parentId === parentId && member.lifecycle !== "dropped")
         .toSorted((a, b) => a.order - b.order)
-        .flatMap(({ id, title, role, lifecycle }) => {
+        .flatMap((member) => {
+          const { id, role, lifecycle } = member;
           const writes = role !== "discuss" && lifecycle === "completed";
           const branch = writes ? branchOf(id) : null;
-          return [...(branch === null ? [] : [{ branch, title }]), ...below(id)];
+          return [...(branch === null ? [] : [{ branch, name: idAndTitle(member) }]), ...below(id)];
         });
     return [...mine, ...below(node.id)];
   }
 
   /**
    * The commit an `edit` worktree starts from: `base` with the work of the done nodes it
-   * waited for or builds on. That is already there when they landed on `base`, and not below a head without a
-   * branch, or when the folder above had uncommitted changes.
+   * waited for or comes after. That is already there when they landed on `base`, and not below a
+   * head without a branch, or when the folder above had uncommitted changes.
    */
   async function withDependencies(args: {
     readonly threadId: ThreadId;
@@ -182,14 +184,14 @@ export function createWorktrees({
   }): Promise<{ sha: string } | { failed: string }> {
     const { threadId, kind, repoPath, base } = args;
     if (kind !== "edit") return { sha: base };
-    const titles = new Map<string, string>();
+    const names = new Map<string, string>();
     const node = records.getThread(threadId);
-    for (const id of [...(node?.dependsOn ?? []), ...(node?.buildsOn ?? [])]) {
+    for (const id of node === undefined ? [] : continuedBy(node)) {
       const dep = records.getThread(id);
       if (dep?.lifecycle !== "completed") continue;
-      for (const { branch, title } of branchesWithWorkOf(dep)) titles.set(branch, title);
+      for (const { branch, name } of branchesWithWorkOf(dep)) names.set(branch, name);
     }
-    const merged = await mergeBranches({ repoPath, base, branches: [...titles.keys()] });
+    const merged = await mergeBranches({ repoPath, base, branches: [...names.keys()] });
     switch (merged.kind) {
       case "ok":
         return { sha: merged.sha };
@@ -198,7 +200,7 @@ export function createWorktrees({
       case "conflict":
         return {
           failed:
-            `The work of "${titles.get(merged.branch)}" on ${merged.branch} conflicts with what ` +
+            `The work of ${names.get(merged.branch)} on ${merged.branch} conflicts with what ` +
             `this node starts from, in: ${merged.files.join(", ")}.`,
         };
       default: {

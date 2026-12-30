@@ -35,7 +35,7 @@ async function siblings(): Promise<[string, string]> {
       title,
       brief: `Do ${title}.`,
       mode: "build",
-      buildsOn: [],
+      independent: true,
     })),
   });
   const [one, two] = ["One", "Two"].map(
@@ -49,7 +49,7 @@ async function siblings(): Promise<[string, string]> {
   });
   return [one, two];
 }
-const numberOf = (id: string) => `#${fx.records.getThread(id)?.number}`;
+const numberOf = (id: string) => `${fx.records.getThread(id)?.label}`;
 
 it("shows the head and a sibling a question that went to the user", async () => {
   const [one, two] = await siblings();

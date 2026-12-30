@@ -15,6 +15,7 @@ import type { OneShotFailure } from "@/features/harness/port/one-shot";
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { badRequest, conflict, notFound } from "../cards/answer-card";
+import { placeFields, planPlaces } from "../children/placement";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { conversationText } from "./side-quest-brief";
 import {
@@ -113,16 +114,27 @@ export function createSplitThread({
   function createDrafts({ threadId, request, anchor }: SplitRecord, drafts: readonly SplitDraft[]) {
     const source = splittable(threadId);
     const { treeId } = source;
-    const first = records
-      .listThreads({ treeId, archived: true })
-      .reduce((max, node) => Math.max(max, node.order + 1), 0);
+    const members = records.listThreads({ treeId, archived: true });
+    const first = members.reduce((max, node) => Math.max(max, node.order + 1), 0);
     const ids = drafts.map(() => randomUUID());
     const createdAt = now();
+    const places = planPlaces({
+      members,
+      parentId: source.id,
+      nodes: drafts.map(({ title, dependsOn }, index) => ({
+        id: ids[index] ?? randomUUID(),
+        title,
+        waits: dependsOn.flatMap((on) => ids[on] ?? []),
+      })),
+    });
+    if (!places.ok) throw new Error(places.error);
     for (const [index, draft] of drafts.entries()) {
+      const place = places.value[index];
+      if (place === undefined) continue;
       // The user's choice for the whole split beats the model's for one draft.
       const mode = request.mode ?? draft.mode;
       records.createThread({
-        id: ids[index] ?? randomUUID(),
+        ...placeFields(place),
         treeId,
         parentId: source.id,
         kind: "fork",
@@ -133,7 +145,6 @@ export function createSplitThread({
         brief: draft.brief,
         forkAnchor: anchor,
         order: first + index,
-        dependsOn: draft.dependsOn.flatMap((on) => ids[on] ?? []),
         runSettings: {
           ...source.runSettings,
           ...(request.execution === undefined ? {} : { buildExecution: request.execution }),

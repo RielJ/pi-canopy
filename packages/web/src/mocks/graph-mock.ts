@@ -156,6 +156,7 @@ export function growRootGraph({
       nodes.push(child);
       edges.push(graphEdge("parent", parent.id, child.id));
       if (previous !== undefined && next() < 0.5) {
+        child.afterId = previous.id;
         edges.push(graphEdge("dependency", previous.id, child.id));
       }
       previous = child;
@@ -358,6 +359,7 @@ function mockGraphs(threads: readonly ChatListItem[]): Map<string, MockGraph> {
       shortId: short.get(thread.id) ?? thread.id,
       rootId: thread.rootId,
       parentId: thread.parentId,
+      ...(thread.afterId === undefined ? {} : { afterId: thread.afterId }),
       forkGroupId:
         thread.parentId === null || thread.kind === "side_quest" ? null : `fg-${thread.parentId}`,
       kind: thread.kind,

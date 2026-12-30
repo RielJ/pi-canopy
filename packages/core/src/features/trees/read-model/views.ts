@@ -28,7 +28,7 @@ import type { StartedCount } from "../build-choice/started-sessions";
 import type { NodeWait, WaitBadges } from "../cards/node-waits";
 import { isBlocked, isUserFork } from "../children/child-state";
 import { briefText } from "../messages/node-texts";
-import type { ThreadRecord, TreeRecord } from "../records/thread-records";
+import { continuedBy, type ThreadRecord, type TreeRecord } from "../records/thread-records";
 import type { TurnResult } from "./users-move";
 
 const SHORT_SHA_LENGTH = 7;
@@ -109,8 +109,11 @@ export function threadSummary(args: {
     id: thread.id,
     shortId,
     number: thread.number,
+    nodeLabel: thread.label,
     rootId: thread.treeId,
     parentId: thread.parentId,
+    ...(thread.afterId === null ? {} : { afterId: thread.afterId }),
+    ...(thread.startedEarly ? { startedEarly: true as const } : {}),
     kind: thread.kind,
     title: thread.title,
     mode: thread.mode,
@@ -177,12 +180,10 @@ export function chatRow(args: {
   readonly tree: TreeRecord;
 }): ChatRow {
   const { summary, thread, tree } = args;
-  const continues = [...thread.dependsOn, ...thread.buildsOn];
   return {
     ...summary,
     harness: tree.harness,
     messageCount: thread.messageCount,
-    ...(continues.length === 0 ? {} : { continues }),
     ...withClosed(tree),
   };
 }
@@ -246,12 +247,14 @@ export function treeEdge(args: {
   readonly kind: TreeEdge["kind"];
   readonly source: ThreadRecord["id"];
   readonly target: ThreadRecord["id"];
+  readonly need?: string | undefined;
 }): TreeEdge {
-  const { kind, source, target } = args;
-  return { id: `${kind}:${source}:${target}`, kind, source, target };
+  const { kind, source, target, need } = args;
+  const id = `${kind}:${source}:${target}`;
+  return { id, kind, source, target, ...(need === undefined ? {} : { need }) };
 }
 
-/** A tree's edges: parent to child, and to a thread from each one it waits for or builds on. */
+/** A tree's edges: parent to child, and to a thread from each one it waits for or comes after. */
 export function treeEdges(threads: readonly ThreadRecord[]): TreeEdge[] {
   const ids = new Set(threads.map((thread) => thread.id));
   return threads.flatMap((thread) => [
@@ -260,9 +263,11 @@ export function treeEdges(threads: readonly ThreadRecord[]): TreeEdge[] {
       : []),
     ...thread.dependsOn
       .filter((id) => ids.has(id))
-      .map((id) => treeEdge({ kind: "dependency", source: id, target: thread.id })),
-    ...thread.buildsOn
-      .filter((id) => ids.has(id))
+      .map((id) =>
+        treeEdge({ kind: "dependency", source: id, target: thread.id, need: thread.needs[id] }),
+      ),
+    ...continuedBy(thread)
+      .filter((id) => ids.has(id) && !thread.dependsOn.includes(id))
       .map((id) => treeEdge({ kind: "builds_on", source: id, target: thread.id })),
   ]);
 }
@@ -305,6 +310,10 @@ export function treeNode(args: {
   /** The tree's threads, to count the ones this node unblocks. */
   readonly threads: readonly ThreadRecord[];
   readonly badges?: WaitBadges | undefined;
+  /** The dropped nodes that keep it from starting. */
+  readonly pausedBy?: readonly ThreadId[] | undefined;
+  /** The other nodes of the loop it waits in for ever. */
+  readonly stuckWith?: readonly ThreadId[] | undefined;
   /** The open asks for the user from this node and the ones below it. */
   readonly needsYou?: number | undefined;
   readonly backgroundRuns?: readonly BackgroundRunBadge[] | undefined;
@@ -312,7 +321,7 @@ export function treeNode(args: {
   readonly reviewState?: ReviewState | undefined;
 }): TreeNode {
   const { summary, thread, tree, threads, badges, needsYou = 0, backgroundRuns = [] } = args;
-  const { reviewState } = args;
+  const { reviewState, pausedBy = [], stuckWith = [] } = args;
   return {
     ...summary,
     label: nodeLabel(thread),
@@ -322,6 +331,8 @@ export function treeNode(args: {
     modelShortName: thread.runSettings.model?.id ?? null,
     unblocks: threads.filter((other) => other.dependsOn.includes(thread.id)).length,
     ...badges,
+    ...(pausedBy.length > 0 ? { pausedBy: [...pausedBy] } : {}),
+    ...(stuckWith.length > 0 ? { stuckWith: [...stuckWith] } : {}),
     ...(reviewState === undefined ? {} : { reviewState }),
     // The contract counts for a head or a sub-head; another node shows its own status.
     ...(needsYou > 0 && thread.role === "lead" ? { needsYou } : {}),

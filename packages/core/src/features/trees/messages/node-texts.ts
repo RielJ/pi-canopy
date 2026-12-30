@@ -6,6 +6,7 @@
  * `[canopy]` too. Call it only for a message `sent-messages.ts` knows canopy sent.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import { parseNodeRef } from "@pi-canopy/shared/places/node-label";
 import type { CommandFailure } from "@/features/previews/run-command";
 import type { UserBody } from "@/features/transcript/user-rows";
 import type { ReportResult, ThreadRecord } from "../records/thread-records";
@@ -14,27 +15,46 @@ import { readReviewText } from "../review/review-text";
 export type NodeRef = {
   readonly id: ThreadId;
   readonly title: string;
-  /** Absent: the node is gone. */
-  readonly number?: number;
+  /** Its ID in the tree. Absent: the node is gone. */
+  readonly label?: string;
 };
 
 const CANOPY = "[canopy] ";
 
-/** `#3 "Title" (id)`: how a text names a node. */
-export const nodeName = ({ title, id, number }: NodeRef): string =>
-  `${number === undefined ? "" : `#${number} `}"${title}" (${id})`;
+/** `3A "Title"`: how canopy names a node; every tool takes the ID back. Only the title without one. */
+export const idAndTitle = ({
+  label,
+  title,
+}: Pick<ThreadRecord, "title"> & Partial<Pick<ThreadRecord, "label">>): string =>
+  `${label === undefined ? "" : `${label} `}"${title}"`;
 
-/** `#3 "Title"`: how a tool names a node; every tool takes the number back. */
-export const nodeLabel = ({ title, number }: Pick<ThreadRecord, "title" | "number">): string =>
-  `#${number} "${title}"`;
+/** `3A "Title" (thread id)`: for a text the transcript reads back. */
+export const nodeName = (node: NodeRef): string => `${idAndTitle(node)} (${node.id})`;
 
-/** The node a model wrote as `#3`, `3`, an id or `thread:<id>`; undefined for anything else. */
+/** The node a model wrote as `3A.4A`, `#3`, `3`, an id or `thread:<id>`; undefined otherwise. */
 export function nodeByRef(nodes: readonly ThreadRecord[], ref: string): ThreadRecord | undefined {
   const bare = ref.trim().replace(/^thread:/, "");
-  const number = /^#?(\d+)$/.exec(bare)?.[1];
-  return nodes.find((node) =>
-    number === undefined ? node.id === bare : node.number === Number(number),
-  );
+  const parsed = parseNodeRef(bare);
+  return nodes.find((node) => {
+    if (node.id === bare) return true;
+    if (parsed === null) return false;
+    return parsed.kind === "label" ? node.label === parsed.label : node.number === parsed.number;
+  });
+}
+
+export type NodeMatch =
+  | { readonly kind: "found"; readonly node: ThreadRecord }
+  /** Several have this title. */
+  | { readonly kind: "many" }
+  | { readonly kind: "none" };
+
+/** As {@link nodeByRef}, then by exact title. */
+export function findNode(nodes: readonly ThreadRecord[], ref: string): NodeMatch {
+  const byRef = nodeByRef(nodes, ref);
+  if (byRef !== undefined) return { kind: "found", node: byRef };
+  const [first, second] = nodes.filter((node) => node.title === ref);
+  if (first === undefined) return { kind: "none" };
+  return second === undefined ? { kind: "found", node: first } : { kind: "many" };
 }
 
 /** A note of canopy's own. */
@@ -43,9 +63,9 @@ export const canopyNote = (text: string): string => `${CANOPY}${text}`;
 /** A change the node's lead made to it. */
 export const leadNote = (args: {
   readonly kind: "moved by" | "update from";
-  readonly title: string;
+  readonly from: Pick<NodeRef, "title" | "label">;
   readonly text: string;
-}): string => `[${args.kind} "${args.title}"] ${args.text}`;
+}): string => `[${args.kind} ${idAndTitle(args.from)}] ${args.text}`;
 
 /** What a node reported. */
 export type Report = { readonly text: string; readonly notChecked: readonly string[] };
@@ -59,13 +79,16 @@ const reportBody = ({ text, notChecked }: Report): string =>
 export const doneWhenText = (doneWhen: readonly string[]): string =>
   `This must be true before you report \`done\`:\n\n${listed(doneWhen)}`;
 
+/** How the help below the report of a blocked node starts. Older texts go on differently. */
+const BLOCKED_HELP_START = `\n\n${canopyNote("This node stays open, nothing of its work was merged")}`;
+
 /** Below the report of a blocked node: what its parent can do. */
-const BLOCKED_HELP = `\n\n${canopyNote(
-  "This node stays open, nothing of its work was merged, and what waits for it keeps waiting. " +
-    "You can answer its open question with `reply`, talk to it with `ask`, or give it a new brief " +
-    "with `update_node`: each lets it work on. When a waiting node does not need it, take it out " +
-    "of that node's `dependsOn` with `update_node`. To give up on it, use `remove_node`.",
-)}`;
+const BLOCKED_HELP =
+  `${BLOCKED_HELP_START}, and what waits for it keeps waiting. ` +
+  "You can answer its open question with `reply`, talk to it with `ask`, or give it a new brief " +
+  "with `update_node`: each lets it work on. When a waiting node does not need it, use " +
+  "`update_node` on that node: `startEarly` when it comes after this one, else `waitsFor` without " +
+  "this one. To give up on it, use `remove_node`.";
 
 /** A report as the parent gets it, with what the node's brief said must be true at the end. */
 export function reportText(
@@ -85,15 +108,23 @@ export function reportText(
 }
 
 /**
- * A brief, below it what must be true at the end, then what the nodes it waited for or builds on
- * reported.
+ * A brief, below it what must be true at the end, what it needs from other nodes, then what the
+ * nodes it waited for or comes after reported.
  */
 export function briefText(
   { brief, doneWhen }: { readonly brief: string; readonly doneWhen: readonly string[] },
   reports: readonly (Report & { readonly from: NodeRef })[] = [],
+  needs: readonly { readonly from: NodeRef; readonly need: string }[] = [],
 ): string {
   const parts = [brief];
   if (doneWhen.length > 0) parts.push(doneWhenText(doneWhen));
+  if (needs.length > 0) {
+    parts.push(
+      canopyNote(
+        `You waited for this:\n\n${listed(needs.map(({ from, need }) => `${nodeName(from)}: ${need}`))}`,
+      ),
+    );
+  }
   if (reports.length > 0) {
     parts.push(
       canopyNote("What the nodes you build on reported:"),
@@ -183,8 +214,9 @@ export const checksFailedText = (failures: readonly CommandFailure[]): string =>
       "your work. You do not need to report again.",
   );
 
-/** Texts sent before nodes had numbers have none. */
-const NAME = String.raw`(?:#\d+ )?"(.*?)" \((\S+?)\)`;
+/** `3A.4A `. Saved conversations also have `#3 `, and nothing from before nodes had numbers. */
+export const MARK = String.raw`(?:(?:#\d+|HEAD|\d+[A-Z]+(?:\.\d+[A-Z]+)*) )?`;
+const NAME = String.raw`${MARK}"(.*?)" \((\S+?)\)`;
 /** Texts with another node's words: its title, its id, then the words. */
 const FROM_NODES = [
   { via: "roll_up", pattern: new RegExp(String.raw`^\[report from ${NAME}\]\n\n([\s\S]*)$`) },
@@ -219,7 +251,7 @@ const BLOCKED_REPORT = new RegExp(String.raw`^\[blocked report from ${NAME}\]\n\
 /** The user's own words, after what canopy put before them. */
 const USER_ANSWER = /^\[canopy\] The user answered(?: your question ".*")?:\n\n([\s\S]*)$/;
 const CONFLICT = /^\[canopy\] Your work conflicts with the branch it lands on\. /;
-const LEAD_NOTE = /^\[(moved by|update from) (".*?")\] ([\s\S]*)$/;
+const LEAD_NOTE = new RegExp(String.raw`^\[(moved by|update from) (${MARK}".*?")\] ([\s\S]*)$`);
 
 /** A note for the node, as the user reads it: "you" in it is the node. */
 export function noteForUser(text: string): string {
@@ -242,7 +274,8 @@ export function readNodeText(text: string): UserBody {
   }
   const [, title, fromThreadId, blocked] = BLOCKED_REPORT.exec(text) ?? [];
   if (title !== undefined && fromThreadId !== undefined && blocked !== undefined) {
-    const words = blocked.endsWith(BLOCKED_HELP) ? blocked.slice(0, -BLOCKED_HELP.length) : blocked;
+    const help = blocked.lastIndexOf(BLOCKED_HELP_START);
+    const words = help === -1 ? blocked : blocked.slice(0, help);
     return {
       kind: "pulled",
       via: "roll_up",

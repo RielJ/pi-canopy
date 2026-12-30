@@ -13,6 +13,7 @@ import { ThreadHeaderSchema } from "./thread-header";
 import {
   DeleteThreadRequestSchema,
   ListChatsQuerySchema,
+  MoveThreadRequestSchema,
   PatchThreadRequestSchema,
   TagRequestSchema,
 } from "./thread-requests";
@@ -79,6 +80,14 @@ export const threadRoutes = {
     path: "/threads/:id",
     params: ThreadParamsSchema,
     body: PatchThreadRequestSchema,
+    response: ThreadResponseSchema,
+  },
+  /** "Move after…" of a node that has not started. */
+  moveThread: {
+    method: "POST",
+    path: "/threads/:id/place",
+    params: ThreadParamsSchema,
+    body: MoveThreadRequestSchema,
     response: ThreadResponseSchema,
   },
   acceptTag: {

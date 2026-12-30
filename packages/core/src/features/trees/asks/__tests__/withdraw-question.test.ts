@@ -52,7 +52,7 @@ const cardIds = () =>
 async function startChild(title: string): Promise<string> {
   fx.fake.script([HELD]);
   await call(fx.headId, "propose_children", {
-    children: [{ title, brief: `Do ${title}.`, mode: "build", buildsOn: [] }],
+    children: [{ title, brief: `Do ${title}.`, mode: "build", independent: true }],
   });
   const id = fx.records
     .listThreads({ treeId: fx.headId, archived: true })

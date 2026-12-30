@@ -22,14 +22,17 @@ describe("branchCount", () => {
 
 describe("dependencyLabel", () => {
   const branches = [{ key: "b1", title: "Schema" }];
-  it("names a plan branch by title and a thread by short id and title", () => {
+  it("names a plan branch by title and a thread by ID and title", () => {
     expect(dependencyLabel({ kind: "branch", key: "b1" }, branches)).toBe("Schema");
-    expect(
-      dependencyLabel(
-        { kind: "thread", threadId: "t", shortId: "a1b2", title: "Auth refactor" },
-        branches,
-      ),
-    ).toBe("#a1b2 Auth refactor");
+    const dep = {
+      kind: "thread",
+      threadId: "t",
+      shortId: "a1b2",
+      title: "Auth refactor",
+    } as const;
+    expect(dependencyLabel(dep, branches)).toBe("a1b2 Auth refactor");
+    const live = [{ id: "t", title: "Auth refactor", nodeLabel: "3A.4A" }];
+    expect(dependencyLabel(dep, branches, live)).toBe("3A.4A Auth refactor");
   });
   it("says a deleted thread is deleted", () => {
     expect(
@@ -152,7 +155,7 @@ describe("PlanCard", () => {
       "Wire Launch to the server",
     ]);
     expect(within(card).getByText("After Schema and migration")).toBeTruthy();
-    expect(within(card).getByText("After #a1b2 Auth refactor")).toBeTruthy();
+    expect(within(card).getByText("After a1b2 Auth refactor")).toBeTruthy();
     expect(within(card).getByText("#web")).toBeTruthy();
     expect(within(card).getAllByText("build")).toHaveLength(2);
   });

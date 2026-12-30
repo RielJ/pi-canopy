@@ -36,7 +36,7 @@ import type { NodeWaits } from "../cards/node-waits";
 import type { ChildNotes } from "../children/child-notes";
 import { isAwaited } from "../children/child-state";
 import { type Child, isStarted } from "../children/settle";
-import { canopyNote } from "../messages/node-texts";
+import { canopyNote, idAndTitle } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeFolders } from "../sessions/node-folders";
 import type { NodeOutbox } from "../sessions/node-outbox";
@@ -180,8 +180,7 @@ export function createEditing({
               each.createdAt >= asked,
           )
       : [];
-  const titles = (threads: readonly ThreadRecord[]): string =>
-    threads.map(({ title }) => `"${title}"`).join(", ");
+  const titles = (threads: readonly ThreadRecord[]): string => threads.map(idAndTitle).join(", ");
 
   /** Wakes the node, unless a question of its own is open: then its answer brings the text. */
   function tellMoved(message: { key: string; threadId: ThreadId; text: string }): void {

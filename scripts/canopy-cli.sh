@@ -15,6 +15,9 @@
 # <tree> and <node> take a thread ID or a URL copied from the web app (`/r/<root>` is the tree's
 # HEAD, `/t/<thread>` that node). `--json` before the command prints raw JSON.
 #
+# With `--tree <tree>` before the command, a node can also be its ID in that tree (`3A.4A`, any
+# letter case) or its number (`#14`, quoted): canopy-cli.sh --tree <tree> read 3A.4A
+#
 # No login: the first call mints a session the way `bun canopy pair` does and keeps its token in
 # <dataDir>/cli-token (mode 0600). It is re-minted when the server rejects it. Revoke it with
 # `sessions revoke --all`. <dataDir> is $PI_CANOPY_DATA_DIR or ~/.local/share/pi-canopy.
@@ -38,6 +41,7 @@ set -euo pipefail
 data_dir="${PI_CANOPY_DATA_DIR:-$HOME/.local/share/pi-canopy}"
 token_file="$data_dir/cli-token"
 json=0
+tree=""
 
 die() {
   echo "canopy: $*" >&2
@@ -89,9 +93,14 @@ api() {
   done
 }
 
-# resolve <ref>: prints the thread ID for an ID, a short ID, or a web app URL.
+# An ID in a tree (`3A.4A`, `HEAD`) or a number (`#14`), as `parseNodeRef` in
+# packages/shared/src/features/places/node-label.ts reads them.
+NODE_REF='^(#?[0-9]+|[Hh][Ee][Aa][Dd]|[1-9][0-9]*[A-Za-z]+(\.[1-9][0-9]*[A-Za-z]+)*)$'
+
+# resolve <ref> [tree]: prints the thread ID for an ID, a short ID, or a web app URL; with a tree
+# (--tree unless given), also for a node's ID or number in that tree.
 resolve() {
-  local ref=$1
+  local ref=$1 within=${2-$tree} chats root_id
   if [[ "$ref" == *://* || "$ref" == /* ]]; then
     local path=${ref#*://*/}
     path="/${path#/}"
@@ -104,8 +113,16 @@ resolve() {
       die "no node in '$ref': open the tree or node in the web app and copy that URL"
     fi
   fi
-  api GET "/chats?archived=true" | jq -r --arg r "$ref" '.chats[] | select(.id == $r or .shortId == $r) | .id' | head -1 | grep . ||
-    die "no node '$ref'"
+  chats=$(api GET "/chats?archived=true")
+  jq -r --arg r "$ref" '.chats[] | select(.id == $r or .shortId == $r) | .id' <<<"$chats" | head -1 | grep . && return
+  [[ "$ref" =~ $NODE_REF ]] || die "no node '$ref'"
+  [[ -n "$within" ]] || die "no node '$ref'. For an ID or number in a tree, name the tree: --tree <tree>"
+  # The tree itself is never named by an ID in a tree.
+  root_id=$(resolve "$within" "") || exit 1
+  root_id=$(thread_row "$root_id" | jq -r .rootId)
+  api GET "/chats?rootId=$root_id&archived=true" | jq -r --arg r "$ref" '.chats[]
+    | select(.nodeLabel == ($r | ascii_upcase) or "\(.number)" == ($r | ltrimstr("#"))) | .id' |
+    head -1 | grep . || die "no node '$ref' in tree '$within'"
 }
 
 # thread_row <id>: the node's summary (id, shortId, rootId, title, status, ...).
@@ -150,7 +167,7 @@ cmd_nodes() {
         else "\(. / 60 | floor)h \(. % 60 | tostring | if length < 2 then "0" + . else . end)m" end
     end;
     .chats | sort_by(.lastActivityAt) | reverse[]
-    | [.id, (if .number then "#\(.number)" else "-" end),
+    | [.id, (if .number then "#\(.number)" else "-" end), .nodeLabel // "-",
        (if .kind == "head" then "head" else .mode end),
        .status.kind, "worked=\(.work | worked)", "parent=\(.parentId // "-")", .title] | @tsv' <<<"$threads"
 }
@@ -383,7 +400,13 @@ cmd_watch() {
   jq -r 'if .settled then "settled: nothing in this tree is running" else empty end' <<<"$news"
 }
 
-[[ "${1:-}" == --json ]] && { json=1; shift; }
+while (($#)); do
+  case $1 in
+    --json) json=1; shift ;;
+    --tree) [[ -n "${2:-}" ]] || die "--tree needs a tree"; tree=$2; shift 2 ;;
+    *) break ;;
+  esac
+done
 cmd=${1:-}
 shift || true
 case $cmd in

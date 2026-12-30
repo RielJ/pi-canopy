@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SessionIdSchema } from "@/features/harness/port/ids";
 import { openStore, type Store } from "@/features/store/store";
-import { createThreadRecords, type RecordChange, type ThreadRecords } from "../thread-records";
+import {
+  createThreadRecords,
+  type NewThread,
+  type RecordChange,
+  type ThreadPatch,
+  type ThreadRecords,
+} from "../thread-records";
 
 const REPO = { path: "/repo", baseBranch: "main", baseSha: "abc1234def" };
 
@@ -81,6 +87,105 @@ describe("thread records", () => {
     expect([head.number, other.number, add("a"), add("b")]).toEqual([1, 1, 2, 3]);
     records.deleteThreads({ treeId: "t-root", ids: ["b"] });
     expect(add("c")).toBe(4);
+  });
+
+  it("gives each node an ID from its lead and row, and never gives a deleted node's ID again", () => {
+    createRoot();
+    const add = (id: string, parentId = "t-root", afterId: string | null = null) =>
+      records.createThread({
+        id,
+        treeId: "t-root",
+        parentId,
+        kind: "fork",
+        title: id,
+        mode: "build",
+        afterId,
+      }).label;
+    expect([add("a"), add("b"), add("c", "t-root", "a"), add("in", "c")]).toEqual([
+      "1A",
+      "1B",
+      "2A",
+      "2A.3A",
+    ]);
+    records.deleteThreads({ treeId: "t-root", ids: ["b"] });
+    expect(add("d")).toBe("1C");
+
+    // The place can change; the ID stays.
+    const moved = records.updateThread({ id: "c", patch: { afterId: "d" } });
+    expect(moved).toMatchObject({ label: "2A", afterId: "d", dependsOn: ["d"] });
+  });
+
+  it("changes a node's place only on request, and closes the gap a deleted node leaves", () => {
+    createRoot();
+    const add = (id: string, more: Partial<NewThread> = {}) =>
+      records.createThread({
+        id,
+        treeId: "t-root",
+        parentId: "t-root",
+        kind: "fork",
+        title: id,
+        mode: "build",
+        lifecycle: "draft",
+        ...more,
+      });
+    add("a");
+    add("b", { afterId: "a" });
+    add("c", { afterId: "b", dependsOn: ["b"] });
+    const patchC = (patch: ThreadPatch) => records.updateThread({ id: "c", patch });
+    // b is further down than a. Links once decided the place, so this wait moved d below b.
+    add("d", { afterId: "a" });
+    expect(records.updateThread({ id: "d", patch: { dependsOn: ["a", "b"] } })).toMatchObject({
+      afterId: "a",
+      dependsOn: ["a", "b"],
+    });
+
+    expect(patchC({ dependsOn: ["b", "a"], needs: { a: "its types" } })).toMatchObject({
+      afterId: "b",
+      dependsOn: ["b", "a"],
+      needs: { a: "its types" },
+    });
+    // Without the wait it still comes after b.
+    expect(patchC({ dependsOn: [] })).toMatchObject({
+      afterId: "b",
+      startedEarly: true,
+      dependsOn: [],
+      needs: {},
+    });
+    expect(patchC({ dependsOn: ["b"] })).toMatchObject({ startedEarly: false, dependsOn: ["b"] });
+    records.updateThread({ id: "b", patch: { archived: true } });
+    expect(records.getThread("c")?.afterId).toBe("b");
+
+    records.deleteThreads({ treeId: "t-root", ids: ["b"] });
+    expect(records.getThread("c")).toMatchObject({ afterId: "a", dependsOn: ["a"] });
+    add("inside", { parentId: "a" });
+    expect(() => patchC({ afterId: "inside" })).toThrow("different parents");
+  });
+
+  it("keeps a wait that was asked for when that node becomes the one it comes after", () => {
+    createRoot();
+    const add = (id: string, more: Partial<NewThread> = {}) =>
+      records.createThread({
+        id,
+        treeId: "t-root",
+        parentId: "t-root",
+        kind: "fork",
+        title: id,
+        mode: "build",
+        lifecycle: "draft",
+        ...more,
+      });
+    const waitsForA = { afterId: "a", startedEarly: false, dependsOn: ["a"] };
+    add("a", { lifecycle: "active" });
+    add("early", { afterId: "a", startedEarly: true });
+    add("behind", { afterId: "early", dependsOn: ["early", "a"] });
+    add("free", { dependsOn: ["a"] });
+
+    // The place of a node that started early, without its early start.
+    expect(
+      records.updateThread({ id: "free", patch: { afterId: "a", startedEarly: true } }),
+    ).toMatchObject(waitsForA);
+    records.deleteThreads({ treeId: "t-root", ids: ["early"] });
+    expect(records.getThread("behind")).toMatchObject(waitsForA);
   });
 
   it("updates thread fields and tree fields", () => {

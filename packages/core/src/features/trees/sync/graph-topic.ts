@@ -33,10 +33,10 @@ export function registerGraphTopic(args: GraphTopicDeps & { readonly topics: Top
   topics.register("graph", { subscribe: (params, send) => subscribeGraph({ deps, params, send }) });
 }
 
-/** What one subscriber has of one tree: node and summary JSON, and edge ids. */
+/** What one subscriber has of one tree: node, edge and summary JSON. */
 type SentTree = {
   readonly nodes: Map<ThreadId, string>;
-  readonly edges: Set<string>;
+  readonly edges: Map<string, string>;
   summary: string;
 };
 
@@ -118,15 +118,17 @@ async function subscribeGraph(args: {
       send({ type: "trees.patch", reset: false, upsert: [], remove: [treeId] });
       return;
     }
-    const known = before ?? { nodes: new Map(), edges: new Set(), summary: "" };
+    const known = before ?? { nodes: new Map(), edges: new Map(), summary: "" };
     const upsertNodes = now.nodes.filter(
       (node) => known.nodes.get(node.id) !== JSON.stringify(node),
     );
     const nodeIds = new Set(now.nodes.map((node) => node.id));
     const removeNodeIds = [...known.nodes.keys()].filter((id) => !nodeIds.has(id));
-    const upsertEdges = now.edges.filter((edge) => !known.edges.has(edge.id));
+    const upsertEdges = now.edges.filter(
+      (edge) => known.edges.get(edge.id) !== JSON.stringify(edge),
+    );
     const edgeIds = new Set(now.edges.map((edge) => edge.id));
-    const removeEdgeIds = [...known.edges].filter((id) => !edgeIds.has(id));
+    const removeEdgeIds = [...known.edges.keys()].filter((id) => !edgeIds.has(id));
     sent.set(treeId, remember(now));
     if (upsertNodes.length + removeNodeIds.length + upsertEdges.length + removeEdgeIds.length > 0) {
       send(treePatch({ upsertNodes, removeNodeIds, upsertEdges, removeEdgeIds }));
@@ -219,7 +221,7 @@ async function subscribeGraph(args: {
 function remember(view: TreeView): SentTree {
   return {
     nodes: new Map(view.nodes.map((node) => [node.id, JSON.stringify(node)])),
-    edges: new Set(view.edges.map((edge) => edge.id)),
+    edges: new Map(view.edges.map((edge) => [edge.id, JSON.stringify(edge)])),
     summary: JSON.stringify(view.summary),
   };
 }

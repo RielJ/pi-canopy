@@ -199,6 +199,12 @@ describe("graph topic", () => {
       reset: false,
       upsert: [{ id: "a", threadCount: 2 }],
     });
+
+    records.updateThread({ id: "a-side", patch: { needs: { a: "the plan" } } });
+    await settle();
+    expect(graph.of("tree.patch").at(-1)?.upsertEdges).toMatchObject([
+      { id: "dependency:a:a-side", need: "the plan" },
+    ]);
     graph.stop();
   });
 

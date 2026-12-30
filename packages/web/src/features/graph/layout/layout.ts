@@ -1,19 +1,23 @@
+import { rowsOf } from "@pi-canopy/shared/places/rows";
 import type { TreeEdge as WireEdge, TreeNode as WireNode } from "@pi-canopy/shared/tree/tree";
 import type { ELK, ElkExtendedEdge, ElkNode, LayoutOptions } from "elkjs/lib/elk-api";
-import { type TreeEdge, treeEdges } from "./tree";
+import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
+import { type TreeLine, treeLines } from "./tree";
 
 /** Fixed card size (spec §6.7), so layout needs no measuring pass. */
 export const CARD_WIDTH = 260;
 export const CARD_HEIGHT = 96;
 /** Horizontal gap between two roots laid out side by side. */
 export const ROOT_GAP = 160;
-/** Vertical gap between a parent's row and its children's row. */
+/** Vertical gap between two rows. */
 export const ROW_GAP = 72;
+/** Keeps room for a line that passes a row without a card in it. */
+const LINE_WIDTH = 2;
 
 /**
  * ELK mrtree settings: a tree, each parent centred over its children, children in the order they
  * were created (thread-structure FR-G3). mrtree ties its row gap to `nodeNode`, so layout keeps
- * its x and sets each row's y from tree depth with `ROW_GAP`. Edges are drawn by the canvas as
+ * its x and sets each row's y with `ROW_GAP`. Edges are drawn by the canvas as
  * curves from the parent's bottom centre to the child's top centre, so ELK routes none.
  * Because layout sets the rows, ELK must not pack separate trees below one another: their rows
  * would then land on top of each other.
@@ -34,10 +38,18 @@ export interface Point {
 export interface LayoutResult {
   /** Top-left corner of each card, in flow coordinates. */
   readonly positions: ReadonlyMap<string, Point>;
-  /** The tree that was laid out: one edge into each card that has a parent on screen. */
-  readonly tree: readonly TreeEdge[];
+  /** The tree that was laid out: one line into each card that has a card above it. */
+  readonly tree: readonly TreeLine[];
+  /** The rows with a card in them, from the top. `y` is the top of the cards. */
+  readonly rows: readonly GraphRow[];
   /** Wall time of the whole layout, worker round trip included. */
   readonly ms: number;
+}
+
+export interface GraphRow {
+  /** As agents see it in `list_nodes`. A row whose cards are all hidden is left out. */
+  readonly row: number;
+  readonly y: number;
 }
 
 /** Set once the first real layout of this page load has been measured. */
@@ -58,29 +70,35 @@ function measureFirstLayout(started: number): void {
   }
 }
 
-/** What layout reads from the graph: ids and grouping only, never status. */
-export type LayoutNode = Pick<WireNode, "id" | "rootId" | "number">;
-export type LayoutEdge = Pick<WireEdge, "id" | "kind" | "source" | "target">;
+/** What layout reads from the graph: ids and places only, never status. */
+export type LayoutNode = Pick<WireNode, "id" | "rootId" | "parentId" | "afterId">;
+export type LayoutEdge = Pick<WireEdge, "kind" | "source" | "target">;
 
 /**
  * Lay out every root as its own ELK tree, then place the roots side by side in the order they
- * first appear in `nodes`. A root that hangs under a node of another root is laid out with it. The tree is `treeEdges`: a node that waits on another hangs under
- * it, any other node under its fork parent (thread-structure FR-G1). Dependencies that
- * cross roots take no part. A node whose parent is not shown starts a tree of its own.
+ * first appear in `nodes`. A root that hangs under a node of another root is laid out with it. The
+ * lines are `treeLines`, the rows `rowsOf`: a wait lowers a card and never moves its line. Both
+ * read all of `nodes`, hidden ones too, so hiding a card changes no other card's row number.
  */
 export async function layoutGraph({
   elk,
   nodes,
   edges,
+  isShown = () => true,
+  started = NONE_STARTED,
 }: {
   elk: Pick<ELK, "layout">;
   nodes: Iterable<LayoutNode>;
+  /** Only what a node waits for counts. */
   edges: Iterable<LayoutEdge>;
+  isShown?: (id: string) => boolean;
+  /** Sessions drawn below the one that started them. */
+  started?: StartedBy;
 }): Promise<LayoutResult> {
-  const started = performance.now();
-  const shown = [...nodes];
-  const rootOf = new Map(shown.map((node) => [node.id, node.rootId]));
-  const tree = treeEdges({ nodes: shown, edges });
+  const startedAt = performance.now();
+  const all = [...nodes];
+  const rootOf = new Map(all.filter(({ id }) => isShown(id)).map((node) => [node.id, node.rootId]));
+  const tree = treeLines({ nodes: all, isShown, started });
   const parentOf = new Map<string, string>();
   /** The root each root hangs under. */
   const rootAbove = new Map<string, string>();
@@ -100,6 +118,12 @@ export async function layoutGraph({
     return top;
   };
 
+  const rowOf = drawnRows({ nodes: all, edges, tree });
+  const usedRows = [...new Set([...rootOf.keys()].map(rowOf))].toSorted((a, b) => a - b);
+  /** Where each row is on the canvas, counted from 0 without the empty ones. */
+  const levelOfRow = new Map(usedRows.map((row, level) => [row, level]));
+  const levelOf = (id: string) => levelOfRow.get(rowOf(id)) ?? 0;
+
   const roots = new Map<string, { children: ElkNode[]; edges: ElkExtendedEdge[] }>();
   for (const [id, rootId] of rootOf) {
     const top = topRoot(rootId);
@@ -108,11 +132,20 @@ export async function layoutGraph({
       root = { children: [], edges: [] };
       roots.set(top, root);
     }
+    // ELK puts a node one level below its parent. A card further down gets a thin node in each level
+    // between, which also keeps other cards off its line.
+    const parent = parentOf.get(id);
+    const link = (source: string, target: string) =>
+      root.edges.push({ id: `${source}>${target}`, sources: [source], targets: [target] });
+    let above = parent;
+    for (let level = parent === undefined ? 0 : levelOf(parent) + 1; level < levelOf(id); level++) {
+      const passing = `pass:${level}:${id}`;
+      root.children.push({ id: passing, width: LINE_WIDTH, height: CARD_HEIGHT });
+      if (above !== undefined) link(above, passing);
+      above = passing;
+    }
     root.children.push({ id, width: CARD_WIDTH, height: CARD_HEIGHT });
-  }
-  for (const edge of tree) {
-    const top = topRoot(rootOf.get(edge.target) ?? "");
-    roots.get(top)?.edges.push({ id: edge.id, sources: [edge.source], targets: [edge.target] });
+    if (above !== undefined) link(above, id);
   }
 
   const laidOut = await Promise.all(
@@ -127,42 +160,62 @@ export async function layoutGraph({
     }),
   );
 
-  const depthOf = depths(parentOf);
+  const topOf = (level: number) => level * (CARD_HEIGHT + ROW_GAP);
   const positions = new Map<string, Point>();
   let offsetX = 0;
   for (const root of laidOut) {
-    const children = root.children ?? [];
+    const children = (root.children ?? []).filter(({ id }) => rootOf.has(id));
     const left = Math.min(...children.map((child) => child.x ?? 0));
     let right = 0;
     for (const child of children) {
       const x = (child.x ?? 0) - left;
       right = Math.max(right, x + CARD_WIDTH);
-      const y = depthOf(child.id) * (CARD_HEIGHT + ROW_GAP);
-      positions.set(child.id, { x: offsetX + x, y });
+      positions.set(child.id, { x: offsetX + x, y: topOf(levelOf(child.id)) });
     }
     offsetX += right + ROOT_GAP;
   }
-  measureFirstLayout(started);
-  return { positions, tree, ms: performance.now() - started };
+  measureFirstLayout(startedAt);
+  const rows = usedRows.map((row, level) => ({ row, y: topOf(level) }));
+  return { positions, tree, rows, ms: performance.now() - startedAt };
 }
 
 /**
- * Each node's depth below the top of its tree, memoised. A cycle in bad data must not hang the
- * page, so a node seen again while its depth is being worked out counts as a top.
+ * The row each card is drawn in: its row in its own session, and for a started session the rows of
+ * its starter on top of that.
  */
-function depths(parentOf: ReadonlyMap<string, string>): (id: string) => number {
-  const memo = new Map<string, number>();
-  const visiting = new Set<string>();
-  const depthOf = (id: string): number => {
-    const known = memo.get(id);
-    if (known !== undefined) return known;
-    const parent = parentOf.get(id);
-    if (parent === undefined || visiting.has(parent)) return 0;
-    visiting.add(id);
-    const depth = depthOf(parent) + 1;
-    visiting.delete(id);
-    memo.set(id, depth);
-    return depth;
+function drawnRows({
+  nodes,
+  edges,
+  tree,
+}: {
+  nodes: readonly LayoutNode[];
+  edges: Iterable<LayoutEdge>;
+  tree: readonly TreeLine[];
+}): (id: string) => number {
+  const waits = new Map<string, string[]>();
+  for (const { kind, source, target } of edges) {
+    if (kind === "dependency") waits.set(target, [...(waits.get(target) ?? []), source]);
+  }
+  const rows = rowsOf(
+    nodes.map(({ id, parentId, afterId = null }) => ({
+      id,
+      parentId,
+      afterId,
+      waitsFor: waits.get(id) ?? [],
+    })),
+  );
+  const rootOf = new Map(nodes.map(({ id, rootId }) => [id, rootId]));
+  const starterOf = new Map<string, string>();
+  for (const { source, target } of tree) {
+    const root = rootOf.get(target);
+    if (root !== undefined && root !== rootOf.get(source)) starterOf.set(root, source);
+  }
+  const rowOf = (id: string, seen: ReadonlySet<string> = new Set()): number => {
+    const own = rows.get(id) ?? 0;
+    const root = rootOf.get(id) ?? id;
+    const starter = starterOf.get(root);
+    if (starter === undefined || seen.has(root)) return own;
+    return own + rowOf(starter, new Set([...seen, root])) + 1;
   };
-  return depthOf;
+  return (id) => rowOf(id);
 }

@@ -19,6 +19,8 @@ export type ActionDialog =
     }
   | { readonly kind: "addBranch"; readonly group: ForkGroupView }
   | { readonly kind: "drop"; readonly branch: BranchRef }
+  | { readonly kind: "moveAfter"; readonly branch: BranchRef }
+  | { readonly kind: "addBefore"; readonly branch: BranchRef; readonly parentId: string }
   | { readonly kind: "cancelFork"; readonly group: ForkGroupView }
   /** Move to its own worktree, for a session that works in the project folder. */
   | { readonly kind: "moveToWorktree"; readonly session: BranchRef }

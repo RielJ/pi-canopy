@@ -1,83 +1,50 @@
-import type { TreeEdge as WireEdge, TreeNode as WireNode } from "@pi-canopy/shared/tree/tree";
+import type { TreeNode as WireNode } from "@pi-canopy/shared/tree/tree";
+import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
 
-export type TreeNode = Pick<WireNode, "id" | "rootId" | "number">;
-export type TreeEdge = Pick<WireEdge, "id" | "kind" | "source" | "target">;
+export type PlacedNode = Pick<WireNode, "id" | "parentId" | "afterId">;
+
+/** A drawn line, from the node above. */
+export type TreeLine = { readonly id: string; readonly source: string; readonly target: string };
 
 /**
- * The tree the graph draws and the lists nest by: one edge into each node that has a parent on
- * screen (thread-structure FR-G1).
+ * The tree the graph draws and the lists nest by: one line into each shown node that has a shown
+ * node above it. The stored place decides: a node is below the one it comes after, else below its
+ * lead. Waits never move a line.
  *
- * - A node that waits on siblings (same fork parent), or builds on them without waiting, hangs
- *   under the deepest of them, or the last made of several in one row. So work reads top to
- *   bottom, and the path back to the HEAD still runs through the shared parent. The others get no
- *   line: hovering the card rings them.
- * - Any other node keeps its fork parent.
- *
- * A session that another one started has a parent edge from its starter, in another root.
- *
- * Only shown dependencies in the node's own root count. Bad data can hold a cycle; a candidate
- * already on the current walk is skipped, so the result is always a forest.
+ * A session that another one started is below its starter. When the node above is not shown, the
+ * line comes from the nearest shown one further up. `nodes` holds the hidden ones too, so that way
+ * up is known. Bad data can hold a loop; a node never goes below itself, so this is always a forest.
  */
-export function treeEdges({
+export function treeLines({
   nodes,
-  edges,
+  isShown = () => true,
+  started = NONE_STARTED,
 }: {
-  nodes: Iterable<TreeNode>;
-  edges: Iterable<TreeEdge>;
-}): TreeEdge[] {
-  const shown = [...nodes];
-  const rootOf = new Map(shown.map((node) => [node.id, node.rootId]));
-  // Numbers follow the order nodes were made in. Without them, the order they arrive in counts.
-  const order = new Map(shown.map((node, index) => [node.id, node.number ?? index]));
-
-  const forkParent = new Map<string, TreeEdge>();
-  const waitsOn = new Map<string, TreeEdge[]>();
-  for (const edge of edges) {
-    if (edge.kind === "parent") {
-      if (!rootOf.has(edge.source) || !rootOf.has(edge.target)) continue;
-      if (!forkParent.has(edge.target)) forkParent.set(edge.target, edge);
-    } else if (inOneRoot(rootOf, edge)) {
-      waitsOn.set(edge.target, [...(waitsOn.get(edge.target) ?? []), edge]);
+  nodes: Iterable<PlacedNode>;
+  isShown?: (id: string) => boolean;
+  started?: StartedBy;
+}): TreeLine[] {
+  const all = [...nodes];
+  const known = new Set(all.map(({ id }) => id));
+  /** The node right above each one, shown or not. Never holds a loop. */
+  const above = new Map<string, string>();
+  const isAtOrBelow = (id: string, other: string): boolean => {
+    for (let at: string | undefined = id; at !== undefined; at = above.get(at)) {
+      if (at === other) return true;
     }
+    return false;
+  };
+  for (const { id, afterId, parentId } of all) {
+    const source = [afterId, parentId, started.get(id)].find(
+      (candidate) => candidate != null && known.has(candidate) && !isAtOrBelow(candidate, id),
+    );
+    if (source != null) above.set(id, source);
   }
 
-  const siblingWaits = (id: string): readonly TreeEdge[] => {
-    const parent = forkParent.get(id)?.source;
-    if (parent === undefined) return [];
-    return (waitsOn.get(id) ?? []).filter((edge) => forkParent.get(edge.source)?.source === parent);
-  };
-
-  type Place = { readonly edge: TreeEdge | null; readonly depth: number };
-  const placed = new Map<string, Place>();
-  const walking = new Set<string>();
-  const place = (id: string): Place => {
-    const known = placed.get(id);
-    if (known !== undefined) return known;
-    walking.add(id);
-    const under = (edge: TreeEdge | undefined): Place[] =>
-      edge === undefined || walking.has(edge.source)
-        ? []
-        : [{ edge, depth: place(edge.source).depth + 1 }];
-    const rank = ({ edge }: Place) => order.get(edge?.source ?? "") ?? 0;
-    const [deepest] = siblingWaits(id)
-      .flatMap(under)
-      .toSorted((a, b) => b.depth - a.depth || rank(b) - rank(a));
-    const best = deepest ?? under(forkParent.get(id))[0] ?? { edge: null, depth: 0 };
-    walking.delete(id);
-    placed.set(id, best);
-    return best;
-  };
-
-  const tree: TreeEdge[] = [];
-  for (const id of rootOf.keys()) {
-    const { edge } = place(id);
-    if (edge !== null) tree.push(edge);
-  }
-  return tree;
-}
-
-/** Both ends are shown, in one tree. */
-function inOneRoot(rootOf: ReadonlyMap<string, string>, edge: TreeEdge): boolean {
-  const root = rootOf.get(edge.source);
-  return root !== undefined && root === rootOf.get(edge.target);
+  return all.flatMap(({ id }) => {
+    if (!isShown(id)) return [];
+    let source = above.get(id);
+    while (source !== undefined && !isShown(source)) source = above.get(source);
+    return source === undefined ? [] : [{ id: `line:${source}:${id}`, source, target: id }];
+  });
 }
