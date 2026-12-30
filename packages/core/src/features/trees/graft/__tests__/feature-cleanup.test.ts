@@ -157,6 +157,19 @@ it("keeps a branch the user has checked out", async () => {
   expect(hasBranch(head.branch)).toBe(true);
 });
 
+it("waits for a command a node left running", async () => {
+  fx = await createBuildFixture();
+  const head = await worktree();
+  await commit(head.path, "a.ts");
+  await merge();
+  const sessionId = fx.records.getThread(fx.headId)?.sessionId;
+  if (sessionId === null || sessionId === undefined) throw new Error("no session");
+  fx.fake.setCommandAges({ sessionId, ages: [1000] });
+  const res = await post("cleanup");
+  expect([res.status, errorOf(res.json).code]).toEqual([409, "tree_busy"]);
+  expect(existsSync(head.path)).toBe(true);
+});
+
 it("waits while a node runs", async () => {
   fx = await createBuildFixture();
   const head = await worktree();

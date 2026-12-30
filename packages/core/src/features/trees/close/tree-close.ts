@@ -4,7 +4,7 @@
  * 1. refuses while a node has a turn running or background work, unless the request says `force`
  *    (`busy`; then the nodes are stopped);
  * 2. freezes the tree: the Close record, then `trees.closed`;
- * 3. stops every node (abort);
+ * 3. stops every node (abort) and ends the commands it left running, which use its folder;
  * 4. shelves every worktree core made for the tree: uncommitted work becomes a WIP commit on the
  *    node's branch, the folder goes, the branch stays.
  *
@@ -90,6 +90,7 @@ export function createTreeClose({
       if (thread.sessionId === null) continue;
       try {
         await harness.value.abort({ sessionId: thread.sessionId });
+        await harness.value.endCommands({ sessionId: thread.sessionId });
       } catch (err) {
         log.warn({ err, threadId: thread.id }, "stopping a node for Close failed");
       }

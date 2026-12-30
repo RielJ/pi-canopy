@@ -61,8 +61,8 @@ export const LiveThreadRefSchema = z.object({
   rootId: z.string().min(1),
   title: z.string(),
   /**
-   * `background_run`: the thread has background work going, such as parallel planning, a review
-   * or a headless sub-agent. Close refuses it unless the request says `force`.
+   * `background_run`: the thread has background work going, such as parallel planning, a review,
+   * a headless sub-agent or a shell command it left running. Close refuses it unless the request says `force`.
    */
   reason: z.enum(["running", "queued", "merge_conflict", "driver_awake", "background_run"]),
 });

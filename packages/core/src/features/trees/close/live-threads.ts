@@ -1,7 +1,11 @@
-/** The threads of a tree whose turn or background work runs now. */
+/**
+ * The threads of a tree whose turn or background work runs now, or that wait for a shell command
+ * they left running.
+ */
 import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadRecords, TreeRecord } from "../records/thread-records";
+import { commandWaitMs } from "../sessions/node-sessions";
 
 export async function liveThreads({
   tree,
@@ -17,13 +21,16 @@ export async function liveThreads({
   const live: LiveThreadRef[] = [];
   for (const thread of records.listThreads({ treeId: tree.id, archived: true })) {
     if (thread.sessionId === null) continue;
-    const activity = await harness.value.activity({ sessionId: thread.sessionId });
-    if (!activity.ok || activity.value.kind === "idle") continue;
+    const { sessionId } = thread;
+    const activity = await harness.value.activity({ sessionId });
+    if (!activity.ok) continue;
+    const isIdle = activity.value.kind === "idle";
+    if (isIdle && commandWaitMs(await harness.value.commandAges({ sessionId })) === 0) continue;
     live.push({
       id: thread.id,
       rootId: tree.id,
       title: thread.title,
-      reason: activity.value.kind === "background" ? "background_run" : "running",
+      reason: isIdle || activity.value.kind === "background" ? "background_run" : "running",
     });
   }
   return live;

@@ -15,6 +15,7 @@ import { isBlocked } from "../children/child-state";
 import type { ChildScheduler } from "../children/scheduler";
 import {
   applyLanding,
+  landWork,
   type Child,
   isStarted,
   openBelow,
@@ -87,7 +88,7 @@ export type CompleteNode = (threadId: ThreadId, request: CompleteRequest) => Pro
 
 export function createCompleteNode(
   deps: SettleDeps & {
-    readonly sessions: Pick<NodeSessions, "ensureSession" | "isQuiet">;
+    readonly sessions: Pick<NodeSessions, "awaitsCommand" | "ensureSession" | "isQuiet">;
     readonly owns: Pick<OwnsCheck, "check">;
     readonly scheduler: Pick<ChildScheduler, "alone" | "kick">;
     readonly summaryOf: SummaryOf;
@@ -142,7 +143,7 @@ export function createCompleteNode(
     const word = await wordFor(before, summary);
     // Before its work lands: after that its commits are on the branch above it too.
     await owns.check(threadId);
-    const landed = await landing.land(before, { isCurrent: () => true, runsChecks: false });
+    const landed = await landWork(deps, before, { isCurrent: () => true, runsChecks: false });
     if (landed.kind === "failed") {
       throw new ApiRouteError({
         status: 500,

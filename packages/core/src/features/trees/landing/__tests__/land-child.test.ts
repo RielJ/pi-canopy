@@ -122,6 +122,19 @@ describe("a build child that is done", () => {
     cleanup.stop();
   });
 
+  it("lands while a command it left running goes on, and tells the parent", async () => {
+    fx.fake.script([HELD]);
+    await propose({ title: "a" });
+    await started("a");
+    const { sessionId } = child("a");
+    if (sessionId === null) throw new Error("no session");
+    fx.fake.setCommandAges({ sessionId, ages: [1000] });
+    await work("a", { "a.txt": "a\n" });
+    await becomes("a", "completed");
+    expect(show(headBranch(), "a.txt")).toBe("a\n");
+    await isTold(fx.headId, "a command it started still ran");
+  });
+
   it("stays open with a conflict until it is resolved", async () => {
     fx.fake.script([HELD, HELD]);
     await conflicting();

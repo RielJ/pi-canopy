@@ -34,7 +34,7 @@ export const MAX_CHECK_NOTES = 3;
 export type SettleDeps = {
   readonly records: ThreadRecords;
   readonly outbox: Pick<NodeOutbox, "isPending" | "post">;
-  readonly sessions: Pick<NodeSessions, "isQuiet">;
+  readonly sessions: Pick<NodeSessions, "awaitsCommand" | "isQuiet">;
   readonly landing: ChildLanding;
   readonly notes: ChildNotes;
   readonly waits: Pick<NodeWaits, "isParked">;
@@ -140,6 +140,25 @@ function tellFailure(notes: ChildNotes, child: Child, message: string): Settled 
   return "told";
 }
 
+/**
+ * Lands the child's work, and tells its parent when a command it left running can still write files.
+ * It does not wait: a dev server would hold up the nodes that wait for this one.
+ */
+export async function landWork(
+  { sessions, landing }: Pick<SettleDeps, "sessions" | "landing">,
+  child: Child,
+  options: Parameters<ChildLanding["land"]>[1],
+): Promise<ChildLandResult> {
+  // Asked first: one that ends during the merge can have written too late for it.
+  const awaitsCommand = await sessions.awaitsCommand(child.id);
+  const landed = await landing.land(child, options);
+  if (!awaitsCommand || (landed.kind !== "landed" && landed.kind !== "kept")) return landed;
+  const note =
+    "When its work was committed, a command it started still ran. What that command wrote after " +
+    `that is only in \`${child.worktreePath}\`.`;
+  return { ...landed, note: landed.note === undefined ? note : `${landed.note} ${note}` };
+}
+
 /** Marks the child done, or tells who has to act on what git said. Runs inside a batch. */
 export function applyLanding(
   {
@@ -200,7 +219,7 @@ export function applyLanding(
 
 /** Lands the child and marks it done when it reported `done` and is quiet. One call at a time per child. */
 export async function settleWhenQuiet(deps: SettleDeps, threadId: ThreadId): Promise<Settled> {
-  const { records, sessions, landing, log } = deps;
+  const { records, sessions, log } = deps;
   const releasable = (): Child | undefined => {
     const child = unheldChild(deps, threadId);
     return child === undefined || child.reportedAt === null || isBlocked(child) ? undefined : child;
@@ -214,7 +233,7 @@ export async function settleWhenQuiet(deps: SettleDeps, threadId: ThreadId): Pro
     if (child === undefined || child.parentId !== before.parentId) return undefined;
     return child.messageCount === before.messageCount ? child : undefined;
   };
-  const landed: ChildLandResult = await landing.land(before, {
+  const landed: ChildLandResult = await landWork(deps, before, {
     isCurrent: () => unchanged() !== undefined,
     runsChecks: true,
   });

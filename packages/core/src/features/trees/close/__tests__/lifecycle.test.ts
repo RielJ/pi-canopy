@@ -234,6 +234,27 @@ describe("POST /threads/:id/close-tree", () => {
       const activity = await fake.activity({ sessionId });
       expect(activity).toEqual({ ok: true, value: { kind: "idle" } });
     });
+
+    it("refuses while a command it left running goes on, and force ends that command", async () => {
+      const treeId = await createTree();
+      const sessionId = records.getThread(treeId)?.sessionId;
+      if (sessionId === null || sessionId === undefined) throw new Error("no session");
+      fake.setCommandAges({ sessionId, ages: [1000] });
+      const close = (more: object) =>
+        call(`/threads/${treeId}/close-tree`, {
+          requestId: nextRequest(),
+          outcome: "done",
+          ...more,
+        });
+      const refused = await close({});
+      expect(refused.status).toBe(409);
+      expect(ApiErrorSchema.parse(refused.json).error.liveThreads).toEqual([
+        { id: treeId, rootId: treeId, title: "Ship it", reason: "background_run" },
+      ]);
+
+      expect((await close({ force: true })).status).toBe(200);
+      expect(await fake.commandAges({ sessionId })).toEqual([]);
+    });
   });
 });
 
