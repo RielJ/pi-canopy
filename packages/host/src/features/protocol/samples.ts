@@ -114,6 +114,7 @@ export const PROTOCOL_SAMPLES = {
         compacting: true,
         children: [{ pid: 4242 }],
         commands: [{ ageMs: 1500 }],
+        announcesCommands: true,
         dialogs: [{ sessionKey: key, dialogId: "d1", kind: "input", title: "Which branch?" }],
       },
     },
@@ -194,6 +195,7 @@ export const PROTOCOL_SAMPLES = {
         children: [{ pid: 4242, sessionFile: "/data/multi-runs/r1/A.session.jsonl" }],
       },
     },
+    "session.runningCommands": { params: { sessionKey: key, commands: [{ ageMs: 1500 }] } },
     "session.ui": { params: { sessionKey: key, method: "notify", args: ["done", "info"] } },
     "dialog.request": {
       params: {

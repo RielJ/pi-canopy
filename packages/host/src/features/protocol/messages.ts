@@ -282,6 +282,9 @@ function notification<P extends z.ZodType>(params: P): NotificationSpec<P> {
 export const PiChild = z.object({ pid: z.int().positive(), sessionFile: z.string().optional() });
 export type PiChild = z.infer<typeof PiChild>;
 
+/** A `bash` command that runs now, also one whose call was answered before it ended. */
+const RunningCommand = z.object({ ageMs: z.number().nonnegative() });
+
 /** Methods the server calls on a host. */
 export const ServerToHost = {
   "host.hello": request(
@@ -422,7 +425,12 @@ export const ServerToHost = {
        * The `bash` commands that run now, also those whose call was answered before they ended.
        * Absent from hosts of older releases.
        */
-      commands: z.array(z.object({ ageMs: z.number().nonnegative() })).optional(),
+      commands: z.array(RunningCommand).optional(),
+      /**
+       * The host sends `session.runningCommands` when `commands` changes. Hosts of older releases do
+       * not, so what they list here goes stale.
+       */
+      announcesCommands: z.boolean().optional(),
       /** The dialogs that wait for an answer now. Absent from hosts of older releases. */
       dialogs: z.array(DialogRequest).optional(),
     }),
@@ -497,6 +505,10 @@ export const HostToServer = {
   /** The session's live pi children changed; the full list each time. */
   "session.children": notification(
     z.object({ sessionKey: SessionKey, children: z.array(PiChild) }),
+  ),
+  /** A `bash` command of the session started or ended; the full list each time. */
+  "session.runningCommands": notification(
+    z.object({ sessionKey: SessionKey, commands: z.array(RunningCommand) }),
   ),
   /** Fire-and-forget extension UI (`notify`, `setStatus`, widgets); the server may drop it. */
   "session.ui": notification(

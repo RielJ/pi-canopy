@@ -103,6 +103,11 @@ export interface ChildrenUpdate {
   children: PiChild[];
 }
 
+export interface CommandsUpdate {
+  sessionKey: string;
+  commands: { ageMs: number }[];
+}
+
 export interface SessionRegistryOptions {
   sdk: Sdk;
   agentDir: string;
@@ -117,6 +122,8 @@ export interface SessionRegistryOptions {
   onStatus: (update: StatusUpdate) => void;
   /** A session's live pi children changed (`session.children`). */
   onChildren?: (update: ChildrenUpdate) => void;
+  /** A `bash` command of a session started or ended (`session.runningCommands`). */
+  onCommands?: (update: CommandsUpdate) => void;
   /** Fire-and-forget extension UI (`session.ui`). */
   onUi?: (update: UiUpdate) => void;
   /** Sends an extension dialog to the server. Without it, every dialog is refused. */
@@ -193,6 +200,10 @@ export class SessionRegistry {
       this.scope,
       (key) => this.childrenChanged(key),
       (key) => this.sessions.get(key)?.shellCalls.values() ?? [],
+      (key) => {
+        if (!this.sessions.has(key)) return;
+        this.options.onCommands?.({ sessionKey: key, commands: this.commandList(key) });
+      },
     );
   }
 
@@ -356,6 +367,8 @@ export class SessionRegistry {
       release,
     };
     live.unsubscribe = opened.session.subscribe((event) => {
+      // A command that already ended must not show as the one the finished turn waits for.
+      if (event.type === "agent_settled") this.children.dropEnded();
       send({ ...event });
       live.tail.after(event.type);
       if (event.type === "agent_start") {
@@ -596,7 +609,8 @@ export class SessionRegistry {
       status: live.status,
       compacting: live.compacting,
       children: this.childList(live.key),
-      commands: this.children.commandAges(live.key).map((ageMs) => ({ ageMs })),
+      commands: this.commandList(live.key),
+      announcesCommands: true,
       dialogs: this.dialogs.openFor(live.key),
     };
   }
@@ -681,6 +695,10 @@ export class SessionRegistry {
       pid,
       ...(sessionFile === undefined ? {} : { sessionFile }),
     }));
+  }
+
+  private commandList(sessionKey: string): { ageMs: number }[] {
+    return this.children.commandAges(sessionKey).map((ageMs) => ({ ageMs }));
   }
 
   private childrenChanged(sessionKey: string): void {

@@ -16,6 +16,7 @@ import {
   type SendCanopyHook,
   type SendCanopyTool,
   SessionRegistry,
+  type CommandsUpdate,
   type StatusUpdate,
   type UiUpdate,
 } from "@/features/sessions/session-registry";
@@ -27,6 +28,7 @@ export interface TestHost {
   agentDir: string;
   events: SessionEvent[];
   statuses: StatusUpdate[];
+  commands: CommandsUpdate[];
   uis: UiUpdate[];
   /** A fresh directory under the host's temp root. */
   tempDir(prefix: string): string;
@@ -68,6 +70,7 @@ export async function createTestHost(
   });
   const events: SessionEvent[] = [];
   const statuses: StatusUpdate[] = [];
+  const commands: CommandsUpdate[] = [];
   const uis: UiUpdate[] = [];
   const waiters = new Set<() => void>();
   const registry = new SessionRegistry({
@@ -90,6 +93,7 @@ export async function createTestHost(
       for (const wake of waiters) wake();
     },
     onStatus: (update) => statuses.push(update),
+    onCommands: (update) => commands.push(update),
     onUi: (update) => uis.push(update),
     ...(options.sendDialog ? { sendDialog: options.sendDialog } : {}),
     ...(options.sendTool ? { sendTool: options.sendTool } : {}),
@@ -104,6 +108,7 @@ export async function createTestHost(
     agentDir,
     events,
     statuses,
+    commands,
     uis,
     tempDir,
     waitForEvent(predicate, timeoutMs = 5_000) {

@@ -26,6 +26,7 @@ import type {
   SessionRegistry,
   StatusUpdate,
   ChildrenUpdate,
+  CommandsUpdate,
   UiUpdate,
 } from "@/features/sessions/session-registry";
 import { HOST_PROTOCOL_VERSION } from "@/features/protocol/versions";
@@ -37,6 +38,7 @@ export interface RegistrySinks {
   onEvent: (event: SessionEvent) => void;
   onStatus: (update: StatusUpdate) => void;
   onChildren: (update: ChildrenUpdate) => void;
+  onCommands: (update: CommandsUpdate) => void;
   onUi: (update: UiUpdate) => void;
   sendDialog: SendDialog;
   sendTool: SendCanopyTool;
@@ -84,6 +86,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     onEvent: (event) => current?.notify("session.event", event),
     onStatus: (update) => current?.notify("session.status", update),
     onChildren: (update) => current?.notify("session.children", update),
+    onCommands: (update) => current?.notify("session.runningCommands", update),
     onUi: (update) => current?.notify("session.ui", update),
     sendDialog: (params, signal) => current?.request("dialog.request", params, { signal }),
     sendTool: (params, signal) => current?.request("canopy.tool", params, { signal }),

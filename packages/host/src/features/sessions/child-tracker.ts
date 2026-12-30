@@ -20,6 +20,8 @@ import type { SessionScope } from "./session-scope";
 const CHANNEL = "child_process";
 /** How often the tracker looks whether the commands that outlived their shell have ended. */
 const LEFT_POLL_MS = 5000;
+/** The first look at such a command: most groups only finish exiting just after their shell. */
+const LEFT_FIRST_LOOK_MS = 200;
 /** How long a command gets to stop by itself before it is killed. */
 const END_GRACE_MS = 2000;
 
@@ -86,6 +88,7 @@ export class ChildTracker {
    */
   private readonly left = new Map<number, Command>();
   private leftPoll: ReturnType<typeof setInterval> | undefined;
+  private leftFirstLook: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly scope: SessionScope,
@@ -93,6 +96,8 @@ export class ChildTracker {
     private readonly onChange: (sessionKey: string) => void,
     /** The commands of the session's `bash` calls that run now. */
     private readonly commandsOf: (sessionKey: string) => Iterable<string> = () => [],
+    /** A `bash` command of the session started or ended; one that outlives its shell still runs. */
+    private readonly onCommands: (sessionKey: string) => void = () => {},
   ) {
     subscribe(CHANNEL, this.listener);
   }
@@ -142,24 +147,35 @@ export class ChildTracker {
     return [...this.left].filter(([, command]) => command.sessionKey === sessionKey);
   }
 
-  private keepLeft(leader: number, command: Command): void {
-    if (!signalGroup(leader, 0)) return;
+  /** Keeps a command whose shell exited; false when nothing of it still runs. */
+  private keepLeft(leader: number, command: Command): boolean {
+    if (!signalGroup(leader, 0)) return false;
     this.left.set(leader, command);
+    clearTimeout(this.leftFirstLook);
+    this.leftFirstLook = setTimeout(() => this.dropEnded(), LEFT_FIRST_LOOK_MS).unref();
     // The system can give the number of an ended group to another one, so it is not kept for long.
     this.leftPoll ??= setInterval(() => this.dropEnded(), LEFT_POLL_MS).unref();
+    return true;
   }
 
-  private dropEnded(): void {
-    for (const leader of this.left.keys()) {
-      if (!signalGroup(leader, 0)) this.left.delete(leader);
+  /** Forgets the commands that ended since the last look, and says so. */
+  dropEnded(): void {
+    const ended = new Set<string>();
+    for (const [leader, { sessionKey }] of this.left) {
+      if (signalGroup(leader, 0)) continue;
+      this.left.delete(leader);
+      ended.add(sessionKey);
     }
-    if (this.left.size > 0) return;
-    clearInterval(this.leftPoll);
-    this.leftPoll = undefined;
+    if (this.left.size === 0) {
+      clearInterval(this.leftPoll);
+      this.leftPoll = undefined;
+    }
+    for (const sessionKey of ended) this.onCommands(sessionKey);
   }
 
   dispose(): void {
     clearInterval(this.leftPoll);
+    clearTimeout(this.leftFirstLook);
     unsubscribe(CHANNEL, this.listener);
   }
 
@@ -173,12 +189,15 @@ export class ChildTracker {
       this.processes.set(child, sessionKey);
       if (runsCommand(child.spawnargs, this.commandsOf(sessionKey))) {
         this.shells.set(child, { sessionKey, startedAt: Date.now() });
+        this.onCommands(sessionKey);
       }
       child.once("exit", () => {
         this.processes.delete(child);
         const command = this.shells.get(child);
         this.shells.delete(child);
-        if (command !== undefined && child.pid !== undefined) this.keepLeft(child.pid, command);
+        if (command === undefined) return;
+        if (child.pid !== undefined && this.keepLeft(child.pid, command)) return;
+        this.onCommands(sessionKey);
       });
       const { pid } = child;
       if (pid === undefined || !isPiChild(child.spawnargs)) return;

@@ -186,7 +186,11 @@ describe("bash commands", () => {
     const commands = () => h.registry.replay({ sessionKey: "pt_a", sinceSeq: 0 }).commands;
     // The fake dev server runs at the same time and is not listed.
     await vi.waitFor(() => expect(commands()).toEqual([{ ageMs: expect.any(Number) }]));
-    await vi.waitFor(() => expect(commands()).toEqual([]));
+    // Announced without a read: once when it started and once when it ended.
+    await vi.waitFor(() =>
+      expect(h.commands.map((update) => update.commands.length)).toEqual([1, 0]),
+    );
+    expect(commands()).toEqual([]);
   });
 
   it("closing an idle session ends the command it left running, and no turn tells the node", async () => {
@@ -249,14 +253,23 @@ describe("a command its shell left behind", () => {
   }
   const commands = (h: TestHost) => h.registry.replay({ sessionKey: "pt_a", sinceSeq: 0 }).commands;
 
-  it("is listed until it ends", async () => {
+  it("is listed until it ends", { timeout: 15_000 }, async () => {
     const { h, pid } = await leftBehind();
     try {
       expect(commands(h)).toEqual([{ ageMs: expect.any(Number) }]);
+      expect(h.commands.at(-1)).toEqual({
+        sessionKey: "pt_a",
+        commands: [{ ageMs: expect.any(Number) }],
+      });
     } finally {
       process.kill(pid);
     }
-    await vi.waitFor(() => expect(commands(h)).toEqual([]));
+    // Nothing reads the list here: the tracker's own look finds that it ended.
+    await vi.waitFor(
+      () => expect(h.commands.at(-1)).toEqual({ sessionKey: "pt_a", commands: [] }),
+      8000,
+    );
+    expect(commands(h)).toEqual([]);
   });
 
   it("outlives a session that closes, and ends when asked to", async () => {
