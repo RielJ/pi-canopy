@@ -53,6 +53,7 @@ describe("the mock's handler list", () => {
       .map((route) => route.name);
     // Each is built on the server but no web page calls it yet, so the mock has no handler:
     // threadHeader, listRows: the mock threads send whole transcripts as their view over sync.
+    // moveThread: no "Move after…" in the web yet.
     // deleteThread: no delete control in the web yet.
     // setSmallModel, setDenyList: Settings does not write them yet.
     // treeMetrics: no page shows a tree's metrics yet.
@@ -61,6 +62,7 @@ describe("the mock's handler list", () => {
     expect(missing).toEqual([
       "threadHeader",
       "listRows",
+      "moveThread",
       "deleteThread",
       "setSmallModel",
       "setDenyList",
