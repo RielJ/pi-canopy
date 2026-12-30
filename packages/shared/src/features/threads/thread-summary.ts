@@ -30,6 +30,8 @@ export const ThreadSummarySchema = z.object({
   shortId: ShortIdSchema,
   /** The node's number in its tree: the HEAD is 1. Absent on a chat that is in no tree. */
   number: z.number().int().positive().optional(),
+  /** The node's ID in its tree, such as `3A.4A`. Absent on a chat that is in no tree. */
+  nodeLabel: z.string().optional(),
   rootId: TreeIdSchema,
   parentId: ThreadIdSchema.nullable(),
   kind: ThreadKindSchema,

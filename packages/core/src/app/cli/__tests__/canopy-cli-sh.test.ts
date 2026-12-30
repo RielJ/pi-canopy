@@ -191,7 +191,7 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
     const byId = await canopy("nodes", headId);
     expect(byId.code).toBe(0);
     const [line] = byId.stdout.trim().split("\n");
-    expect(line?.split("\t").slice(0, 3)).toEqual([headId, "#1", "head"]);
+    expect(line?.split("\t").slice(0, 4)).toEqual([headId, "#1", "HEAD", "head"]);
     expect(line).toMatch(/\tworked=(-|<1m)\t/);
     expect(line).toContain("parent=-");
     expect(line).toMatch(/\tPort it$/);
@@ -309,6 +309,28 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
     const mine = await canopy("wait", "mine", "--timeout", "20");
     expect(mine.code).toBe(0);
     expect(mine.stdout).toContain("status: idle");
+  }, 40_000);
+
+  it("takes a node by its ID or number once the tree is named", async () => {
+    const node = records.getThread("later");
+    if (node === undefined) throw new Error("no node");
+    const byId = await canopy("--json", "read", node.id);
+    const refs = [node.label, node.label.toLowerCase(), `#${node.number}`];
+    const read = await Promise.all(
+      refs.map((ref) => canopy("--json", "--tree", headId, "read", ref)),
+    );
+    expect(read.map(({ stdout }) => stdout)).toEqual(refs.map(() => byId.stdout));
+    expect(JSON.parse(byId.stdout).thread.id).toBe(node.id);
+    const [noTree, unknown] = await Promise.all([
+      canopy("read", node.label),
+      canopy("--tree", headId, "read", "9Z"),
+    ]);
+    expect(noTree.stderr).toContain("name the tree: --tree <tree>");
+    expect(unknown).toEqual({
+      code: 1,
+      stdout: "",
+      stderr: `canopy: no node '9Z' in tree '${headId}'\n`,
+    });
   }, 40_000);
 
   it("wait: a node with a run in progress is busy until the timeout", async () => {
