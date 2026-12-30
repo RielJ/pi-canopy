@@ -110,7 +110,7 @@ describe("a split the head proposes", () => {
 
     fail();
     await eventually(() => expect(last()).toContain("disk full"));
-    expect(last()).toContain('did not start and are gone: "a"');
+    expect(last()).toContain('did not start and are gone: 1A "a"');
     expect(children()).toEqual([]);
     expect(tree()?.buildChoice).toBeNull();
     // The same titles are free again.
