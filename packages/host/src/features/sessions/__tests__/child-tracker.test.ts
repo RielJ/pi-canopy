@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { createLocalBashOperations, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SCRIPTED_MODEL_REF } from "@/features/testing/scripted-provider";
@@ -68,6 +68,48 @@ function backgroundTools(fakePi: string, sessionFile: string): ExtensionFactory 
       },
     });
   };
+}
+
+/**
+ * The shape of the `bash-handover` extension: the `bash` call returns while its command runs (here at
+ * its first output), the end of the command starts a turn, and the end of the session stops the
+ * command without a word.
+ */
+const handover: ExtensionFactory = (pi) => {
+  const stopping = new AbortController();
+  let job: Promise<void> | undefined;
+  pi.registerTool({
+    name: "bash",
+    label: "bash",
+    description: "Run a command and hand it over.",
+    parameters: Type.Object({ command: Type.String() }),
+    execute: async (_id, { command }, _signal, _onUpdate, { cwd }) => {
+      const output = Promise.withResolvers<void>();
+      job = createLocalBashOperations()
+        .exec(command, cwd, { onData: () => output.resolve(), signal: stopping.signal })
+        .then(
+          () => pi.sendUserMessage("The command ended.", { deliverAs: "followUp" }),
+          (error: unknown) => {
+            if (!stopping.signal.aborted) throw error;
+          },
+        );
+      await output.promise;
+      return { content: [{ type: "text", text: "still running" }], details: undefined };
+    },
+  });
+  pi.on("session_shutdown", async () => {
+    stopping.abort();
+    await job;
+  });
+};
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function hostWithTools(): Promise<TestHost> {
@@ -145,6 +187,46 @@ describe("bash commands", () => {
     // The fake dev server runs at the same time and is not listed.
     await vi.waitFor(() => expect(commands()).toEqual([{ ageMs: expect.any(Number) }]));
     await vi.waitFor(() => expect(commands()).toEqual([]));
+  });
+
+  it("closing an idle session ends the command it left running, and no turn tells the node", async () => {
+    const h = await createTestHost({
+      extensionFactories: [{ name: "handover", factory: handover }],
+    });
+    hosts.push(h);
+    const pidFile = join(h.tempDir("pid"), "pid");
+    h.provider.push(
+      {
+        kind: "tools",
+        calls: [
+          {
+            name: "bash",
+            arguments: { command: `echo $$ | tee '${pidFile}'; sleep 60; true` },
+            id: "call_bash",
+          },
+        ],
+      },
+      { kind: "text", text: "I wait for it." },
+    );
+    await h.registry.open(openParams(h, "pt_a"));
+    await h.registry.prompt({ sessionKey: "pt_a", text: "run it" });
+    await vi.waitFor(() => expect(h.provider.requests).toHaveLength(2));
+    await vi.waitFor(() => expect(lastStatus(h, "pt_a")).toBe("idle"));
+    const pid = await vi.waitFor(() => {
+      const read = Number(readFileSync(pidFile, "utf8"));
+      expect(read).toBeGreaterThan(1);
+      return read;
+    });
+    // The turn is over, and only the list of commands shows that work goes on.
+    expect(h.registry.replay({ sessionKey: "pt_a", sinceSeq: 0 })).toMatchObject({
+      status: "idle",
+      commands: [{ ageMs: expect.any(Number) }],
+    });
+    expect(isAlive(pid)).toBe(true);
+
+    await h.registry.close({ sessionKey: "pt_a" });
+    await vi.waitFor(() => expect(isAlive(pid)).toBe(false));
+    expect(h.provider.requests).toHaveLength(2);
   });
 });
 
