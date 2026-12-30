@@ -358,6 +358,8 @@ export function SessionRowView({
         className={cn(
           ROW_LINK,
           "text-[13px] max-lg:text-[15px]",
+          // Room for the longest ID, `10A.11A`: on a deep row the status gives way first.
+          !isSession && "min-w-16",
           isAsleep && "text-muted-foreground",
           isSession ? (isAsleep ? "font-medium" : "font-semibold") : isCurrent && "font-medium",
         )}
@@ -381,7 +383,7 @@ export function SessionRowView({
       {note === undefined && time === undefined ? null : (
         <span
           className={cn(
-            "max-w-1/2 shrink-0 truncate pl-2 text-xs tabular-nums",
+            "max-w-1/2 min-w-0 truncate pl-2 text-xs tabular-nums",
             note?.isUrgent === true ? "font-medium text-status-attention" : "text-muted-foreground",
           )}
         >

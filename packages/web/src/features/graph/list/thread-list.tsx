@@ -185,7 +185,8 @@ export function ThreadList({
                     }}
                   />
                 ) : null}
-                <span aria-hidden className="flex min-w-0 items-start gap-2">
+                {/* On a deep row of a phone the status goes below, so the ID and title keep room. */}
+                <span aria-hidden className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
                   {/* Fixed width, so HEAD, THREAD and DRAFT rows start their titles in line. */}
                   <span className="w-14 shrink-0 truncate pt-0.5 text-xs leading-4 font-medium tracking-wide text-muted-foreground">
                     {node.label}
@@ -194,13 +195,13 @@ export function ThreadList({
                       from its own start. */}
                   <span
                     dir="auto"
-                    className="line-clamp-2 min-w-0 flex-1 text-start text-sm leading-5 font-medium [overflow-wrap:anywhere]"
+                    className="line-clamp-2 min-w-28 flex-1 text-start text-sm leading-5 font-medium [overflow-wrap:anywhere]"
                     title={node.title}
                   >
                     {node.nodeLabel === undefined || node.label === "HEAD" ? null : (
                       <span
                         title={numberHint(node)}
-                        className="font-mono text-xs font-normal text-muted-foreground"
+                        className="font-mono text-xs font-normal whitespace-nowrap text-muted-foreground"
                       >
                         {node.nodeLabel}{" "}
                       </span>
@@ -210,7 +211,7 @@ export function ThreadList({
                   <ThreadStatusChip
                     status={node.status}
                     sleep={node.sleep}
-                    className="h-5 max-w-36 shrink-0 truncate text-xs"
+                    className="ms-auto h-5 max-w-36 shrink-0 truncate text-xs"
                   />
                 </span>
                 <span
