@@ -15,26 +15,21 @@ import { readReviewText } from "../review/review-text";
 export type NodeRef = {
   readonly id: ThreadId;
   readonly title: string;
-  /** Absent: the node is gone. */
-  readonly number?: number;
+  /** Its ID in the tree. Absent: the node is gone. */
+  readonly label?: string;
 };
 
 const CANOPY = "[canopy] ";
 
-/** `#3 "Title" (id)`: how a text names a node. */
-export const nodeName = ({ title, id, number }: NodeRef): string =>
-  `${number === undefined ? "" : `#${number} `}"${title}" (${id})`;
-
-/** `#3 "Title"`: how a tool names a node; every tool takes the number back. */
-export const nodeLabel = ({ title, number }: Pick<ThreadRecord, "title" | "number">): string =>
-  `#${number} "${title}"`;
-
-/** `3A "Title"`: a node by its ID. Only the title for one that is not written yet. */
+/** `3A "Title"`: how canopy names a node; every tool takes the ID back. Only the title without one. */
 export const idAndTitle = ({
   label,
   title,
 }: Pick<ThreadRecord, "title"> & Partial<Pick<ThreadRecord, "label">>): string =>
   `${label === undefined ? "" : `${label} `}"${title}"`;
+
+/** `3A "Title" (thread id)`: for a text the transcript reads back. */
+export const nodeName = (node: NodeRef): string => `${idAndTitle(node)} (${node.id})`;
 
 /** The node a model wrote as `3A.4A`, `#3`, `3`, an id or `thread:<id>`; undefined otherwise. */
 export function nodeByRef(nodes: readonly ThreadRecord[], ref: string): ThreadRecord | undefined {
@@ -68,9 +63,9 @@ export const canopyNote = (text: string): string => `${CANOPY}${text}`;
 /** A change the node's lead made to it. */
 export const leadNote = (args: {
   readonly kind: "moved by" | "update from";
-  readonly title: string;
+  readonly from: Pick<NodeRef, "title" | "label">;
   readonly text: string;
-}): string => `[${args.kind} "${args.title}"] ${args.text}`;
+}): string => `[${args.kind} ${idAndTitle(args.from)}] ${args.text}`;
 
 /** What a node reported. */
 export type Report = { readonly text: string; readonly notChecked: readonly string[] };
@@ -219,8 +214,9 @@ export const checksFailedText = (failures: readonly CommandFailure[]): string =>
       "your work. You do not need to report again.",
   );
 
-/** Texts sent before nodes had numbers have none. */
-const NAME = String.raw`(?:#\d+ )?"(.*?)" \((\S+?)\)`;
+/** `3A.4A `. Saved conversations also have `#3 `, and nothing from before nodes had numbers. */
+export const MARK = String.raw`(?:(?:#\d+|HEAD|\d+[A-Z]+(?:\.\d+[A-Z]+)*) )?`;
+const NAME = String.raw`${MARK}"(.*?)" \((\S+?)\)`;
 /** Texts with another node's words: its title, its id, then the words. */
 const FROM_NODES = [
   { via: "roll_up", pattern: new RegExp(String.raw`^\[report from ${NAME}\]\n\n([\s\S]*)$`) },
@@ -255,7 +251,7 @@ const BLOCKED_REPORT = new RegExp(String.raw`^\[blocked report from ${NAME}\]\n\
 /** The user's own words, after what canopy put before them. */
 const USER_ANSWER = /^\[canopy\] The user answered(?: your question ".*")?:\n\n([\s\S]*)$/;
 const CONFLICT = /^\[canopy\] Your work conflicts with the branch it lands on\. /;
-const LEAD_NOTE = /^\[(moved by|update from) (".*?")\] ([\s\S]*)$/;
+const LEAD_NOTE = new RegExp(String.raw`^\[(moved by|update from) (${MARK}".*?")\] ([\s\S]*)$`);
 
 /** A note for the node, as the user reads it: "you" in it is the node. */
 export function noteForUser(text: string): string {

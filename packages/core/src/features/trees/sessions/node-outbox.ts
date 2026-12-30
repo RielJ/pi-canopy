@@ -22,7 +22,7 @@ import { type RequestId, RequestIdSchema } from "@/features/harness/port/ids";
 import { err, ok, type Result } from "@/features/harness/port/result";
 import type { Store } from "@/features/store/store";
 import type { NodeWaits } from "../cards/node-waits";
-import { canopyNote, openQuestionsText } from "../messages/node-texts";
+import { canopyNote, idAndTitle, openQuestionsText } from "../messages/node-texts";
 import type { Snapshots } from "../snapshots/turn-snapshots";
 import type { SentMessages } from "../messages/sent-messages";
 import type { ThreadRecords } from "../records/thread-records";
@@ -425,7 +425,7 @@ export function createNodeOutbox({
       key: `unreachable:${row.key}`,
       threadId: thread.parentId,
       text: canopyNote(
-        `A message to "${thread.title}" could not be delivered: ${problem} ` +
+        `A message to ${idAndTitle(thread)} could not be delivered: ${problem} ` +
           "Canopy tries again when a node in this tree is added, changed or done. Use " +
           "remove_node to give up on it.",
       ),

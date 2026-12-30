@@ -5,7 +5,7 @@ describe("changed files block", () => {
   it("is read back as it was written, next to other notes", () => {
     const text = changedFilesText([
       { path: "src/a b.ts" },
-      { path: "src/c.ts", landedBy: { id: "t-4", title: 'Fix "quotes" (again)' } },
+      { path: "src/c.ts", landedBy: { id: "t-4", label: "3A.4A", title: 'Fix "quotes" (again)' } },
     ]);
     expect(readChangedFiles(`Before.\n\n${text}\n\nAfter.`)).toEqual({
       files: [

@@ -79,7 +79,7 @@ export function createNodeRemoval({
     const names = (nodes: readonly ThreadRecord[]) => nodes.map(idAndTitle).join(", ");
     return {
       text: [
-        `Removed "${target.title}"${others > 0 ? ` and ${others} node(s) below it` : ""}.`,
+        `Removed ${idAndTitle(target)}${others > 0 ? ` and ${others} node(s) below it` : ""}.`,
         ...(later.length > 0 ? [`Also removed, because they came after it: ${names(later)}.`] : []),
         ...(dropped.kept.length > 0
           ? [`Not removed, because their work has started: ${names(dropped.kept)}.`]
@@ -151,30 +151,31 @@ export function createNodeRemoval({
           return { ...toolText(text), afterCommit };
         }
         askUser(found.value, { reason, after, key });
-        const { title, treeId } = found.value.target;
+        const { target } = found.value;
         return {
           ...toolText(
-            `Nothing is removed yet: "${title}" has work that started, so the user is asked ` +
+            `Nothing is removed yet: ${idAndTitle(target)} has work that started, so the user is asked ` +
               `first. ${END_YOUR_TURN}`,
           ),
           // A parked lead leaves room for the next child.
-          afterCommit: async () => scheduler.kick(treeId),
+          afterCommit: async () => scheduler.kick(target.treeId),
         };
       },
     }),
 
     answered({ leadId, targetId, title, isYes, after, key }) {
       const tell = (text: string) => outbox.post({ key, threadId: leadId, text: canopyNote(text) });
+      const name = idAndTitle(records.getThread(targetId) ?? { title });
       const found = openTarget({ records, editorId: leadId, ref: targetId });
       if (!found.ok) {
         tell(
-          `The user answered your question about removing "${title}", but nothing changed. ` +
+          `The user answered your question about removing ${name}, but nothing changed. ` +
             found.error,
         );
         return async () => {};
       }
       if (!isYes) {
-        tell(`The user said no: "${title}" is not removed. Keep it in the plan.`);
+        tell(`The user said no: ${name} is not removed. Keep it in the plan.`);
         return async () => {};
       }
       const { text, afterCommit } = remove(found.value, { after, key });

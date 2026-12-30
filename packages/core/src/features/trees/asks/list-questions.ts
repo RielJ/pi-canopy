@@ -7,7 +7,7 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import { z } from "zod";
 import { answerText } from "../cards/answer-card";
 import type { CardStore, StoredCard } from "../cards/card-store";
-import { nodeByRef, nodeLabel } from "../messages/node-texts";
+import { idAndTitle, nodeByRef } from "../messages/node-texts";
 import type { ThreadRecords } from "../records/thread-records";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
 import type { AskStore, StoredAsk } from "./ask-store";
@@ -81,7 +81,7 @@ export function createListQuestionsTool({
 }): NodeTool {
   const nameOf = (id: ThreadId): string => {
     const thread = records.getThread(id);
-    return thread === undefined ? "a deleted node" : nodeLabel(thread);
+    return thread === undefined ? "a deleted node" : idAndTitle(thread);
   };
   const show = ({ threadId, to, about, text, answer }: Question): string => {
     const who = to === null ? "the user" : nameOf(to);
@@ -97,7 +97,7 @@ export function createListQuestionsTool({
       "answers each, also those that went to the user. You only read them here: the user still " +
       "answers what went to the user.",
     args: z.strictObject({
-      node: z.string().trim().min(1).optional().describe("Only this node's, by number (#3)."),
+      node: z.string().trim().min(1).optional().describe("Only this node's, by ID (3A.4A)."),
       answered: z.boolean().optional().describe("true: also the answered ones, with the answer."),
     }),
     execute({ node, answered = false }, { threadId }) {
@@ -109,7 +109,7 @@ export function createListQuestionsTool({
           ? undefined
           : nodeByRef(records.listThreads({ treeId, archived: true }), node);
       if (node !== undefined && only === undefined) {
-        return toolError(`No node in this tree is "${node}". Use its number, such as #3.`);
+        return toolError(`No node in this tree is "${node}". Use its ID, such as 3A.`);
       }
       const scope = only === undefined ? { treeId } : { threadId: only.id };
       const found = [...cards.list(scope).flatMap(ofCard), ...asks.list(scope).flatMap(ofAsk)]

@@ -1,6 +1,6 @@
 /** A tree as the edit tools see it from the node that calls: only the nodes below it. */
 import type { ThreadId } from "@pi-canopy/shared/keys";
-import { findNode, nodeByRef, nodeLabel } from "../messages/node-texts";
+import { findNode, idAndTitle, nodeByRef } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { isOpen, stateName } from "./child-state";
 
@@ -19,7 +19,7 @@ export interface Subtree {
   at(ref: string): Found<ThreadRecord>;
   /** True when `id` is `ancestorId` or below it. */
   isWithin(id: ThreadId, ancestorId: ThreadId): boolean;
-  /** Numbers and quoted titles, for messages. */
+  /** IDs and quoted titles, for messages. */
   titles(ids: readonly ThreadId[]): string;
   /** Open siblings it waits on, and open siblings that wait on it. */
   links(thread: ThreadRecord): {
@@ -62,10 +62,9 @@ export function openTarget({
   const target = tree.value.below(ref);
   if (!target.ok) return target;
   if (!isOpen(target.value)) {
-    const { title } = target.value;
     return {
       ok: false,
-      error: `"${title}" is already ${stateName(target.value)}; it cannot change.`,
+      error: `${idAndTitle(target.value)} is already ${stateName(target.value)}; it cannot change.`,
     };
   }
   return { ok: true, value: { tree: tree.value, target: target.value } };
@@ -105,12 +104,12 @@ export function readSubtree({
       case "many":
         return {
           ok: false,
-          error: `More than one node below you is titled "${ref}"; use its number from list_nodes.`,
+          error: `More than one node below you is titled "${ref}"; use its ID from list_nodes.`,
         };
       case "none":
         return {
           ok: false,
-          error: `No node below you is "${ref}". Call list_nodes for the numbers.`,
+          error: `No node below you is "${ref}". Call list_nodes for the IDs.`,
         };
       default: {
         const _exhaustive: never = found;
@@ -145,7 +144,7 @@ export function readSubtree({
         ids
           .map((id) => {
             const node = byId.get(id);
-            return node === undefined ? `"${id}"` : nodeLabel(node);
+            return node === undefined ? `"${id}"` : idAndTitle(node);
           })
           .join(", "),
       links: (thread) => ({

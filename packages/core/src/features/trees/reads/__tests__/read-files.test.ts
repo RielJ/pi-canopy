@@ -152,7 +152,7 @@ describe("a node with its own worktree", () => {
 
     await writeFile(join(child, "README.md"), "from child\n");
     await land("child", "lead");
-    expect(await told("lead")).toBe(block(line("README.md", ' (landed by "child" (child))')));
+    expect(await told("lead")).toBe(block(line("README.md", ' (landed by 1A.2A "child" (child))')));
     expect(await told("lead")).toBeUndefined();
   });
 

@@ -9,7 +9,7 @@
  *   owned paths as its next message. A changed wait never changes a node's place in the tree.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
-import { doneWhenText, leadNote } from "../messages/node-texts";
+import { doneWhenText, idAndTitle, leadNote } from "../messages/node-texts";
 import type { ThreadPatch, ThreadRecords } from "../records/thread-records";
 import { type NodeOutbox, UPDATE_PREFIX } from "../sessions/node-outbox";
 import {
@@ -84,7 +84,7 @@ function waitsPatch(
   if (startEarly !== undefined && afterId === null) {
     return {
       ok: false,
-      error: `"${target.title}" comes after no node, so \`startEarly\` says nothing.`,
+      error: `${idAndTitle(target)} comes after no node, so \`startEarly\` says nothing.`,
     };
   }
   const needs: Record<string, string> = {};
@@ -94,7 +94,7 @@ function waitsPatch(
       return { ok: false, error: `No node in this tree is "${ref}". Call list_nodes for the IDs.` };
     }
     if (node.id === target.id) {
-      return { ok: false, error: `"${target.title}" cannot wait on itself.` };
+      return { ok: false, error: `${idAndTitle(target)} cannot wait on itself.` };
     }
     needs[node.id] = need;
   }
@@ -123,14 +123,14 @@ function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string)
         other.id !== target.id && other.parentId === target.parentId && other.title === args.title,
     );
     if (taken) {
-      return toolError(`A sibling of "${target.title}" is already titled "${args.title}".`);
+      return toolError(`A sibling of ${idAndTitle(target)} is already titled "${args.title}".`);
     }
     patch = { ...patch, title: args.title };
     changed.push("title");
   }
   if (args.waitsFor !== undefined || args.startEarly !== undefined) {
     if (started) {
-      return toolError(`"${target.title}" already started; a wait only holds up the start.`);
+      return toolError(`${idAndTitle(target)} already started; a wait only holds up the start.`);
     }
     const waits = waitsPatch(edit, args);
     if (!waits.ok) return toolError(waits.error);
@@ -139,7 +139,7 @@ function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string)
     if (args.startEarly !== undefined) changed.push("startEarly");
   }
   if (args.owns !== undefined) {
-    if (target.mode !== "build") return toolError(`"${target.title}" is not a Build node.`);
+    if (target.mode !== "build") return toolError(`${idAndTitle(target)} is not a Build node.`);
     const added = [...new Set(args.owns)].filter((path) => !target.owns.includes(path));
     patch = { ...patch, owns: [...target.owns, ...added] };
     changed.push(
@@ -179,7 +179,7 @@ function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string)
       threadId: target.id,
       text: leadNote({
         kind: "update from",
-        title: tree.editor.title,
+        from: tree.editor,
         text: messages.join("\n\n"),
       }),
     });
@@ -188,7 +188,7 @@ function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string)
   return {
     ...toolText(
       [
-        `Updated "${args.title ?? target.title}": ${changed.join(", ") || "nothing changed"}.`,
+        `Updated ${idAndTitle({ ...target, title: args.title ?? target.title })}: ${changed.join(", ") || "nothing changed"}.`,
         ...(tells ? ["It started, so its next message says what changed."] : []),
         ...(unblocked.includes(target.id) ? ["It starts now."] : []),
       ].join(" ") + pausedNote(deps.records, target.id),

@@ -169,8 +169,8 @@ const BY_PREFIX: readonly (readonly [string, readonly ScriptStep[]])[] = [
       say("Done."),
     ],
   ],
-  ['[report from #3 "Look" (', [say("Tree done: a.txt and b.txt landed. All done.")]],
-  ['[report from #2 "Write a" (', [say("Noted.")]],
+  ['[report from 2A "Look" (', [say("Tree done: a.txt and b.txt landed. All done.")]],
+  ['[report from 1A "Write a" (', [say("Noted.")]],
 ];
 
 /** Canopy puts the reports a node waited for below its brief. */

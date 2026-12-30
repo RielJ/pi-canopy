@@ -152,7 +152,7 @@ describe("propose_children", () => {
       // An ID wins over a node with that title.
       await call("propose_children", { children: [talk("a"), talk("1A")] });
       const result = await call("propose_children", { children: [talk("b", { after: ref })] });
-      expect(result.text).toContain('- #4 "b": waits on #2 "a"');
+      expect(result.text).toContain('- 2A "b": waits on 1A "a"');
     },
   );
 
@@ -248,12 +248,35 @@ describe("propose_children", () => {
 });
 
 describe("list_nodes", () => {
-  it("shows the nodes below the caller with their states", async () => {
-    fx.fake.script([HELD]);
-    await call("propose_children", { children: [talk("a"), talk("b", { after: "a" })] });
-    expect((await call("list_nodes", {})).text).toBe(
-      '- #2 "a" [started]\n- #3 "b" [waiting, waits on #2]',
+  it("shows the nodes below the caller as the graph does", async () => {
+    fx.fake.script([HELD, HELD, HELD]);
+    await call("propose_children", {
+      children: [
+        talk("a", { lead: true }),
+        talk("z", { independent: true }),
+        talk("b", { after: "a", waitsFor: [{ node: "z", need: "the file" }] }),
+        talk("c", { after: "b" }),
+        talk("early", { after: "a" }),
+        talk("d", { after: "z", waitsFor: [{ node: "c", need: "its colours" }] }),
+      ],
+    });
+    await started("a");
+    await call(
+      "propose_children",
+      { children: [talk("inside", { independent: true, waitsFor: [{ node: "1B", need: "it" }] })] },
+      child("a").id,
     );
+    await call("update_node", { threadId: "early", startEarly: true });
+    await call("remove_node", { threadId: "c", reason: "Not needed." });
+    expect((await call("list_nodes", {})).text.split("\n")).toEqual([
+      '- 1A "a" [started; row 1]',
+      '  - 1A.2A "inside" [waiting; row 2; waits for 1B (it)]',
+      '- 2A "b" [waiting; row 2; after 1A; waits for 1B (the file)]',
+      '- 3A "c" [dropped; row 3; after 2A]',
+      '- 2B "early" [started; row 2; after 1A (started early)]',
+      '- 1B "z" [started; row 1]',
+      '- 4A "d" [paused: needs 3A (its colours), which is dropped; row 4; after 1B]',
+    ]);
   });
 });
 
@@ -295,12 +318,12 @@ describe("remove_node", () => {
 
     expect(await say(true)).toMatchObject({ delivery: "queued" });
     expect(states("a", "b")).toEqual(["dropped", "active"]);
-    await toldHead('The user agreed. Removed "a".\nStopped: #2 "a".\nStarted: #3 "b".');
+    await toldHead('The user agreed. Removed 1A "a".\nStopped: 1A "a".\nStarted: 2A "b".');
     expect(await fx.fake.activity({ sessionId })).toEqual({ ok: true, value: { kind: "idle" } });
     await started("b");
     expect(await call("remove_node", { threadId: "a", reason: "Again." })).toEqual({
       kind: "error",
-      text: '"a" is already dropped; it cannot change.',
+      text: '1A "a" is already dropped; it cannot change.',
     });
   });
 
@@ -315,7 +338,7 @@ describe("remove_node", () => {
       message: expect.stringContaining('- "a" (waiting)\n- "below" (started)'),
     });
     await say(false);
-    await toldHead('The user said no: "a" is not removed.');
+    await toldHead('The user said no: 1A "a" is not removed.');
     expect(states("a", "below")).not.toContain("dropped");
     expect(fx.nodes.waits.isParked(fx.headId)).toBe(false);
   });
@@ -327,7 +350,7 @@ describe("remove_node", () => {
     await call("remove_node", { threadId: "a", reason: "Not needed." });
     finish("a");
     await say(true);
-    await toldHead('nothing changed. "a" is already done; it cannot change.');
+    await toldHead('nothing changed. 1A "a" is already done; it cannot change.');
     expect(states("a")).toEqual(["completed"]);
   });
 
@@ -337,7 +360,7 @@ describe("remove_node", () => {
     await started("a");
     expect(await call("remove_node", { threadId: "b", reason: "Not needed." })).toEqual({
       kind: "ok",
-      text: 'Removed "b".',
+      text: 'Removed 2A "b".',
     });
     expect(fx.nodes.waits.cardsOf(fx.headId)).toEqual([]);
     finish("a");
@@ -431,7 +454,7 @@ describe("remove_node", () => {
       await call("remove_node", { threadId: "a", reason: "Not needed." });
       await say(true);
     });
-    await toldHead('Removed "a".');
+    await toldHead('Removed 1A "a".');
     expect(messagesTo(fx, child("a").id)).toEqual([]);
     expect(fx.nodes.outbox.isPending(child("a").id)).toBe(false);
   });
@@ -569,7 +592,7 @@ describe("doneWhen", () => {
 
     const changed = await call("update_node", { threadId: "a", doneWhen: ["Lint passes"] });
     expect(changed.text).toBe(
-      'Updated "a": doneWhen. It started, so its next message says what changed.',
+      'Updated 1A "a": doneWhen. It started, so its next message says what changed.',
     );
     expect(child("a").doneWhen).toEqual(["Lint passes"]);
   });
@@ -584,7 +607,7 @@ describe("update_node", () => {
       brief: "Do more.",
       startEarly: true,
     });
-    expect(result.text).toBe('Updated "b": startEarly, brief. It starts now.');
+    expect(result.text).toBe('Updated 2A "b": startEarly, brief. It starts now.');
     await vi.waitFor(() => expect(messagesTo(fx, child("b").id)).toEqual(["Do more."]));
   });
 
@@ -612,7 +635,7 @@ describe("update_node", () => {
     }
     expect(child("in")).toEqual(before);
     expect((await call("update_node", { threadId: "a", waitsFor: [] })).text).toBe(
-      '"a" already started; a wait only holds up the start.',
+      '1A "a" already started; a wait only holds up the start.',
     );
   });
 });

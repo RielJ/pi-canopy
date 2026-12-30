@@ -55,13 +55,13 @@ it("shows a node what its sibling decided, by whom and why", async () => {
     kind: "ok",
     text: "Recorded as decision 1.",
   });
-  const number = fx.records.getThread(one)?.number;
-  const line = `1. Dates are ISO 8601. (#${number} "One") Why: Shorter.`;
+  const label = fx.records.getThread(one)?.label;
+  const line = `1. Dates are ISO 8601. (${label} "One") Why: Shorter.`;
   expect(await list(two)).toBe(line);
   expect(await list()).toBe(line);
 
   fx.records.updateThread({ id: one, patch: { lifecycle: "dropped" } });
-  expect(await list(two)).toContain(`(#${number} "One", dropped)`);
+  expect(await list(two)).toContain(`(${label} "One", dropped)`);
 });
 
 it("records a call that is sent again once", async () => {

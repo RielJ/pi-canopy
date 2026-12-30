@@ -77,7 +77,7 @@ describe("a blocked report", () => {
     await pause();
     expect([state("a"), state("b")]).toEqual(["active", "draft"]);
     const [told = ""] = messagesTo(fx, fx.headId);
-    expect(told.split("\n")[0]).toBe(`[blocked report from #2 "a" (${child("a").id})]`);
+    expect(told.split("\n")[0]).toBe(`[blocked report from 1A "a" (${child("a").id})]`);
     expect(told).toContain("No API key.\n\nNot checked:\n\n- The tests");
     // It is not told to report: it did.
     expect(messagesTo(fx, child("a").id)).toHaveLength(1);
@@ -139,7 +139,7 @@ describe("report", () => {
 
     await vi.waitFor(() =>
       expect(messagesTo(fx, fx.headId)).toEqual([
-        `[report from #${child("a").number} "a" (${child("a").id})]\n\nDid **a**.`,
+        `[report from 1A "a" (${child("a").id})]\n\nDid **a**.`,
       ]),
     );
     fx.fake.release({ sessionId: sessionOf("a") });
@@ -157,7 +157,7 @@ describe("report", () => {
     // It gets the report of the node it waited for with its brief.
     await vi.waitFor(() =>
       expect(messagesTo(fx, child("b").id)).toEqual([
-        `Do b.\n\n[canopy] What the nodes you build on reported:\n\n#2 "a" (${child("a").id}):\n\nDid **a**.`,
+        `Do b.\n\n[canopy] What the nodes you build on reported:\n\n1A "a" (${child("a").id}):\n\nDid **a**.`,
       ]),
     );
   });

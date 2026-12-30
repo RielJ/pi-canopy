@@ -17,7 +17,7 @@ import { z } from "zod";
 import type { CardAnswers } from "../cards/answer-card";
 import { END_YOUR_TURN } from "../cards/ask-user";
 import type { Found } from "../children/subtree";
-import { nodeByRef, nodeLabel } from "../messages/node-texts";
+import { idAndTitle, nodeByRef } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
 import type { Asks } from "./asks";
@@ -32,7 +32,7 @@ const AskToolArgsSchema = AskArgsSchema.omit({ to: true, escalate: true }).exten
     .min(1)
     .max(200)
     .describe(
-      'Who answers: "parent", "you" (the user), or the number (#3) or title of a node in this tree.',
+      'Who answers: "parent", "you" (the user), or the ID (3A.4A) or title of a node in this tree.',
     ),
 });
 
@@ -57,12 +57,12 @@ function targetOf({
   if (found === undefined) {
     const nodes = members
       .filter((thread) => thread.lifecycle === "active" && thread.id !== asker.id)
-      .map((thread) => `- ${nodeLabel(thread)}`);
+      .map((thread) => `- ${idAndTitle(thread)}`);
     return {
       ok: false,
       error:
         `${titled.length > 1 ? "More than one node" : "No node"} in this tree is titled "${ref}". ` +
-        (nodes.length === 0 ? "No other node runs now." : `Use a number:\n${nodes.join("\n")}`),
+        (nodes.length === 0 ? "No other node runs now." : `Use an ID:\n${nodes.join("\n")}`),
     };
   }
   return found.id === asker.id

@@ -109,9 +109,7 @@ const childrenOf = <S extends z.ZodType<{ readonly title: string }>>(child: S) =
 export const ProposeChildrenArgsSchema = childrenOf(ProposedChildSchema);
 export const ProposeProfiledChildrenArgsSchema = childrenOf(ProfiledChildSchema);
 
-const NodeRef = Text.describe(
-  "A node below you: its ID (3A.4A) or number (#3), or its exact title.",
-);
+const NodeRef = Text.describe("A node below you: its ID (3A.4A), or its exact title.");
 
 export const RemoveNodeArgsSchema = z.strictObject({
   threadId: NodeRef,

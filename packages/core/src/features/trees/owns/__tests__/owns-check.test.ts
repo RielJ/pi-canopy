@@ -107,7 +107,7 @@ describe("changes to files another node owns", () => {
     await eventually(() => {
       const told = messagesTo(fx, owner).filter((text) => text.includes("files you own"));
       expect(told).toHaveLength(1);
-      expect(told[0]).toContain(`\`src/o/committed.ts\` by #${child("w").number} "w" (${writer})`);
+      expect(told[0]).toContain(`\`src/o/committed.ts\` by ${child("w").label} "w" (${writer})`);
       expect(told[0]).toContain("`src/o/new file.ts`");
       expect(told[0]).not.toContain("mine.ts");
     });
@@ -123,7 +123,7 @@ describe("changes to files another node owns", () => {
     // It did not report, so it is reminded; the notice rides on that message.
     await eventually(() => expect(messagesTo(fx, child("w").id)).toHaveLength(2));
     const [, second] = messagesTo(fx, child("w").id);
-    expect(second).toContain(`\`src/o/a.ts\`: #${child("o").number} "o" (${child("o").id})`);
+    expect(second).toContain(`\`src/o/a.ts\`: ${child("o").label} "o" (${child("o").id})`);
     expect(second).toContain("Your turn ended without a report");
   });
 

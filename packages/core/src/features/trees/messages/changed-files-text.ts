@@ -3,14 +3,16 @@
  * that turns it back into a transcript row (NO-4). Both live here so they cannot drift apart.
  */
 import type { ChangedFilesRow } from "@pi-canopy/shared/transcript/transcript-rows";
-import { type NodeRef, nodeName } from "./node-texts";
+import { MARK, type NodeRef, nodeName } from "./node-texts";
 
 /** Files one block names; the rest are counted. */
 const MAX_LISTED = 20;
 
 const BLOCK = /(?:^|\n\n)<canopy-notice>\n([\s\S]*?)\n<\/canopy-notice>(?=\n\n|$)/;
-const LINE =
-  /^(.+) changed since you read it(?: \(landed by "(.*)" \((\S+)\)\))?\. Re-read it before relying on it\.$/;
+const LINE = new RegExp(
+  String.raw`^(.+) changed since you read it(?: \(landed by ${MARK}"(.*)" \((\S+)\)\))?` +
+    String.raw`\. Re-read it before relying on it\.$`,
+);
 
 export type ChangedFile = { readonly path: string; readonly landedBy?: NodeRef };
 

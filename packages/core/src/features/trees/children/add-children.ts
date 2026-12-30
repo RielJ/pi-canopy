@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { SplitAgent } from "@pi-canopy/shared/cards/split";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { ChildTasks } from "@/features/tasks/child-tasks";
-import { idAndTitle, nodeLabel } from "../messages/node-texts";
+import { idAndTitle } from "../messages/node-texts";
 import type { RunSettings } from "../records/run-settings";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { ThreadRole } from "../roles/roles";
@@ -65,8 +65,10 @@ export function checkChildren({
   const taken = children.filter((child) => titles.has(child.title));
   if (taken.length > 0) {
     return refuse(
-      `You already have children titled ${taken.map(({ title }) => `"${title}"`).join(", ")}. ` +
-        "Pick new titles, or use update_node on the existing ones.",
+      `You already have children with these titles: ${mine
+        .filter((node) => taken.some(({ title }) => title === node.title))
+        .map(idAndTitle)
+        .join(", ")}. ` + "Pick new titles, or use update_node on the existing ones.",
     );
   }
   const nodeAt = (ref: string): ThreadId | undefined => tree.value.find(ref)?.id;
@@ -214,7 +216,7 @@ export function addChildren({
     const runsWith = model === undefined ? "" : ` (${model.provider}/${model.id})`;
     const problem = notLinked.get(id);
     const task = problem === undefined ? "" : `. Its task is not linked: ${problem}`;
-    return `- ${record === undefined ? id : nodeLabel(record)}${runsWith}: ${state}${task}`;
+    return `- ${record === undefined ? id : idAndTitle(record)}${runsWith}: ${state}${task}`;
   });
   // The wait for the node it comes after has no reason of its own.
   const unsaid = planned.flatMap(({ child, place: { afterId }, needs }) => {
