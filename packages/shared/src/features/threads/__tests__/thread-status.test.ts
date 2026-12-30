@@ -20,6 +20,7 @@ const samples = [
   { kind: "failed", reason: "rate limited" },
   { kind: "blocked" },
   { kind: "waiting", settled: 1, total: 3 },
+  { kind: "waiting_on_command" },
   { kind: "waiting_on_sibling" },
   { kind: "behind_dep" },
   { kind: "ready" },

@@ -193,6 +193,11 @@ interface LiveSession {
   readonly approvals: HeldApprovals;
   /** A command of the run waits for other work on this machine to end. */
   isQueued: boolean;
+  /** When each shell command that runs now started, as the host last said. */
+  latestCommands: readonly number[];
+  /** The same as shown: behind `latestCommands` for {@link COMMAND_GRACE_MS} after the last ended. */
+  commandStarts: readonly number[];
+  commandGrace: ReturnType<typeof setTimeout> | undefined;
   /** `stopRun` waits for the run to end, so no call may wait for the user. */
   isStopping: boolean;
   /** Set while a session is taken back from its host: until it resolves, the turn is not known. */
@@ -652,6 +657,7 @@ export class PiHarness implements Harness {
       live.open?.unregister();
       live.open = undefined;
       live.mapper = undefined;
+      this.dropCommands(live);
       await this.closeOnHost(live.ref.key, undefined);
       this.setStatus(live, "closed");
       return ok(undefined);
@@ -921,6 +927,10 @@ export class PiHarness implements Harness {
     }
   }
 
+  commandStarts({ sessionId }: { readonly sessionId: SessionId }): readonly number[] {
+    return this.known(sessionId)?.commandStarts ?? [];
+  }
+
   async endCommands({ sessionId }: { readonly sessionId: SessionId }): Promise<void> {
     const live = this.known(sessionId);
     if (live?.open === undefined) return;
@@ -1015,7 +1025,7 @@ export class PiHarness implements Harness {
   private async adopt(live: LiveSession, holder: HostClient): Promise<void> {
     // First: the host still checks calls against the guard of the server before this one.
     await this.sendGuard(live, holder);
-    const { compactionsEnded } = live;
+    const { compactionsEnded, latestCommands } = live;
     const now = await holder.connection.request("session.replay", {
       sessionKey: live.ref.key,
       sinceSeq: Number.MAX_SAFE_INTEGER,
@@ -1034,6 +1044,14 @@ export class PiHarness implements Harness {
       const isRunning = now.status === "running" || dialogs.length > 0;
       if (isRunning && turn !== undefined) live.mapper?.adopt(turn);
       this.setStatus(live, now.status);
+    }
+    // An older host never says that a command ended, so its commands do not show. A change can
+    // arrive before this answer is read.
+    if (now.announcesCommands === true && live.latestCommands === latestCommands) {
+      this.setCommands(
+        live,
+        (now.commands ?? []).map(({ ageMs }) => ageMs),
+      );
     }
     for (const dialog of dialogs) {
       if (!this.raiseAsk(live, dialog)) this.refuseDialog(live, dialog.dialogId);
@@ -1107,6 +1125,7 @@ export class PiHarness implements Harness {
     live.approvals.denyAll("The session was discarded.");
     live.mapper?.failStart("The session was discarded.");
     live.mapper = undefined;
+    this.dropCommands(live);
     this.setStatus(live, "closed");
     this.endCompaction(live);
     live.listeners.clear();
@@ -1190,6 +1209,8 @@ export class PiHarness implements Harness {
           live.approvals.denyAll("The run ended.");
           live.isQueued = false;
         }
+        // The event of the turn's start or end has the status read again.
+        this.showCommands(live);
         this.persistTurn(live.ref.key, turn);
         for (const wake of live.statusWaiters) wake();
       },
@@ -1208,6 +1229,7 @@ export class PiHarness implements Harness {
     return this.router.register(live.ref.key, {
       event: (event) => mapper.handle(event.event),
       status: (status) => this.setStatus(live, status),
+      commands: (ages) => this.setCommands(live, ages),
       lost: (reason) => this.onLost(live, reason),
       dialog: (request, signal) => this.holdDialog(live, request, signal),
       tool: (request, signal) => runTool(live.tools, request, signal),
@@ -1239,12 +1261,43 @@ export class PiHarness implements Harness {
     for (const listener of live.listeners) listener({ type: "queueChanged", sessionId });
   }
 
+  private setCommands(live: LiveSession, ages: readonly number[]): void {
+    const now = Date.now();
+    live.latestCommands = ages.map((age) => now - age);
+    if (live.mapper?.turnId !== undefined) return this.showCommands(live);
+    if (live.commandStarts.length === 0 && ages.length === 0) return;
+    const show = () => {
+      this.showCommands(live);
+      this.emit(live, { type: "commandsChanged", sessionId: encodeSessionId(live.ref) });
+    };
+    clearTimeout(live.commandGrace);
+    if (ages.length > 0) return show();
+    live.commandGrace = setTimeout(show, COMMAND_GRACE_MS);
+    live.commandGrace.unref();
+  }
+
+  private showCommands(live: LiveSession): void {
+    clearTimeout(live.commandGrace);
+    live.commandStarts = live.latestCommands;
+  }
+
+  /** The session is closed or its host is gone. True when that changes what shows. */
+  private dropCommands(live: LiveSession): boolean {
+    const hadCommands = live.commandStarts.length > 0;
+    live.latestCommands = [];
+    this.showCommands(live);
+    return hadCommands;
+  }
+
   private onLost(live: LiveSession, reason: HostLostReason): void {
     this.options.log.warn({ key: live.ref.key, reason }, "pi session's host went away");
     live.open?.unregister();
     live.open = undefined;
     live.asks.clear();
     live.approvals.denyAll("The pi host went away.");
+    if (this.dropCommands(live)) {
+      this.emit(live, { type: "commandsChanged", sessionId: encodeSessionId(live.ref) });
+    }
     live.mapper?.hostLost(`The pi host went away (${reason}).`);
     live.mapper = undefined;
     this.setStatus(live, "closed");
@@ -1720,11 +1773,17 @@ function newLive(
     asks: new Map(),
     approvals: new HeldApprovals(),
     isQueued: false,
+    latestCommands: [],
+    commandStarts: [],
+    commandGrace: undefined,
     isStopping: false,
     adopting: undefined,
     open: undefined,
   };
 }
+
+/** The end of a command often starts a turn: until then the session still shows as waiting for it. */
+const COMMAND_GRACE_MS = 1_000;
 
 /** How long a delivery waits for a slash command before it counts as running. */
 const SLOW_COMMAND_MS = 1_000;

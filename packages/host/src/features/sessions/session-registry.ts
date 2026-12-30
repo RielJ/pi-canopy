@@ -200,10 +200,7 @@ export class SessionRegistry {
       this.scope,
       (key) => this.childrenChanged(key),
       (key) => this.sessions.get(key)?.shellCalls.values() ?? [],
-      (key) => {
-        if (!this.sessions.has(key)) return;
-        this.options.onCommands?.({ sessionKey: key, commands: this.commandList(key) });
-      },
+      (key) => this.commandsChanged(key),
     );
   }
 
@@ -393,6 +390,8 @@ export class SessionRegistry {
     this.sessions.set(sessionKey, live);
     live.tail.flush();
     this.options.onStatus({ sessionKey, status: "idle" });
+    // One it left running when it was last closed here.
+    if (this.commandList(sessionKey).length > 0) this.commandsChanged(sessionKey);
     return {
       file,
       piSessionId: opened.session.sessionId,
@@ -699,6 +698,11 @@ export class SessionRegistry {
 
   private commandList(sessionKey: string): { ageMs: number }[] {
     return this.children.commandAges(sessionKey).map((ageMs) => ({ ageMs }));
+  }
+
+  private commandsChanged(sessionKey: string): void {
+    if (!this.sessions.has(sessionKey)) return;
+    this.options.onCommands?.({ sessionKey, commands: this.commandList(sessionKey) });
   }
 
   private childrenChanged(sessionKey: string): void {

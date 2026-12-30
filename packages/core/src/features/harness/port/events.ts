@@ -176,6 +176,11 @@ export type HarnessEvent =
       readonly sessionId: SessionId;
     }
   | {
+      /** A shell command started or ended while no turn runs: read `commandStarts` again. */
+      readonly type: "commandsChanged";
+      readonly sessionId: SessionId;
+    }
+  | {
       readonly type: "turnEnded";
       readonly sessionId: SessionId;
       readonly turnId: TurnId;
@@ -210,6 +215,7 @@ export function eventTurnId(event: HarnessEvent): TurnId | null {
     case "compactionStarted":
     case "compactionEnded":
     case "queueChanged":
+    case "commandsChanged":
       return null;
     default: {
       const _exhaustive: never = event;

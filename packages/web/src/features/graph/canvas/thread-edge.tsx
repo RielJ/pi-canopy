@@ -44,6 +44,7 @@ const SIGNAL = {
   waiting: "pending",
   waiting_on_node: "pending",
   waiting_on_parent: "pending",
+  waiting_on_command: "pending",
   waiting_on_sibling: "pending",
   behind_dep: "pending",
   ready: "pending",

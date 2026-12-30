@@ -89,6 +89,8 @@ it("a command left running keeps its session awake, and the ten minutes count fr
   await quiet(fx.headId);
   const sessionId = sessionOf(fx.headId);
   fx.fake.setCommandAges({ sessionId, ages: [1000] });
+  // Showing that it waits for the command does not make it count as busy.
+  expect(await fx.nodes.sessions.isQuiet(fx.headId)).toBe(true);
   await after(SLEEP_AFTER_MS);
   await after(SLEEP_AFTER_MS);
   expect(await isAwake(fx.headId)).toBe(true);

@@ -181,11 +181,12 @@ cmd_read() {
   jq -r --argjson n "$last" "$replies | .[] | \"---\\n\\(.)\"" <<<"$entries"
 }
 
-# busy <status kind>: the server still works on the node, its run is parked on an ask, or it has not
-# started and waits for a sibling or a free place (waiting_on_sibling): it is not finished. A
+# busy <status kind>: the server still works on the node, its run is parked on an ask, a command it
+# started still runs (waiting_on_command), or it has not started and waits for a sibling or a free
+# place (waiting_on_sibling): it is not finished. A
 # background run or a compaction shows as building or discussing (threadStatus). Kinds are
 # THREAD_STATUS_PRECEDENCE in packages/shared/src/features/threads/thread-status.ts.
-BUSY='^(completing|checking|checks_queued|waiting_on_node|waiting_on_parent|waiting_on_sibling|building|discussing|splitting|queued)$'
+BUSY='^(completing|checking|checks_queued|waiting_on_node|waiting_on_parent|waiting_on_command|waiting_on_sibling|building|discussing|splitting|queued)$'
 busy() { [[ "$1" =~ $BUSY ]]; }
 
 cmd_wait() {

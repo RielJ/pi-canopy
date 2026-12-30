@@ -19,6 +19,8 @@ import type { HostLostReason } from "./host-manager";
 export interface SessionHandler {
   event(event: SessionEvent): void;
   status(status: SessionStatus, detail: string | undefined): void;
+  /** The shell commands that run now, by age, after one started or ended. */
+  commands?(ages: readonly number[]): void;
   /**
    * The session's host is gone; the session is no longer open anywhere. `exited`: the process
    * died, so a run it had going did not finish.
@@ -129,6 +131,9 @@ export class SessionRouter {
     });
     connection.onNotification("session.children", ({ sessionKey, children }) => {
       void this.options.background?.children(sessionKey, children);
+    });
+    connection.onNotification("session.runningCommands", ({ sessionKey, commands }) => {
+      this.handlers.get(sessionKey)?.commands?.(commands.map(({ ageMs }) => ageMs));
     });
     // Fire-and-forget extension UI (notify, status, widgets) has no surface yet.
     connection.onNotification("session.ui", () => {});

@@ -12,7 +12,7 @@ import {
   ServerMessageSchema,
 } from "@pi-canopy/shared/sync/sync";
 import { pino } from "pino";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeHarness } from "@/features/harness/fake/fake-harness";
 import { RequestIdSchema, type SessionId } from "@/features/harness/port/ids";
 import { createHarnessRegistry } from "@/features/harness/registry/registry";
@@ -20,6 +20,7 @@ import { openStore, type Store } from "@/features/store/store";
 import { createTopicRegistry, type TopicRegistry } from "@/features/sync/topics";
 import { createReadModel } from "../../read-model/read-model";
 import { createThreadRecords, type ThreadRecords } from "../../records/thread-records";
+import { COMMAND_WAIT_MS } from "../../sessions/node-sessions";
 import { registerGraphTopic } from "../graph-topic";
 
 const REPO = { path: "/repo", baseBranch: "main", baseSha: "abc1234def" };
@@ -244,6 +245,47 @@ describe("graph topic", () => {
     await settle();
     expect(statuses()).toEqual(["discussing", "idle"]);
     graph.stop();
+  });
+
+  it("shows a node that waits for its command, until the command ends or ran for an hour", async () => {
+    const sessionId = await startSession();
+    createRoot({ id: "a", sessionId });
+    const graph = await subscribe({ rootId: "a" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+      const patches = () => graph.of("tree.patch").slice(1);
+      const statuses = () =>
+        patches().flatMap((patch) => patch.upsertNodes.map((node) => node.status.kind));
+      fake.script([{ steps: [{ kind: "hold" }], usage: null }]);
+      await fake.deliver({
+        sessionId,
+        requestId: RequestIdSchema.parse("r1"),
+        parts: [{ type: "text", markdown: "hi" }],
+        whenBusy: "followUp",
+      });
+      await pass(100);
+      const before = patches().length;
+      fake.setCommandAges({ sessionId, ages: [0] });
+      await pass(100);
+      expect(patches()).toHaveLength(before);
+      fake.release({ sessionId });
+      await pass(100);
+      expect(statuses()).toEqual(["discussing", "waiting_on_command"]);
+      fake.setCommandAges({ sessionId, ages: [] });
+      await pass(100);
+      expect(statuses().slice(2)).toEqual(["idle"]);
+
+      fake.setCommandAges({ sessionId, ages: [1000] });
+      await pass(COMMAND_WAIT_MS - 2000);
+      expect(statuses().slice(3)).toEqual(["waiting_on_command"]);
+      // Nothing else happens in the session.
+      await pass(1500);
+      expect(statuses().slice(4)).toEqual(["idle"]);
+    } finally {
+      vi.useRealTimers();
+      graph.stop();
+    }
   });
 
   it("shows a background run on its node while a member runs", async () => {

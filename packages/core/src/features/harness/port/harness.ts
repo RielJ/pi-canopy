@@ -257,6 +257,12 @@ export interface Harness {
    * for a session that sleeps or a harness that cannot tell.
    */
   commandAges(args: { readonly sessionId: SessionId }): Promise<readonly number[]>;
+  /**
+   * When each of these commands started (epoch ms), as last heard: for showing a status, so it asks
+   * no process and wakes no session. `commandsChanged` says when it differs outside a turn. Empty
+   * when the harness is not told about its commands.
+   */
+  commandStarts(args: { readonly sessionId: SessionId }): readonly number[];
   /** Ends the commands `commandAges` lists. A failure is only logged. */
   endCommands(args: { readonly sessionId: SessionId }): Promise<void>;
 

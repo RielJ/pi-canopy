@@ -1,4 +1,6 @@
 /** What a server restart keeps of a session that is working. The pi host outlives the server. */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
 import { EventLog } from "../../port/event-log";
 import type { CanopyTool } from "../../port/harness";
@@ -116,6 +118,49 @@ it("a canopy tool called before the new server attached the session runs once it
   ).toMatchObject({ ok: true });
   await vi.waitFor(async () => expect(await transcript()).toContain("noted"), 20_000);
   expect(ran).toHaveLength(1);
+});
+
+it("a command left running is known when its turn ends, after a restart, and until it ends", async () => {
+  const fixture = piContractFixture({ realTools: true });
+  const before = fixture.harness;
+  const guard = writesIn(fixture.cwd);
+  const started = await before.start({
+    cwd: fixture.cwd,
+    systemPrompt: "Be brief.",
+    tools: [],
+    guard,
+    process: "shared",
+  });
+  if (!started.ok) throw new Error(started.error.reason);
+  const sessionId = started.value;
+  const args = { command: "sleep 60 >/dev/null 2>&1 & echo $! > pid" };
+  fixture.script([
+    {
+      steps: [{ kind: "toolCall", name: "bash", toolKind: "shell", paths: [], args, output: "" }],
+      usage: null,
+    },
+  ]);
+  const firstLog = new EventLog({ harness: before, sessionId });
+  await before.deliver({
+    sessionId,
+    requestId: RequestIdSchema.parse("r1"),
+    parts: [{ type: "text", markdown: "go" }],
+    whenBusy: "followUp",
+  });
+  await firstLog.waitFor("turnEnded");
+  const [startedAt] = before.commandStarts({ sessionId });
+  if (startedAt === undefined) throw new Error("the command is not known");
+  // The turn's own events say it already.
+  expect(firstLog.ofType("commandsChanged")).toHaveLength(0);
+
+  const after = await fixture.restart();
+  await after.attach({ sessionId, tools: [], guard, process: "shared" });
+  const log = new EventLog({ harness: after, sessionId });
+  const [again] = after.commandStarts({ sessionId });
+  expect(Math.abs((again ?? 0) - startedAt)).toBeLessThan(1000);
+  process.kill(Number(readFileSync(join(fixture.cwd, "pid"), "utf8")));
+  await log.waitFor("commandsChanged");
+  expect(after.commandStarts({ sessionId })).toEqual([]);
 });
 
 it("an idle session gets the new server's tools and process with its next message (F238, F239)", async () => {

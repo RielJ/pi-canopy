@@ -266,7 +266,8 @@ export class LiveStream {
       case "compactionStarted":
       case "compactionEnded":
       case "queueChanged":
-        // Cards, asks, background runs and compactions are not rows: other features carry them.
+      case "commandsChanged":
+        // Cards, asks, background runs, commands and compactions are not rows: other features carry them.
         return;
       default: {
         const _exhaustive: never = event;

@@ -154,6 +154,7 @@ interface LiveSession {
   readonly followUps: Delivery[];
   readonly background: Map<BackgroundRunId, BackgroundRunRef>;
   commandAges: readonly number[];
+  commandStarts: readonly number[];
 }
 
 /** The assistant entry a turn is writing; a steer closes it so the reply lands after the steer. */
@@ -344,7 +345,10 @@ export class FakeHarness implements Harness {
     readonly ages: readonly number[];
   }): void {
     const live = this.live.get(sessionId);
-    if (live) live.commandAges = ages;
+    if (!live) return;
+    live.commandAges = ages;
+    live.commandStarts = ages.map((age) => Date.now() - age);
+    if (!live.turn) this.emit(live, { type: "commandsChanged", sessionId });
   }
 
   finishBackground({
@@ -556,6 +560,10 @@ export class FakeHarness implements Harness {
     return this.live.get(sessionId)?.commandAges ?? [];
   }
 
+  commandStarts({ sessionId }: { readonly sessionId: SessionId }): readonly number[] {
+    return this.live.get(sessionId)?.commandStarts ?? [];
+  }
+
   subscribe({
     sessionId,
     listener,
@@ -715,6 +723,7 @@ export class FakeHarness implements Harness {
       followUps: [],
       background: new Map(),
       commandAges: [],
+      commandStarts: [],
     });
   }
 

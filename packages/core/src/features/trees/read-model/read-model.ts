@@ -36,6 +36,7 @@ import { countStarted, type StartedCount, startedSessions } from "../build-choic
 import type { ThreadRecord, ThreadRecords, TreeRecord } from "../records/thread-records";
 import type { ReviewApprovals } from "../review/review-approvals";
 import { reviewView } from "../review/review-view";
+import { shownCommandWaitMs } from "../sync/session-watch";
 import type { WorkClock } from "../work-time/work-clock";
 import { lastReplyText, turnResult } from "./users-move";
 import {
@@ -145,6 +146,13 @@ export function createReadModel({
   const activityOf = async (thread: ThreadRecord, tree: TreeRecord): Promise<SessionActivity> =>
     (await reachedActivity(thread, tree)) ?? IDLE;
 
+  /** Whether a command it started still runs. It reads what the harness last heard, and asks nothing. */
+  const awaitsCommand = ({ sessionId }: ThreadRecord, tree: TreeRecord): boolean => {
+    if (sessionId === null) return false;
+    const harness = registry.get(tree.harness);
+    return harness.ok && shownCommandWaitMs({ harness: harness.value, sessionId }) > 0;
+  };
+
   /** The node's live background runs. An idle session has none, so its runs are not read. */
   const backgroundOf = async (
     thread: ThreadRecord,
@@ -245,6 +253,7 @@ export function createReadModel({
     threadStatus({
       thread,
       activity,
+      awaitsCommand: awaitsCommand(thread, tree),
       started: waitsFor,
       wait: waits?.waitOf(thread.id),
       turn:

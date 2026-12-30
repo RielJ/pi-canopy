@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionActivity } from "@/features/harness/port/harness";
 import { TurnIdSchema } from "@/features/harness/port/ids";
+import type { NodeWait } from "../../cards/node-waits";
 import type { ThreadRecord, TreeRecord } from "../../records/thread-records";
 import { chatRow, threadStatus, threadSummary, treeNode } from "../views";
 import { THREAD as thread } from "./views-testing";
@@ -35,6 +36,25 @@ describe("threadStatus", () => {
     expect(threadStatus({ thread: blocked, activity: running })).toEqual({ kind: "discussing" });
     const later = { ...blocked, reportedAt: null };
     expect(threadStatus({ thread: later, activity: idle })).toEqual({ kind: "idle" });
+  });
+
+  it("waits for its command below what someone must act on, and above a finished turn", () => {
+    const status = (fields: Partial<Parameters<typeof threadStatus>[0]>) =>
+      threadStatus({
+        thread,
+        activity: idle,
+        awaitsCommand: true,
+        turn: { kind: "finished" },
+        ...fields,
+      }).kind;
+    expect(status({})).toBe("waiting_on_command");
+    expect(status({ started: { settled: 0, total: 1 } })).toBe("waiting_on_command");
+    expect(status({ awaitsCommand: false })).toBe("needs_you");
+    expect(status({ activity: running })).toBe("discussing");
+    expect(status({ wait: { kind: "user", cause: "ask_user" } as NodeWait })).toBe("needs_you");
+    expect(status({ turn: { kind: "failed", reason: "No model" } })).toBe("failed");
+    const blocked = { ...thread, reportedAt: 1, reportResult: "blocked" as const };
+    expect(status({ thread: blocked })).toBe("blocked");
   });
 
   it("says a draft waits to start only when nothing more urgent holds", () => {

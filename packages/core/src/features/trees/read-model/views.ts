@@ -37,7 +37,8 @@ const SHORT_SHA_LENGTH = 7;
  * A thread's status from its record and its session's activity. Built here: `archived`, `dropped`,
  * `done` (records), `discussing` / `building` (a running or background session, by mode),
  * `waiting_on_node` / `waiting_on_parent`, `failed` (its last turn), `needs_you` (an open ask or
- * card, else a finished turn), `blocked` (its last report says so), `waiting` (its turn finished, and sessions it started are open),
+ * card, else a finished turn), `blocked` (its last report says so), `waiting_on_command` (no turn
+ * runs, and a command it started does), `waiting` (its turn finished, and sessions it started are open),
  * `waiting_on_sibling` (a draft canopy starts later), else `idle`. The other kinds in
  * `THREAD_STATUS_PRECEDENCE` (queued, merged, …) are added by the features that own them, each in its
  * precedence slot.
@@ -49,12 +50,14 @@ export function threadStatus(args: {
   readonly wait?: NodeWait | undefined;
   /** What its last turn left for the user. */
   readonly turn?: TurnResult | undefined;
+  /** A shell command it started still runs, and not for so long that it counts as a dev server. */
+  readonly awaitsCommand?: boolean | undefined;
   /** The sessions it started, while one is open and it has nothing of its own for the user. */
   readonly started?: Pick<StartedCount, "settled" | "total"> | undefined;
   /** It has not started: canopy starts it later, or what it depends on is still open. */
   readonly waitsToStart?: boolean | undefined;
 }): ThreadStatus {
-  const { thread, activity, wait, turn, started, waitsToStart = false } = args;
+  const { thread, activity, wait, turn, awaitsCommand, started, waitsToStart = false } = args;
   if (thread.archived) return { kind: "archived" };
   if (thread.lifecycle === "dropped") return { kind: "dropped" };
   if (thread.lifecycle === "completed") return { kind: "done" };
@@ -81,6 +84,7 @@ export function threadStatus(args: {
       if (turn?.kind === "failed") return turn;
       if (needsYou !== undefined) return needsYou;
       if (isBlocked(thread)) return { kind: "blocked" };
+      if (awaitsCommand === true) return { kind: "waiting_on_command" };
       if (started !== undefined) {
         return { kind: "waiting", settled: started.settled, total: started.total };
       }

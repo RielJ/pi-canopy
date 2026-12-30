@@ -90,6 +90,11 @@ const GALLERY: {
     status: { kind: "failed", reason: "Timed out" },
   },
   blocked: { id: "b81f4d63", title: "Publish the package", status: { kind: "blocked" } },
+  waiting_on_command: {
+    id: "c47a9e52",
+    title: "Build the search index",
+    status: { kind: "waiting_on_command" },
+  },
   waiting: {
     id: "7c5e2b90",
     title: "Restructure the guides",
