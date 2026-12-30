@@ -86,12 +86,16 @@ function behindDeleted(waiter: ThreadRecord, members: Members, gone: ReadonlySet
 function inherited(waiter: ThreadRecord, members: Members, gone: ReadonlySet<ThreadId>) {
   const waits = new Map<ThreadId, string | undefined>();
   const seen = new Set<ThreadId>();
+  // What it waits for, itself or through the nodes that this drop takes together.
+  const held = new Set(waiter.dependsOn);
   for (let at = waiter.startedEarly ? null : waiter.afterId; at !== null && !seen.has(at);) {
     seen.add(at);
     const above = members.get(at);
+    if (above?.lifecycle !== "dropped") break;
     // An older drop passed its waits on already, and its lead can have removed them since.
-    if (above === undefined || !gone.has(at)) break;
-    for (const id of above.dependsOn) {
+    const passed = gone.has(at) && held.has(at) ? above.dependsOn : [];
+    for (const id of passed) {
+      held.add(id);
       const dep = members.get(id);
       if (dep === undefined || id === waiter.id || waiter.dependsOn.includes(id)) continue;
       const isPlace = id === above.afterId;
