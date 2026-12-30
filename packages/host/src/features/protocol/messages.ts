@@ -365,6 +365,8 @@ export const ServerToHost = {
   "session.followUp": request(MessageRequest, Ok),
   "session.hasRequest": request(SessionRequest, z.object({ found: z.boolean() })),
   "session.abort": request(z.object({ sessionKey: SessionKey }), Ok),
+  /** Ends the shell commands the session left running, and waits for that. */
+  "session.endCommands": request(z.object({ sessionKey: SessionKey }), Ok),
   "session.close": request(SessionRequest, Ok),
   "session.setTools": request(
     z.object({

@@ -69,6 +69,7 @@ export const PROTOCOL_SAMPLES = {
     "session.followUp": { params: { sessionKey: key, requestId: "r4", text: "then" }, result: ok },
     "session.hasRequest": { params: { sessionKey: key, requestId: "r2" }, result: { found: true } },
     "session.abort": { params: { sessionKey: key }, result: ok },
+    "session.endCommands": { params: { sessionKey: key }, result: ok },
     "session.close": { params: { sessionKey: key, requestId: "r5" }, result: ok },
     "session.setTools": {
       params: { sessionKey: key, activeTools: ["read", "bash", "report"] },

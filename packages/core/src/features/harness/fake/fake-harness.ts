@@ -548,6 +548,10 @@ export class FakeHarness implements Harness {
     return ok(first ? { kind: "background", runs: [first, ...rest] } : { kind: "idle" });
   }
 
+  async endCommands({ sessionId }: { readonly sessionId: SessionId }): Promise<void> {
+    this.setCommandAges({ sessionId, ages: [] });
+  }
+
   async commandAges({ sessionId }: { readonly sessionId: SessionId }): Promise<readonly number[]> {
     return this.live.get(sessionId)?.commandAges ?? [];
   }

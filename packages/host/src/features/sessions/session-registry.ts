@@ -601,6 +601,13 @@ export class SessionRegistry {
     };
   }
 
+  async endCommands({
+    sessionKey,
+  }: Params<"session.endCommands">): Promise<Result<"session.endCommands">> {
+    await this.children.endCommands(this.require(sessionKey).key);
+    return { ok: true };
+  }
+
   async close(params: Params<"session.close">): Promise<Result<"session.close">> {
     const live = this.require(params.sessionKey);
     await this.closeLive(live);

@@ -257,6 +257,8 @@ export interface Harness {
    * for a session that sleeps or a harness that cannot tell.
    */
   commandAges(args: { readonly sessionId: SessionId }): Promise<readonly number[]>;
+  /** Ends the commands `commandAges` lists. A failure is only logged. */
+  endCommands(args: { readonly sessionId: SessionId }): Promise<void>;
 
   /**
    * Streams the session's events from now on. First come the `askRequested` of the asks that wait

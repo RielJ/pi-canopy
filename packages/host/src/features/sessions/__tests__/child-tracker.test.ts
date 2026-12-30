@@ -230,6 +230,48 @@ describe("bash commands", () => {
   });
 });
 
+describe("a command its shell left behind", () => {
+  /** Runs `sleep 60 &` in one bash call and waits for the end of the turn. */
+  async function leftBehind(): Promise<{ h: TestHost; pid: number }> {
+    const h = await createTestHost();
+    hosts.push(h);
+    const pidFile = join(h.tempDir("pid"), "pid");
+    const command = `sleep 60 >/dev/null 2>&1 & echo $! > '${pidFile}'`;
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "bash", arguments: { command }, id: "call_bash" }] },
+      { kind: "text", text: "Started." },
+    );
+    await h.registry.open(openParams(h, "pt_a"));
+    await h.registry.prompt({ sessionKey: "pt_a", text: "run it" });
+    await vi.waitFor(() => expect(h.provider.requests).toHaveLength(2));
+    await vi.waitFor(() => expect(lastStatus(h, "pt_a")).toBe("idle"));
+    return { h, pid: Number(readFileSync(pidFile, "utf8")) };
+  }
+  const commands = (h: TestHost) => h.registry.replay({ sessionKey: "pt_a", sinceSeq: 0 }).commands;
+
+  it("is listed until it ends", async () => {
+    const { h, pid } = await leftBehind();
+    try {
+      expect(commands(h)).toEqual([{ ageMs: expect.any(Number) }]);
+    } finally {
+      process.kill(pid);
+    }
+    await vi.waitFor(() => expect(commands(h)).toEqual([]));
+  });
+
+  it("outlives a session that closes, and ends when asked to", async () => {
+    const { h, pid } = await leftBehind();
+    await h.registry.close({ sessionKey: "pt_a" });
+    expect(isAlive(pid)).toBe(true);
+    process.kill(pid);
+
+    const other = await leftBehind();
+    await other.h.registry.endCommands({ sessionKey: "pt_a" });
+    expect(isAlive(other.pid)).toBe(false);
+    expect(commands(other.h)).toEqual([]);
+  });
+});
+
 describe("session children", () => {
   it("keeps the session waiting while its pi child lives and until the followUp turn ends", async () => {
     const h = await hostWithTools();

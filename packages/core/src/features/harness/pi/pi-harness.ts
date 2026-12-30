@@ -921,6 +921,17 @@ export class PiHarness implements Harness {
     }
   }
 
+  async endCommands({ sessionId }: { readonly sessionId: SessionId }): Promise<void> {
+    const live = this.known(sessionId);
+    if (live?.open === undefined) return;
+    const { key: sessionKey } = live.ref;
+    try {
+      await live.open.host.connection.request("session.endCommands", { sessionKey });
+    } catch (error) {
+      this.options.log.warn({ err: error, key: sessionKey }, "a session's commands did not end");
+    }
+  }
+
   private known(sessionId: SessionId): LiveSession | undefined {
     const ref = decodeSessionId(sessionId);
     return ref === undefined ? undefined : this.sessions.get(ref.key);

@@ -14,9 +14,14 @@
 import { ChildProcess } from "node:child_process";
 import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { basename } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { SessionScope } from "./session-scope";
 
 const CHANNEL = "child_process";
+/** How often the tracker looks whether the commands that outlived their shell have ended. */
+const LEFT_POLL_MS = 5000;
+/** How long a command gets to stop by itself before it is killed. */
+const END_GRACE_MS = 2000;
 
 export interface TrackedChild {
   readonly pid: number;
@@ -57,12 +62,30 @@ export function runsCommand(argv: readonly string[], commands: Iterable<string>)
   return [...commands].some((command) => command.trim() !== "" && line.includes(bare(command)));
 }
 
+/** A shell command of a session, by the process group its shell leads. */
+type Command = { readonly sessionKey: string; readonly startedAt: number };
+
+/** Sends `signal` to a process group; 0 only asks. False when nothing in it lives. */
+function signalGroup(leader: number, signal: NodeJS.Signals | 0): boolean {
+  try {
+    return process.kill(-leader, signal);
+  } catch {
+    return false;
+  }
+}
+
 export class ChildTracker {
   private readonly live = new Map<number, TrackedChild>();
   /** Every live child process with its session, pi or not. */
   private readonly processes = new Map<ChildProcess, string>();
   /** The live shells of `bash` calls and when each started. One can outlive its call. */
-  private readonly shells = new Map<ChildProcess, { sessionKey: string; startedAt: number }>();
+  private readonly shells = new Map<ChildProcess, Command>();
+  /**
+   * Commands whose shell exited before them (`cmd &`), by process group. pi starts each shell as
+   * the leader of a group, and what it started stays in that group.
+   */
+  private readonly left = new Map<number, Command>();
+  private leftPoll: ReturnType<typeof setInterval> | undefined;
 
   constructor(
     private readonly scope: SessionScope,
@@ -87,17 +110,56 @@ export class ChildTracker {
 
   /** Whether any child process the session started still runs: a command, a dev server, a pi. */
   hasProcess(sessionKey: string): boolean {
-    return [...this.processes.values()].includes(sessionKey);
+    return [...this.processes.values()].includes(sessionKey) || this.leftOf(sessionKey).length > 0;
   }
 
   /** How long each `bash` command of the session that still runs has been running. */
   commandAges(sessionKey: string): number[] {
-    return [...this.shells.values()]
-      .filter((shell) => shell.sessionKey === sessionKey)
+    return [...this.shells.values(), ...this.leftOf(sessionKey).map(([, command]) => command)]
+      .filter((command) => command.sessionKey === sessionKey)
       .map(({ startedAt }) => Math.max(0, Date.now() - startedAt));
   }
 
+  /** Ends the `bash` commands of the session that still run, and waits until they are gone. */
+  async endCommands(sessionKey: string): Promise<void> {
+    const running = [...this.shells].flatMap(([{ pid }, command]) =>
+      pid !== undefined && command.sessionKey === sessionKey ? [pid] : [],
+    );
+    let groups = [...running, ...this.leftOf(sessionKey).map(([leader]) => leader)];
+    for (const leader of groups) signalGroup(leader, "SIGTERM");
+    const until = Date.now() + END_GRACE_MS;
+    for (;;) {
+      groups = groups.filter((leader) => signalGroup(leader, 0));
+      if (groups.length === 0 || Date.now() >= until) break;
+      await sleep(20);
+    }
+    for (const leader of groups) signalGroup(leader, "SIGKILL");
+    this.dropEnded();
+  }
+
+  private leftOf(sessionKey: string): [number, Command][] {
+    this.dropEnded();
+    return [...this.left].filter(([, command]) => command.sessionKey === sessionKey);
+  }
+
+  private keepLeft(leader: number, command: Command): void {
+    if (!signalGroup(leader, 0)) return;
+    this.left.set(leader, command);
+    // The system can give the number of an ended group to another one, so it is not kept for long.
+    this.leftPoll ??= setInterval(() => this.dropEnded(), LEFT_POLL_MS).unref();
+  }
+
+  private dropEnded(): void {
+    for (const leader of this.left.keys()) {
+      if (!signalGroup(leader, 0)) this.left.delete(leader);
+    }
+    if (this.left.size > 0) return;
+    clearInterval(this.leftPoll);
+    this.leftPoll = undefined;
+  }
+
   dispose(): void {
+    clearInterval(this.leftPoll);
     unsubscribe(CHANNEL, this.listener);
   }
 
@@ -114,7 +176,9 @@ export class ChildTracker {
       }
       child.once("exit", () => {
         this.processes.delete(child);
+        const command = this.shells.get(child);
         this.shells.delete(child);
+        if (command !== undefined && child.pid !== undefined) this.keepLeft(child.pid, command);
       });
       const { pid } = child;
       if (pid === undefined || !isPiChild(child.spawnargs)) return;
