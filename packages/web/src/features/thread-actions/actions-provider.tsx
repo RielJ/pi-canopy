@@ -9,6 +9,7 @@ import {
 import { CancelForkDialog, DropDialog, MoveToWorktreeDialog } from "./confirm-dialogs";
 import { AddBranchDialog } from "./create-branch-dialogs";
 import { ForkConversationDialog } from "./fork-dialog";
+import { MoveAfterDialog } from "./move-dialog";
 import { CloseTreeDialog } from "@/features/tree-close/close-tree-dialog";
 
 type DialogState = {
@@ -95,14 +96,26 @@ function ActiveDialog({
       return (
         <AddBranchDialog
           {...props}
-          group={dialog.group}
-          parentExecution={
-            fork.thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution
-          }
+          spot={{
+            group: dialog.group,
+            parentExecution:
+              fork.thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
+          }}
         />
       );
     case "drop":
-      return <DropDialog {...open} branch={dialog.branch} />;
+      return <DropDialog {...open} rootId={props.rootId} branch={dialog.branch} />;
+    case "moveAfter":
+      return <MoveAfterDialog {...open} rootId={props.rootId} branch={dialog.branch} />;
+    case "addBefore":
+      return (
+        <AddBranchDialog
+          {...open}
+          threadId={dialog.parentId}
+          rootId={props.rootId}
+          spot={{ before: dialog.branch }}
+        />
+      );
     case "cancelFork":
       return <CancelForkDialog {...open} group={dialog.group} />;
     case "moveToWorktree":

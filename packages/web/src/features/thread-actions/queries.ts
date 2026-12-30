@@ -5,7 +5,9 @@ import { contractRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import type {
   AddBranchRequest,
+  DropRequest,
   ForkRequest,
+  MoveThreadRequest,
   SideQuestRequest,
   SplitRequest,
 } from "@pi-canopy/shared/threads/thread-requests";
@@ -149,9 +151,9 @@ export type AddBranchInput = {
   readonly brief: string;
   readonly mode: ThreadMode;
 } & WithRequestId &
-  Pick<AddBranchRequest, "dependsOn" | "execution">;
+  Pick<AddBranchRequest, "dependsOn" | "beforeId" | "execution">;
 
-/** POST /threads/:id/branches: a draft branch in the parent's open group (FR-7). */
+/** POST /threads/:id/branches: a draft branch (FR-7). The dialog shows a refusal itself. */
 export function useAddBranch(parentId: string) {
   const invalidate = useInvalidateThreads();
   return useMutation({
@@ -159,7 +161,21 @@ export function useAddBranch(parentId: string) {
     mutationFn: ({ requestId, ...body }: AddBranchInput) =>
       contractRequest("addBranch", { params: { id: parentId }, body, requestId }),
     onSuccess: invalidate,
-    onError: failed("add the branch"),
+  });
+}
+
+export type MoveNodeInput = Omit<MoveThreadRequest, "requestId"> & {
+  readonly threadId: string;
+} & WithRequestId;
+
+/** POST /threads/:id/place: a node that has not started moves. The dialog shows a refusal itself. */
+export function useMoveNode() {
+  const invalidate = useInvalidateThreads();
+  return useMutation({
+    mutationKey: ["moveNode"],
+    mutationFn: ({ threadId, requestId, ...body }: MoveNodeInput) =>
+      contractRequest("moveThread", { params: { id: threadId }, body, requestId }),
+    onSuccess: invalidate,
   });
 }
 
@@ -290,19 +306,17 @@ export function usePullForkGroup() {
   });
 }
 
-export type DropInput = { readonly threadId: string; readonly reason?: string } & WithRequestId;
+export type DropInput = Omit<DropRequest, "requestId"> & {
+  readonly threadId: string;
+} & WithRequestId;
 
 /** POST /threads/:id/drop: the branch becomes Dropped and its run is aborted (W6, FR-22). */
 export function useDropBranch() {
   const invalidate = useInvalidateThreads();
   return useMutation({
     mutationKey: ["drop"],
-    mutationFn: ({ threadId, requestId, reason }: DropInput) =>
-      contractRequest("drop", {
-        params: { id: threadId },
-        body: reason === undefined ? {} : { reason },
-        requestId,
-      }),
+    mutationFn: ({ threadId, requestId, ...body }: DropInput) =>
+      contractRequest("drop", { params: { id: threadId }, body, requestId }),
     onSuccess: invalidate,
     onError: failed("drop the branch"),
   });

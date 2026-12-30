@@ -25,7 +25,9 @@ import type { ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import type { BranchRef } from "./actions-context";
 import { useAddBranch } from "./queries";
+import { errorMessage } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
 
 /** Shared request limits: title 1–200 characters, text not blank (`@pi-canopy/shared`). */
@@ -115,41 +117,56 @@ const AddBranchFormSchema = z.object({
 
 /**
  * FR-7: a draft branch in the parent's open fork group. Branch execution starts from the parent's
- * (W10.4) and goes into the branch's run settings.
+ * (W10.4) and goes into the branch's run settings. With `before`, the branch takes the place of that
+ * node and gets its parent's execution. A refusal shows in the dialog and keeps the input.
  */
 export function AddBranchDialog({
   threadId,
   rootId,
-  group,
-  parentExecution,
+  spot,
   ...dialog
 }: DialogProps & {
+  /** The new branch's parent. */
   threadId: string;
   rootId: string;
-  group: ForkGroupView;
-  parentExecution: BuildExecution;
+  spot:
+    | { readonly group: ForkGroupView; readonly parentExecution: BuildExecution }
+    | { readonly before: BranchRef };
 }) {
+  const before = "before" in spot ? spot.before : undefined;
   const addBranch = useAddBranch(threadId);
   const requestId = useRequestId();
   const announce = useAnnounceBranch(rootId);
   const form = useForm({
     resolver: zodResolver(AddBranchFormSchema),
-    defaultValues: { title: "", brief: "", mode: "discuss" as const, execution: parentExecution },
+    defaultValues: {
+      title: "",
+      brief: "",
+      mode: "discuss" as const,
+      execution: "before" in spot ? ("queued" as const) : spot.parentExecution,
+    },
   });
   const { errors } = form.formState;
 
-  const submit = form.handleSubmit(async (values) => {
-    const created = await addBranch.mutateAsync({ ...values, requestId: requestId(values) });
+  const submit = form.handleSubmit(async ({ execution, ...values }) => {
+    const body = {
+      ...values,
+      ...(before === undefined ? { execution } : { beforeId: before.id }),
+    };
+    const created = await addBranch.mutateAsync({ ...body, requestId: requestId(body) });
     dialog.onOpenChange(false);
     announce(`Added “${values.title}”`, created.threadId);
   });
 
-  const count = group.total === 1 ? "1 branch" : `${group.total} branches`;
   return (
     <FormDialog
       {...dialog}
-      title="Add branch"
-      description={`A draft branch joins this fork (${count} so far). It starts when you open it and send a message.`}
+      title={before === undefined ? "Add branch" : `Add before “${before.title}”`}
+      description={
+        "before" in spot
+          ? `The new branch takes the place of “${spot.before.title}”, which then waits for it.`
+          : `A draft branch joins this fork (${spot.group.total === 1 ? "1 branch" : `${spot.group.total} branches`} so far). It starts when you open it and send a message.`
+      }
       submitLabel="Add branch"
       pending={addBranch.isPending}
       onSubmit={() => void submit().catch(() => {})}
@@ -197,28 +214,33 @@ export function AddBranchDialog({
           )}
         />
       </Field>
-      <Field>
-        <FieldLabel id="branch-execution-label">Branch execution</FieldLabel>
-        <Controller
-          control={form.control}
-          name="execution"
-          render={({ field }) => (
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              aria-labelledby="branch-execution-label"
-              value={field.value}
-              onValueChange={(value) => {
-                const execution = BuildExecutionSchema.safeParse(value);
-                if (execution.success) field.onChange(execution.data);
-              }}
-            >
-              <ToggleGroupItem value="queued">Queued</ToggleGroupItem>
-              <ToggleGroupItem value="off_queue">Off-queue</ToggleGroupItem>
-            </ToggleGroup>
-          )}
-        />
-      </Field>
+      {before === undefined ? (
+        <Field>
+          <FieldLabel id="branch-execution-label">Branch execution</FieldLabel>
+          <Controller
+            control={form.control}
+            name="execution"
+            render={({ field }) => (
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                aria-labelledby="branch-execution-label"
+                value={field.value}
+                onValueChange={(value) => {
+                  const execution = BuildExecutionSchema.safeParse(value);
+                  if (execution.success) field.onChange(execution.data);
+                }}
+              >
+                <ToggleGroupItem value="queued">Queued</ToggleGroupItem>
+                <ToggleGroupItem value="off_queue">Off-queue</ToggleGroupItem>
+              </ToggleGroup>
+            )}
+          />
+        </Field>
+      ) : null}
+      {addBranch.isError ? (
+        <FieldError className="wrap-anywhere">{errorMessage(addBranch.error)}</FieldError>
+      ) : null}
     </FormDialog>
   );
 }

@@ -11,7 +11,7 @@ import type {
 import { type AnyHandler } from "msw";
 import { pullSummaryInto } from "./lineage-mock";
 import { mockContractRoute, mockError } from "./mock-route";
-import { threadView, type ThreadView } from "./thread-fixtures";
+import { chatRowOf, threadView, type ThreadView } from "./thread-fixtures";
 
 /** A fork group as the mock keeps it; the wire view is derived from it and the thread list. */
 export interface MockForkGroup {
@@ -47,6 +47,7 @@ export type ForkRoute =
   | "fork"
   | "sideQuest"
   | "addBranch"
+  | "moveThread"
   | "split"
   | "complete"
   | "drop"
@@ -182,6 +183,18 @@ export function forkHandlers({
     });
     const rootId = state.threads.find((thread) => thread.id === threadId)?.rootId;
     if (rootId !== undefined) pushGraph(rootId);
+  };
+
+  /** Puts a thread after another one, which it then waits for in place of the old one. */
+  const place = (threadId: string, afterId: string | undefined) => {
+    state.threads = state.threads.map((thread) => {
+      if (thread.id !== threadId) return thread;
+      const { afterId: old, ...rest } = thread;
+      const waits = thread.dependsOn.filter((id) => id !== old && id !== afterId);
+      return afterId === undefined
+        ? { ...rest, dependsOn: waits }
+        : { ...rest, afterId, dependsOn: [afterId, ...waits] };
+    });
   };
 
   const groupOf = (branchId: string) =>
@@ -321,7 +334,9 @@ export function forkHandlers({
         await wait();
         const parentId = String(params.id);
         state.forkCalls.push({ route: "addBranch", id: parentId, body });
-        return createBranch({
+        const next = state.threads.find((thread) => thread.id === body.beforeId);
+        const above = next?.afterId;
+        const response = createBranch({
           parentId,
           requestId: body.requestId,
           kind: "fork",
@@ -332,9 +347,46 @@ export function forkHandlers({
           mode: body.mode,
           view: threadView({ entries: [] }),
         });
+        const id = created.get(body.requestId);
+        if (next !== undefined && id !== undefined) {
+          place(id, above);
+          place(next.id, id);
+          pushGraph(next.rootId);
+        }
+        return response;
       },
       CREATED,
     ),
+
+    // Like the server: only a draft moves, and the ones after it move along unless `only` is set.
+    mockContractRoute("moveThread", async ({ body, params }) => {
+      await wait();
+      const id = String(params.id);
+      state.forkCalls.push({ route: "moveThread", id, body });
+      const target = state.threads.find((thread) => thread.id === id);
+      if (target === undefined) return noSuchThread();
+      if (target.lifecycle !== "draft") {
+        return mockError({
+          status: 409,
+          code: "conflict",
+          message: `"${target.title}" already started, so it cannot move.`,
+        });
+      }
+      if (body.only === true) {
+        for (const after of state.threads.filter((thread) => thread.afterId === id)) {
+          place(after.id, target.afterId);
+        }
+      }
+      if ("beforeId" in body.to) {
+        const { beforeId } = body.to;
+        place(id, state.threads.find((thread) => thread.id === beforeId)?.afterId);
+        place(beforeId, id);
+      } else {
+        place(id, body.to.afterId ?? undefined);
+      }
+      pushGraph(target.rootId);
+      return { thread: chatRowOf(state.threads.find((thread) => thread.id === id) ?? target) };
+    }),
 
     // Like the server (W10.4): acknowledged at once; the group shows the split running, then the
     // drafts join it, or it shows the failure for Retry.

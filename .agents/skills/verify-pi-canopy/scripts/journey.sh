@@ -11,7 +11,8 @@
 #   fork         W10.4: Fork conversation dialog, Manual draft, Split with AI, side quest, open a
 #                branch from the fork card
 #   lineage      W10.1/W10.2: breadcrumbs, Lineage & dependencies (path, siblings, waits on),
-#                unlink and link a dependency of a proposed child, a refused cycle, complete a fork,
+#                unlink and link a dependency of a proposed child, a refused cycle, move a proposed
+#                child, drop one and move the next up, complete a fork,
 #                pull its summary into its sibling,
 #                open in graph
 #   file-viewer  W10.7: a path in a reply is a link, the viewer shows the file with the selected
@@ -818,6 +819,25 @@ return !!d && txt(d.querySelector("[role=tab][aria-selected=true]")) === "Side q
 # ---------------------------------------------------------------------------------------------
 # lineage: W10.1 breadcrumbs and W10.2 Lineage & dependencies.
 
+# The open thread's "Move after…" dialog.
+open_move() {
+  menu_item "Move after" &&
+    wait_js '!!document.querySelector("[role=dialog] [role=radio]")' 10
+}
+
+# move_offers TITLE: the dialog lists the node.
+move_offers() {
+  [[ "$(jsf "return all('[role=dialog] label').some((e) => txt(e).endsWith($(json "$1")));")" == true ]]
+}
+
+# move_after TITLE: moves the open thread after that node.
+move_after() {
+  open_move &&
+    click_el "return all('[role=dialog] label').find((e) => txt(e).endsWith($(json "$1")));" &&
+    ab find role button click --name "Move" --exact >/dev/null &&
+    wait_js '!document.querySelector("[role=dialog]")' 15
+}
+
 journey_lineage() {
   local rc
   ensure_paired
@@ -935,6 +955,33 @@ journey_lineage() {
     shot 05-cycle-refused
   fi
   close_dialogs
+
+  # 5b. Move Faux part 2 from after part 3 to after part 1 and back. Then drop part 3 and let part 2
+  # move up: the dialog leaves out the node it comes after now, so it no longer offers part 1.
+  if need setup move-node; then
+    if open_branch "Faux part 2" && move_after "Faux part 1" && open_move && ! move_offers "Faux part 1" &&
+      close_dialogs && move_after "Faux part 3" && open_move && ! move_offers "Faux part 3"; then
+      record move-node PASS "Faux part 2 moved after part 1, then back after part 3"
+    else
+      record move-node FAIL "dialog: $(jsf 'return txt(document.querySelector("[role=dialog]")).replace(/\s+/g, " ") || "none";' 2>/dev/null)"
+    fi
+    shot 05b-move-node
+    close_dialogs
+  fi
+  if need move-node drop-choice; then
+    if open_branch "Faux part 3" && menu_item "Drop branch" &&
+      wait_jsf 'return txt(document.querySelector("[role=alertdialog]")).includes("1 node that has not started comes after it");' 10 &&
+      shot 05c-drop-choice &&
+      ab find role radio click --name "Move it up into this place" >/dev/null &&
+      ab find role button click --name "Drop branch" >/dev/null &&
+      wait_js '!document.querySelector("[role=alertdialog]")' 15 &&
+      open_branch "Faux part 2" && open_move && ! move_offers "Faux part 1" && ! move_offers "Faux part 3"; then
+      record drop-choice PASS "Faux part 3 dropped; Faux part 2 comes after part 1"
+    else
+      record drop-choice FAIL "dialog: $(jsf 'return txt(document.querySelector("[role=dialog], [role=alertdialog]")).replace(/\s+/g, " ") || "none";' 2>/dev/null)"
+    fi
+    close_dialogs
+  fi
 
   # 6. On the fork Sibling B: Siblings lists Sibling A, 0/1 done, and its chip opens it.
   if need setup sibling-chip; then
