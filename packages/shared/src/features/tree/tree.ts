@@ -71,6 +71,8 @@ export const TreeNodeSchema = ThreadSummarySchema.extend({
   /** Shown only when > 0 and the thread is not Done. */
   unblocks: z.number().int().min(0),
   waitingOn: z.array(ThreadIdSchema).min(1).optional(),
+  /** The dropped nodes it needs: it does not start until its lead changes that. Absent when none. */
+  pausedBy: z.array(ThreadIdSchema).min(1).optional(),
   waitsFor: WaitsForViewSchema.optional(),
   chain: ChainViewSchema.optional(),
   taskId: z.string().min(1).optional(),
@@ -97,5 +99,7 @@ export const TreeEdgeSchema = z.object({
   kind: z.enum(["parent", "dependency", "builds_on"]),
   source: ThreadIdSchema,
   target: ThreadIdSchema,
+  /** On a `dependency`: what the target needs from the source, when that was given. */
+  need: z.string().min(1).optional(),
 });
 export type TreeEdge = z.infer<typeof TreeEdgeSchema>;

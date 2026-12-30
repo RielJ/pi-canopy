@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { nodeTag, numberHint } from "./node-tag";
 
 /**
  * The thread row layout of Chats (W11.1) and Next (W11.2). The title is a link stretched over the
@@ -13,6 +14,7 @@ import { cn } from "@/lib/utils";
 export function ThreadRowLayout({
   shortId,
   number,
+  nodeLabel,
   title,
   rootId,
   threadId,
@@ -26,8 +28,10 @@ export function ThreadRowLayout({
   highlighted = false,
 }: {
   shortId: string;
-  /** Its number in its tree, shown instead of the short id. */
+  /** Its number in its tree, shown on hover. */
   number?: number | undefined;
+  /** Its ID in its tree, shown instead of the short id. */
+  nodeLabel?: string | undefined;
   title: string;
   rootId: string;
   threadId: string;
@@ -86,8 +90,13 @@ export function ThreadRowLayout({
         {/* The padding (cancelled by the margin) keeps a `waits on` link's 24 px or 44 px hit area
             inside the clip that `truncate` sets. */}
         <p className="-my-1 truncate py-1 text-xs text-muted-foreground pointer-coarse:-my-3.5 pointer-coarse:py-3.5">
-          <span aria-hidden className="font-mono">
-            {number === undefined ? shortId : `#${number}`}
+          {/* Above the row's link, so hovering it shows the number. */}
+          <span
+            aria-hidden
+            title={numberHint({ nodeLabel, number })}
+            className="relative z-10 font-mono"
+          >
+            {nodeTag({ nodeLabel, number, shortId })}
           </span>
           {meta === undefined ? null : (
             <>

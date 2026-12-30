@@ -4,12 +4,13 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import type { GraphSync } from "@/features/sync/graph-store";
 import { useGraphState } from "@/features/sync/sync-provider";
+import { numberHint } from "@/features/threads/node-tag";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
 import { activeFilterCount, type ThreadFilter } from "../filter/filter";
 import { NoThreadsMatch, NoThreadsYet } from "../graph-empty";
-import { threadAriaLabel, threadFooter, unblocksCount } from "../canvas/thread-card";
+import { isPaused, threadAriaLabel, threadFooter, unblocksCount } from "../canvas/thread-card";
 import { WorkedTime } from "../worked-time";
 import { threadListRows, type ThreadListRow } from "./thread-list-rows";
 
@@ -28,7 +29,10 @@ function rowLabel({
     threadAriaLabel(node),
     threadFooter(node),
     ...(unblocks > 0 ? [`unblocks ${unblocks}`] : []),
+    ...(isPaused(node) ? ["paused, because a node it needs is dropped"] : []),
     ...(waitsOn.length > 0 ? [`waits on ${waitsOn.join(", ")}`] : []),
+    ...(node.startedEarly === true ? ["started early"] : []),
+    ...(node.nodeLabel === undefined || node.label === "HEAD" ? [] : [`ID ${node.nodeLabel}`]),
     ...(matched ? [] : ["doesn't match the filter"]),
   ].join(", ");
 }
@@ -147,7 +151,7 @@ export function ThreadList({
         className="flex flex-col gap-px p-1.5"
         onKeyDown={onKeyDown}
       >
-        {rows.map(({ node, depth, waitsOn, matched }) => {
+        {rows.map(({ node, depth, waitsOn, pausedOn, matched }) => {
           const unblocks = unblocksCount(node);
           return (
             <li key={node.id}>
@@ -191,6 +195,14 @@ export function ThreadList({
                     className="line-clamp-2 min-w-0 flex-1 text-start text-sm leading-5 font-medium [overflow-wrap:anywhere]"
                     title={node.title}
                   >
+                    {node.nodeLabel === undefined || node.label === "HEAD" ? null : (
+                      <span
+                        title={numberHint(node)}
+                        className="font-mono text-xs font-normal text-muted-foreground"
+                      >
+                        {node.nodeLabel}{" "}
+                      </span>
+                    )}
                     {node.title}
                   </span>
                   <ThreadStatusChip
@@ -207,13 +219,26 @@ export function ThreadList({
                     <span className="truncate">{threadFooter(node)}</span>
                     <WorkedTime work={node.work} />
                   </span>
-                  {unblocks > 0 ? (
-                    <span className="shrink-0 font-medium text-primary">unblocks {unblocks}</span>
-                  ) : null}
+                  <span className="flex shrink-0 items-center gap-2">
+                    {node.startedEarly === true ? (
+                      <span className="font-medium text-foreground">started early</span>
+                    ) : null}
+                    {unblocks > 0 ? (
+                      <span className="font-medium text-primary">unblocks {unblocks}</span>
+                    ) : null}
+                  </span>
                 </span>
                 {waitsOn.length > 0 ? (
-                  <span aria-hidden className="truncate ps-16 text-xs text-muted-foreground">
-                    Waits on: {waitsOn.join(", ")}
+                  <span
+                    aria-hidden
+                    title={waitsOn.join("\n")}
+                    className={cn(
+                      "ps-16 text-xs",
+                      isPaused(node) ? "text-foreground" : "truncate text-muted-foreground",
+                    )}
+                  >
+                    {isPaused(node) ? "Paused, needs a dropped node: " : "Waits on: "}
+                    {(isPaused(node) ? pausedOn : waitsOn).join(", ")}
                   </span>
                 ) : null}
               </Link>

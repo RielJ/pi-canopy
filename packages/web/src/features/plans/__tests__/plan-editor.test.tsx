@@ -114,10 +114,10 @@ describe("PlanEditor", () => {
     expect(within(branchSet(1)).queryByRole("group", { name: "Starts after" })).toBeNull();
     const third = within(branchSet(3));
     expect(third.getAllByRole("checkbox")).toHaveLength(2);
-    expect(third.queryByRole("checkbox", { name: "#c3d4 Docs pass" })).toBeNull();
-    await userEvent.click(third.getByRole("checkbox", { name: "#a1b2 Auth refactor" }));
+    expect(third.queryByRole("checkbox", { name: "c3d4 Docs pass" })).toBeNull();
+    await userEvent.click(third.getByRole("checkbox", { name: "a1b2 Auth refactor" }));
     // Unticked, it stays listed so it can be ticked back before saving.
-    expect(third.getByRole("checkbox", { name: "#a1b2 Auth refactor" })).not.toBeChecked();
+    expect(third.getByRole("checkbox", { name: "a1b2 Auth refactor" })).not.toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(saved()?.branches[2]?.dependsOn).toEqual([

@@ -1,4 +1,5 @@
 import type { TreeEdge, TreeNode } from "@pi-canopy/shared/tree/tree";
+import { tagAndTitle } from "@/features/threads/node-tag";
 import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
 import { keptThreadIds, matchesFilter, type ThreadFilter } from "../filter/filter";
 import { treeLines } from "../layout/tree";
@@ -7,8 +8,10 @@ import { treeLines } from "../layout/tree";
 export type ThreadListRow = {
   readonly node: TreeNode;
   readonly depth: number;
-  /** Titles of the threads this one depends on (dependency edges into it), in edge order. */
+  /** The threads this one depends on (dependency edges into it) and why, in edge order. */
   readonly waitsOn: readonly string[];
+  /** The ones of `waitsOn` that are dropped and keep it from starting. */
+  readonly pausedOn: readonly string[];
   /** False for an ancestor kept only to place a matching thread in the tree. */
   readonly matched: boolean;
 };
@@ -56,11 +59,13 @@ export function threadListRows(
     else children.set(parent.id, [...(children.get(parent.id) ?? []), node]);
   }
 
-  const waitsOn = new Map<string, string[]>();
+  const waitsOn = new Map<string, Map<string, string>>();
   for (const edge of edges) {
     if (edge.kind !== "dependency") continue;
-    const title = nodes.get(edge.source)?.title;
-    if (title !== undefined) waitsOn.set(edge.target, [...(waitsOn.get(edge.target) ?? []), title]);
+    const source = nodes.get(edge.source);
+    if (source === undefined) continue;
+    const text = `${tagAndTitle(source)}${edge.need === undefined ? "" : ` (${edge.need})`}`;
+    waitsOn.set(edge.target, (waitsOn.get(edge.target) ?? new Map()).set(source.id, text));
   }
 
   const rows: ThreadListRow[] = [];
@@ -70,10 +75,12 @@ export function threadListRows(
   for (let item = stack.pop(); item !== undefined; item = stack.pop()) {
     if (seen.has(item.node.id)) continue;
     seen.add(item.node.id);
+    const waits = waitsOn.get(item.node.id);
     rows.push({
       node: item.node,
       depth: item.depth,
-      waitsOn: waitsOn.get(item.node.id) ?? [],
+      waitsOn: [...(waits?.values() ?? [])],
+      pausedOn: (item.node.pausedBy ?? []).flatMap((id) => waits?.get(id) ?? []),
       matched: matched.has(item.node.id),
     });
     const kids = children.get(item.node.id) ?? [];

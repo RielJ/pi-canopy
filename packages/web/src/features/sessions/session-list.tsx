@@ -14,6 +14,7 @@ import { useNewShell } from "@/features/shells/use-new-shell";
 import { useSyncClient } from "@/features/sync/sync-provider";
 import { KIND_ICONS } from "@/features/tasks/task-kind";
 import { type ThreadTasks, useThreadTasks } from "@/features/tasks/thread-tasks";
+import { nodeTag, numberHint } from "@/features/threads/node-tag";
 import { useRoots } from "@/features/threads/queries";
 import { startedBy } from "@/features/threads/started-by";
 import { SleepGlyph, StatusGlyph, TONE_TEXT } from "@/features/threads/status-chip";
@@ -361,10 +362,13 @@ export function SessionRowView({
           isSession ? (isAsleep ? "font-medium" : "font-semibold") : isCurrent && "font-medium",
         )}
       >
-        {/* A session's HEAD is always #1, so only the nodes below one say their number. */}
-        {thread.number === undefined || isSession ? null : (
-          <span className="font-mono text-xs font-normal text-muted-foreground">
-            #{thread.number}{" "}
+        {/* A session's HEAD is always `HEAD`, so only the nodes below one say their ID. */}
+        {isSession ? null : (
+          <span
+            title={numberHint(thread)}
+            className="font-mono text-xs font-normal text-muted-foreground"
+          >
+            {nodeTag(thread)}{" "}
           </span>
         )}
         {thread.title}

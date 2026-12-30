@@ -92,6 +92,7 @@ describe("chatRow", () => {
   it("has the node it comes after, whatever else it waits on", () => {
     expect(rowOf({ afterId: "b", dependsOn: ["b", "a"] }).afterId).toBe("b");
     expect(rowOf({ dependsOn: ["a"] })).not.toHaveProperty("afterId");
+    expect(rowOf({ afterId: "b", startedEarly: true }).startedEarly).toBe(true);
   });
 });
 

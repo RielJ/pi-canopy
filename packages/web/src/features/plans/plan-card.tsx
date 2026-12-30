@@ -1,3 +1,4 @@
+import { tagAndTitle } from "@/features/threads/node-tag";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { Badge } from "@/components/ui/badge";
 import type {
@@ -7,6 +8,7 @@ import type {
   PlanView,
 } from "@pi-canopy/shared/plans/plan-view";
 import { planBranchParent, type PlanParent } from "@pi-canopy/shared/plans/plan";
+import type { ThreadSummary } from "@pi-canopy/shared/threads/thread-summary";
 import { Link } from "@tanstack/react-router";
 import { ListTreeIcon, TriangleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -23,20 +25,22 @@ export function planAnchorId(planId: string): string {
   return `plan-${planId}`;
 }
 
-/** How a dependency reads on the card: another branch by title, or a thread by short id. */
+/** How a dependency reads on the card: another branch by title, or a thread by ID and title. */
 export function dependencyLabel(
   dep: PlanDependencyView,
   branches: readonly Pick<PlanBranchView, "key" | "title">[],
+  threads: readonly NamedThread[] = [],
 ): string {
   if (dep.kind === "branch") {
     return branches.find((branch) => branch.key === dep.key)?.title ?? dep.key;
   }
   if (dep.title === null || dep.shortId === null) return "deleted thread";
-  return `#${dep.shortId} ${dep.title}`;
+  const live = threads.find((thread) => thread.id === dep.threadId);
+  return tagAndTitle({ ...live, shortId: dep.shortId, title: dep.title });
 }
 
 /** A thread the card can name by title: a parent or a dependency picked from the root. */
-export type NamedThread = { readonly id: string; readonly title: string };
+export type NamedThread = Pick<ThreadSummary, "id" | "title" | "nodeLabel" | "number">;
 
 /**
  * Where a node is created (FR-I4): "HEAD", the parent thread's title, or the earlier node's
@@ -177,9 +181,11 @@ function BranchSetup({
 function BranchMeta({
   branch,
   branches,
+  threads,
 }: {
   branch: PlanBranchView;
   branches: readonly PlanBranchView[];
+  threads: readonly NamedThread[];
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
@@ -195,7 +201,7 @@ function BranchMeta({
             dep.kind === "thread" && dep.title === null ? "This thread was deleted" : undefined
           }
         >
-          <span className="truncate">After {dependencyLabel(dep, branches)}</span>
+          <span className="truncate">After {dependencyLabel(dep, branches, threads)}</span>
         </Badge>
       ))}
       {branch.tags.map((tag) => (
@@ -227,7 +233,7 @@ function BranchList({
         >
           <h3 className="text-sm font-medium text-pretty break-words">{branch.title}</h3>
           <BranchBrief brief={branch.brief} />
-          <BranchMeta branch={branch} branches={branches} />
+          <BranchMeta branch={branch} branches={branches} threads={threads} />
           <BranchSetup branch={branch} branches={branches} threads={threads} />
         </li>
       ))}

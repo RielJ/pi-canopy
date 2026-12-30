@@ -1,6 +1,7 @@
 import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import type { ThreadMode, ThreadStatus } from "@pi-canopy/shared/threads/thread-fields";
 import { assertNever } from "@pi-canopy/shared/threads/thread-status";
+import { isNodeRef } from "@/features/threads/node-tag";
 
 /**
  * W8 status groups, in the order the filter shows them. `idle` (active, nothing running, nothing
@@ -91,7 +92,10 @@ export type ThreadFilter = {
 };
 
 /** What the filter reads from a thread; `tags` is optional on graph nodes. */
-export type FilterableThread = Pick<TreeNode, "title" | "status" | "mode"> & {
+export type FilterableThread = Pick<
+  TreeNode,
+  "title" | "status" | "mode" | "nodeLabel" | "number"
+> & {
   readonly tags?: readonly string[];
 };
 
@@ -118,7 +122,7 @@ export function activeFilterCount(filter: ThreadFilter): number {
 
 /**
  * Whether a thread matches the filter. The search matches when every word is in the title (any
- * case). Status groups and modes each match when the list is empty or holds the thread's value;
+ * case) or names the node (`3a.4a`, `#14`, `14`). Status groups and modes each match when the list is empty or holds the thread's value;
  * tags match when the list is empty or shares a tag with the thread. With "Hide settled" on, a settled thread never matches: it is on the canvas only as an
  * ancestor that a visible thread needs, so it is dimmed.
  */
@@ -126,7 +130,7 @@ export function matchesFilter(node: FilterableThread, filter: ThreadFilter): boo
   const words = searchWords(filter.q);
   if (words.length > 0) {
     const title = node.title.toLocaleLowerCase();
-    if (!words.every((word) => title.includes(word))) return false;
+    if (!words.every((word) => title.includes(word) || isNodeRef(node, word))) return false;
   }
   if (filter.status !== undefined && filter.status.length > 0) {
     if (!filter.status.includes(statusGroup(node.status))) return false;

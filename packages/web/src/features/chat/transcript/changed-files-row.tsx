@@ -1,6 +1,7 @@
 import { useSessionRootId } from "@/features/panes/pane";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import { ThreadLink } from "@/features/thread-links/thread-link";
+import { nodeTag } from "@/features/threads/node-tag";
 import type { ChangedFilesRow as ChangedFiles } from "@pi-canopy/shared/transcript/transcript-rows";
 import { RefreshCwIcon } from "lucide-react";
 import { NoticeLine } from "./notice-line";
@@ -14,8 +15,7 @@ function LandedBy({ node }: { node: NonNullable<ChangedFile["landedBy"]> }) {
   const rootId = useSessionRootId();
   const graph = useGraphSubscription(rootId);
   const known = useGraphState(graph, (state) => state.nodes.get(node.threadId));
-  const number = node.number ?? known?.number;
-  const name = number === undefined ? (known?.title ?? node.title ?? "another node") : `#${number}`;
+  const name = nodeTag(known ?? { number: node.number }) ?? node.title ?? "another node";
   if (rootId === undefined) return <>{name}</>;
   return (
     <ThreadLink target={{ kind: "route", rootId, threadId: node.threadId }}>{name}</ThreadLink>

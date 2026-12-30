@@ -24,6 +24,7 @@ import { treeHarnessView } from "@/features/harness/registry/tree-harness";
 import { allFinishedText, type FinishNews, mayAskToClose } from "../build-choice/closing-card";
 import type { NodeWaits } from "../cards/node-waits";
 import { isAwaited } from "../children/child-state";
+import { byThreadId, pausedBy } from "../children/paused";
 import { openBelow } from "../children/settle";
 import { openDeps } from "../children/start-ready";
 import type { ReadFeatureMerge } from "../graft/feature-merge-state";
@@ -467,6 +468,7 @@ export function createReadModel({
       if (tree === undefined) return undefined;
       const threads = records.listThreads({ treeId: id, archived: true });
       const built = await summaries(threads);
+      const members = byThreadId(threads);
       const counts = needsYou?.openCounts(id);
       const review = await reviewOf(tree);
       return Promise.all(
@@ -475,6 +477,7 @@ export function createReadModel({
             ...entry,
             threads,
             badges: waits?.badgesOf(entry.thread.id),
+            pausedBy: pausedBy(entry.thread, members).map((dep) => dep.id),
             needsYou: counts?.get(entry.thread.id),
             reviewState: entry.thread.id === id ? review?.state : undefined,
             backgroundRuns: await backgroundOf(entry.thread, entry.tree, activity),

@@ -93,7 +93,13 @@ export function dependencyThreads(
 ): DependencyThread[] {
   return [...nodes]
     .filter((node) => node.id !== planThreadId)
-    .map((node) => ({ id: node.id, title: node.title, shortId: node.shortId }));
+    .map(({ id, title, shortId, nodeLabel, number }) => ({
+      id,
+      title,
+      shortId,
+      nodeLabel,
+      number,
+    }));
 }
 
 /** Live threads of the plan's root from the graph topic, for the dependency picker. */

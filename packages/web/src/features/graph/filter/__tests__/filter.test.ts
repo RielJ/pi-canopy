@@ -44,6 +44,15 @@ function node(id: string, overrides: Partial<TreeNode> = {}): TreeNode {
   return graphNode(id, overrides);
 }
 
+describe("matchesFilter: a node's ID", () => {
+  it.each(["3a.4a", "#14", "14", "palette", "3A.4A palette"])("finds it by %s", (q) => {
+    const colours = node("n", { nodeLabel: "3A.4A", number: 14, title: "Palette" });
+    const other = node("o", { nodeLabel: "3A", number: 1, title: "Lexer" });
+    expect(matchesFilter(colours, { q })).toBe(true);
+    expect(matchesFilter(other, { q })).toBe(false);
+  });
+});
+
 describe("statusGroup", () => {
   it("puts every status kind in the W8 group the task names", () => {
     const groups = Object.fromEntries(

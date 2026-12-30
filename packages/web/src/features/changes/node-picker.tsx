@@ -8,6 +8,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { isNodeRef, numberHint } from "@/features/threads/node-tag";
 import { cn } from "@/lib/utils";
 import type { FileChange, TreeChangesNode } from "@pi-canopy/shared/changes/changes";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
@@ -21,12 +22,6 @@ const ALL_NODES = "All nodes";
 
 export function fileCount(files: readonly FileChange[]): string {
   return `${files.length} ${files.length === 1 ? "file" : "files"}`;
-}
-
-/** By title only: an item's value is its thread id, whose letters would match short searches. */
-function matchesTitle(_id: string, search: string, keywords: string[] = []): number {
-  const wanted = search.trim().toLowerCase();
-  return keywords.some((title) => title.toLowerCase().includes(wanted)) ? 1 : 0;
 }
 
 /** Picks one node of a HEAD's subtree, or all of them. `[` and `]` step without opening it. */
@@ -46,6 +41,15 @@ export function NodePicker({
     onPick(id);
   };
   const current = nodes.find(({ threadId }) => threadId === nodeId);
+  const byId = new Map(nodes.map((node) => [node.threadId, node]));
+  /** By title, ID or number: an item's value is its thread id, whose letters match too much. */
+  const matches = (threadId: string, search: string): number => {
+    const node = byId.get(threadId);
+    const wanted = search.trim();
+    const title = node?.title ?? ALL_NODES;
+    if (node !== undefined && isNodeRef(node, wanted)) return 1;
+    return title.toLowerCase().includes(wanted.toLowerCase()) ? 1 : 0;
+  };
   return (
     <Popover open={open} onOpenChange={setOpen} modal>
       <PopoverTrigger asChild>
@@ -56,29 +60,33 @@ export function NodePicker({
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[min(28rem,calc(100vw-2rem))] p-0">
-        <Command label="Filter nodes" filter={matchesTitle}>
+        <Command label="Filter nodes" filter={matches}>
           <CommandInput placeholder="Filter nodes" />
           <CommandList>
             <CommandEmpty>No node matches.</CommandEmpty>
             <CommandGroup>
               <CommandItem
                 value="all"
-                keywords={[ALL_NODES]}
                 data-checked={nodeId === undefined}
                 onSelect={() => pick(undefined)}
               >
                 <span className="min-w-0 flex-1 truncate">{ALL_NODES}</span>
               </CommandItem>
-              {nodes.map(({ threadId, title, status, files, subHeadId }) => (
+              {nodes.map(({ threadId, title, number, nodeLabel, status, files, subHeadId }) => (
                 <CommandItem
                   key={threadId}
                   value={threadId}
-                  keywords={[title]}
                   data-checked={threadId === nodeId}
                   onSelect={() => pick(threadId)}
                   className={cn(subHeadId !== null && "pl-6")}
                 >
                   <StatusDot status={status} />
+                  <span
+                    title={numberHint({ nodeLabel, number })}
+                    className="shrink-0 font-mono text-xs text-muted-foreground"
+                  >
+                    {nodeLabel}
+                  </span>
                   <span className="min-w-0 flex-1 truncate" title={title}>
                     {title}
                   </span>

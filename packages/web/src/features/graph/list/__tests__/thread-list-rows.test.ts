@@ -45,7 +45,7 @@ describe("threadListRows", () => {
 
   it("names the threads each one waits on", () => {
     const rows = threadListRows(nodes, edges, {});
-    expect(rows.find((row) => row.node.id === "b")?.waitsOn).toEqual(["Alpha"]);
+    expect(rows.find((row) => row.node.id === "b")?.waitsOn).toEqual(["a Alpha"]);
     expect(rows.find((row) => row.node.id === "a")?.waitsOn).toEqual([]);
   });
 

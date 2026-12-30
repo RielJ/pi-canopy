@@ -102,8 +102,9 @@ export function registerChangesRoutes({
           const changes = await changesOf(thread, scope);
           const isSubHead = thread.role === "lead" && thread.id !== head.id;
           if (view === undefined || (changes.turns.length === 0 && !isSubHead)) return [];
-          const { title, modelShortName, status } = view;
-          return [{ threadId: thread.id, title, modelShortName, status, subHeadId, ...changes }];
+          const { title, number, nodeLabel, modelShortName, status } = view;
+          const named = { threadId: thread.id, title, number, nodeLabel };
+          return [{ ...named, modelShortName, status, subHeadId, ...changes }];
         }),
       );
       const review = head.id === head.treeId ? await readModel.review(head.treeId) : undefined;

@@ -13,13 +13,15 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { tagAndTitle } from "@/features/threads/node-tag";
 import type { PendingPlanView, PlanDependencyView } from "@pi-canopy/shared/plans/plan-view";
 import type { PlanDependency } from "@pi-canopy/shared/plans/plan";
 import { ThreadModeSchema } from "@pi-canopy/shared/threads/thread-fields";
+import type { ThreadSummary } from "@pi-canopy/shared/threads/thread-summary";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useId, useState } from "react";
 import { LaunchButton } from "./launch-button";
-import { branchCount, dependencyLabel, PlanSizeNote } from "./plan-card";
+import { branchCount, dependencyLabel, type NamedThread, PlanSizeNote } from "./plan-card";
 import {
   type BranchDraft,
   checkDraft,
@@ -33,11 +35,7 @@ import {
 import { useUpdatePlan } from "./plan-queries";
 
 /** A thread a branch can wait on: a live thread in the plan's root. */
-export type DependencyThread = {
-  readonly id: string;
-  readonly title: string;
-  readonly shortId?: string;
-};
+export type DependencyThread = NamedThread & Partial<Pick<ThreadSummary, "shortId">>;
 
 type Option = { readonly dep: PlanDependency; readonly label: string; readonly deleted?: boolean };
 
@@ -60,10 +58,7 @@ function dependencyOptions(
       return [{ dep, label: other.title.trim() || `Branch ${drafts.indexOf(other) + 1}` }];
     }
     const live = threads.find((thread) => thread.id === dep.threadId);
-    if (live !== undefined) {
-      const label = live.shortId === undefined ? live.title : `#${live.shortId} ${live.title}`;
-      return [{ dep, label }];
-    }
+    if (live !== undefined) return [{ dep, label: tagAndTitle(live) }];
     const view = saved.find((other) => other.kind === "thread" && sameDependency(dep, other));
     const label = view === undefined ? "Unknown thread" : dependencyLabel(view, []);
     return [{ dep, label, deleted: true }];

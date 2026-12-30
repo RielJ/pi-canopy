@@ -36,6 +36,8 @@ export const ThreadSummarySchema = z.object({
   parentId: ThreadIdSchema.nullable(),
   /** The node with the same lead that it comes after. Absent when its line goes to its lead. */
   afterId: ThreadIdSchema.optional(),
+  /** It did not have to wait for the node it comes after. Absent when it does. */
+  startedEarly: z.literal(true).optional(),
   kind: ThreadKindSchema,
   title: z.string(),
   mode: ThreadModeSchema,
