@@ -315,7 +315,9 @@ const panelSection = (title) =>
   all("[role=dialog] section").find((s) => (s.querySelector("h3")?.textContent ?? "").startsWith(title));
 const crumbs = () => document.querySelector("nav[aria-label=\"Thread path\"]");
 // The open thread: the crumbs list ancestors only (W10.1), so its title is the header h1.
-const openThreadIs = (title) => all("h1").some((h) => txt(h).replace(/^#\d+\s*/, "") === title);
+// Its ID (`3A`, or `#3` on a node without one) stands before the title.
+const openThreadIs = (title) =>
+  all("h1").some((h) => txt(h).replace(/^(#\d+\s*|\d+[A-Z]+(\.\d+[A-Z]+)*\s+)/, "") === title);
 '
 # jsf BODY: run a function body (with JSLIB in scope) and print its JSON-decoded return value.
 jsf() { js "(() => { $JSLIB
