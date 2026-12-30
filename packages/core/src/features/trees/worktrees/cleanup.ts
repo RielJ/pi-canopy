@@ -6,8 +6,8 @@
  *
  * - a `build` node's folder is not cleaned here: Close and graft own it;
  * - an `edit` folder stays until its edits landed or it holds nothing to land (CL-2);
- * - a folder whose node still has a turn running or background work waits, and is checked again
- *   later (CL-7);
+ * - a folder whose node still has a turn, background work or a command it left running waits, and
+ *   is checked again later (CL-7);
  * - so does a folder with a shell open in it: nobody is here to ask (sessions spec SH-9);
  * - a folder with a file changed after the node's last turn is a person's: it is kept, and the
  *   record says why (CL-4);
@@ -19,13 +19,13 @@
  * - anything else is removed with `git worktree remove` (CL-1). The branch stays.
  *
  * A head that worked in the user's project folder has a folder for temporary files there. That goes
- * too once the head is settled or its tree is closed, with the same wait for a turn, background work
- * or a shell. The files a tree's nodes share are there too: they go once the tree is closed or every
+ * too once the head is settled or its tree is closed, with the same wait for a turn, background work,
+ * a command or a shell. The files a tree's nodes share are there too: they go once the tree is closed or every
  * node of it is settled, and no node of it still runs. Nothing else in the project folder is touched.
  *
  * It runs when a thread record changes, after a landing (`settle`), and from `sweep` at startup
  * (CL-5). A node that waits is checked again every `retryMs`, because the end of a background run
- * changes no record.
+ * or a command changes no record.
  */
 import { stat } from "node:fs/promises";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
@@ -33,6 +33,7 @@ import { workFolderPath } from "@pi-canopy/shared/work-folders/work-folders";
 import type { Logger } from "pino";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import { commandWaitMs } from "../sessions/node-sessions";
 import { entryAt } from "./work-folder-disk";
 import {
   projectScratchOf,
@@ -134,8 +135,9 @@ export function createWorktreeCleanup({
   let stopped = false;
 
   /**
-   * Whether the node's turn runs or its harness reports background work (CL-7). `unknown` when the
-   * harness is not loaded. A session its harness no longer has is idle.
+   * Whether the node's turn runs, its harness reports background work, or a command it left running
+   * can still use the folder (CL-7). `unknown` when the harness is not loaded. A session its harness
+   * no longer has is idle.
    */
   async function workOf(
     thread: ThreadRecord | undefined,
@@ -144,8 +146,10 @@ export function createWorktreeCleanup({
     if (thread === undefined || thread.sessionId === null) return "idle";
     const harness = registry.get(harnessId);
     if (!harness.ok) return "unknown";
-    const activity = await harness.value.activity({ sessionId: thread.sessionId });
-    return activity.ok && activity.value.kind !== "idle" ? "busy" : "idle";
+    const { sessionId } = thread;
+    const activity = await harness.value.activity({ sessionId });
+    if (activity.ok && activity.value.kind !== "idle") return "busy";
+    return commandWaitMs(await harness.value.commandAges({ sessionId })) > 0 ? "busy" : "idle";
   }
 
   async function evaluate(record: WorktreeRecord): Promise<CleanupOutcome> {

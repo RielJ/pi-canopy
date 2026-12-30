@@ -524,6 +524,28 @@ describe("CL-7: a running node", () => {
     expect(existsSync(path)).toBe(false);
   });
 
+  it("waits for a command left running, and goes on its own after that ends", async () => {
+    const path = await folder("edit");
+    const sessionId = await sessionFor(fx.headId);
+    fake.setCommandAges({ sessionId, ages: [1000] });
+    const cl = makeCleanup(20);
+    settle();
+    expect(await cl.settle(fx.headId)).toEqual([
+      {
+        threadId: fx.headId,
+        kind: "edit",
+        outcome: "waiting",
+        reason: "the node is still running",
+      },
+    ]);
+    expect(existsSync(path)).toBe(true);
+
+    // No turn and no record change follows.
+    fake.setCommandAges({ sessionId, ages: [] });
+    await vi.waitFor(() => expect(fx.worktreeRecords.list()).toEqual([]));
+    expect(existsSync(path)).toBe(false);
+  });
+
   it("waits for background work and retries on its own", async () => {
     const path = await folder("scratch");
     const sessionId = await sessionFor(fx.headId);
