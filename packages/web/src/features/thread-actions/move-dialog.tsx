@@ -55,8 +55,13 @@ export function MoveAfterDialog({
   const following = nodesAfter(nodes, branch.id);
   // They move along, so it cannot come after one of them unless they stay.
   const behind = new Set(only ? [] : lineAfter(nodes, branch.id).map((other) => other.id));
-  const choice = picked !== undefined && behind.has(picked) ? undefined : picked;
   const isFirst = node !== undefined && node.afterId === undefined;
+  // The tree can change while this is open, so only a choice that still shows counts.
+  const isOffered =
+    picked === NONE
+      ? !isFirst
+      : targets.some((other) => other.id === picked && !behind.has(other.id));
+  const choice = isOffered ? picked : undefined;
 
   const confirm = () => {
     if (choice === undefined) return;

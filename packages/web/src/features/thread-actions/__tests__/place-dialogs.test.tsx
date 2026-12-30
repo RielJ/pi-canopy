@@ -3,7 +3,7 @@ import { ApiRequestError } from "@/lib/api/errors";
 import { graphNode, graphPatch } from "@/mocks/graph-mock";
 import type { TreeNode } from "@pi-canopy/shared/tree/tree";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
@@ -117,6 +117,18 @@ it("keeps the move dialog and its choice when the server refuses", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("They get stuck.");
   expect(screen.getByRole("radio", { name: "2A Title 2A" })).toBeChecked();
   expect(onOpenChange).not.toHaveBeenCalled();
+});
+
+it("does not send a picked node that is dropped while the move dialog is open", async () => {
+  show([node("1A"), node("1B"), node("1C")], <MoveAfterDialog {...props} />);
+  await userEvent.click(screen.getByRole("radio", { name: "1B Title 1B" }));
+  expect(screen.getByRole("button", { name: "Move" })).toBeEnabled();
+
+  act(() =>
+    graph.current?.applyPatch(graphPatch({ upsertNodes: [node("1B", { lifecycle: "dropped" })] })),
+  );
+  expect(screen.queryByRole("radio", { name: "1B Title 1B" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Move" })).toBeDisabled();
 });
 
 it("adds a branch in the place of another one, and keeps the text after a refusal", async () => {
