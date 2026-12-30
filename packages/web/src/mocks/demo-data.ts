@@ -16,7 +16,7 @@ import { snapshotMessage, threadView, type ThreadView } from "./thread-fixtures"
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const REPO = {
-  path: "/Users/rielj/personal/projects/kakemono",
+  path: "/Users/demo/projects/kakemono",
   baseBranch: "main",
   baseSha: "4f9a8c2",
 } as const;
