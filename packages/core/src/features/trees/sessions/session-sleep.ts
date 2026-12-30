@@ -35,7 +35,7 @@ export function createSessionSleep({
   afterMs = SLEEP_AFTER_MS,
 }: {
   records: Pick<ThreadRecords, "getThread">;
-  sessions: Pick<NodeSessions, "attached" | "isWorking" | "sleep">;
+  sessions: Pick<NodeSessions, "attached" | "awaitsCommand" | "isWorking" | "sleep">;
   outbox: Pick<NodeOutbox, "between" | "isPending">;
   waits: Pick<NodeWaits, "waitOf">;
   log: Logger;
@@ -58,11 +58,15 @@ export function createSessionSleep({
     return trees;
   };
 
+  /** Sleep would end a command the node left running, and the node would never hear of it. */
+  const isBusy = async (id: ThreadId): Promise<boolean> =>
+    outbox.isPending(id) || (await sessions.isWorking(id)) || (await sessions.awaitsCommand(id));
+
   /** The nodes that work or are about to, and every node above one: its report goes there. */
   async function inUse(ids: readonly ThreadId[]): Promise<Set<ThreadId>> {
     const used = new Set<ThreadId>();
     for (const id of ids) {
-      if (!outbox.isPending(id) && !(await sessions.isWorking(id))) continue;
+      if (!(await isBusy(id))) continue;
       for (let at: ThreadId | null = id; at !== null && !used.has(at);) {
         used.add(at);
         at = records.getThread(at)?.parentId ?? null;

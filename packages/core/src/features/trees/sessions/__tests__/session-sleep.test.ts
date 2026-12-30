@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ScriptedStep } from "@/features/harness/port/contract-fixture";
 import { RequestIdSchema } from "@/features/harness/port/ids";
 import type { RecordChange } from "../../records/thread-records";
+import { COMMAND_WAIT_MS } from "../node-sessions";
 import { SLEEP_AFTER_MS } from "../session-sleep";
 import { callTool, createNodeFixture, messagesTo, type NodeFixture } from "./node-testing";
 
@@ -81,6 +82,33 @@ it("background work keeps its session awake", async () => {
   await after(SLEEP_AFTER_MS);
   await after(SLEEP_AFTER_MS);
   expect(await isAwake(fx.headId)).toBe(true);
+});
+
+it("a command left running keeps its session awake, and the ten minutes count from its end", async () => {
+  await say("build it");
+  await quiet(fx.headId);
+  const sessionId = sessionOf(fx.headId);
+  fx.fake.setCommandAges({ sessionId, ages: [1000] });
+  await after(SLEEP_AFTER_MS);
+  await after(SLEEP_AFTER_MS);
+  expect(await isAwake(fx.headId)).toBe(true);
+  fx.fake.setCommandAges({ sessionId, ages: [] });
+  await after(SLEEP_AFTER_MS - 1);
+  expect(await isAwake(fx.headId)).toBe(true);
+  await after(1);
+  expect(await isAwake(fx.headId)).toBe(false);
+  // Nor does asking about commands wake it.
+  await after(SLEEP_AFTER_MS);
+  expect(await isAwake(fx.headId)).toBe(false);
+});
+
+it("a command that runs for an hour, like a dev server, keeps no session awake", async () => {
+  await say("serve it");
+  await quiet(fx.headId);
+  fx.fake.setCommandAges({ sessionId: sessionOf(fx.headId), ages: [COMMAND_WAIT_MS] });
+  await after(0);
+  await after(SLEEP_AFTER_MS);
+  expect(await isAwake(fx.headId)).toBe(false);
 });
 
 it("a question that waits for the user keeps its session awake", async () => {

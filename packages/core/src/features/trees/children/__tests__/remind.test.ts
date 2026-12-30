@@ -3,7 +3,7 @@ import type { JsonObject } from "@pi-canopy/shared/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScriptedStep, ScriptedTurn } from "@/features/harness/port/contract-fixture";
 import type { ThreadRecord } from "../../records/thread-records";
-import { COMMAND_WAIT_MS } from "../remind";
+import { COMMAND_WAIT_MS } from "../../sessions/node-sessions";
 import {
   callTool,
   createNodeFixture,

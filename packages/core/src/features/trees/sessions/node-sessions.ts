@@ -36,6 +36,17 @@ import type { Worktrees } from "../worktrees/worktrees";
 import { type NodeFolders, ownWorktree } from "./node-folders";
 import { guardFor } from "./node-guard";
 
+/** A command that runs longer, like a dev server, holds nothing back. */
+export const COMMAND_WAIT_MS = 60 * 60_000;
+
+/**
+ * How long commands of these ages can still hold something back: a missing report, the sleep of
+ * their session, the removal of their folder. Zero when none does.
+ */
+export function commandWaitMs(ages: readonly number[]): number {
+  return Math.max(0, COMMAND_WAIT_MS - Math.min(...ages));
+}
+
 export type SessionFailure = {
   readonly kind:
     | "no_thread"
@@ -149,7 +160,10 @@ export interface NodeSessions {
    * node's subagents can still run then.
    */
   isQuiet(threadId: ThreadId): Promise<boolean>;
-  /** How long each shell command that the node left running has been running. */
+  /**
+   * How long each shell command that the node left running has been running. Attaches the session,
+   * so it can wake one that sleeps.
+   */
   commandAges(threadId: ThreadId): Promise<readonly number[]>;
   /** Whether the harness has the node's session open, so a turn can run in it. Attaches nothing. */
   isHeld(threadId: ThreadId): Promise<boolean>;
@@ -162,6 +176,8 @@ export interface NodeSessions {
   attached(): ThreadId[];
   /** Whether an attached node's session runs a turn, a compaction or background work. */
   isWorking(threadId: ThreadId): Promise<boolean>;
+  /** Whether an attached node waits for a shell command it left running. Wakes no session. */
+  awaitsCommand(threadId: ThreadId): Promise<boolean>;
   /** Frees the process of an attached node's session. False when it was in use. */
   sleep(threadId: ThreadId): Promise<boolean>;
   /** Whether the node's session sleeps or wakes up. Undefined when it is awake or not started. */
@@ -654,6 +670,13 @@ export function createNodeSessions({
       if (session === undefined) return false;
       const activity = await session.harness.activity({ sessionId: session.sessionId });
       return activity.ok && activity.value.kind !== "idle";
+    },
+
+    async awaitsCommand(threadId) {
+      const session = attachedSession(threadId);
+      if (session === undefined) return false;
+      const { harness, sessionId } = session;
+      return commandWaitMs(await harness.commandAges({ sessionId })) > 0;
     },
 
     async sleep(threadId) {
