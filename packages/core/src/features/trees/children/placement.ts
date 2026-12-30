@@ -29,7 +29,7 @@ export type Placed = Pick<
 > &
   Partial<Pick<ThreadRecord, "label">>;
 
-const checkedNode = (node: Placed): CheckedNode => ({
+export const checkedNode = (node: Placed): CheckedNode => ({
   id: node.id,
   parentId: node.parentId,
   afterId: node.afterId,

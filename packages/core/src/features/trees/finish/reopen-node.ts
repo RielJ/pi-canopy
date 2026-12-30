@@ -2,14 +2,20 @@
  * The user makes a done or dropped child active again. Its folder comes back from its branch, and
  * it gets no message: it waits for the user. What it landed stays landed, and new work lands on
  * top. A dropped draft never ran, so it goes back to waiting for its turn to start.
+ *
+ * That is never refused because of waits. When it leaves nodes waiting for each other for ever, a
+ * lead that can take them apart is told.
  */
+import { randomUUID } from "node:crypto";
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { ApiRouteError } from "@/app/errors";
 import { conflict, notFound } from "../cards/answer-card";
 import type { ChildNotes } from "../children/child-notes";
 import { isOpen } from "../children/child-state";
+import { byThreadId, runningLead, stuckLoops, stuckText } from "../children/paused";
 import { reactivate } from "../children/reactivate";
 import type { ChildScheduler } from "../children/scheduler";
+import { canopyNote, idAndTitle } from "../messages/node-texts";
 import { sessionError } from "../messages/send-message";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { type NodeFolders, ownWorktree } from "../sessions/node-folders";
@@ -68,7 +74,7 @@ export function createReopenNode({
   cleanup,
 }: {
   records: ThreadRecords;
-  outbox: Pick<NodeOutbox, "between">;
+  outbox: Pick<NodeOutbox, "between" | "post">;
   scheduler: Pick<ChildScheduler, "kick">;
   notes: Pick<ChildNotes, "clear" | "setAborted">;
   folders: Pick<NodeFolders, "folderOf">;
@@ -81,12 +87,40 @@ export function createReopenNode({
     return check.kind === "ok" ? check.thread : undefined;
   }
 
+  /** One message per lead. Runs in the transaction that reopens the node. */
+  function tellStuck(reopened: ThreadRecord): void {
+    const members = byThreadId(records.listThreads({ treeId: reopened.treeId, archived: true }));
+    const byLead = new Map<ThreadId, ThreadRecord[][]>();
+    for (const loop of stuckLoops(members)) {
+      // Every loop has a node that did not start, and the lead of any such node can change a wait.
+      const waiting =
+        loop.find(({ id }) => id === reopened.id) ??
+        loop.find(({ lifecycle }) => lifecycle === "draft");
+      const leadId = waiting === undefined ? undefined : runningLead(waiting, members);
+      if (leadId !== undefined) byLead.set(leadId, [...(byLead.get(leadId) ?? []), loop]);
+    }
+    const key = randomUUID();
+    for (const [leadId, loops] of byLead) {
+      outbox.post({
+        key: `reopen-stuck:${key}:${leadId}`,
+        threadId: leadId,
+        text: canopyNote(
+          `The user reopened ${idAndTitle(reopened)}.\n\n${stuckText(loops, members)}`,
+        ),
+      });
+    }
+  }
+
   return async (threadId) => {
     const treeId = reopenable(threadId)?.treeId;
     if (treeId === undefined) return;
     await outbox.between(treeId, async () => {
-      if (reopenable(threadId) === undefined) return;
-      const undo = await reactivate({ records, notes, cleanup }, threadId);
+      const reopened = reopenable(threadId);
+      if (reopened === undefined) return;
+      const undo = await reactivate(
+        { records, notes, cleanup, onReactivated: () => tellStuck(reopened) },
+        threadId,
+      );
       const thread = records.getThread(threadId);
       const tree = records.getTree(treeId);
       if (thread?.lifecycle !== "active" || tree === undefined) return;

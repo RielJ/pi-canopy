@@ -7,8 +7,10 @@
  * nodes after it, so it pauses nothing, and neither do the dropped nodes above it in the same line.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
+import { findStuck } from "@pi-canopy/shared/places/stuck-check";
 import { idAndTitle } from "../messages/node-texts";
 import type { ThreadRecord } from "../records/thread-records";
+import { checkedNode } from "./placement";
 
 /** Every thread of the tree by id. */
 export type Members = ReadonlyMap<ThreadId, ThreadRecord>;
@@ -52,6 +54,66 @@ export function pausedText(paused: readonly ThreadRecord[], members: Members): s
     ...lines,
     "None of these starts until you change `waitsFor` with `update_node` (leave the dropped node " +
       "out, or name another one) or remove it.",
+  ].join("\n");
+}
+
+/**
+ * Nodes that wait for each other for ever, one list per loop, each node before the one it waits for.
+ * No edit makes such a loop; reopening a dropped node can, because others could wait for its lead
+ * while it was dropped. Of loops that share a node, only one is found.
+ */
+export function stuckLoops(members: Members): ThreadRecord[][] {
+  const loops: ThreadRecord[][] = [];
+  const nodes = new Map([...members.values()].map((node) => [node.id, checkedNode(node)]));
+  for (;;) {
+    const error = findStuck([...nodes.values()]);
+    if (error?.kind !== "stuck") return loops;
+    loops.push(error.loop.flatMap((id) => members.get(id) ?? []));
+    // Taken out, so the next search finds another loop.
+    for (const id of error.loop) {
+      const node = nodes.get(id);
+      if (node !== undefined) nodes.set(id, { ...node, progress: "done" });
+    }
+  }
+}
+
+/** What a lead reads about the loops it can take apart. */
+export function stuckText(loops: readonly (readonly ThreadRecord[])[], members: Members): string {
+  const isInside = (node: ThreadRecord, leadId: ThreadId): boolean => {
+    const seen = new Set<ThreadId>();
+    for (let at = node.parentId; at !== null && !seen.has(at);) {
+      if (at === leadId) return true;
+      seen.add(at);
+      at = members.get(at)?.parentId ?? null;
+    }
+    return false;
+  };
+  const lines = loops.flatMap((loop) =>
+    loop.map((node) => {
+      const isDraft = node.lifecycle === "draft";
+      const waits = isDraft ? loop.filter(({ id }) => node.dependsOn.includes(id)) : [];
+      const lead = loop.find(({ id, lifecycle }) => id === node.parentId && lifecycle === "draft");
+      const inside = loop.filter((other) => isInside(other, node.id));
+      const reasons = [
+        ...(waits.length === 0
+          ? []
+          : [`waits for ${waits.map((dep) => waitText(node, dep)).join(" and ")}`]),
+        ...(isDraft && lead !== undefined
+          ? [`starts only after its lead ${idAndTitle(lead)}`]
+          : []),
+        ...(inside.length === 0
+          ? []
+          : [`is done only when ${inside.map(idAndTitle).join(" and ")} inside it is`]),
+      ];
+      return `- ${idAndTitle(node)} ${reasons.join(", and ")}`;
+    }),
+  );
+  return [
+    "These nodes now wait for each other for ever:",
+    ...lines,
+    "Take one of these waits out with `update_node`: change `waitsFor`, or use `startEarly` for the " +
+      "node it comes after. Or remove one of the nodes. Then call `list_nodes`: it marks nodes that " +
+      "are still stuck.",
   ].join("\n");
 }
 

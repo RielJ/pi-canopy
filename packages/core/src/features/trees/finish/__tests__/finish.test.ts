@@ -14,6 +14,7 @@ import {
   type RouteFixture,
   turn,
 } from "../../__tests__/route-testing";
+import { createListNodesTool } from "../../children/list-nodes";
 import type { NewThread } from "../../records/thread-records";
 
 let fx: RouteFixture;
@@ -278,6 +279,44 @@ describe("reopen", () => {
     await post("b", "drop");
     expect((await post("b", "reopen")).status).toBe(200);
     expect(fx.thread("b").lifecycle).toBe("draft");
+  });
+
+  it("tells the lead once when the nodes now wait for each other", async () => {
+    fx = await createRouteFixture();
+    await idle("l", { role: "lead" });
+    // Accepted while z is dropped: l can finish without it.
+    fx.child("w", { dependsOn: ["l"] });
+    fx.child("z", {
+      parentId: "l",
+      dependsOn: ["w"],
+      needs: { w: "its colours" },
+      lifecycle: "dropped",
+    });
+    const nodes = async () => {
+      const call = await createListNodesTool({ records: fx.records }).prepare({}, fx.headId);
+      if (call.kind !== "ready") throw new Error("list_nodes: bad input");
+      return call.run({ threadId: fx.headId, key: "k" }).result.text;
+    };
+    expect(await nodes()).not.toContain("stuck");
+    fx.fake.script([{ steps: [HOLD], usage: null }]);
+    expect((await post("z", "reopen")).status).toBe(200);
+    expect((await post("z", "reopen")).status).toBe(200);
+    expect(fx.thread("z").lifecycle).toBe("draft");
+
+    const [l, w, z] = ["l", "w", "z"].map((id) => `${fx.thread(id).label} "${id}"`);
+    const heard = () => fx.messages("l").filter((text) => text.includes("for ever"));
+    await eventually(() => expect(heard()).toHaveLength(1));
+    expect(heard()[0]).toContain(`The user reopened ${z}.`);
+    expect(heard()[0]).toContain(`- ${z} waits for ${w} (its colours)`);
+    expect(heard()[0]).toContain(`- ${w} waits for ${l}`);
+    expect(heard()[0]).toContain(`- ${l} is done only when ${z} inside it is`);
+    const [wId, zId] = ["w", "z"].map((id) => fx.thread(id).label);
+    const text = await nodes();
+    expect(text).toMatch(new RegExp(`${l} \\[.*stuck with (${wId}, ${zId}|${zId}, ${wId})`));
+    expect(text.match(/stuck with/g)).toHaveLength(3);
+    await pause();
+    expect(heard()).toHaveLength(1);
+    expect(fx.messages(fx.headId).join("\n")).not.toContain("for ever");
   });
 
   it("refuses below a dropped node, and in a closed or archived tree", async () => {

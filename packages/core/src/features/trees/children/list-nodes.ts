@@ -9,7 +9,7 @@ import { idAndTitle } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
 import { isOpen, stateName } from "./child-state";
-import { byThreadId, pausedBy } from "./paused";
+import { byThreadId, pausedBy, stuckLoops } from "./paused";
 
 /** The nodes of one lead: each followed by the ones after it. */
 function inLines(nodes: readonly ThreadRecord[]): ThreadRecord[] {
@@ -34,7 +34,8 @@ export function createListNodesTool({
     name: "list_nodes",
     description:
       "List the nodes below you as the graph shows them: ID, title, state, row, the node each " +
-      "comes after, what else it waits for and why, and whether it started early or is paused.",
+      "comes after, what else it waits for and why, and whether it started early, is paused, or is stuck: " +
+      "in a loop of nodes that wait for each other for ever.",
     args: z.strictObject({}),
     execute(_args, { threadId }) {
       const me = records.getThread(threadId);
@@ -43,6 +44,7 @@ export function createListNodesTool({
         .listThreads({ treeId: me.treeId, archived: true })
         .toSorted((a, b) => a.order - b.order);
       const byId = byThreadId(members);
+      const loops = stuckLoops(byId);
       const rows = rowsOf(
         members.map(({ id, parentId, afterId, dependsOn }) => ({
           id,
@@ -62,6 +64,9 @@ export function createListNodesTool({
           .flatMap((id) => byId.get(id) ?? [])
           .filter(isOpen);
         const paused = pausedBy(node, byId);
+        const stuckWith = (loops.find((loop) => loop.includes(node)) ?? []).filter(
+          (other) => other !== node,
+        );
         const facts = [
           paused.length === 0
             ? stateName(node)
@@ -72,6 +77,9 @@ export function createListNodesTool({
             ? []
             : [`after ${after.label}${node.startedEarly ? " (started early)" : ""}`]),
           ...(waits.length === 0 ? [] : [`waits for ${waits.map(withNeed).join(", ")}`]),
+          ...(stuckWith.length === 0
+            ? []
+            : [`stuck with ${stuckWith.map(({ label }) => label).join(", ")}`]),
         ];
         return `- ${idAndTitle(node)} [${facts.join("; ")}]`;
       };

@@ -1,6 +1,7 @@
 /**
  * Random adds, inserts, moves, changed waits, drops and reopened nodes: every tree still finishes
- * once its leads dealt with the paused nodes, and no drop lets a node start before its time.
+ * once its leads dealt with the paused nodes, and no drop lets a node start before its time. Only a
+ * reopened node can leave nodes stuck: a lead then hears of it, and can repair it.
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +9,9 @@ import { join } from "node:path";
 import type { JsonObject } from "@pi-canopy/shared/json";
 import { AfterDropSchema } from "@pi-canopy/shared/threads/thread-requests";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { SessionIdSchema } from "@/features/harness/port/ids";
 import { openStore, type Store } from "@/features/store/store";
+import { checkReopen, createReopenNode } from "../../finish/reopen-node";
 import {
   createThreadRecords,
   type ThreadRecord,
@@ -20,11 +23,11 @@ import { linkChildren } from "../child-links";
 import { isOpen } from "../child-state";
 import { createEditTools } from "../edit-tools";
 import { markDropped } from "../mark-dropped";
-import { byThreadId, pausedBy } from "../paused";
+import { byThreadId, pausedBy, stuckLoops } from "../paused";
 import type { ChildScheduler } from "../scheduler";
 import { readSubtree } from "../subtree";
 
-const SEEDS = 60;
+const SEEDS = 100;
 const TURNS = 30;
 
 let dir: string;
@@ -122,7 +125,25 @@ function workBefore(
   return found;
 }
 
-it("accepts no edit that leaves nodes stuck, and changes a place only when asked", () => {
+/**
+ * Drafts below a lead other than the head that wait for a draft outside that lead. Once such a node
+ * is dropped, the other one can wait for its lead, and reopening it closes the loop.
+ */
+function loopParts(tree: readonly ThreadRecord[], lifecycle: "draft" | "dropped") {
+  const byId = byThreadId(tree);
+  return tree.flatMap((node) => {
+    const lead = byId.get(node.parentId ?? "");
+    if (node.lifecycle !== lifecycle || node.sessionId !== null) return [];
+    if (lead === undefined || lead.parentId === null || !isOpen(lead)) return [];
+    return node.dependsOn.flatMap((id) => {
+      const wait = byId.get(id);
+      const isOutside = wait?.lifecycle === "draft" && wait.parentId !== lead.id;
+      return isOutside && wait.id !== lead.id ? [{ node, lead, wait }] : [];
+    });
+  });
+}
+
+it("accepts no edit that leaves nodes stuck, and changes a place only when asked", async () => {
   const tools = createEditTools({
     records,
     scheduler,
@@ -131,7 +152,19 @@ it("accepts no edit that leaves nodes stuck, and changes a place only when asked
   });
   const wrong: string[] = [];
   const count = { add: 0, insert: 0, move: 0, wait: 0, refused: 0, forEver: 0 };
-  const dropped = { stay: 0, up: 0, drop: 0, paused: 0, reopened: 0 };
+  const dropped = { stay: 0, up: 0, drop: 0, paused: 0, reopened: 0, undropped: 0, stuck: 0 };
+  let told: { threadId: string; text: string }[] = [];
+  const reopenNode = createReopenNode({
+    records,
+    outbox: {
+      between: async (_treeId, work) => await work(),
+      post: (message) => void told.push(message),
+    },
+    scheduler,
+    notes: { clear: () => {}, setAborted: () => {} },
+    folders: { folderOf: () => Promise.reject(new Error("a discuss node has no folder")) },
+    cleanup: { whileIdle: async (_ids, work) => await work() },
+  });
 
   for (let seed = 1; seed <= SEEDS; seed += 1) {
     const random = randomFrom(seed);
@@ -185,10 +218,10 @@ it("accepts no edit that leaves nodes stuck, and changes a place only when asked
       return added.ok ? undefined : added.error;
     };
 
-    const use = (name: "move_node" | "update_node", input: JsonObject) => {
-      const call = tools[name].prepare(input, head);
+    const use = (name: "move_node" | "update_node", input: JsonObject, editorId = head) => {
+      const call = tools[name].prepare(input, editorId);
       if (call instanceof Promise || call.kind !== "ready") throw new Error(`${name}: bad input`);
-      const { result } = call.run({ threadId: head, key: "k" });
+      const { result } = call.run({ threadId: editorId, key: "k" });
       return result.kind === "error" ? result.text : undefined;
     };
 
@@ -202,28 +235,77 @@ it("accepts no edit that leaves nodes stuck, and changes a place only when asked
         const node = pick(tree.filter((each) => each.parentId !== null));
         const lifecycle = node === undefined ? undefined : nextOf(node, nodes);
         if (node !== undefined && lifecycle !== undefined) {
-          records.updateThread({ id: node.id, patch: { lifecycle } });
+          // A session, so that a dropped node which ran is active again once reopened.
+          const sessionId = SessionIdSchema.parse(`s-${node.id}`);
+          records.updateThread({ id: node.id, patch: { lifecycle, sessionId } });
         }
         continue;
       }
-      if (random(8) === 0) {
-        const node = pick(tree.filter((each) => each.lifecycle === "completed"));
+      const canReopen = tree.filter(({ id }) => checkReopen(records, id).kind === "ok");
+      const closing = loopParts(tree, "dropped").filter(
+        ({ node, lead, wait }) => canReopen.includes(node) && wait.dependsOn.includes(lead.id),
+      );
+      if (closing.length > 0 || random(8) === 0) {
+        const node = pick(closing)?.node ?? pick(canReopen);
         if (node === undefined) continue;
-        // The done nodes above it are active again too, as in `reactivate.ts`.
-        for (let at: ThreadRecord | undefined = node; at !== undefined;) {
-          if (at.lifecycle === "completed") {
-            records.updateThread({ id: at.id, patch: { lifecycle: "active" } });
-          }
-          at = nodes.get(at.parentId ?? "");
-        }
-        dropped.reopened += 1;
+        told = [];
+        await reopenNode(node.id);
+        dropped[node.lifecycle === "dropped" ? "undropped" : "reopened"] += 1;
         const stuck = stuckIn(members());
-        if (stuck.length > 0)
-          wrong.push(`${where}: a reopened node left ${stuck.join(", ")} stuck`);
+        if (stuck.length === 0) {
+          if (told.length > 0) wrong.push(`${where}: told a lead, but nothing is stuck`);
+          continue;
+        }
+        dropped.stuck += 1;
+        const loops = stuckLoops(byThreadId(members()));
+        if (loops.length === 0) wrong.push(`${where}: ${stuck.join(", ")} stuck, and not found`);
+        for (const loop of loops) {
+          if (loop.some(({ id }) => !stuck.includes(id))) wrong.push(`${where}: not all stuck`);
+          const readers = told.filter(({ text }) =>
+            loop.every(({ label, title }) => text.includes(`- ${label} "${title}"`)),
+          );
+          if (readers.length !== 1) wrong.push(`${where}: ${readers.length} leads heard of a loop`);
+        }
+        // Each lead that heard of it can take the nodes apart; `list_nodes` shows it the next loop.
+        const [leadId] = told.map(({ threadId }) => threadId);
+        for (let tries = 0; tries < 20; tries += 1) {
+          const now = byThreadId(members());
+          const [loop] = stuckLoops(now);
+          if (loop === undefined) break;
+          const inLoop = new Set(loop.map(({ id }) => id));
+          const mine = readSubtree({ records, editorId: leadId ?? head });
+          if (!mine.ok) throw new Error(mine.error);
+          const waiter = loop.find(
+            (each) =>
+              each.lifecycle === "draft" &&
+              mine.value.isWithin(each.id, leadId ?? head) &&
+              each.dependsOn.some((id) => inLoop.has(id)),
+          );
+          if (waiter === undefined) {
+            wrong.push(`${where}: the lead that heard of it can change nothing`);
+            break;
+          }
+          const isPlace = waiter.afterId !== null && inLoop.has(waiter.afterId);
+          const refused = use(
+            "update_node",
+            {
+              threadId: waiter.label,
+              ...(isPlace && waiter.dependsOn.includes(waiter.afterId ?? "")
+                ? { startEarly: true }
+                : { waitsFor: [] }),
+            },
+            leadId,
+          );
+          if (refused !== undefined) wrong.push(`${where}: repair refused: ${refused}`);
+        }
+        if (stuckIn(members()).length > 0) wrong.push(`${where}: not repaired`);
         continue;
       }
-      if (random(6) === 0) {
-        const node = pick(tree.filter((each) => each.parentId !== null && isOpen(each)));
+      const parts = loopParts(tree, "draft");
+      if (random(parts.length > 0 ? 2 : 6) === 0) {
+        const node =
+          (random(4) > 0 ? pick(parts)?.node : undefined) ??
+          pick(tree.filter((each) => each.parentId !== null && isOpen(each)));
         const after = pick(AfterDropSchema.options);
         if (node === undefined || after === undefined) continue;
         const subtree = readSubtree({ records, editorId: head });
@@ -266,9 +348,38 @@ it("accepts no edit that leaves nodes stuck, and changes a place only when asked
       if (editor === undefined) throw new Error("the head is gone");
 
       const edit = ((): { name: keyof typeof count; run: () => string | undefined } => {
+        const part = random(8) > 0 ? pick(loopParts(tree, "dropped")) : undefined;
+        if (part !== undefined) {
+          const { wait, lead: waitsForLead } = part;
+          const waitsFor = [{ node: waitsForLead.label, need: "it" }];
+          return {
+            name: "wait",
+            run: () => use("update_node", { threadId: wait.label, waitsFor }),
+          };
+        }
         if (target === undefined || kind < 4) return { name: "add", run: () => add(tree, editor) };
         const lead = nodes.get(target.parentId ?? "") ?? editor;
         if (kind === 4) return { name: "insert", run: () => add(tree, lead, target) };
+        if (kind >= 5) {
+          // Only the head can let a node wait for one outside its lead, which a loop needs.
+          const inner = pick(
+            drafts.filter(
+              ({ parentId }) => parentId !== head && isOpen(nodes.get(parentId ?? "") ?? target),
+            ),
+          );
+          const outer = pick(
+            drafts.filter(
+              ({ id, parentId }) => parentId !== inner?.parentId && id !== inner?.parentId,
+            ),
+          );
+          if (random(2) === 0 && inner !== undefined && outer !== undefined) {
+            const waitsFor = [{ node: outer.label, need: "it" }];
+            return {
+              name: "wait",
+              run: () => use("update_node", { threadId: inner.label, waitsFor }),
+            };
+          }
+        }
         if (kind === 5) {
           const wait = pick(tree);
           const waitsFor =
@@ -325,4 +436,4 @@ it("accepts no edit that leaves nodes stuck, and changes a place only when asked
   expect(Math.min(adds, insert, move, wait)).toBeGreaterThan(50);
   expect(forEver).toBeGreaterThan(30);
   expect(Math.min(...Object.values(dropped))).toBeGreaterThan(10);
-}, 20_000);
+}, 60_000);
