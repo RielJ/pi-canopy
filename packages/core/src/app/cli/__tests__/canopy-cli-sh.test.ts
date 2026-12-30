@@ -269,6 +269,21 @@ describe.skipIf(!hasJq)("scripts/canopy-cli.sh", () => {
     expect((await canopy("read", headId)).stdout).toContain("Went on.");
   }, 60_000);
 
+  it("wait and watch: a node that waits for its command is busy until the command ends", async () => {
+    const sessionId = records.getThread(headId)?.sessionId;
+    if (!sessionId) throw new Error("no session");
+    fake.setCommandAges({ sessionId, ages: [1000] });
+    const [waited, watched] = await Promise.all([
+      canopy("wait", headId, "--timeout", "1"),
+      canopy("watch", headId, "--timeout", "1"),
+    ]);
+    expect(waited.stderr).toBe("canopy: timed out after 1s; still waiting_on_command\n");
+    expect(watched.stdout).not.toContain(headId);
+    fake.setCommandAges({ sessionId, ages: [] });
+    const ended = await canopy("wait", headId, "--timeout", "20");
+    expect(ended.stdout).toContain("status: needs_you (turn_finished)");
+  }, 40_000);
+
   it("wait: a node canopy starts later is not finished; one the user must start is", async () => {
     const child = { treeId: headId, parentId: headId, kind: "fork", mode: "build" } as const;
     // Started, and never reports: it holds the one behind it.
