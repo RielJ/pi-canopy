@@ -6,9 +6,8 @@
  *   Dependencies are between siblings only, so a node with an open one moves only after
  *   `update_node` clears it.
  * - Update changes the title, the brief, what must be true at the end, what a waiting node depends
- *   on, what a node builds on, or adds owned paths. A started node gets a new brief, a new list of
- *   what must be true, or owned paths as its next message. A node that no longer waits for another
- *   still builds on it, so it keeps its place in the tree.
+ *   on, or adds owned paths. A started node gets a new brief, a new list of what must be true, or
+ *   owned paths as its next message. A changed wait never changes a node's place in the tree.
  */
 import { doneWhenText, leadNote } from "../messages/node-texts";
 import type { ThreadPatch, ThreadRecords } from "../records/thread-records";
@@ -63,7 +62,7 @@ function move(
     );
   }
   // What is left in `dependsOn` are settled siblings; they hold nothing up.
-  deps.records.updateThread({ id: target.id, patch: { parentId, dependsOn: [], buildsOn: [] } });
+  deps.records.updateThread({ id: target.id, patch: { parentId, dependsOn: [] } });
   const started = target.lifecycle === "active";
   if (started) {
     deps.outbox.post({
@@ -131,19 +130,8 @@ function update(deps: Deps, edit: OpenTarget, args: UpdateNodeArgs, key: string)
     }
     const dependsOn = siblingDeps(edit, args.dependsOn);
     if (!dependsOn.ok) return toolError(dependsOn.error);
-    const dropped = target.dependsOn.filter((id) => !dependsOn.value.includes(id));
-    patch = {
-      ...patch,
-      dependsOn: dependsOn.value,
-      buildsOn: [...target.buildsOn, ...dropped],
-    };
+    patch = { ...patch, dependsOn: dependsOn.value };
     changed.push("dependsOn");
-  }
-  if (args.buildsOn !== undefined) {
-    const buildsOn = siblingDeps(edit, args.buildsOn);
-    if (!buildsOn.ok) return toolError(buildsOn.error);
-    patch = { ...patch, buildsOn: buildsOn.value };
-    changed.push("buildsOn");
   }
   if (args.owns !== undefined) {
     if (target.mode !== "build") return toolError(`"${target.title}" is not a Build node.`);
@@ -226,9 +214,9 @@ export function createEditTools(deps: Deps): {
       name: "update_node",
       description:
         "Change a node below you that is not done: its title, its brief, what must be true at the " +
-        "end, which siblings a node that has not started waits for, which siblings it builds on, " +
-        "or the paths a Build node owns (owns adds paths). A started node gets the new brief, " +
-        "doneWhen or owns as its next message.",
+        "end, which siblings a node that has not started waits for, or the paths a Build node owns " +
+        "(owns adds paths). A started node gets the new brief, doneWhen or owns as its next " +
+        "message.",
       args: UpdateNodeArgsSchema,
       execute(args, call) {
         const edit = openTarget({ records, editorId: call.threadId, ref: args.threadId });

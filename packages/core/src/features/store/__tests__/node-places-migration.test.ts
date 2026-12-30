@@ -32,20 +32,21 @@ it("keeps each node where it was drawn, and gives it an ID", async () => {
       ('d', 'one', 5, 'one', 'fork', 'D', 'build', 'build', 'active', 5, 5),
       ('b1', 'one', 6, 'b', 'fork', 'B1', 'build', 'build', 'completed', 6, 6),
       ('b2', 'one', 14, 'b', 'fork', 'B2', 'build', 'build', 'active', 7, 7),
+      ('f', 'one', 15, 'one', 'fork', 'F', 'build', 'build', 'draft', 8, 8),
       ('two', 'two', 1, NULL, 'head', 'Two', 'build', 'lead', 'active', 1, 1);
+    -- f continues d and b, both open: it is drawn below d, and nothing holds it.
     -- b waits on a. c waits on a and on b, which is deeper. d builds on b, still open. b2
     -- continues b1, which is done.
     INSERT INTO thread_deps (thread_id, depends_on, position, holds) VALUES
-      ('b', 'a', 0, 1), ('c', 'b', 0, 1), ('c', 'a', 1, 1), ('d', 'b', 0, 0), ('b2', 'b1', 0, 0);
+      ('b', 'a', 0, 1), ('c', 'b', 0, 1), ('c', 'a', 1, 1), ('d', 'b', 0, 0), ('b2', 'b1', 0, 0),
+      ('f', 'd', 0, 0), ('f', 'b', 1, 0);
   `);
   store.close();
 
   store = await openStore({ path });
   const records = createThreadRecords({ store });
   const nodes = records.listThreads({ treeId: "one" });
-  const rows = rowsOf(
-    nodes.map((node) => ({ ...node, waitsFor: [...node.dependsOn, ...node.buildsOn] })),
-  );
+  const rows = rowsOf(nodes.map((node) => ({ ...node, waitsFor: node.dependsOn })));
   expect(
     nodes.map((n) => [n.id, n.label, n.afterId ?? n.parentId, rows.get(n.id), n.startedEarly]),
   ).toEqual([
@@ -56,9 +57,11 @@ it("keeps each node where it was drawn, and gives it an ID", async () => {
     ["d", "3B", "b", 3, true],
     ["b1", "2A.3A", "b", 3, false],
     ["b2", "2A.4A", "b1", 4, false],
+    ["f", "4A", "d", 4, true],
   ]);
   expect(records.getThread("two")?.label).toBe("HEAD");
   expect(records.getThread("c")?.dependsOn).toEqual(["b", "a"]);
+  expect(records.getThread("f")?.dependsOn).toEqual([]);
 
   const ref = parseNodeRef("#14");
   expect(nodes.find((n) => ref?.kind === "number" && n.number === ref.number)?.id).toBe("b2");
@@ -71,7 +74,7 @@ it("keeps each node where it was drawn, and gives it an ID", async () => {
     kind: "fork",
     title: "E",
     mode: "build",
-    dependsOn: ["b"],
+    afterId: "b",
   });
   expect(added).toMatchObject({ label: "3C", afterId: "b", number: 16 });
 });

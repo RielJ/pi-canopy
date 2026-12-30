@@ -26,7 +26,6 @@ import {
   type CloseOutcome,
 } from "@pi-canopy/shared/threads/thread-fields";
 import { type NewTaskKind, NewTaskKindSchema } from "@pi-canopy/shared/tree/tree-requests";
-import { drawnAfter } from "@pi-canopy/shared/places/drawn-after";
 import { HEAD_LABEL, labelPrefix, nodeLabel } from "@pi-canopy/shared/places/node-label";
 import { rowsOf } from "@pi-canopy/shared/places/rows";
 import { z } from "zod";
@@ -78,9 +77,9 @@ export type ThreadRecord = {
   /** Its ID, such as `3A.4A`; `HEAD` for the HEAD. Never changes or goes to another node. */
   readonly label: string;
   readonly parentId: ThreadId | null;
-  /** The node with the same parent that it is drawn under; null when that is its parent. */
+  /** The node with the same parent that it comes after; null when its line goes to that parent. */
   readonly afterId: ThreadId | null;
-  /** It does not wait for the open node it comes after. */
+  /** It does not wait for the node it comes after. */
   readonly startedEarly: boolean;
   readonly kind: ThreadKind;
   readonly title: string;
@@ -106,10 +105,13 @@ export type ThreadRecord = {
   readonly messageCount: number;
   /** Null until its first turn starts. */
   readonly lastTurn: LastTurn | null;
-  /** What must be done before it starts. In order. Threads of the same tree. */
+  /**
+   * What must be done before it starts: `afterId` unless it started early, then its other waits.
+   * Threads of the same tree. Only `afterId` places the node.
+   */
   readonly dependsOn: readonly ThreadId[];
-  /** What it continues without waiting for it. In order, and none of `dependsOn`. */
-  readonly buildsOn: readonly ThreadId[];
+  /** Why it waits for a node of `dependsOn`, where that was said. */
+  readonly needs: Readonly<Record<ThreadId, string>>;
   /** Children start in this order, unique in the tree. 0 for a thread nobody proposed. */
   readonly order: number;
   /** Repository path prefixes a build child was given to change. Stored, not enforced. */
@@ -133,6 +135,14 @@ export type ThreadRecord = {
   readonly createdAt: Ts;
   readonly lastActivityAt: Ts;
 };
+
+/** The nodes whose work a node goes on from: the one it comes after, and all it waited for. */
+export const continuedBy = ({
+  afterId,
+  dependsOn,
+}: Pick<ThreadRecord, "afterId" | "dependsOn">): ThreadId[] => [
+  ...new Set([...(afterId === null ? [] : [afterId]), ...dependsOn]),
+];
 
 /** `blocked`: the node cannot go on, so its report does not finish it. */
 export const ReportResultSchema = z.enum(["done", "blocked"]);
@@ -158,8 +168,10 @@ export type NewThread = Pick<
       | "doneWhen"
       | "worktreePath"
       | "sessionId"
+      | "afterId"
+      | "startedEarly"
       | "dependsOn"
-      | "buildsOn"
+      | "needs"
       | "order"
       | "owns"
       | "forkAnchor"
@@ -182,7 +194,14 @@ export type TreePatch = Partial<
   }
 >;
 
-/** Fields a thread write may change. */
+/**
+ * Fields a thread write may change.
+ *
+ * - `dependsOn` is the whole list. Leaving `afterId` out of it lifts that wait; the place stays.
+ * - A new `afterId` is waited for, unless `startedEarly` says otherwise.
+ * - A new `parentId` without an `afterId` puts the node right below that parent.
+ * - `needs` adds to the reasons that are there. A wait that goes takes its reason along.
+ */
 export type ThreadPatch = Partial<
   Pick<
     ThreadRecord,
@@ -202,8 +221,10 @@ export type ThreadPatch = Partial<
     | "sessionId"
     | "messageCount"
     | "lastTurn"
+    | "afterId"
+    | "startedEarly"
     | "dependsOn"
-    | "buildsOn"
+    | "needs"
     | "owns"
     | "reportedAt"
     | "reportResult"
@@ -372,19 +393,15 @@ const ThreadRowSchema = z.object({
   last_activity_at: z.number(),
 });
 
-const DepRowSchema = z.object({
-  depends_on: z.string().min(1),
-  holds: z.union([z.literal(0), z.literal(1)]),
-});
+const DepRowSchema = z.object({ depends_on: z.string().min(1), need: nullable(z.string()) });
 
 function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
   const row = ThreadRowSchema.parse(raw);
   const deps = db
-    .prepare("SELECT depends_on, holds FROM thread_deps WHERE thread_id = ? ORDER BY position")
+    .prepare("SELECT depends_on, need FROM thread_deps WHERE thread_id = ? ORDER BY position")
     .all(row.id)
     .map((dep) => DepRowSchema.parse(dep));
-  const linked = (holds: 0 | 1) =>
-    deps.filter((dep) => dep.holds === holds).map((dep) => dep.depends_on);
+  const after = row.after_id === null || row.started_early === 1 ? [] : [row.after_id];
   return {
     id: row.id,
     treeId: row.tree_id,
@@ -410,8 +427,10 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     sessionId: row.session_id,
     messageCount: row.message_count,
     lastTurn: row.last_turn,
-    dependsOn: linked(1),
-    buildsOn: linked(0),
+    dependsOn: [...after, ...deps.map((dep) => dep.depends_on)],
+    needs: Object.fromEntries(
+      deps.flatMap(({ depends_on: id, need }) => (need === null ? [] : [[id, need]])),
+    ),
     order: row.child_order,
     owns: row.owns,
     reportedAt: row.reported_at,
@@ -427,24 +446,54 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
   };
 }
 
-function writeDeps(
+/** Stores what a node waits for besides the node it comes after, which `after_id` says. */
+function writeWaits(
   db: DatabaseSync,
   id: ThreadId,
-  { dependsOn, buildsOn }: Pick<ThreadRecord, "dependsOn" | "buildsOn">,
+  { waits, needs }: { readonly waits: readonly ThreadId[]; readonly needs: ThreadRecord["needs"] },
 ): void {
-  const links = [...new Set([...dependsOn, ...buildsOn])];
   db.prepare(
     `DELETE FROM thread_deps
      WHERE thread_id = ? AND depends_on NOT IN (SELECT value FROM json_each(?))`,
-  ).run(id, JSON.stringify(links));
-  // A link that stays keeps its kind, need and state.
+  ).run(id, JSON.stringify(waits));
+  // A wait that stays keeps its kind, need and state.
   const write = db.prepare(
-    `INSERT INTO thread_deps (thread_id, depends_on, position, holds) VALUES (?, ?, ?, ?)
+    `INSERT INTO thread_deps (thread_id, depends_on, position, need) VALUES (?, ?, ?, ?)
      ON CONFLICT (thread_id, depends_on)
-       DO UPDATE SET position = excluded.position, holds = excluded.holds`,
+       DO UPDATE SET position = excluded.position, need = coalesce(excluded.need, need)`,
   );
-  const holding = new Set(dependsOn);
-  links.forEach((dep, position) => write.run(id, dep, position, holding.has(dep) ? 1 : 0));
+  waits.forEach((dep, position) => write.run(id, dep, position, needs[dep] ?? null));
+}
+
+type Links = Pick<ThreadRecord, "afterId" | "startedEarly" | "dependsOn">;
+
+/** The place and waits of a node after `patch`, by the rules of {@link ThreadPatch}. */
+function linksAfter(
+  before: Links & Pick<ThreadRecord, "parentId">,
+  patch: ThreadPatch,
+  isFinished: (id: ThreadId) => boolean,
+): Links {
+  const isMoved = patch.parentId !== undefined && patch.parentId !== before.parentId;
+  const afterId = patch.afterId !== undefined ? patch.afterId : isMoved ? null : before.afterId;
+  const isNewPlace = afterId !== before.afterId;
+  const others = (patch.dependsOn ?? before.dependsOn).filter(
+    (id) =>
+      id !== afterId && !(isNewPlace && patch.dependsOn === undefined && id === before.afterId),
+  );
+  const startedEarly = ((): boolean => {
+    if (afterId === null) return false;
+    if (patch.startedEarly !== undefined) return patch.startedEarly;
+    if (isNewPlace) return false;
+    if (patch.dependsOn === undefined) return before.startedEarly;
+    if (patch.dependsOn.includes(afterId)) return false;
+    // There is no wait left to lift.
+    return before.startedEarly || !isFinished(afterId);
+  })();
+  return {
+    afterId,
+    startedEarly,
+    dependsOn: [...(afterId === null || startedEarly ? [] : [afterId]), ...new Set(others)],
+  };
 }
 
 const PlaceRowSchema = z.object({
@@ -452,64 +501,67 @@ const PlaceRowSchema = z.object({
   parent_id: nullable(z.string()),
   after_id: nullable(z.string()),
   started_early: z.number(),
-  number: z.number(),
   label: z.string(),
-  archived: z.number(),
   lifecycle: ThreadLifecycleSchema,
 });
-const LinkRowSchema = z.object({
-  thread_id: z.string(),
-  depends_on: z.string(),
-  holds: z.number(),
-});
+const WaitRowSchema = z.object({ thread_id: z.string(), depends_on: z.string() });
 
 function readPlaces(db: DatabaseSync, treeId: TreeId) {
-  const links = db
+  const waits = db
     .prepare(
-      `SELECT thread_id, depends_on, holds FROM thread_deps
+      `SELECT thread_id, depends_on FROM thread_deps
        JOIN threads ON threads.id = thread_id WHERE tree_id = ? ORDER BY position`,
     )
     .all(treeId)
-    .map((row) => LinkRowSchema.parse(row));
+    .map((row) => WaitRowSchema.parse(row));
   return db
     .prepare(
-      `SELECT id, parent_id, after_id, started_early, number, label, archived, lifecycle
+      `SELECT id, parent_id, after_id, started_early, label, lifecycle
        FROM threads WHERE tree_id = ?`,
     )
     .all(treeId)
     .map((row) => PlaceRowSchema.parse(row))
-    .map((node) => ({ ...node, links: links.filter((link) => link.thread_id === node.id) }));
+    .map((node) => ({
+      ...node,
+      waitsFor: waits.filter((wait) => wait.thread_id === node.id).map((wait) => wait.depends_on),
+    }));
 }
 
+const isFinishedLifecycle = (lifecycle: ThreadLifecycle | undefined): boolean =>
+  lifecycle === "completed" || lifecycle === "dropped";
+
 /**
- * Stores the place each node of the tree is drawn at. Links still decide that, so this runs after
- * every write that can change what the graph draws.
+ * Nodes that came after one of `ids`, which leave their place, come after what that one came
+ * after. Run it before they leave. Returns the nodes it changed.
  */
-function writePlaces(db: DatabaseSync, treeId: TreeId): void {
-  const nodes = readPlaces(db, treeId);
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  const places = drawnAfter(
-    nodes.map((node) => ({
-      id: node.id,
-      parentId: node.parent_id,
-      number: node.number,
-      // The graph does not show an archived node, so it draws nothing below one.
-      links: node.links
-        .map((link) => link.depends_on)
-        .filter((id) => node.archived === 1 || byId.get(id)?.archived === 0),
-    })),
+function closeGap(
+  db: DatabaseSync,
+  { treeId, ids }: { readonly treeId: TreeId; readonly ids: readonly ThreadId[] },
+): ThreadId[] {
+  const byId = new Map(readPlaces(db, treeId).map((node) => [node.id, node]));
+  const leaving = new Set(ids);
+  const place = db.prepare("UPDATE threads SET after_id = ?, started_early = ? WHERE id = ?");
+  const unwait = db.prepare("DELETE FROM thread_deps WHERE thread_id = ? AND depends_on = ?");
+  const followers = [...byId.values()].filter(
+    ({ id, after_id: after }) => !leaving.has(id) && after !== null && leaving.has(after),
   );
-  const write = db.prepare("UPDATE threads SET after_id = ?, started_early = ? WHERE id = ?");
-  for (const node of nodes) {
-    const after = byId.get(places.get(node.id) ?? "");
-    const afterId = after?.id ?? null;
-    const waits = node.links.some((link) => link.depends_on === afterId && link.holds === 1);
-    const isFinished = after?.lifecycle === "completed" || after?.lifecycle === "dropped";
-    const wasEarly = node.started_early === 1 && node.after_id === afterId;
-    const isEarly = afterId !== null && !waits && (!isFinished || wasEarly) ? 1 : 0;
-    if (afterId === node.after_id && isEarly === node.started_early) continue;
-    write.run(afterId, isEarly, node.id);
+  for (const node of followers) {
+    let after = node.after_id;
+    let isEarly = node.started_early === 1;
+    const passed = new Set<string>();
+    while (after !== null && leaving.has(after) && !passed.has(after)) {
+      passed.add(after);
+      const above = byId.get(after);
+      isEarly ||= above?.started_early === 1;
+      after = above?.after_id ?? null;
+    }
+    if (after !== null && leaving.has(after)) after = null;
+    const hasStarted = node.lifecycle !== "draft";
+    const isAfterDone = after !== null && isFinishedLifecycle(byId.get(after)?.lifecycle);
+    place.run(after, after !== null && (isEarly || (hasStarted && !isAfterDone)) ? 1 : 0, node.id);
+    if (after !== null) unwait.run(node.id, after);
   }
+  return followers.map(({ id }) => id);
 }
 
 /** Gives a new node its ID, once. Its place must be written. */
@@ -527,7 +579,7 @@ function giveLabel(db: DatabaseSync, { id, treeId }: Pick<ThreadRecord, "id" | "
       id: node.id,
       parentId: node.parent_id,
       afterId: node.after_id,
-      waitsFor: node.links.map((link) => link.depends_on),
+      waitsFor: node.waitsFor,
     })),
   );
   const prefix = labelPrefix({ leadLabel, row: rows.get(id) ?? 1 });
@@ -541,7 +593,7 @@ function giveLabel(db: DatabaseSync, { id, treeId }: Pick<ThreadRecord, "id" | "
   write.run(nodeLabel({ prefix, nth: used }), id);
 }
 
-/** Each patch field and its column. `dependsOn` and `buildsOn` live in `thread_deps`. */
+/** Each patch field and its column, without the place and the waits: see `linksAfter`. */
 const THREAD_COLUMNS = [
   ["parentId", "parent_id"],
   ["title", "title"],
@@ -568,7 +620,7 @@ const THREAD_COLUMNS = [
   ["completionDismissedAt", "completion_dismissed_at"],
   ["lastActivityAt", "last_activity_at"],
 ] as const satisfies readonly (readonly [
-  Exclude<keyof ThreadPatch, "dependsOn" | "buildsOn">,
+  Exclude<keyof ThreadPatch, "afterId" | "startedEarly" | "dependsOn" | "needs">,
   string,
 ])[];
 
@@ -615,6 +667,31 @@ export function createThreadRecords({
     return thread;
   };
 
+  /** Its waits first: a wait that became its place must be gone from them. */
+  const writeLinks = (
+    id: ThreadId,
+    {
+      links,
+      needs = {},
+    }: { readonly links: Links; readonly needs?: ThreadRecord["needs"] | undefined },
+  ): void => {
+    const { afterId, startedEarly, dependsOn } = links;
+    // Not `getThread`: a new node has no ID yet.
+    const isSibling = db.prepare(
+      `SELECT 1 FROM threads AS node JOIN threads AS above ON above.parent_id = node.parent_id
+       WHERE node.id = ? AND above.id = ? AND above.id <> node.id`,
+    );
+    if (afterId !== null && isSibling.get(id, afterId) === undefined) {
+      throw new Error(`thread ${id} cannot come after ${afterId}: they have different parents`);
+    }
+    writeWaits(db, id, { waits: dependsOn.filter((dep) => dep !== afterId), needs });
+    db.prepare("UPDATE threads SET after_id = ?, started_early = ? WHERE id = ?").run(
+      afterId,
+      startedEarly ? 1 : 0,
+      id,
+    );
+  };
+
   const insertThread = (thread: NewThread): void => {
     const createdAt = thread.createdAt ?? now();
     db.prepare("UPDATE trees SET last_number = last_number + 1 WHERE id = ?").run(thread.treeId);
@@ -649,9 +726,15 @@ export function createThreadRecords({
       JSON.stringify(thread.doneWhen ?? []),
       thread.treeId,
     );
-    const { dependsOn = [], buildsOn = [] } = thread;
-    writeDeps(db, thread.id, { dependsOn, buildsOn });
-    writePlaces(db, thread.treeId);
+    const { afterId = null, startedEarly = false, dependsOn = [], needs } = thread;
+    writeLinks(thread.id, {
+      links: {
+        afterId,
+        startedEarly: afterId !== null && startedEarly,
+        dependsOn: [...new Set(dependsOn)],
+      },
+      needs,
+    });
     giveLabel(db, thread);
   };
 
@@ -801,9 +884,13 @@ export function createThreadRecords({
     },
 
     updateThread({ id, patch }) {
+      const followers: ThreadId[] = [];
       const updated = store.transaction(() => {
         const before = getThread(id);
         if (before === undefined) return undefined;
+        if (patch.parentId !== undefined && patch.parentId !== before.parentId) {
+          followers.push(...closeGap(db, { treeId: before.treeId, ids: [id] }));
+        }
         for (const [key, column] of THREAD_COLUMNS) {
           const value = patch[key];
           if (value === undefined) continue;
@@ -821,33 +908,42 @@ export function createThreadRecords({
         if (patch.reportResult === "blocked") {
           db.prepare("UPDATE threads SET was_blocked = was_blocked | 1 WHERE id = ?").run(id);
         }
-        if (patch.dependsOn !== undefined || patch.buildsOn !== undefined) {
-          const { dependsOn = before.dependsOn, buildsOn = before.buildsOn } = patch;
-          writeDeps(db, id, { dependsOn, buildsOn });
+        const linkFields = [
+          patch.parentId,
+          patch.afterId,
+          patch.startedEarly,
+          patch.dependsOn,
+          patch.needs,
+        ];
+        if (linkFields.some((value) => value !== undefined)) {
+          const isFinished = (dep: ThreadId) => isFinishedLifecycle(getThread(dep)?.lifecycle);
+          writeLinks(id, { links: linksAfter(before, patch, isFinished), needs: patch.needs });
         }
-        const drawnBy = [patch.dependsOn, patch.buildsOn, patch.parentId, patch.archived];
-        if (drawnBy.some((value) => value !== undefined)) writePlaces(db, before.treeId);
         const event = workEventOf(before.lifecycle, patch.lifecycle ?? before.lifecycle);
         if (event !== undefined) onWork?.({ threadId: id, event });
         return mustThread(id);
       });
-      if (updated !== undefined) emit([{ kind: "thread", id }]);
+      if (updated !== undefined) {
+        emit([id, ...followers].map((changed) => ({ kind: "thread" as const, id: changed })));
+      }
       return updated;
     },
 
     deleteThreads({ treeId, ids }) {
+      const followers: ThreadId[] = [];
       store.transaction(() => {
         if (ids.includes(treeId)) {
           db.prepare("DELETE FROM trees WHERE id = ?").run(treeId);
         } else {
+          followers.push(...closeGap(db, { treeId, ids }));
           // One statement: `parent_id` is checked at its end, so the order does not matter.
           db.prepare(
             "DELETE FROM threads WHERE tree_id = ? AND id IN (SELECT value FROM json_each(?))",
           ).run(treeId, JSON.stringify(ids));
-          writePlaces(db, treeId);
         }
       });
-      emit([...ids.map((id) => ({ kind: "thread" as const, id })), { kind: "tree", id: treeId }]);
+      emit([...ids, ...followers].map((id) => ({ kind: "thread" as const, id })));
+      emit([{ kind: "tree", id: treeId }]);
     },
 
     touch: (id) => emit([{ kind: "thread", id }]),

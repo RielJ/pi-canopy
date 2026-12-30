@@ -353,9 +353,8 @@ describe("move_node", () => {
   });
 });
 
-describe("what a child builds on", () => {
-  const buildsOn = (title: string) =>
-    child(title).buildsOn.map((id) => fx.records.getThread(id)?.title);
+describe("what a child comes after", () => {
+  const after = (title: string) => fx.records.getThread(child(title).afterId ?? "")?.title;
 
   it("asks what each child of a later call continues, and adds nothing until it knows", async () => {
     fx.fake.script([HELD, HELD]);
@@ -370,7 +369,7 @@ describe("what a child builds on", () => {
     expect(fx.records.listThreads({ treeId: fx.headId })).toHaveLength(2);
 
     await call("propose_children", { children: [talk("b", { buildsOn: [] })] });
-    expect(buildsOn("b")).toEqual([]);
+    expect(after("b")).toBeUndefined();
     await started("b");
   });
 
@@ -380,8 +379,8 @@ describe("what a child builds on", () => {
     const result = await call("propose_children", { children: [talk("b", { buildsOn: ["#2"] })] });
     expect(result.text).toContain('- #3 "b": started');
     expect(child("b").dependsOn).toEqual([]);
-    expect(buildsOn("b")).toEqual(["a"]);
-    expect((await call("list_nodes", {})).text).toContain("builds on #2");
+    expect(after("b")).toBe("a");
+    expect((await call("list_nodes", {})).text).toContain("after #2");
   });
 
   it("gives a follow-up the report of the done node it continues", async () => {
@@ -395,16 +394,12 @@ describe("what a child builds on", () => {
     );
   });
 
-  it("keeps a node's place when it no longer waits, until buildsOn says otherwise", async () => {
+  it("keeps a node's place when it no longer waits", async () => {
     fx.fake.script([HELD, HELD]);
     await call("propose_children", { children: [talk("a"), talk("b", { dependsOn: [0] })] });
     await call("update_node", { threadId: "b", dependsOn: [] });
-    expect(child("b").dependsOn).toEqual([]);
-    expect(buildsOn("b")).toEqual(["a"]);
-    // It started, and its place can still change.
-    const result = await call("update_node", { threadId: "b", buildsOn: [] });
-    expect(result.text).toBe('Updated "b": buildsOn.');
-    expect(buildsOn("b")).toEqual([]);
+    expect(child("b")).toMatchObject({ dependsOn: [], startedEarly: true, lifecycle: "active" });
+    expect(after("b")).toBe("a");
   });
 });
 

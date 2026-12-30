@@ -8,6 +8,7 @@ import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { ThreadRole } from "../roles/roles";
 import type { ProposedChild } from "./child-args";
 import { isAwaited } from "./child-state";
+import { placeByLinks } from "./place-by-links";
 import type { ChildScheduler } from "./scheduler";
 import { type Found, readSubtree, type Subtree } from "./subtree";
 
@@ -167,11 +168,16 @@ export function addChildren({
       order: next,
       owns: child.owns ?? [],
       runSettings: runSettings[index] ?? {},
-      dependsOn: [
-        ...(child.dependsOnTitles ?? []).flatMap((ref) => childByRef(mine, ref)?.id ?? []),
-        ...(child.dependsOn ?? []).flatMap(idAt),
-      ],
-      buildsOn: (child.buildsOn ?? []).flatMap((ref) => childByRef(mine, ref)?.id ?? []),
+      ...placeByLinks({
+        siblings: records
+          .listThreads({ treeId: editor.treeId, archived: true })
+          .filter((node) => node.parentId === editor.id),
+        waits: [
+          ...(child.dependsOnTitles ?? []).flatMap((ref) => childByRef(mine, ref)?.id ?? []),
+          ...(child.dependsOn ?? []).flatMap(idAt),
+        ],
+        continues: (child.buildsOn ?? []).flatMap((ref) => childByRef(mine, ref)?.id ?? []),
+      }),
     });
     const problem = child.task === undefined ? undefined : tasks.take(id, child.task);
     if (problem !== undefined) notLinked.set(id, problem);

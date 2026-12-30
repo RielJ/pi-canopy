@@ -89,8 +89,8 @@ describe("chatRow", () => {
     return chatRow({ summary, thread: node, tree });
   };
 
-  it("lists the nodes it waits on, then the ones it builds on", () => {
-    expect(rowOf({ dependsOn: ["a"], buildsOn: ["b"] }).continues).toEqual(["a", "b"]);
+  it("lists the node it comes after, then the others it waits on", () => {
+    expect(rowOf({ afterId: "b", dependsOn: ["b", "a"] }).continues).toEqual(["b", "a"]);
     expect(rowOf({})).not.toHaveProperty("continues");
   });
 });

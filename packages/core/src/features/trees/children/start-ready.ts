@@ -12,7 +12,7 @@
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import type { NodeWaits } from "../cards/node-waits";
 import { briefText } from "../messages/node-texts";
-import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import { continuedBy, type ThreadRecord, type ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import { isAwaited, isBlocked, isOpen } from "./child-state";
 
@@ -36,7 +36,7 @@ export function openDeps(
 
 /**
  * Marks one draft started and posts its brief, whatever it waits for, with the reports of the nodes
- * it waited for or builds on that are done. Runs inside a batch.
+ * it waited for or comes after that are done. Runs inside a batch.
  */
 export function startChild(
   {
@@ -50,7 +50,7 @@ export function startChild(
 ): void {
   records.updateThread({ id: child.id, patch: { lifecycle: "active" } });
   if (child.brief !== null) {
-    const reports = [...child.dependsOn, ...child.buildsOn].flatMap((id) => {
+    const reports = continuedBy(child).flatMap((id) => {
       const from = records.getThread(id);
       if (from === undefined || from.report === null || from.lifecycle !== "completed") return [];
       return [{ from, text: from.report, notChecked: from.notChecked }];

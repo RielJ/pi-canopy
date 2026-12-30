@@ -15,6 +15,7 @@ import type { OneShotFailure } from "@/features/harness/port/one-shot";
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
 import type { HarnessRegistry } from "@/features/harness/registry/registry";
 import { badRequest, conflict, notFound } from "../cards/answer-card";
+import { placeByLinks } from "../children/place-by-links";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { conversationText } from "./side-quest-brief";
 import {
@@ -133,7 +134,12 @@ export function createSplitThread({
         brief: draft.brief,
         forkAnchor: anchor,
         order: first + index,
-        dependsOn: draft.dependsOn.flatMap((on) => ids[on] ?? []),
+        ...placeByLinks({
+          siblings: records
+            .listThreads({ treeId, archived: true })
+            .filter((node) => node.parentId === source.id),
+          waits: draft.dependsOn.flatMap((on) => ids[on] ?? []),
+        }),
         runSettings: {
           ...source.runSettings,
           ...(request.execution === undefined ? {} : { buildExecution: request.execution }),

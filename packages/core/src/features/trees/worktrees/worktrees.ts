@@ -21,7 +21,7 @@ import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import { runGit } from "@/lib/git/run-git";
 import { mergeBranches } from "../landing/landing-git";
-import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import { continuedBy, type ThreadRecord, type ThreadRecords } from "../records/thread-records";
 import { prepareWorktree } from "./prepare-worktree";
 import { makeDeletable } from "./work-folder-files";
 import { addWorktree, canonicalPath, commitOf } from "./worktree-git";
@@ -171,8 +171,8 @@ export function createWorktrees({
 
   /**
    * The commit an `edit` worktree starts from: `base` with the work of the done nodes it
-   * waited for or builds on. That is already there when they landed on `base`, and not below a head without a
-   * branch, or when the folder above had uncommitted changes.
+   * waited for or comes after. That is already there when they landed on `base`, and not below a
+   * head without a branch, or when the folder above had uncommitted changes.
    */
   async function withDependencies(args: {
     readonly threadId: ThreadId;
@@ -184,7 +184,7 @@ export function createWorktrees({
     if (kind !== "edit") return { sha: base };
     const titles = new Map<string, string>();
     const node = records.getThread(threadId);
-    for (const id of [...(node?.dependsOn ?? []), ...(node?.buildsOn ?? [])]) {
+    for (const id of node === undefined ? [] : continuedBy(node)) {
       const dep = records.getThread(id);
       if (dep?.lifecycle !== "completed") continue;
       for (const { branch, title } of branchesWithWorkOf(dep)) titles.set(branch, title);

@@ -199,7 +199,9 @@ describe("the worktree of a node that depends on a lead", () => {
       role: "build",
       order: 3,
       lifecycle: "active",
-      buildsOn: ["one", "runs"],
+      afterId: "runs",
+      startedEarly: true,
+      dependsOn: ["one"],
     });
 
     const made = await ensureNext();

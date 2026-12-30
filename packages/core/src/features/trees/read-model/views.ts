@@ -28,7 +28,7 @@ import type { StartedCount } from "../build-choice/started-sessions";
 import type { NodeWait, WaitBadges } from "../cards/node-waits";
 import { isBlocked, isUserFork } from "../children/child-state";
 import { briefText } from "../messages/node-texts";
-import type { ThreadRecord, TreeRecord } from "../records/thread-records";
+import { continuedBy, type ThreadRecord, type TreeRecord } from "../records/thread-records";
 import type { TurnResult } from "./users-move";
 
 const SHORT_SHA_LENGTH = 7;
@@ -177,7 +177,7 @@ export function chatRow(args: {
   readonly tree: TreeRecord;
 }): ChatRow {
   const { summary, thread, tree } = args;
-  const continues = [...thread.dependsOn, ...thread.buildsOn];
+  const continues = continuedBy(thread);
   return {
     ...summary,
     harness: tree.harness,
@@ -251,7 +251,7 @@ export function treeEdge(args: {
   return { id: `${kind}:${source}:${target}`, kind, source, target };
 }
 
-/** A tree's edges: parent to child, and to a thread from each one it waits for or builds on. */
+/** A tree's edges: parent to child, and to a thread from each one it waits for or comes after. */
 export function treeEdges(threads: readonly ThreadRecord[]): TreeEdge[] {
   const ids = new Set(threads.map((thread) => thread.id));
   return threads.flatMap((thread) => [
@@ -261,8 +261,8 @@ export function treeEdges(threads: readonly ThreadRecord[]): TreeEdge[] {
     ...thread.dependsOn
       .filter((id) => ids.has(id))
       .map((id) => treeEdge({ kind: "dependency", source: id, target: thread.id })),
-    ...thread.buildsOn
-      .filter((id) => ids.has(id))
+    ...continuedBy(thread)
+      .filter((id) => ids.has(id) && !thread.dependsOn.includes(id))
       .map((id) => treeEdge({ kind: "builds_on", source: id, target: thread.id })),
   ]);
 }

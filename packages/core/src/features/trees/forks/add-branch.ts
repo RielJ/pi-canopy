@@ -11,6 +11,7 @@ import {
   CreatedThreadResponseSchema,
 } from "@pi-canopy/shared/threads/thread-requests";
 import { badRequest, conflict, notFound } from "../cards/answer-card";
+import { placeByLinks } from "../children/place-by-links";
 import type { ChildScheduler } from "../children/scheduler";
 import type { RequestReplays } from "../create/request-replays";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
@@ -104,7 +105,10 @@ export function createAddBranch({
         lifecycle: "draft",
         brief: body.brief,
         order: members.reduce((max, node) => Math.max(max, node.order + 1), 0),
-        dependsOn,
+        ...placeByLinks({
+          siblings: members.filter((member) => member.parentId === parent.id),
+          waits: dependsOn,
+        }),
         createdAt: now(),
       });
       replays.save({ route: ADD_BRANCH_ROUTE, requestId: body.requestId, response });

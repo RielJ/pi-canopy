@@ -134,15 +134,8 @@ export const UpdateNodeArgsSchema = z
       .array(NodeRef)
       .optional()
       .describe(
-        "Every node it waits for, replacing the old list. [] waits for none. A node you take out " +
-          "stays in buildsOn.",
-      ),
-    buildsOn: z
-      .array(NodeRef)
-      .optional()
-      .describe(
-        "Every sibling it continues without waiting, replacing the old list. A started node takes " +
-          "it too: it only changes its place in the tree.",
+        "Every node it waits for, replacing the old list. [] waits for none. Its place in the " +
+          "tree stays.",
       ),
     owns: z
       .array(OwnedPathSchema)
@@ -151,8 +144,8 @@ export const UpdateNodeArgsSchema = z
       .describe("Repository paths to add to what a Build node owns."),
   })
   .refine(
-    ({ title, brief, doneWhen, dependsOn, buildsOn, owns }) =>
-      [title, brief, doneWhen, dependsOn, buildsOn, owns].some((field) => field !== undefined),
-    { message: "Give at least one of title, brief, doneWhen, dependsOn, buildsOn, owns" },
+    ({ title, brief, doneWhen, dependsOn, owns }) =>
+      [title, brief, doneWhen, dependsOn, owns].some((field) => field !== undefined),
+    { message: "Give at least one of title, brief, doneWhen, dependsOn, owns" },
   );
 export type UpdateNodeArgs = z.output<typeof UpdateNodeArgsSchema>;

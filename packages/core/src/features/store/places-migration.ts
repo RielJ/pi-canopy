@@ -1,4 +1,4 @@
-/** Migration 53: gives every node its stored place and its ID. */
+/** Migration 53: gives every node its stored place and its ID, and turns its links into waits. */
 import type { DatabaseSync } from "node:sqlite";
 import { drawnAfter } from "@pi-canopy/shared/places/drawn-after";
 import { HEAD_LABEL, labelPrefix, nodeLabel } from "@pi-canopy/shared/places/node-label";
@@ -46,6 +46,24 @@ export function givePlaces(db: DatabaseSync): void {
   for (const [treeId, members] of groupBy(nodes, (node) => node.tree_id)) {
     placeTree({ db, treeId, members, linksOf });
   }
+  linksToWaits(db);
+}
+
+/**
+ * `after_id` and `started_early` now say whether a node waits for the one it comes after, so that
+ * link goes. A link that never held its node becomes a plain wait. That holds no node: it goes when
+ * the node has not started and the other one is still open.
+ */
+function linksToWaits(db: DatabaseSync): void {
+  db.exec(`
+    DELETE FROM thread_deps
+      WHERE depends_on = (SELECT after_id FROM threads WHERE id = thread_id);
+    DELETE FROM thread_deps
+      WHERE holds = 0
+        AND (SELECT lifecycle FROM threads WHERE id = thread_id) = 'draft'
+        AND (SELECT lifecycle FROM threads WHERE id = depends_on) NOT IN ('completed', 'dropped');
+    UPDATE thread_deps SET holds = 1;
+  `);
 }
 
 function placeTree({
