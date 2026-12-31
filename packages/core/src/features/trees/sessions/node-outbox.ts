@@ -56,6 +56,7 @@ const JOINS = [
   "pull:",
   "drop:",
   "paused:",
+  "redone:",
   "reopen-stuck:",
   "unreachable:",
 ] as const;

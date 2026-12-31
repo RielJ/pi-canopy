@@ -24,6 +24,7 @@ import type { NodeSessions } from "../sessions/node-sessions";
 import type { Worktrees } from "../worktrees/worktrees";
 import type { ChildNotes } from "./child-notes";
 import { isAwaited, isBlocked, isOpen } from "./child-state";
+import { tellRedone } from "./redone";
 import { type ChildLimitOf, type PendingMoves, startReady } from "./start-ready";
 
 /** Conflict notes one child gets before its parent is told instead. */
@@ -193,10 +194,12 @@ export function applyLanding(
         threadId: child.parentId,
         text: canopyNote(`${nodeName(child)} is done. ${landed.note}`),
       });
+      tellRedone({ records, outbox }, child);
       break;
     case "landed":
       // Before `completed`, so cleanup removes the folder.
       worktrees.markLanded(threadId);
+      if (landed.isNew) tellRedone({ records, outbox }, child);
       if (landed.note !== undefined) {
         outbox.post({
           key: `child-checks:${threadId}:${child.messageCount}`,

@@ -124,6 +124,50 @@ describe("a build child that is done", () => {
     cleanup.stop();
   });
 
+  it("tells the lead who built on the earlier work when a reopened node lands new work", async () => {
+    // Only for a: a held turn of the head would keep its messages back.
+    fx.fake.script([HELD]);
+    await propose(
+      { title: "a" },
+      { title: "b", after: "a" },
+      { title: "c", after: "b", waitsFor: [{ node: "a", need: "its part" }] },
+    );
+    await work("a", { "a.txt": "one\n" });
+    await becomes("a", "completed");
+    await started("b");
+    const notes = () =>
+      messagesTo(fx, fx.headId).filter((text) => text.includes('1A "a" has new work'));
+
+    const redo = async (callId: string, files: Record<string, string>) => {
+      fx.records.updateThread({
+        id: child("a").id,
+        patch: { lifecycle: "active", reportedAt: null },
+      });
+      const session = await fx.nodes.sessions.ensureSession(child("a").id);
+      if (!session.ok) throw new Error(session.error.message);
+      for (const [file, text] of Object.entries(files)) {
+        await writeFile(join(folder("a"), file), text);
+      }
+      await callTool(fx, {
+        threadId: child("a").id,
+        name: "report",
+        callId,
+        input: { result: "done", text: `${callId}.` },
+      });
+      await becomes("a", "completed");
+      await isTold(fx.headId, `${callId}.`);
+    };
+    // Nothing changed, so nobody has to look.
+    await redo("again", {});
+    expect(notes()).toEqual([]);
+
+    await redo("changed", { "a.txt": "two\n" });
+    await vi.waitFor(() => expect(notes()).toHaveLength(1), { timeout: 5000 });
+    expect(notes()[0]).toContain(`- ${child("b").label} "b"`);
+    // It has not started, so it gets the new work.
+    expect(notes()[0]).not.toContain('"c"');
+  });
+
   it("lands while a command it left running goes on, and tells the parent", async () => {
     fx.fake.script([HELD]);
     await propose({ title: "a" });

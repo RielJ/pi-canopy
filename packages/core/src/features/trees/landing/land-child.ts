@@ -24,8 +24,11 @@ import { commitWork, landBranch } from "./landing-git";
 export type ChildLandResult =
   /** The child has no work of its own to land. */
   | { readonly kind: "nothing" }
-  /** `note` tells its parent which checks did not pass, or did not run. */
-  | { readonly kind: "landed"; readonly note?: string }
+  /**
+   * `isNew`: the branch above it moved, so there was work to land. `note` tells its parent which
+   * checks did not pass, or did not run.
+   */
+  | { readonly kind: "landed"; readonly isNew: boolean; readonly note?: string }
   /** The child is done and its work stays on its branch; `note` tells its parent why. */
   | { readonly kind: "kept"; readonly note: string }
   | { readonly kind: "conflict"; readonly files: readonly string[] }
@@ -127,7 +130,7 @@ export function createChildLanding({
       const isForced =
         child.reportedAt !== null && checkRecords.isForced(child.id, child.reportedAt);
       const isChecked = hasCommands(commands) && runsChecks && !isForced;
-      const seen: { verdict?: CheckVerdict } = {};
+      const seen: { verdict?: CheckVerdict; isNew: boolean } = { isNew: false };
       const landed = await landBranch({
         worktree: own.path,
         target: { repoPath: tree.repo.path, branch: target.branch, ownerPath: target.path },
@@ -155,6 +158,7 @@ export function createChildLanding({
             reads.moved({ ownerId: child.id, files });
             return;
           }
+          seen.isNew = true;
           snapshots.landed(target.threadId, { from: move.from, to: move.to });
           reads.moved({ ownerId: target.threadId, files, landedBy: child.id });
         },
@@ -170,6 +174,7 @@ export function createChildLanding({
           if (failing !== "") {
             return {
               kind: "landed",
+              isNew: seen.isNew,
               note:
                 `Its work is merged although ${failing} fails on it: that already ` +
                 `failed on \`${target.branch}\` before. ${MAY_HIDE}`,
@@ -178,9 +183,10 @@ export function createChildLanding({
           return !runsChecks && hasCommands(commands)
             ? {
                 kind: "landed",
+                isNew: seen.isNew,
                 note: "The user marked it done, so its work was merged without the project's checks.",
               }
-            : { kind: "landed" };
+            : { kind: "landed", isNew: seen.isNew };
         case "held":
           return seen.verdict?.kind === "failed"
             ? { kind: "unfit", failures: seen.verdict.failures }
