@@ -19,7 +19,14 @@ import { END_YOUR_TURN } from "../cards/ask-user";
 import type { Found } from "../children/subtree";
 import { idAndTitle, nodeByRef } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
-import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
+import {
+  defineLoadingTool,
+  defineNodeTool,
+  type NodeTool,
+  toolError,
+  toolText,
+} from "../tools/define-tool";
+import { type HandFiles, withFiles } from "../worktrees/hand-files";
 import type { Asks } from "./asks";
 
 const USER_KINDS: ReadonlySet<AskKind> = new Set(["product", "secret", "permission"]);
@@ -75,11 +82,13 @@ export function createAskTools({
   asks,
   answers,
   kick,
+  handFiles,
 }: {
   records: Pick<ThreadRecords, "getThread" | "listThreads">;
   asks: Pick<Asks, "send" | "reply" | "withdraw">;
   answers: Pick<CardAnswers, "withdraw">;
   kick: (treeId: TreeId) => void;
+  handFiles: HandFiles;
 }): { readonly ask: NodeTool; readonly reply: NodeTool; readonly withdraw_question: NodeTool } {
   const kickTreeOf = async (threadId: ThreadId): Promise<void> => {
     const treeId = records.getThread(threadId)?.treeId;
@@ -107,12 +116,17 @@ export function createAskTools({
         };
       },
     }),
-    reply: defineNodeTool({
+    reply: defineLoadingTool({
       name: REPLY_TOOL_NAME,
       description: "Answer a question another node asked you, with the ask id from its message.",
       args: ReplyArgsSchema,
-      execute({ askId, answer }, call) {
-        const replied = asks.reply({ askId, answer, by: call.threadId });
+      load: ({ files = [] }, threadId) => handFiles({ from: threadId, files }),
+      execute({ askId, answer }, call, copies) {
+        const replied = asks.reply({
+          askId,
+          answer: withFiles(answer, copies),
+          by: call.threadId,
+        });
         if (!replied.ok) return toolError(replied.error);
         return {
           ...toolText("Your answer was sent."),

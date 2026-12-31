@@ -1,4 +1,7 @@
 /** A node that waits for one thing starts when it is handed over, while the other one works on. */
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { JsonObject } from "@pi-canopy/shared/json";
 import { RequestIdSchema } from "@pi-canopy/shared/route";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,6 +59,14 @@ const page: JsonObject = {
   waitsFor: [{ node: "colours", need: "the red", until: "handed_over" }],
 };
 
+/** The folder the node works in. */
+const folderOf = (title: string): string => {
+  const node = child(title);
+  const tree = fx.records.getTree(node.treeId);
+  if (tree === undefined) throw new Error("no tree");
+  return fx.nodes.folders.recordedFolderOf(node, tree.repo);
+};
+
 const both = async () => {
   await call("propose_children", { children: [colours, page] });
   await gets("colours", "Pick them.");
@@ -106,6 +117,49 @@ describe("hand_over", () => {
 
     await call("update_node", { threadId: "page", waitsFor: [] });
     await gets("page", "Use them.");
+  });
+
+  it("sends copies of files that never change", async () => {
+    await both();
+    const send = async (text: string) => {
+      await writeFile(join(folderOf("colours"), "red.svg"), text);
+      const input = { to: "page", text: `As ${text}.`, files: ["red.svg"] };
+      expect(await call("hand_over", input, child("colours").id)).toMatchObject({ kind: "ok" });
+      await gets("page", `As ${text}.`);
+      const paths = [...heard("page").matchAll(/`(\/[^`]+red\.svg)`/g)].map(([, path]) => path);
+      return paths.at(-1) ?? "no copy";
+    };
+    const first = await send("one");
+    const second = await send("two");
+    expect([first, second].map((path) => readFileSync(path, "utf8"))).toEqual(["one", "two"]);
+  });
+
+  it("copies no file that the node may not read, and then sends nothing", async () => {
+    await both();
+    const folder = folderOf("colours");
+    const secret = join(fx.dataDir, "note.txt");
+    await Promise.all([
+      writeFile(join(folder, ".env"), "KEY=1\n"),
+      writeFile(join(folder, "fine.txt"), "x\n"),
+      writeFile(secret, "x\n"),
+      symlink(secret, join(folder, "link.txt")),
+      mkdir(join(folder, "folder")),
+    ]);
+    for (const [file, why] of [
+      ["link.txt", "is protected, or outside"],
+      [secret, "is protected, or outside"],
+      [".env", "is a secret file"],
+      ["folder", "is not a file"],
+      ["none.txt", "There is no file none.txt"],
+    ] as const) {
+      const input = { to: "page", text: "Here.", files: ["fine.txt", file] };
+      expect(await call("hand_over", input, child("colours").id)).toMatchObject({
+        kind: "error",
+        text: expect.stringContaining(why),
+      });
+    }
+    expect(child("page").lifecycle).toBe("draft");
+    expect(existsSync(join(fx.repo.path, ".pi/canopy/shared"))).toBe(false);
   });
 
   it("pauses the waiting node when the user marks the other one done", async () => {

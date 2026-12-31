@@ -51,6 +51,7 @@ import type { ThreadRecords } from "../records/thread-records";
 import { createSuggestTagsTool } from "../tags/suggest-tags";
 import { createToolCalls } from "../tools/tool-calls";
 import { type NodeToolSet, toolNamesFor } from "../tools/tool-list";
+import { createHandFiles } from "../worktrees/hand-files";
 import type { Worktrees } from "../worktrees/worktrees";
 import { createCutTurns } from "./cut-turns";
 import { createNodeFolders, type NodeFolders } from "./node-folders";
@@ -111,6 +112,7 @@ export function createNodeRuntime({
   limitOf = () => DEFAULT_BUILD_CAP,
   allowedReads = NO_ALLOWED_READS,
   dataDir,
+  protectedPaths = [dataDir],
   log,
   now = Date.now,
   tasks,
@@ -134,6 +136,8 @@ export function createNodeRuntime({
   allowedReads?: AllowedReads | undefined;
   /** Snapshots go under `<dataDir>/snapshots`. */
   dataDir: string;
+  /** No node may touch these. Absent: only `dataDir`. */
+  protectedPaths?: readonly string[] | undefined;
   log: Logger;
   now?: () => number;
   /** Called only when a task tool runs. Absent: the tools answer with an error. */
@@ -368,6 +372,7 @@ export function createNodeRuntime({
     buildChoices,
   };
   const proposeWithoutProfiles = createProposeChildrenTool({ ...proposing, hasProfiles: false });
+  const handFiles = createHandFiles({ records, folders, protectedPaths });
   const tools: NodeToolSet = {
     list_nodes: createListNodesTool({ records }),
     propose_children: createProposeChildrenTool({ ...proposing, hasProfiles: true }),
@@ -379,9 +384,9 @@ export function createNodeRuntime({
     start_sessions: buildChoices.sessionsTool,
     propose_complete: createProposeCompleteTool({ records }),
     report: createReportTool({ records, outbox, scheduler, now }),
-    hand_over: createHandOverTool({ records, outbox, scheduler }),
+    hand_over: createHandOverTool({ records, outbox, scheduler, handFiles }),
     ...createAskUserTools({ records, cards, kick }),
-    ...createAskTools({ records, asks, answers, kick }),
+    ...createAskTools({ records, asks, answers, kick, handFiles }),
     list_questions: createListQuestionsTool({ records, cards, asks: askStore }),
     ...createDecisionTools({ store, records, now }),
     suggest_tags: createSuggestTagsTool({ records }),

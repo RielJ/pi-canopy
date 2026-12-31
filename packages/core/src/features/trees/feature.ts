@@ -200,6 +200,7 @@ export function createTreesFeature({
         limitOf: (repoPath) => projectSetup?.(repoPath)?.buildLimit ?? DEFAULT_BUILD_CAP,
         allowedReads,
         dataDir: paths.dataDir,
+        protectedPaths: [paths.configDir, paths.dataDir],
         log,
         now,
         tasks,

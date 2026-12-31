@@ -8,13 +8,15 @@
  * - What never comes pauses the waiting node (`paused.ts`), and its lead is told.
  */
 import { randomUUID } from "node:crypto";
-import { MESSAGE_TEXT_MAX } from "@pi-canopy/shared/canopy-tools/messaging";
+import { HandFilesSchema, MESSAGE_TEXT_MAX } from "@pi-canopy/shared/canopy-tools/messaging";
 import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import { z } from "zod";
+import { err, ok, type Result } from "@/features/harness/port/result";
 import { canopyNote, findNode, handedOverText, idAndTitle, owedText } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
-import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
+import { defineLoadingTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
+import { type HandFiles, withFiles } from "../worktrees/hand-files";
 import { isOpen } from "./child-state";
 import { byThreadId, tellPaused } from "./paused";
 import type { ChildScheduler } from "./scheduler";
@@ -124,6 +126,7 @@ const HandOverArgsSchema = z
       .max(MESSAGE_TEXT_MAX)
       .optional()
       .describe("What it needs, complete: the node does not see your conversation."),
+    files: HandFilesSchema.optional(),
     cannot: z
       .string()
       .trim()
@@ -134,43 +137,62 @@ const HandOverArgsSchema = z
   })
   .refine(({ text, cannot }) => (text === undefined) !== (cannot === undefined), {
     message: "Give one of text, cannot",
+  })
+  .refine(({ files, cannot }) => files === undefined || cannot === undefined, {
+    message: "Files go with text, not with cannot",
   });
 
 export function createHandOverTool({
   records,
   outbox,
   scheduler,
+  handFiles,
 }: {
   readonly records: Pick<ThreadRecords, "getThread" | "listThreads" | "setHandOver">;
   readonly outbox: Pick<NodeOutbox, "post">;
   readonly scheduler: Pick<ChildScheduler, "kick" | "startReady">;
+  readonly handFiles: HandFiles;
 }): NodeTool {
-  return defineNodeTool({
+  /** The node `ref` names, when it waits for something from `from`. */
+  const waitingNode = (
+    from: ThreadId,
+    ref: string,
+  ): Result<{ readonly me: ThreadRecord; readonly to: ThreadRecord }, string> => {
+    const me = records.getThread(from);
+    if (me === undefined) return err("This node has no record.");
+    const asking = records
+      .listThreads({ treeId: me.treeId, archived: true })
+      .filter((node) => isOpen(node) && node.handOvers[me.id] !== undefined);
+    const found = findNode(asking, ref);
+    if (found.kind === "found") return ok({ me, to: found.node });
+    return err(
+      asking.length === 0
+        ? "No open node waits for something you hand over."
+        : `"${ref}" does not name one node that waits for something from you. These do: ` +
+            `${asking.map(idAndTitle).join(", ")}.`,
+    );
+  };
+
+  return defineLoadingTool({
     name: "hand_over",
     description:
       "Give another node the one thing it waits for from you, as soon as that is ready: it does " +
       "not wait until you are done. Your brief or a message says who needs what. Call it again " +
-      "when the thing changed. Your commits do not go along.",
+      "when the thing changed. Your commits do not go along; `files` do, as copies that stay as " +
+      "they are now.",
     args: HandOverArgsSchema,
-    execute({ to: ref, text, cannot }, { threadId, key }) {
-      const me = records.getThread(threadId);
-      if (me === undefined) return toolError("This node has no record.");
-      const asking = records
-        .listThreads({ treeId: me.treeId, archived: true })
-        .filter((node) => isOpen(node) && node.handOvers[me.id] !== undefined);
-      const found = findNode(asking, ref);
-      if (found.kind !== "found") {
-        return toolError(
-          asking.length === 0
-            ? "No open node waits for something you hand over."
-            : `"${ref}" does not name one node that waits for something from you. These do: ` +
-                `${asking.map(idAndTitle).join(", ")}.`,
-        );
-      }
-      const to = found.node;
+    async load({ to, files = [] }, threadId) {
+      // Before the copying: a wrong name leaves no files behind.
+      const target = waitingNode(threadId, to);
+      return target.ok ? handFiles({ from: threadId, files }) : target;
+    },
+    execute({ to: ref, text: written, cannot }, { threadId, key }, copies) {
+      const target = waitingNode(threadId, ref);
+      if (!target.ok) return toolError(target.error);
+      const { me, to } = target.value;
       const need = to.needs[me.id] ?? "what it waits for";
       const afterCommit = async () => scheduler.kick(me.treeId);
-      if (text === undefined) {
+      if (written === undefined) {
         records.setHandOver({ id: to.id, from: me.id, state: "refused" });
         const waiting = records.getThread(to.id) ?? to;
         const why = `${idAndTitle(me)} cannot hand over what ${idAndTitle(to)} needs: ${cannot}`;
@@ -180,6 +202,7 @@ export function createHandOverTool({
         );
         return { ...toolText(`Noted. ${idAndTitle(to)} does not get it from you.`), afterCommit };
       }
+      const text = withFiles(written, copies);
       records.setHandOver({ id: to.id, from: me.id, state: "handed_over", text });
       if (to.lifecycle === "active") {
         outbox.post({

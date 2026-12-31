@@ -63,9 +63,20 @@ export function askSentTo(result: string): { readonly to: string | null } | unde
   return sent === null ? undefined : { to: sent[1] ?? null };
 }
 
+/** Files that go along with an answer or a hand-over. */
+export const HandFilesSchema = z
+  .array(z.string().trim().min(1).max(1000))
+  .min(1)
+  .max(20)
+  .describe(
+    "Paths of files to send along, from the folder you work in or the shared folder. The other " +
+      "node gets its own read-only copies. Files only, no folders.",
+  );
+
 export const ReplyArgsSchema = z.strictObject({
   askId: z.string().trim().min(1).max(300).describe("The ask id from the question you received."),
   answer: MessageText.describe("Your answer. It cannot ask a question back."),
+  files: HandFilesSchema.optional(),
 });
 export type ReplyArgs = z.infer<typeof ReplyArgsSchema>;
 

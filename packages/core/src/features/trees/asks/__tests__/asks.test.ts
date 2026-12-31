@@ -1,4 +1,6 @@
 /** `ask` and `reply` between nodes, and how an unanswered ask reaches the user, on the fake. */
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { JsonObject } from "@pi-canopy/shared/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScriptedTurn } from "@/features/harness/port/contract-fixture";
@@ -119,9 +121,16 @@ describe("ask", () => {
     }
     await ask(a.id, "b");
     expect(await status(a.id)).toEqual({ kind: "waiting_on_node", nodeId: b.id, title: "b" });
-    const reply = { askId: askCard(a.id).askId, answer: "x" };
+    const tree = fx.records.getTree(b.treeId);
+    if (tree === undefined) throw new Error("no tree");
+    await writeFile(join(fx.nodes.folders.recordedFolderOf(b, tree.repo), "log.txt"), "x\n");
+    const reply = { askId: askCard(a.id).askId, answer: "x", files: ["log.txt"] };
     expect(await call(fx.headId, "reply", reply)).toMatchObject({ kind: "error" });
     expect(await call(b.id, "reply", reply)).toMatchObject({ kind: "ok" });
+    release("a");
+    await eventually(() =>
+      expect(messagesTo(fx, a.id).join()).toMatch(/shared\/\w+\/handed-over-\w+\/log\.txt/),
+    );
   });
 
   it.each([
