@@ -64,6 +64,39 @@ it("shows a node what its sibling decided, by whom and why", async () => {
   expect(await list(two)).toContain(`(${label} "One", dropped)`);
 });
 
+it("tells a node once what applies to it, with its brief and then with its next message", async () => {
+  const post = async (threadId: string, key: string) => {
+    fx.nodes.outbox.post({ key, threadId, text: `text ${key}` });
+    await fx.nodes.outbox.flush(fx.headId);
+  };
+  const decisionsIn = (threadId: string) =>
+    messagesTo(fx, threadId)
+      .join("\n")
+      .match(/^- \d+\. [^(]+/gm);
+  const [one, two] = await siblings();
+  await record(fx.headId, "Use tabs.");
+  await record(one, "Mine alone.");
+  await record(one, "Dates are ISO 8601.", { wholeTree: true });
+  await post(two, "report:1");
+  await vi.waitFor(() =>
+    expect(decisionsIn(two)).toEqual(["- 1. Use tabs. ", "- 3. Dates are ISO 8601. "]),
+  );
+
+  // One that replaces what it was told reaches it too, though its author is beside it.
+  await record(one, "Use spaces.", { replaces: 1 });
+  await post(two, "report:2");
+  await vi.waitFor(() => expect(decisionsIn(two)?.slice(2)).toEqual(["- 4. Use spaces. "]));
+  expect(messagesTo(fx, two).join("\n")).toContain("In place of 1.");
+
+  await call(fx.headId, "propose_children", {
+    children: [{ title: "Three", brief: "Do Three.", mode: "build", independent: true }],
+  });
+  const three = fx.records.listThreads({ treeId: fx.headId }).find((t) => t.title === "Three")?.id;
+  if (three === undefined) throw new Error("no child");
+  await vi.waitFor(() => expect(messagesTo(fx, three)[0]).toMatch(/Do Three\.$/));
+  expect(decisionsIn(three)).toEqual(["- 3. Dates are ISO 8601. "]);
+});
+
 it("records a call that is sent again once", async () => {
   await record(fx.headId, "Ports start at 7000.", {}, "same");
   await record(fx.headId, "Ports start at 7000.", {}, "same");

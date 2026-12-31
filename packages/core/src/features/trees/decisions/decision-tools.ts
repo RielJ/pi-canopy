@@ -1,26 +1,15 @@
 /**
  * `record_decision` and `list_decisions`: what a node decided that other nodes of its tree must
- * follow. Without them a decision reaches a sibling only when the parent passes it on.
+ * follow. `decision-notes.ts` tells the nodes it applies to.
  */
-import type { ThreadId, TreeId } from "@pi-canopy/shared/keys";
 import { z } from "zod";
 import type { Store } from "@/features/store/store";
-import { stateName } from "../children/child-state";
-import { idAndTitle } from "../messages/node-texts";
 import type { ThreadRecords } from "../records/thread-records";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
+import { createDecisionStore } from "./decision-store";
 
 /** The most decisions one `list_decisions` answers with; the newest win. */
 export const MAX_LISTED = 50;
-
-const DecisionRowSchema = z.object({
-  id: z.number().int(),
-  thread_id: z.string(),
-  decision: z.string(),
-  reason: z.string(),
-  replaced_by: z.number().int().nullable(),
-});
-type DecisionRow = z.infer<typeof DecisionRowSchema>;
 
 const lineOfText = (max: number) =>
   z
@@ -39,6 +28,10 @@ const RecordArgsSchema = z.strictObject({
     .positive()
     .optional()
     .describe("The number of the decision that this one takes the place of."),
+  wholeTree: z
+    .boolean()
+    .optional()
+    .describe("True: every node must follow it, not only the nodes below you."),
 });
 
 const ListArgsSchema = z.strictObject({
@@ -55,37 +48,21 @@ export function createDecisionTools({
   now: () => number;
 }): { readonly record_decision: NodeTool; readonly list_decisions: NodeTool } {
   const { db } = store;
-
-  /** Every decision of the tree, oldest first. */
-  const decisionsOf = (treeId: TreeId): DecisionRow[] =>
-    db
-      .prepare(
-        `SELECT decisions.* FROM decisions JOIN threads ON threads.id = decisions.thread_id
-           WHERE threads.tree_id = ? ORDER BY decisions.id`,
-      )
-      .all(treeId)
-      .map((row) => DecisionRowSchema.parse(row));
-
-  const authorOf = (threadId: ThreadId): string => {
-    const author = records.getThread(threadId);
-    if (author === undefined) return "a deleted node";
-    return author.lifecycle === "dropped"
-      ? `${idAndTitle(author)}, ${stateName(author)}`
-      : idAndTitle(author);
-  };
+  const decisions = createDecisionStore({ store, records });
 
   return {
     record_decision: defineNodeTool({
       name: "record_decision",
       description:
         "Record a decision that other nodes of this tree must follow, such as a name, a format or " +
-        "an interface. They find it with `list_decisions`; nobody is told of it.",
+        "an interface. The nodes below you are told with their brief or next message. Set " +
+        "`wholeTree` when nodes beside or above you must follow it too.",
       args: RecordArgsSchema,
-      execute({ decision, reason, replaces }, { threadId }) {
+      execute({ decision, reason, replaces, wholeTree = false }, { threadId }) {
         const me = records.getThread(threadId);
         if (me === undefined) return toolError("This node has no record.");
         if (replaces !== undefined) {
-          const old = decisionsOf(me.treeId).find((row) => row.id === replaces);
+          const old = decisions.ofTree(me.treeId).find((row) => row.id === replaces);
           if (old === undefined) return toolError(`This tree has no decision ${replaces}.`);
           if (old.replaced_by !== null) {
             return toolError(`Decision ${replaces} was already replaced by ${old.replaced_by}.`);
@@ -93,9 +70,10 @@ export function createDecisionTools({
         }
         const { lastInsertRowid } = db
           .prepare(
-            "INSERT INTO decisions (thread_id, decision, reason, created_at) VALUES (?, ?, ?, ?)",
+            `INSERT INTO decisions (thread_id, decision, reason, whole_tree, created_at)
+               VALUES (?, ?, ?, ?, ?)`,
           )
-          .run(threadId, decision, reason, now());
+          .run(threadId, decision, reason, wholeTree ? 1 : 0, now());
         const id = Number(lastInsertRowid);
         if (replaces === undefined) return toolText(`Recorded as decision ${id}.`);
         db.prepare("UPDATE decisions SET replaced_by = ? WHERE id = ?").run(id, replaces);
@@ -112,7 +90,7 @@ export function createDecisionTools({
         const me = records.getThread(threadId);
         if (me === undefined) return toolError("This node has no record.");
         const words = query.toLowerCase().split(/\s+/);
-        const found = decisionsOf(me.treeId).filter((row) => {
+        const found = decisions.ofTree(me.treeId).filter((row) => {
           const text = `${row.decision} ${row.reason}`.toLowerCase();
           return row.replaced_by === null && words.every((word) => text.includes(word));
         });
@@ -124,9 +102,7 @@ export function createDecisionTools({
         return toolText(
           [
             ...(left === 0 ? [] : [`${left} older ones are not shown: use \`query\`.`]),
-            ...shown.map(
-              (row) => `${row.id}. ${row.decision} (${authorOf(row.thread_id)}) Why: ${row.reason}`,
-            ),
+            ...shown.map(decisions.lineOf),
           ].join("\n"),
         );
       },

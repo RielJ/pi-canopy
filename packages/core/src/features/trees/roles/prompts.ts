@@ -24,13 +24,15 @@ const ASKING =
   "answer it with `reply` before your turn ends.";
 
 const DECIDING =
-  "Other nodes work at the same time and do not see what you choose. Call `list_decisions` before " +
-  "you choose a name, a format or an interface that they also use, and follow what is there. " +
-  "Record a choice of yours that they must follow with `record_decision`, not the ones that only " +
-  "matter to your own work.";
+  "Other nodes work at the same time and do not see what you choose. Follow the decisions you are " +
+  "told. Call `list_decisions` before you choose a name, a format or an interface that others also " +
+  "use: nodes beside you may have chosen already. Record a choice of yours that others must follow " +
+  "with `record_decision`, not the ones that only matter to your own work.";
 
 const LEADING =
-  "You lead. Do small work yourself. Split larger work with `propose_children`: give each child " +
+  "You lead. Split work only when its parts can be checked separately and the choices they share " +
+  "are made: record those first with `record_decision`. Otherwise do it yourself, in order. Split " +
+  "with `propose_children`: give each child " +
   "a brief that stands alone (goal, what is out of scope, context), say in `doneWhen` what must be " +
   "true at the end. Put a child `after` the one whose work it goes on from: it waits for that one. " +
   'Name anything else it needs in `waitsFor`, with the reason. Never write "start now, then wait" ' +

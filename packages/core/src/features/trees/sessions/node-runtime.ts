@@ -33,6 +33,7 @@ import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
 import type { ChildLimitOf } from "../children/start-ready";
 import { unblock } from "../children/unblock";
+import { createDecisionNotes } from "../decisions/decision-notes";
 import { createDecisionTools } from "../decisions/decision-tools";
 import { createEditing, type Editing } from "../editing/start-editing";
 import { createCheckRecords } from "../landing/check-records";
@@ -234,13 +235,14 @@ export function createNodeRuntime({
   const reads = createReadFiles({ store, records, worktrees, log });
   const snapshots = createSnapshots({ store, records, dataDir, log, now });
   const owns = createOwnsCheck({ store, records, worktrees, sessions, log, now });
+  const decisionNotes = createDecisionNotes({ store, records });
   const outbox = createNodeOutbox({
     store,
     records,
     sessions,
     sent,
     waits,
-    riderFor: (threadId) => owns.riderFor(threadId),
+    ridersOf: (threadId) => [decisionNotes.riderFor(threadId), owns.riderFor(threadId)],
     readsRiderFor: (threadId) => reads.riderFor(threadId),
     beforeDelivery: (threadId, requestId) => snapshots.hold(threadId, requestId),
     log,

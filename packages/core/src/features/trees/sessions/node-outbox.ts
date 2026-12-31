@@ -28,7 +28,7 @@ import { canopyNote, idAndTitle, openQuestionsText } from "../messages/node-text
 import type { Snapshots } from "../snapshots/turn-snapshots";
 import type { SentMessages } from "../messages/sent-messages";
 import type { ThreadRecords } from "../records/thread-records";
-import type { OwnsCheck, Rider } from "../owns/owns-check";
+import type { Rider } from "../owns/owns-check";
 import type { ReadFiles } from "../reads/read-files";
 import type { NodeSessions, SessionFailure } from "./node-sessions";
 
@@ -164,7 +164,7 @@ export function createNodeOutbox({
   sessions,
   sent,
   waits,
-  riderFor = () => undefined,
+  ridersOf = () => [],
   readsRiderFor = async () => undefined,
   beforeDelivery = async () => {},
   log,
@@ -176,7 +176,7 @@ export function createNodeOutbox({
   sent: Pick<SentMessages, "record" | "forget" | "joinedTo">;
   waits: Pick<NodeWaits, "questionsToUser">;
   /** What goes before the node's next message without a message of its own. */
-  riderFor?: OwnsCheck["riderFor"];
+  ridersOf?: (threadId: ThreadId) => readonly (Rider | undefined)[];
   /** The same for the files that changed since the node read them. */
   readsRiderFor?: ReadFiles["riderFor"];
   /** Runs last before a message goes out, once the node's folder exists. */
@@ -274,7 +274,7 @@ export function createNodeOutbox({
       questions.length === 0
         ? undefined
         : { text: openQuestionsText(questions), delivered: () => {} };
-    const others = [riderFor(threadId), changed, open].filter((rider) => rider !== undefined);
+    const others = [...ridersOf(threadId), changed, open].filter((rider) => rider !== undefined);
     if (rows.length + others.length === 0) return undefined;
     return {
       text: [...rows, ...others].map(({ text }) => text).join("\n\n"),
