@@ -41,3 +41,18 @@ export const isAwaited = (thread: ThreadRecord): thread is ThreadRecord & { brie
 /** Not done and not dropped: it can still run, and it holds up what depends on it. */
 export const isOpen = (thread: Pick<ThreadRecord, "lifecycle">): boolean =>
   thread.lifecycle === "draft" || thread.lifecycle === "active";
+
+/**
+ * The wait of `node` for `dep`. `lost`: what it waits for never comes, because `dep` was dropped,
+ * said it cannot hand it over, or is done without having done so.
+ */
+export function waitState(
+  node: Pick<ThreadRecord, "handOvers">,
+  dep: Pick<ThreadRecord, "id" | "lifecycle">,
+): "open" | "over" | "lost" {
+  const handOver = node.handOvers[dep.id];
+  if (handOver === "handed_over") return "over";
+  if (handOver === "refused") return "lost";
+  if (isOpen(dep)) return "open";
+  return handOver === undefined && dep.lifecycle === "completed" ? "over" : "lost";
+}

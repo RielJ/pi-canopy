@@ -275,7 +275,7 @@ describe("list_nodes", () => {
       '- 3A "c" [dropped; row 3; after 2A]',
       '- 2B "early" [started; row 2; after 1A (started early)]',
       '- 1B "z" [started; row 1]',
-      '- 4A "d" [paused: needs 3A (its colours), which is dropped; row 4; after 1B]',
+      '- 4A "d" [paused: needs 3A "c" (its colours), which is dropped; row 4; after 1B]',
     ]);
   });
 });

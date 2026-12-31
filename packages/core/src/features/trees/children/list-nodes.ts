@@ -8,8 +8,8 @@ import { z } from "zod";
 import { idAndTitle } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
-import { isOpen, stateName } from "./child-state";
-import { byThreadId, pausedBy, stuckLoops } from "./paused";
+import { stateName } from "./child-state";
+import { byThreadId, lostText, openWaits, pausedBy, stuckLoops } from "./paused";
 
 /** The nodes of one lead: each followed by the ones after it. */
 function inLines(nodes: readonly ThreadRecord[]): ThreadRecord[] {
@@ -56,13 +56,11 @@ export function createListNodesTool({
       const line = (node: ThreadRecord): string => {
         const withNeed = (dep: ThreadRecord): string => {
           const need = node.needs[dep.id];
-          return need === undefined ? dep.label : `${dep.label} (${need})`;
+          const to = node.handOvers[dep.id] === undefined ? "" : " to hand over";
+          return `${dep.label}${to}${need === undefined ? "" : ` (${need})`}`;
         };
         const after = node.afterId === null ? undefined : byId.get(node.afterId);
-        const waits = node.dependsOn
-          .filter((id) => id !== node.afterId)
-          .flatMap((id) => byId.get(id) ?? [])
-          .filter(isOpen);
+        const waits = openWaits(node, byId).filter(({ id }) => id !== node.afterId);
         const paused = pausedBy(node, byId);
         const stuckWith = (loops.find((loop) => loop.includes(node)) ?? []).filter(
           (other) => other !== node,
@@ -70,8 +68,7 @@ export function createListNodesTool({
         const facts = [
           paused.length === 0
             ? stateName(node)
-            : `paused: needs ${paused.map(withNeed).join(", ")}, which ` +
-              `${paused.length === 1 ? "is" : "are"} dropped`,
+            : `paused: needs ${paused.map((dep) => lostText(node, dep)).join(", and ")}`,
           `row ${rows.get(node.id) ?? 0}`,
           ...(after === undefined
             ? []

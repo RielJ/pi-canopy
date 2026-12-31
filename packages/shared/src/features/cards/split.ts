@@ -31,7 +31,16 @@ export const SplitAgentSchema = z.object({
   /** It takes the place of this earlier agent, which then comes after it. */
   before: Name.optional(),
   /** Why it waits, for the nodes where that was said. */
-  needs: z.array(z.object({ node: Name, need: Name })).optional(),
+  needs: z
+    .array(
+      z.object({
+        node: Name,
+        need: Name,
+        /** Absent: until that node is done. */
+        until: z.literal("handed_over").optional(),
+      }),
+    )
+    .optional(),
   owns: z.array(OwnedPathSchema).optional(),
   /** `provider/id`. Absent: the profile's model, else the session's. */
   model: Name.optional(),

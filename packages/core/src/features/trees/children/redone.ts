@@ -26,6 +26,8 @@ export function tellRedone(
   for (const other of members.values()) {
     // One that started early is not in here: its lead chose to do without this work.
     if (!other.dependsOn.includes(node.id)) continue;
+    // It only got one thing from it, and `hand_over` sends that again.
+    if (other.handOvers[node.id] !== undefined) continue;
     if (other.lifecycle !== "active" && other.lifecycle !== "completed") continue;
     const leadId = runningLead(other, members);
     if (leadId !== undefined) byLead.set(leadId, [...(byLead.get(leadId) ?? []), other]);

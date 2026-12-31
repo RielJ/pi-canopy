@@ -1025,6 +1025,12 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    // What the other node handed over, for a wait of kind `one` (`children/hand-over.ts`).
+    id: 56,
+    name: "hand_over_text",
+    up: (db) => db.exec("ALTER TABLE thread_deps ADD COLUMN given TEXT"),
+  },
 ];
 
 export class MigrationError extends Error {

@@ -8,6 +8,7 @@ import { idAndTitle, reportText } from "../messages/node-texts";
 import { ReportResultSchema, type ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import { defineNodeTool, type NodeTool, toolError, toolText } from "../tools/define-tool";
+import { owedBy } from "./hand-over";
 import type { ChildScheduler } from "./scheduler";
 
 export const ReportArgsSchema = z.strictObject({
@@ -41,7 +42,7 @@ export function createReportTool({
   scheduler,
   now = Date.now,
 }: {
-  records: Pick<ThreadRecords, "getThread" | "updateThread">;
+  records: Pick<ThreadRecords, "getThread" | "listThreads" | "updateThread">;
   outbox: Pick<NodeOutbox, "post">;
   scheduler: Pick<ChildScheduler, "kick">;
   now?: () => number;
@@ -58,6 +59,14 @@ export function createReportTool({
       const me = records.getThread(threadId);
       const parent = me?.parentId == null ? undefined : records.getThread(me.parentId);
       if (me === undefined || parent === undefined) return toolError("This node has no parent.");
+      const owed = result === "done" ? owedBy(records, me) : [];
+      if (owed.length > 0) {
+        const list = owed.map(({ to, need }) => `- ${idAndTitle(to)}: ${need}`).join("\n");
+        return toolError(
+          `Not sent: other nodes still wait for something from you.\n${list}\nGive each its thing ` +
+            "with `hand_over`, or say there why you `cannot`. Then report again.",
+        );
+      }
       records.updateThread({
         id: me.id,
         patch: { reportedAt: now(), reportResult: result, report: text, notChecked },

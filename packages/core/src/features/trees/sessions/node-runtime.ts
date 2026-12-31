@@ -29,6 +29,7 @@ import { createListNodesTool } from "../children/list-nodes";
 import { createChildSettings, type SkillsAt } from "../children/child-settings";
 import { createProposeChildrenTool } from "../children/propose-children";
 import { createNodeRemoval } from "../children/remove-node";
+import { createHandOverTool } from "../children/hand-over";
 import { createReportTool } from "../children/report";
 import { type ChildScheduler, createChildScheduler } from "../children/scheduler";
 import type { ChildLimitOf } from "../children/start-ready";
@@ -378,6 +379,7 @@ export function createNodeRuntime({
     start_sessions: buildChoices.sessionsTool,
     propose_complete: createProposeCompleteTool({ records }),
     report: createReportTool({ records, outbox, scheduler, now }),
+    hand_over: createHandOverTool({ records, outbox, scheduler }),
     ...createAskUserTools({ records, cards, kick }),
     ...createAskTools({ records, asks, answers, kick }),
     list_questions: createListQuestionsTool({ records, cards, asks: askStore }),

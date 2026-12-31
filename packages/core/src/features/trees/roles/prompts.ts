@@ -36,7 +36,8 @@ const LEADING =
   "a brief that stands alone (goal, what is out of scope, context), say in `doneWhen` what must be " +
   "true at the end. Put a child `after` the one whose work it goes on from: it waits for that one. " +
   'Name anything else it needs in `waitsFor`, with the reason. Never write "start now, then wait" ' +
-  "in a brief: add a wait. Then end " +
+  "in a brief: add a wait. When it needs only one thing that another node makes on the way, such " +
+  "as a name or a format, set `until` to `handed_over`: it starts as soon as it has that. Then end " +
   "your turn: each child's report arrives as a message. Check it against `doneWhen` before you " +
   "build on it. A blocked child holds up " +
   "what waits for it until you help it, remove the wait, or remove the child. When you remove one, " +

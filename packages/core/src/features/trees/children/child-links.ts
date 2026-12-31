@@ -6,6 +6,7 @@ import type { SplitAgent } from "@pi-canopy/shared/cards/split";
 import { idAndTitle, nodeByRef } from "../messages/node-texts";
 import type { ThreadRecord } from "../records/thread-records";
 import type { ProposedChild } from "./child-args";
+import { isOpen } from "./child-state";
 import type { Found, Subtree } from "./subtree";
 
 type Target =
@@ -13,6 +14,13 @@ type Target =
   | { readonly kind: "node"; readonly node: ThreadRecord };
 
 const refuse = (error: string) => ({ ok: false, error }) as const;
+
+/** Why nothing can be handed over by a node that is over. */
+export const tooLateText = (node: ThreadRecord): string =>
+  node.lifecycle === "dropped"
+    ? `${idAndTitle(node)} is dropped, so it hands nothing over.`
+    : `${idAndTitle(node)} is done, so it hands nothing over. Wait until it is \`done\` instead: ` +
+      "its report then comes along.";
 
 export function linkChildren(
   { editor, members, find }: Subtree,
@@ -71,6 +79,12 @@ export function linkChildren(
       }
       waits.push(target);
     }
+    for (const { node: ref, until } of waitsFor) {
+      const target = until === "handed_over" ? targetOf(ref) : undefined;
+      if (target?.kind === "node" && !isOpen(target.node)) {
+        return refuse(`"${child.title}": ${tooLateText(target.node)}`);
+      }
+    }
     const target = before === undefined ? undefined : targetOf(before);
     if (before !== undefined && target?.kind !== "node") {
       return refuse(`"${child.title}": \`before\` takes one of your earlier children.`);
@@ -78,9 +92,11 @@ export function linkChildren(
 
     const inCall = [...new Set(waits.flatMap((each) => (each.kind === "new" ? each.index : [])))];
     const earlier = [...new Set(waits.filter((each) => each.kind === "node").map(nameOf))];
-    const needs = waitsFor.flatMap(({ node, need }) => {
+    const needs = waitsFor.flatMap(({ node, need, until }) => {
       const waited = targetOf(node);
-      return waited === undefined ? [] : [{ node: nameOf(waited), need }];
+      if (waited === undefined) return [];
+      const entry = { node: nameOf(waited), need };
+      return [until === "handed_over" ? { ...entry, until } : entry];
     });
     const [first] = waits;
     linked.push({

@@ -24,6 +24,14 @@ const WaitsForSchema = z.array(
       "What is needed from it, in a few words: the shared colour file. The waiting node reads this " +
         "in its brief.",
     ),
+    until: z
+      .enum(["done", "handed_over"])
+      .optional()
+      .describe(
+        "done (default): until that node is done; its report comes along, and the code of a Build " +
+          "node. handed_over: only until that node hands over this one thing, while it works on. " +
+          "Its code does not come along, so use done for files that must be on the branch.",
+      ),
   }),
 );
 

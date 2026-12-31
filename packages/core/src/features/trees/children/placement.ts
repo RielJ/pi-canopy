@@ -6,6 +6,7 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import { type CheckedNode, findStuck } from "@pi-canopy/shared/places/stuck-check";
 import { idAndTitle } from "../messages/node-texts";
 import {
+  handOversAfter,
   linksAfter,
   type ThreadPatch,
   type ThreadRecord,
@@ -24,6 +25,7 @@ export type Placed = Pick<
   | "afterId"
   | "startedEarly"
   | "dependsOn"
+  | "handOvers"
   | "lifecycle"
   | "archived"
 > &
@@ -35,7 +37,14 @@ export const checkedNode = (node: Placed): CheckedNode => ({
   afterId: node.afterId,
   startedEarly: node.startedEarly,
   progress: !isOpen(node) ? "done" : node.lifecycle === "draft" ? "waiting" : "started",
-  waits: node.dependsOn.filter((id) => id !== node.afterId).map((id) => ({ kind: "all", id })),
+  waits: node.dependsOn
+    .filter((id) => id !== node.afterId)
+    .map((id) => {
+      const state = node.handOvers[id];
+      if (state === undefined) return { kind: "all", id };
+      // A refused one holds up nothing either: the lead takes it out.
+      return { kind: "one", id, isHandedOver: state === "handed_over" || state === "refused" };
+    }),
   needs: [],
 });
 
@@ -69,7 +78,9 @@ export function patchProblem(
     members,
     members.flatMap((node) => {
       const patch = patches.get(node.id);
-      return patch === undefined ? [] : [{ ...node, ...linksAfter(node, patch, isFinished) }];
+      if (patch === undefined) return [];
+      const handOvers = handOversAfter(node, patch);
+      return [{ ...node, ...linksAfter(node, patch, isFinished), handOvers }];
     }),
   );
 }
@@ -78,6 +89,8 @@ export type NewPlace = {
   readonly id: ThreadId;
   readonly title: string;
   readonly waits: readonly ThreadId[];
+  /** Those of `waits` it only needs one thing from. They say nothing about its place. */
+  readonly handOvers?: readonly ThreadId[];
   /** Only old split cards have these: siblings it goes on from without waiting for them. */
   readonly continues?: readonly ThreadId[];
   /** A sibling among `waits` or `continues`. Absent: the one furthest down. Null: none. */
@@ -122,7 +135,8 @@ export function planPlaces({
   let number = members.reduce((max, node) => Math.max(max, node.number), 0);
   const planned: PlannedPlace[] = [];
 
-  for (const { id, title, waits, continues = [], after, before } of nodes) {
+  for (const node of nodes) {
+    const { id, title, waits, handOvers = [], continues = [], after, before } = node;
     const target = before === undefined ? undefined : byId.get(before);
     if (before !== undefined && (target === undefined || target.parentId !== parentId)) {
       return { ok: false, error: `"${title}": \`before\` takes a node with the same lead.` };
@@ -135,17 +149,18 @@ export function planPlaces({
     }
 
     const siblings = [...new Set([...waits, ...continues])]
+      .filter((link) => link === after || !handOvers.includes(link))
       .flatMap((link) => byId.get(link) ?? [])
-      .filter((node) => node.parentId === parentId);
+      .filter((sibling) => sibling.parentId === parentId);
     const [furthest] = siblings
-      .map((node) => ({ node, depth: depthOf(node, byId) }))
-      .toSorted((a, b) => b.depth - a.depth || b.node.number - a.node.number);
+      .map((sibling) => ({ sibling, depth: depthOf(sibling, byId) }))
+      .toSorted((a, b) => b.depth - a.depth || b.sibling.number - a.sibling.number);
     const above =
       target !== undefined
         ? target.afterId
         : after === null
           ? null
-          : ((siblings.find((node) => node.id === after) ?? furthest?.node)?.id ?? null);
+          : ((siblings.find((each) => each.id === after) ?? furthest?.sibling)?.id ?? null);
     const aboveNode = above === null ? undefined : byId.get(above);
     const startedEarly =
       target !== undefined
@@ -161,7 +176,15 @@ export function planPlaces({
 
     number += 1;
     const place = { id, afterId: above, startedEarly, dependsOn };
-    set({ ...place, title, number, parentId, lifecycle: "draft", archived: false });
+    set({
+      ...place,
+      handOvers: Object.fromEntries(handOvers.map((link) => [link, "open"] as const)),
+      title,
+      number,
+      parentId,
+      lifecycle: "draft",
+      archived: false,
+    });
     if (target !== undefined) {
       const kept = target.dependsOn.filter((link) => link !== target.afterId && link !== id);
       set({ ...target, afterId: id, startedEarly: false, dependsOn: [id, ...kept] });

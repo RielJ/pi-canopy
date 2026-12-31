@@ -5,7 +5,7 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { ChildTasks } from "@/features/tasks/child-tasks";
 import { idAndTitle } from "../messages/node-texts";
 import type { RunSettings } from "../records/run-settings";
-import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
+import type { ThreadRecord, ThreadRecords, WaitKinds } from "../records/thread-records";
 import type { ThreadRole } from "../roles/roles";
 import { type PlannedPlace, placeFields, planPlaces, pushDown } from "./placement";
 import { byThreadId, pausedBy } from "./paused";
@@ -38,6 +38,7 @@ type PlannedChild = {
   readonly index: number;
   readonly place: PlannedPlace;
   readonly needs: ThreadRecord["needs"];
+  readonly waitKinds: WaitKinds;
 };
 
 type CheckedChildren = {
@@ -112,6 +113,9 @@ export function checkChildren({
           ...dependsOnTitles.flatMap((ref) => nodeAt(ref) ?? []),
           ...dependsOn.flatMap((at) => ids[at] ?? []),
         ],
+        handOvers: (child.needs ?? []).flatMap(({ node, until }) =>
+          until === undefined ? [] : (idOf(node) ?? []),
+        ),
         continues: buildsOn.flatMap((ref) => nodeAt(ref) ?? []),
         ...(child.independent === true ? { after: null } : after === undefined ? {} : { after }),
         ...(before === undefined ? {} : { before }),
@@ -128,7 +132,13 @@ export function checkChildren({
         return id === undefined ? [] : [[id, need] as const];
       }),
     );
-    return [{ child: entry.child, index: entry.index, place, needs }];
+    const waitKinds = Object.fromEntries(
+      (entry.child.needs ?? []).flatMap(({ node, until }) => {
+        const id = idOf(node);
+        return id === undefined || until === undefined ? [] : [[id, "one"] as const];
+      }),
+    );
+    return [{ child: entry.child, index: entry.index, place, needs, waitKinds }];
   });
   return { ok: true, value: { tree: tree.value, planned } };
 }
@@ -173,11 +183,12 @@ export function addChildren({
   const ids = new Map(planned.map(({ index, place }) => [index, place.id]));
   const notLinked = new Map<ThreadId, string>();
   let next = members.reduce((max, node) => Math.max(max, node.order + 1), 0);
-  for (const { child, index, place, needs } of planned) {
+  for (const { child, index, place, needs, waitKinds } of planned) {
     const { id } = place;
     records.createThread({
       ...placeFields(place),
       needs,
+      waitKinds,
       treeId: editor.treeId,
       parentId: editor.id,
       kind: "fork",
@@ -208,7 +219,7 @@ export function addChildren({
     const state = started.has(id)
       ? "started"
       : paused.length > 0
-        ? `paused, because it waits for dropped work: ${paused.map(idAndTitle).join(", ")}`
+        ? `paused, because what it needs does not come: ${paused.map(idAndTitle).join(", ")}`
         : after.ok && waits.length > 0
           ? `waits on ${after.value.titles(waits)}`
           : "queued: the project's build limit is reached";

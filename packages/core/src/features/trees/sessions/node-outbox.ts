@@ -57,6 +57,8 @@ const JOINS = [
   "drop:",
   "paused:",
   "redone:",
+  "owed:",
+  "handed-over:",
   "reopen-stuck:",
   "unreachable:",
 ] as const;
