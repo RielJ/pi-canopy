@@ -44,6 +44,21 @@ describe("cardFacts", () => {
     expect(cardFacts(graph, "w")).toMatchObject({ waitSettled: 1, waitTotal: 2 });
   });
 
+  it("no longer waits on a working node that handed its thing over", () => {
+    const at = (handOver: "open" | "over") =>
+      state(
+        [
+          graphNode("x", { status: { kind: "building" } }),
+          graphNode("w", { status: { kind: "waiting_on_sibling" } }),
+        ],
+        [{ ...graphEdge("dependency", "x", "w"), need: "the red", handOver }],
+      );
+    expect(cardFacts(at("open"), "w")).toMatchObject({ waitingOn: ["x"], waitSettled: 0 });
+    expect(cardFacts(at("open"), "x").unblocks).toEqual(["w"]);
+    expect(cardFacts(at("over"), "w")).toMatchObject({ waitingOn: [], waitSettled: 1 });
+    expect(cardFacts(at("over"), "x").unblocks).toEqual([]);
+  });
+
   it("counts a dropped dependency as settled and skips one missing from the graph", () => {
     const g = state(
       [

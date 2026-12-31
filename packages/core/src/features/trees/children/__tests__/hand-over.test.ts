@@ -14,6 +14,7 @@ import {
   type NodeFixture,
 } from "../../sessions/__tests__/node-testing";
 import { createCompleteNode } from "../../finish/complete-node";
+import { treeEdges } from "../../read-model/views";
 
 /** A turn that runs until the test releases or aborts it. */
 const HELD: ScriptedTurn = { steps: [{ kind: "hold" }], usage: null };
@@ -67,6 +68,12 @@ const folderOf = (title: string): string => {
   return fx.nodes.folders.recordedFolderOf(node, tree.repo);
 };
 
+/** What the graph says about the wait of `page`. */
+const edge = () =>
+  treeEdges(fx.records.listThreads({ treeId: fx.headId, archived: true })).find(
+    ({ kind, target }) => kind === "dependency" && target === child("page").id,
+  );
+
 const both = async () => {
   await call("propose_children", { children: [colours, page] });
   await gets("colours", "Pick them.");
@@ -77,6 +84,7 @@ describe("hand_over", () => {
     await both();
     expect(heard("colours")).toContain("the red");
     expect(child("page").lifecycle).toBe("draft");
+    expect(edge()).toMatchObject({ need: "the red", handOver: "open" });
 
     const done = { result: "done", text: "Picked." };
     expect(await call("report", done, child("colours").id)).toMatchObject({
@@ -86,6 +94,7 @@ describe("hand_over", () => {
 
     await call("hand_over", { to: "page", text: "It is #c00." }, child("colours").id);
     await gets("page", "It is #c00.");
+    expect(edge()).toMatchObject({ handOver: "over" });
     expect(heard("page")).toMatch(/^Use them\./);
     expect(child("colours").lifecycle).toBe("active");
     // Its branch starts without the other one's unfinished work.
@@ -113,6 +122,7 @@ describe("hand_over", () => {
       expect(messagesTo(fx, fx.headId).join("\n")).toMatch(/Nobody chose\.[^]*"page"/),
     );
     expect(child("page").lifecycle).toBe("draft");
+    expect(edge()).toMatchObject({ handOver: "lost" });
     expect((await call("list_nodes", {})).text).toContain("cannot hand it over");
 
     await call("update_node", { threadId: "page", waitsFor: [] });

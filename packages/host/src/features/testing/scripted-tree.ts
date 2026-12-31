@@ -1,5 +1,5 @@
 /**
- * The scripted model's part in the browser journeys `pi-tree`, `lineage` and `separate`. Each
+ * The scripted model's part in the browser journeys that grow a tree. Each
  * node's prompt picks its steps: a brief by its exact text, a message canopy sends by how it starts
  * (it names ids a script cannot know).
  *
@@ -14,6 +14,9 @@
  * `graft`: the tree of `pi-tree` under a chat that moved to Build, so the work lands on its branch.
  *
  * `lineage`: the HEAD proposes three children, two of which stay drafts while they wait.
+ *
+ * `hand-over`: the HEAD proposes two children, one of which waits for one thing from the other. The
+ * first hands it over when the user says so.
  *
  * `separate`: the HEAD proposes two sessions. Each commits its file. The HEAD hears that the first
  * was merged, then that the second was closed, and proposes that everything is finished.
@@ -95,6 +98,25 @@ const BY_BRIEF: Readonly<Record<string, readonly ScriptStep[]>> = {
       ],
     }),
     say("Three children proposed."),
+  ],
+  "core: hand one thing over": [
+    tools("call_propose", "propose_children", {
+      children: [
+        { title: "Colours", brief: "scripted: pick colours", mode: "discuss" },
+        {
+          title: "Page",
+          brief: "scripted: use the red",
+          mode: "discuss",
+          independent: true,
+          waitsFor: [{ node: "Colours", need: "the red", until: "handed_over" }],
+        },
+      ],
+    }),
+    say("Two children proposed."),
+  ],
+  "core: hand the red over": [
+    tools("call_hand_over", "hand_over", { to: "Page", text: "It is #c00." }),
+    say("Handed over."),
   ],
   "scroll: many agents": [
     tools("call_propose", "propose_children", {

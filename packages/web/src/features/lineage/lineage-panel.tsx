@@ -18,7 +18,15 @@ import { CanopyIcon } from "@/lib/icons/canopy-icons";
 import { Link } from "@tanstack/react-router";
 import { CheckIcon, LinkIcon, XIcon } from "lucide-react";
 import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
-import { dependsOnOf, linkCandidates, pullPrompts, siblingsOf, waitsOnOf } from "./lineage";
+import {
+  dependsOnOf,
+  handsOverTo,
+  linkCandidates,
+  pullPrompts,
+  siblingsOf,
+  type WaitLink,
+  waitsOnOf,
+} from "./lineage";
 import { PanelTabs, type ThreadPanes } from "@/features/thread-panel/panel-tabs";
 import { DOT_TONE, ThreadLink } from "./lineage-list";
 import { useDismissedPulls, usePatchDependsOn, usePullSummary } from "./queries";
@@ -90,6 +98,7 @@ function LineageBody({
   const edges = useGraphState(graph, (state) => state.edges);
   const siblings = useMemo(() => siblingsOf(nodes, threadId), [nodes, threadId]);
   const waitsOn = useMemo(() => waitsOnOf(nodes, edges, threadId), [nodes, edges, threadId]);
+  const handsOver = useMemo(() => handsOverTo(nodes, edges, threadId), [nodes, edges, threadId]);
   const dependsOn = useMemo(() => dependsOnOf(edges, threadId), [edges, threadId]);
   const { dismissed, dismiss } = useDismissedPulls(threadId);
   const prompts = useMemo(
@@ -133,9 +142,9 @@ function LineageBody({
           <p className="text-muted-foreground">Waits on no other thread.</p>
         ) : (
           <ul className="flex flex-col gap-1">
-            {waitsOn.map((node) => (
+            {waitsOn.map(({ node, note }) => (
               <li key={node.id} className="flex min-w-0 items-center gap-2">
-                <ThreadLink node={node} className="min-w-0 flex-1 truncate" />
+                <LinkAndNote node={node} note={note} />
                 <ThreadStatusChip status={node.status} className="shrink-0" />
                 <Button
                   variant="ghost"
@@ -163,6 +172,18 @@ function LineageBody({
           </p>
         ) : null}
       </Section>
+      {handsOver.length === 0 ? null : (
+        <Section title="Hands over to">
+          <ul className="flex flex-col gap-1">
+            {handsOver.map(({ node, note }) => (
+              <li key={node.id} className="flex min-w-0 items-center gap-2">
+                <LinkAndNote node={node} note={note} />
+                <ThreadStatusChip status={node.status} className="shrink-0" />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
       <div className="flex justify-end">
         <Button asChild variant="outline" className="pointer-coarse:h-11">
           <Link
@@ -177,6 +198,18 @@ function LineageBody({
         </Button>
       </div>
     </>
+  );
+}
+
+/** A thread, and under it what the wait is for. */
+function LinkAndNote({ node, note }: WaitLink) {
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <ThreadLink node={node} className="truncate" />
+      {note === undefined ? null : (
+        <span className="text-xs break-words text-muted-foreground">{note}</span>
+      )}
+    </div>
   );
 }
 

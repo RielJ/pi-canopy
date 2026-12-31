@@ -20,6 +20,14 @@ describe("graph store", () => {
     expect(state.edges.size).toBe(0);
   });
 
+  it("takes a hand-over that changes only what an edge says", () => {
+    const graph = createGraphSync("r1");
+    const edge = graphEdge("dependency", "a", "b");
+    graph.applyPatch(graphPatch({ reset: true, upsertEdges: [{ ...edge, handOver: "open" }] }));
+    graph.applyPatch(graphPatch({ upsertEdges: [{ ...edge, handOver: "over" }] }));
+    expect(graph.store.getState().edges.get(edge.id)?.handOver).toBe("over");
+  });
+
   it("upserts and removes incrementally, bumping topology only on shape changes", () => {
     const graph = createGraphSync("r1");
     graph.applyPatch(

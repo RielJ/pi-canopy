@@ -28,6 +28,8 @@
 #   pi-tree      a whole pi tree: children on the graph, a guard approval on a child, a Discuss
 #                child moving into its worktree, the HEAD's report, its Changes by node, a fork,
 #                a review comment sent to its node (journeys/pi-tree.sh)
+#   hand-over    an agent waits for one thing from another, both sides name it, and it starts once
+#                that is handed over, phone (journeys/hand-over.sh)
 #   graft        a Build HEAD's tree: Approve in its Changes, then Graft into main from the same
 #                header (journeys/graft.sh)
 #   split        the Ready to build card of a split: rename an agent, commit the uncommitted file,
@@ -75,7 +77,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft split separate panes shell pin setup restart session locate always-allow scroll files retry"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal decisions bg-run pi-tree graft split separate panes shell pin setup restart session locate always-allow scroll files retry hand-over"
 # Journeys in their own files define journey_<name> the same way.
 # shellcheck source=journeys/terminal.sh
 source "$HERE/journeys/terminal.sh"
@@ -113,6 +115,8 @@ source "$HERE/journeys/scroll.sh"
 source "$HERE/journeys/files.sh"
 # shellcheck source=journeys/retry.sh
 source "$HERE/journeys/retry.sh"
+# shellcheck source=journeys/hand-over.sh
+source "$HERE/journeys/hand-over.sh"
 
 usage() {
   echo "usage: journey.sh --list | journey.sh [RUN_DIR] [JOURNEY...]   (journeys: $JOURNEYS)" >&2

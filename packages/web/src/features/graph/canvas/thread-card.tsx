@@ -66,7 +66,7 @@ export function unblocksCount(
   return node.status.kind === "done" ? 0 : node.unblocks;
 }
 
-/** It needs a dropped node, and nothing more urgent holds. */
+/** What it needs from another node never comes, and nothing more urgent holds. */
 export function isPaused({ status, pausedBy }: Pick<TreeNode, "status" | "pausedBy">): boolean {
   return pausedBy !== undefined && (status.kind === "waiting_on_sibling" || status.kind === "idle");
 }
@@ -242,7 +242,7 @@ function cardAriaLabel({
     threadAriaLabel(node),
     ...(cardReviewText(node) === undefined ? [] : [cardReviewText(node)]),
     ...(node.waitsFor === undefined ? [] : [treeWaitText(node.waitsFor)]),
-    ...(pausedBy === "" ? [] : [`paused, needs ${spokenLines(pausedBy)}, which is dropped`]),
+    ...(pausedBy === "" ? [] : [`paused, needs ${spokenLines(pausedBy)}, which does not come`]),
     ...(stuckWith === "" ? [] : [`stuck with ${stuckWith}`]),
     ...(waitingOn === "" ? [] : [`waiting on ${spokenLines(waitingOn)}`]),
     ...(node.startedEarly === true ? ["started early"] : []),
@@ -295,7 +295,7 @@ export function ThreadCard({
   task?: CardTask;
   /** The dependencies not Done yet with what it needs from each, one per line; "" for none. */
   waitingOn?: string;
-  /** The dropped nodes that pause it, in the same form; "" for none. */
+  /** The nodes that pause it, in the same form; "" for none. */
   pausedBy?: string;
   /** The IDs of the nodes it waits in a loop with, comma-joined; "" for none. */
   stuckWith?: string;
@@ -347,7 +347,7 @@ export function ThreadCard({
       })}
       title={
         needed !== ""
-          ? `Paused, because this is dropped:\n${needed}`
+          ? `Paused, because this does not come:\n${needed}`
           : waitingOn === ""
             ? undefined
             : `Waiting on\n${waitingOn}`

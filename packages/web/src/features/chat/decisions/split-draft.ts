@@ -35,7 +35,7 @@ export function agentsOf(draft: SplitDraft): SplitAgent[] {
       ...(after === undefined ? {} : { after: titleNow(after) }),
       ...(needs === undefined
         ? {}
-        : { needs: needs.map(({ node, need }) => ({ node: titleNow(node), need })) }),
+        : { needs: needs.map((each) => ({ ...each, node: titleNow(each.node) })) }),
     };
   });
 }

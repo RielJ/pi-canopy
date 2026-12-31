@@ -15,7 +15,15 @@ import {
   PanelRightCloseIcon,
 } from "lucide-react";
 import { useId, useMemo, useState, type ReactNode } from "react";
-import { childrenByParent, childrenOf, forkGroupOf, waitsOnOf, type Siblings } from "./lineage";
+import {
+  childrenByParent,
+  childrenOf,
+  forkGroupOf,
+  handsOverTo,
+  type Siblings,
+  type WaitLink,
+  waitsOnOf,
+} from "./lineage";
 
 export const DOT_TONE = {
   running: "bg-status-running",
@@ -97,6 +105,18 @@ function NodeRow({ node, lead, current }: { node: TreeNode; lead: ReactNode; cur
   );
 }
 
+/** A thread at the other end of a wait, and under it what the wait is for. */
+function WaitRow({ node, note }: WaitLink) {
+  return (
+    <li>
+      <NodeLink node={node} lead={<StatusDot node={node} />} current={false} />
+      {note === undefined ? null : (
+        <p className="ps-5.5 pe-2 pb-1 text-xs break-words text-muted-foreground">{note}</p>
+      )}
+    </li>
+  );
+}
+
 /**
  * A Children row. A child with branches of its own gets a chevron on the right with their count;
  * they start collapsed and open nested under it, each row able to open its own the same way.
@@ -148,18 +168,18 @@ function ChildRow({
 }
 
 /** A labelled group: small uppercase label, an optional "n/m done", then its rows or `empty`. */
-function Group({
+function Group<Row>({
   title,
   count,
-  nodes,
+  rows,
   empty,
   row,
 }: {
   title: string;
   count?: Siblings;
-  nodes: readonly TreeNode[];
+  rows: readonly Row[];
   empty: string;
-  row: (node: TreeNode) => ReactNode;
+  row: (row: Row) => ReactNode;
 }) {
   const id = useId();
   return (
@@ -172,10 +192,10 @@ function Group({
           </span>
         )}
       </h3>
-      {nodes.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="px-2 text-xs text-muted-foreground">{empty}</p>
       ) : (
-        <ul className="flex flex-col">{nodes.map(row)}</ul>
+        <ul className="flex flex-col">{rows.map(row)}</ul>
       )}
     </section>
   );
@@ -188,7 +208,7 @@ const ARROW = (
 /**
  * The thread's lineage as a list (the chat page's Graph section): Ancestors from the root,
  * Siblings in its fork group with the current one marked and "n/m" done, Children with "n/m",
- * and the threads it waits on. Every row links to its thread.
+ * the threads it waits on, and those it hands something over to. Every row links to its thread.
  */
 export function LineageList({
   rootId,
@@ -207,19 +227,20 @@ export function LineageList({
   const children = useMemo(() => childrenOf(nodes, threadId), [nodes, threadId]);
   const byParent = useMemo(() => childrenByParent(nodes), [nodes]);
   const waitsOn = useMemo(() => waitsOnOf(nodes, edges, threadId), [nodes, edges, threadId]);
+  const handsOver = useMemo(() => handsOverTo(nodes, edges, threadId), [nodes, edges, threadId]);
   const ancestors = path.slice(0, -1);
   return (
     <div className="flex flex-col gap-4">
       <Group
         title="Ancestors"
-        nodes={ancestors}
+        rows={ancestors}
         empty="None: this is the root."
         row={(node) => <NodeRow key={node.id} node={node} lead={ARROW} current={false} />}
       />
       <Group
         title="Siblings"
         count={siblings}
-        nodes={siblings.nodes}
+        rows={siblings.nodes}
         empty="Not in a fork."
         row={(node) => (
           <NodeRow
@@ -233,18 +254,24 @@ export function LineageList({
       <Group
         title="Children"
         count={children}
-        nodes={children.nodes}
+        rows={children.nodes}
         empty="No branches yet."
         row={(node) => <ChildRow key={node.id} node={node} byParent={byParent} />}
       />
       <Group
         title="Waits on"
-        nodes={waitsOn}
+        rows={waitsOn}
         empty="Waits on no other thread."
-        row={(node) => (
-          <NodeRow key={node.id} node={node} lead={<StatusDot node={node} />} current={false} />
-        )}
+        row={(wait) => <WaitRow key={wait.node.id} {...wait} />}
       />
+      {handsOver.length === 0 ? null : (
+        <Group
+          title="Hands over to"
+          rows={handsOver}
+          empty=""
+          row={(wait) => <WaitRow key={wait.node.id} {...wait} />}
+        />
+      )}
     </div>
   );
 }
