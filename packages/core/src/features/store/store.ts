@@ -1003,6 +1003,12 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("CREATE UNIQUE INDEX threads_label ON threads (tree_id, label)");
     },
   },
+  {
+    // The messages that went along with this one in its turn, as JSON (`sent-messages.ts`).
+    id: 54,
+    name: "node_messages_joined",
+    up: (db) => db.exec("ALTER TABLE node_messages ADD COLUMN joined TEXT"),
+  },
 ];
 
 export class MigrationError extends Error {

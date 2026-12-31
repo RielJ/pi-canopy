@@ -152,6 +152,21 @@ it("shows a sent review as its comments", async () => {
   expect(await shown(1)).toMatchObject([{ kind: "reviewBatch", comments }]);
 });
 
+it("shows each message on its own when several went in one turn", async () => {
+  const { outbox } = fx.nodes;
+  outbox.postRider({ key: "r", threadId: fx.headId, text: canopyNote("You moved.") });
+  outbox.post({ key: "report:1", threadId: fx.headId, text: report });
+  outbox.post({ key: "drop:1", threadId: fx.headId, text: canopyNote("One was dropped.\n") });
+  outbox.post({ key: "report:2", threadId: fx.headId, text: `${report} Fast.` });
+  await outbox.flush(fx.headId);
+  expect(await shown(4)).toMatchObject([
+    { kind: "notice", text: "Canopy told this node: You moved." },
+    { kind: "pulled", summary: "It parses." },
+    { kind: "notice", text: "Canopy told this node: One was dropped.\n", startsTurn: true },
+    { kind: "pulled", summary: "It parses. Fast." },
+  ]);
+});
+
 it("marks a note that starts a turn", async () => {
   fx.nodes.outbox.post({ key: "n", threadId: fx.headId, text: canopyNote("Report now.") });
   await fx.nodes.outbox.flush(fx.headId);
@@ -174,6 +189,7 @@ it("does not claim an entry whose text is not the one that was sent", () => {
     parts: [{ type: "text", markdown: report }],
     lead: undefined,
     isCanopy: true,
+    joined: [],
   });
   const typed = {
     kind: "user" as const,

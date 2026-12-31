@@ -8,6 +8,8 @@
  * queues in memory, and drops it when the turn is stopped. When the user stops the node, what waits
  * goes before the node's next message instead of starting it again (`holdBack`).
  *
+ * News that waits together goes in one turn, under the request id of the oldest (`JOINS`).
+ *
  * One tree sends one message at a time, which also starts its sessions one after another. The user's
  * messages take their turn in the same line (`deliver`), but are not stored: the sender is told when
  * one does not arrive.
@@ -40,6 +42,25 @@ type OutboxRow = z.infer<typeof OutboxRowSchema>;
 /** Keys of texts that wait for another message to go with. No other key starts with this. */
 const RIDER_PREFIX = "rider:";
 const IS_RIDER = `substr(node_outbox.key, 1, ${RIDER_PREFIX.length}) = '${RIDER_PREFIX}'`;
+
+/**
+ * How the keys of news start: texts that tell a node something and need nothing else from the turn
+ * they start. Any other message has a turn of its own, because its request id says what the turn is:
+ * the user's words, a brief, a question or its answer, a resume.
+ */
+const JOINS = [
+  "report:",
+  "complete:",
+  "child-branch:",
+  "child-checks:",
+  "pull:",
+  "drop:",
+  "paused:",
+  "reopen-stuck:",
+  "unreachable:",
+] as const;
+const canJoin = ({ key }: Pick<OutboxRow, "key">): boolean =>
+  JOINS.some((prefix) => key.startsWith(prefix));
 
 /** Before the key in the request id of a stored message. */
 const REQUEST_PREFIX = "node-outbox:";
@@ -151,7 +172,7 @@ export function createNodeOutbox({
   store: Store;
   records: ThreadRecords;
   sessions: Pick<NodeSessions, "isInTurn" | "sessionForTurn" | "whileWaking">;
-  sent: Pick<SentMessages, "record" | "forget">;
+  sent: Pick<SentMessages, "record" | "forget" | "joinedTo" | "wentAlong">;
   waits: Pick<NodeWaits, "questionsToUser">;
   /** What goes before the node's next message without a message of its own. */
   riderFor?: OwnsCheck["riderFor"];
@@ -218,6 +239,25 @@ export function createNodeOutbox({
       .all(treeId)
       .map((row) => OutboxRowSchema.parse(row));
 
+  /** The news right behind this message, up to the first one that needs a turn of its own. */
+  function newsAfter(row: OutboxRow): OutboxRow[] {
+    if (!canJoin(row)) return [];
+    const later = db
+      .prepare(
+        `SELECT key, thread_id, text FROM node_outbox
+           WHERE thread_id = ? AND NOT ${IS_RIDER}
+             AND rowid > (SELECT rowid FROM node_outbox WHERE key = ?) ORDER BY rowid`,
+      )
+      .all(row.thread_id, row.key)
+      .map((each) => OutboxRowSchema.parse(each));
+    // One that was sent before goes by itself, so that it is recognised as sent.
+    const wasSent = ({ key, thread_id: threadId }: OutboxRow): boolean =>
+      sent.wentAlong(threadId, key, `${REQUEST_PREFIX}${row.key}`) ||
+      sent.joinedTo({ threadId, requestId: `${REQUEST_PREFIX}${key}` }) !== undefined;
+    const end = later.findIndex((each) => !canJoin(each) || wasSent(each));
+    return end === -1 ? later : later.slice(0, end);
+  }
+
   /** What was posted to go with the node's next message, and what others put before it. */
   function ridersFor(
     threadId: ThreadId,
@@ -272,7 +312,10 @@ export function createNodeOutbox({
     const settled = (): void => {
       if (stored !== undefined) discard(stored);
     };
-    if (isUnwanted(threadId)) {
+    // The harness knows the request ids it had, not the keys that went along under another's.
+    const isRepeat =
+      stored !== undefined && sent.wentAlong(threadId, stored.key, message.requestId);
+    if (isUnwanted(threadId) || isRepeat) {
       settled();
       return ok("dropped");
     }
@@ -291,14 +334,25 @@ export function createNodeOutbox({
     // Anything before a slash command would make it plain text, so the notes wait for the next one.
     const isCommand = first?.type === "text" && isCommandText(first.markdown);
     const rider = isCommand ? undefined : ridersFor(threadId, changed, stored === undefined);
-    const parts = withRider(rider?.text, message.parts);
     const { requestId } = message;
+    // Sent before, with an unknown outcome: the harness may have it, so nothing new joins it.
+    const before = stored === undefined ? undefined : sent.joinedTo({ threadId, requestId });
+    const news = stored === undefined ? [] : newsAfter(stored);
+    const joined =
+      before === undefined ? news : news.filter(({ key }) => before.some((old) => old.key === key));
+    // One text: a harness may put something else between two.
+    const together = [stored, ...joined].flatMap((row) => row?.text ?? []).join("\n\n");
+    const parts = withRider(
+      rider?.text,
+      joined.length === 0 ? message.parts : [{ type: "text", markdown: together }],
+    );
     sent.record({
       threadId,
       requestId,
       parts,
       lead: rider?.text,
       isCanopy: stored !== undefined,
+      joined: joined.map(({ key, text }) => ({ key, text })),
     });
     let delivered: Awaited<ReturnType<typeof harness.deliver>>;
     try {
@@ -330,6 +384,7 @@ export function createNodeOutbox({
     }
     records.batch(() => {
       settled();
+      for (const { key } of before ?? joined) withdraw(key);
       const thread = records.getThread(threadId);
       if (thread === undefined || kind === "duplicate") return;
       if (kind === "handled") {

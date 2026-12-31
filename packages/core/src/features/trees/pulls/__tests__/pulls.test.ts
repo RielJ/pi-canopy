@@ -25,8 +25,12 @@ async function pulledFrom(id: string): Promise<string[]> {
   const { json } = await fx.call("GET", `/threads/${id}/header`);
   return ThreadHeaderResponseSchema.parse(json).header.pulledFrom;
 }
+/** Messages that waited together arrive as one text. */
 const pulledInto = (id: string) =>
-  fx.messages(id).filter((text) => text.startsWith("[canopy] The user pulled"));
+  fx
+    .messages(id)
+    .flatMap((text) => text.split(/\n\n(?=\[canopy\] )/))
+    .filter((text) => text.startsWith("[canopy] The user pulled"));
 /** Long enough for a wrong second message to have been sent. */
 const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
 
