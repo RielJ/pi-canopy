@@ -268,6 +268,7 @@ export function createNodeMessages({
             parts: [{ type: "text", markdown: prompt }],
             lead: undefined,
             isCanopy: true,
+            joined: [],
           });
           const run = await sessions.whileWaking(threadId, () =>
             retry.retry({ sessionId, requestId: id, prompt }),

@@ -10,7 +10,6 @@ import type {
   PulledRow,
   ReviewBatchRow,
   TranscriptRow,
-  UserRow,
 } from "@pi-canopy/shared/transcript/transcript-rows";
 import type { TranscriptEntry } from "@/features/harness/port/transcript";
 
@@ -34,6 +33,8 @@ export type UserEntryView = {
     readonly changedFiles?: ChangedFilesRow["files"];
   };
   readonly body: UserBody;
+  /** What went along after the body, each a row of its own. */
+  readonly more?: readonly UserBody[];
 };
 
 /** Undefined: core knows nothing about the entry, so it is the user's. */
@@ -60,7 +61,6 @@ export function userRowsFrom(args: {
 }): TranscriptRow[] {
   const { entry, seq, capabilities, view } = args;
   const { key } = entry;
-  const body: UserBody = view?.body ?? { kind: "user" };
   const rows: TranscriptRow[] = [];
   // Entry seqs are whole numbers and an `earlier` row sits half a step below one.
   if (view?.lead?.shown !== undefined) {
@@ -81,31 +81,44 @@ export function userRowsFrom(args: {
       files: view.lead.changedFiles,
     });
   }
+  const bodies: readonly UserBody[] = [view?.body ?? { kind: "user" }, ...(view?.more ?? [])];
+  bodies.forEach((body, index) => {
+    const at = {
+      key: index === 0 ? key : `${key}:joined:${index}`,
+      // Below the `earlier` row of the next entry, however many there are.
+      seq: seq + (0.4 * index) / bodies.length,
+    };
+    rows.push(bodyRow({ body, at, entry, capabilities, lead: view?.lead?.sent }));
+  });
+  return rows;
+}
+
+function bodyRow(args: {
+  readonly body: UserBody;
+  readonly at: { readonly key: string; readonly seq: number };
+  readonly entry: UserEntry;
+  readonly capabilities: Capabilities;
+  readonly lead: string | undefined;
+}): TranscriptRow {
+  const { body, at, entry, capabilities, lead } = args;
   switch (body.kind) {
-    case "user": {
-      const row: UserRow = {
+    case "user":
+      return {
         kind: "user",
-        key,
-        seq,
+        ...at,
         at: entry.at ?? UNKNOWN_AT,
         parts:
           body.text === undefined
-            ? withoutLead(entry.parts, view?.lead?.sent)
+            ? withoutLead(entry.parts, lead)
             : [{ type: "text", markdown: body.text }],
         forkable: capabilities.fork.on,
       };
-      rows.push(row);
-      return rows;
-    }
     case "pulled":
-      rows.push({ ...body, key, seq });
-      return rows;
+      return { ...body, ...at };
     case "notice":
-      rows.push({ ...body, key, seq, startsTurn: true });
-      return rows;
+      return { ...body, ...at, startsTurn: true };
     case "reviewBatch":
-      rows.push({ ...body, key, seq, at: entry.at ?? UNKNOWN_AT });
-      return rows;
+      return { ...body, ...at, at: entry.at ?? UNKNOWN_AT };
     default: {
       const _exhaustive: never = body;
       return _exhaustive;

@@ -15,7 +15,14 @@ import type { UserEntry, UserEntryView } from "@/features/transcript/user-rows";
 import { readChangedFiles } from "./changed-files-text";
 import { noteForUser, readNodeText } from "./node-texts";
 
+/** A message of canopy that went along with an earlier one, under that one's request. */
+export type JoinedMessage = { readonly key: string; readonly text: string };
+const JoinedSchema = z.array(z.object({ key: z.string(), text: z.string() }));
+const readJoined = (value: unknown): readonly JoinedMessage[] =>
+  typeof value === "string" ? JoinedSchema.parse(JSON.parse(value)) : [];
+
 const SentRowSchema = z.object({
+  joined: z.unknown().transform(readJoined),
   text: z.string(),
   lead: z.string().nullable(),
   is_canopy: z.number().transform((value) => value === 1),
@@ -35,8 +42,12 @@ export interface SentMessages {
       readonly lead: string | undefined;
       /** Canopy wrote the message itself, not only the lead. */
       readonly isCanopy: boolean;
+      /** What went along after it, in `parts` too. */
+      readonly joined: readonly JoinedMessage[];
     },
   ): void;
+  /** What went along with a message that was sent before. Undefined: it is not on record. */
+  joinedTo(message: MessageRef): readonly JoinedMessage[] | undefined;
   /** The message did not arrive. */
   forget(message: MessageRef): void;
   /** Ties the message to its entry. Does nothing for a message that is not on record. */
@@ -55,6 +66,19 @@ const textOf = (parts: readonly UserPart[]): string =>
     .join("\n\n")
     .trim();
 
+/** The text canopy wrote, without what went along after it. */
+function splitJoined(text: string, joined: readonly JoinedMessage[]) {
+  const after = joined
+    .map((message) => message.text)
+    .join("\n\n")
+    .trimEnd();
+  if (after === "" || !text.endsWith(after)) return { first: text, more: [] };
+  return {
+    first: text.slice(0, -after.length).trimEnd(),
+    more: joined.map((message) => readNodeText(message.text)),
+  };
+}
+
 function leadOf(lead: string): UserEntryView["lead"] {
   const { files, rest } = readChangedFiles(lead);
   return {
@@ -67,14 +91,28 @@ function leadOf(lead: string): UserEntryView["lead"] {
 export function createSentMessages({ store }: { store: Store }): SentMessages {
   const { db } = store;
   return {
-    record({ threadId, requestId, parts, lead, isCanopy }) {
+    record({ threadId, requestId, parts, lead, isCanopy, joined }) {
       if (!isCanopy && lead === undefined) return;
       db.prepare(
-        `INSERT INTO node_messages (thread_id, request_id, text, lead, is_canopy)
-           VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO node_messages (thread_id, request_id, text, lead, is_canopy, joined)
+           VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT (thread_id, request_id) DO UPDATE
-           SET text = excluded.text, lead = excluded.lead WHERE entry_key IS NULL`,
-      ).run(threadId, requestId, textOf(parts), lead ?? null, isCanopy ? 1 : 0);
+           SET text = excluded.text, lead = excluded.lead, joined = excluded.joined
+           WHERE entry_key IS NULL`,
+      ).run(
+        threadId,
+        requestId,
+        textOf(parts),
+        lead ?? null,
+        isCanopy ? 1 : 0,
+        joined.length === 0 ? null : JSON.stringify(joined),
+      );
+    },
+    joinedTo({ threadId, requestId }) {
+      const row = db
+        .prepare("SELECT joined FROM node_messages WHERE thread_id = ? AND request_id = ?")
+        .get(threadId, requestId);
+      return row === undefined ? undefined : readJoined(row["joined"]);
     },
     forget({ threadId, requestId }) {
       db.prepare(
@@ -90,15 +128,18 @@ export function createSentMessages({ store }: { store: Store }): SentMessages {
     viewOf(threadId, entry) {
       const found = db
         .prepare(
-          "SELECT text, lead, is_canopy FROM node_messages WHERE thread_id = ? AND entry_key = ?",
+          `SELECT text, lead, is_canopy, joined FROM node_messages
+             WHERE thread_id = ? AND entry_key = ?`,
         )
         .get(threadId, entry.key);
       if (found === undefined) return undefined;
-      const { text, lead, is_canopy: isCanopy } = SentRowSchema.parse(found);
+      const { text, lead, is_canopy: isCanopy, joined } = SentRowSchema.parse(found);
       const body = lead === null ? text : text.slice(lead.length).trimStart();
+      const { first, more } = splitJoined(body, joined);
       return {
         ...(lead === null ? {} : { lead: leadOf(lead) }),
-        body: isCanopy ? readNodeText(body) : { kind: "user" },
+        body: isCanopy ? readNodeText(first) : { kind: "user" },
+        ...(more.length === 0 ? {} : { more }),
       };
     },
     canopyRequests(threadId) {
@@ -114,8 +155,8 @@ export function createSentMessages({ store }: { store: Store }): SentMessages {
     copy({ from, to }) {
       db.prepare(
         `INSERT OR IGNORE INTO node_messages
-             (thread_id, request_id, text, lead, is_canopy, entry_key)
-           SELECT ?, request_id, text, lead, is_canopy, entry_key FROM node_messages
+             (thread_id, request_id, text, lead, is_canopy, joined, entry_key)
+           SELECT ?, request_id, text, lead, is_canopy, joined, entry_key FROM node_messages
            WHERE thread_id = ? AND entry_key IS NOT NULL`,
       ).run(to, from);
     },

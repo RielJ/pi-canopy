@@ -62,6 +62,39 @@ it("sends each message once, in order, a turn at a time", async () => {
   expect(fx.nodes.outbox.isPending(fx.headId)).toBe(false);
 });
 
+it("sends the news that waits in one turn, and a message with a turn of its own apart", async () => {
+  for (const key of ["report:a", "drop:b", "ask:q", "report:c", "ask-answer:d"]) await post(key);
+  release();
+  await eventually(() => expect(texts()).toEqual(["go", "text report:a\n\ntext drop:b"]));
+  release();
+  await eventually(() => expect(texts().at(-1)).toBe("text ask:q"));
+  release();
+  await eventually(() => expect(texts().at(-1)).toBe("text report:c\n\ntext ask-answer:d"));
+  expect(fx.nodes.outbox.isPending(fx.headId)).toBe(false);
+});
+
+it.each([
+  { arrived: true, title: "it did" },
+  { arrived: false, title: "it did not" },
+])("sends all news once when it is not known whether it arrived: $title", async ({ arrived }) => {
+  await post("report:a");
+  await post("report:b");
+  const deliver = fx.fake.deliver.bind(fx.fake);
+  // The process of the harness stops before it says whether it took it.
+  const spy = vi.spyOn(fx.fake, "deliver").mockImplementationOnce(async (message) => {
+    if (arrived) await deliver(message);
+    throw new Error("The host stopped.");
+  });
+  release();
+  await eventually(() => expect(spy).toHaveBeenCalledTimes(1));
+  await post("report:c");
+  release();
+  await eventually(() => {
+    expect(texts()).toEqual(["go", "text report:a\n\ntext report:b", "text report:c"]);
+    expect(fx.nodes.outbox.isPending(fx.headId)).toBe(false);
+  });
+});
+
 it("counts the end of a turn as activity, so what the turn changed is loaded again", async () => {
   const before = fx.records.getThread(fx.headId)?.lastActivityAt ?? 0;
   fx.clock.now += 60_000;
