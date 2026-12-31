@@ -48,6 +48,8 @@ export interface SentMessages {
   ): void;
   /** What went along with a message that was sent before. Undefined: it is not on record. */
   joinedTo(message: MessageRef): readonly JoinedMessage[] | undefined;
+  /** Whether the message with this key went along with another than `exceptWith`. */
+  wentAlong(threadId: ThreadId, key: string, exceptWith: string): boolean;
   /** The message did not arrive. */
   forget(message: MessageRef): void;
   /** Ties the message to its entry. Does nothing for a message that is not on record. */
@@ -113,6 +115,15 @@ export function createSentMessages({ store }: { store: Store }): SentMessages {
         .prepare("SELECT joined FROM node_messages WHERE thread_id = ? AND request_id = ?")
         .get(threadId, requestId);
       return row === undefined ? undefined : readJoined(row["joined"]);
+    },
+    wentAlong(threadId, key, exceptWith) {
+      const row = db
+        .prepare(
+          `SELECT 1 FROM node_messages, json_each(node_messages.joined)
+             WHERE thread_id = ? AND request_id <> ? AND json_extract(json_each.value, '$.key') = ?`,
+        )
+        .get(threadId, exceptWith, key);
+      return row !== undefined;
     },
     forget({ threadId, requestId }) {
       db.prepare(

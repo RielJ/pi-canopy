@@ -46,7 +46,7 @@ const IS_RIDER = `substr(node_outbox.key, 1, ${RIDER_PREFIX.length}) = '${RIDER_
 /**
  * How the keys of news start: texts that tell a node something and need nothing else from the turn
  * they start. Any other message has a turn of its own, because its request id says what the turn is:
- * the user's words, a brief, a question, a resume.
+ * the user's words, a brief, a question or its answer, a resume.
  */
 const JOINS = [
   "report:",
@@ -58,7 +58,6 @@ const JOINS = [
   "paused:",
   "reopen-stuck:",
   "unreachable:",
-  "ask-answer:",
 ] as const;
 const canJoin = ({ key }: Pick<OutboxRow, "key">): boolean =>
   JOINS.some((prefix) => key.startsWith(prefix));
@@ -173,7 +172,7 @@ export function createNodeOutbox({
   store: Store;
   records: ThreadRecords;
   sessions: Pick<NodeSessions, "isInTurn" | "sessionForTurn" | "whileWaking">;
-  sent: Pick<SentMessages, "record" | "forget" | "joinedTo">;
+  sent: Pick<SentMessages, "record" | "forget" | "joinedTo" | "wentAlong">;
   waits: Pick<NodeWaits, "questionsToUser">;
   /** What goes before the node's next message without a message of its own. */
   ridersOf?: (threadId: ThreadId) => readonly (Rider | undefined)[];
@@ -251,7 +250,11 @@ export function createNodeOutbox({
       )
       .all(row.thread_id, row.key)
       .map((each) => OutboxRowSchema.parse(each));
-    const end = later.findIndex((each) => !canJoin(each));
+    // One that was sent before goes by itself, so that it is recognised as sent.
+    const wasSent = ({ key, thread_id: threadId }: OutboxRow): boolean =>
+      sent.wentAlong(threadId, key, `${REQUEST_PREFIX}${row.key}`) ||
+      sent.joinedTo({ threadId, requestId: `${REQUEST_PREFIX}${key}` }) !== undefined;
+    const end = later.findIndex((each) => !canJoin(each) || wasSent(each));
     return end === -1 ? later : later.slice(0, end);
   }
 
@@ -309,7 +312,10 @@ export function createNodeOutbox({
     const settled = (): void => {
       if (stored !== undefined) discard(stored);
     };
-    if (isUnwanted(threadId)) {
+    // The harness knows the request ids it had, not the keys that went along under another's.
+    const isRepeat =
+      stored !== undefined && sent.wentAlong(threadId, stored.key, message.requestId);
+    if (isUnwanted(threadId) || isRepeat) {
       settled();
       return ok("dropped");
     }
