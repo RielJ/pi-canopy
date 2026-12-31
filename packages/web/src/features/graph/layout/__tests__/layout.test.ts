@@ -74,6 +74,24 @@ describe("layoutGraph", () => {
     expect(overlapping(positions)).toEqual([]);
   });
 
+  it("keeps the row number of a started session when its starter is hidden", async () => {
+    const nodes = [
+      graphNode("head"),
+      graphNode("first", { parentId: "head" }),
+      graphNode("starter", { parentId: "head", afterId: "first" }),
+      graphNode("started", { rootId: "started" }),
+    ];
+    const started = new Map([["started", "starter"]]);
+    const lastRow = async (hidden: readonly string[]) => {
+      const isShown = (id: string) => !hidden.includes(id);
+      return (await layoutGraph({ elk, nodes, edges: [], isShown, started })).rows.at(-1)?.row;
+    };
+    const row = await lastRow([]);
+    expect(row).toBeGreaterThan(1);
+    expect(await lastRow(["starter"])).toBe(row);
+    expect(await lastRow(["head", "first", "starter"])).toBe(row);
+  });
+
   it("keeps a started session on its own when its starter is not shown", async () => {
     const { positions, tree } = await layoutGraph({
       elk,
