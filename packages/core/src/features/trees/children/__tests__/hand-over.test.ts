@@ -159,6 +159,7 @@ describe("hand_over", () => {
       ["link.txt", "is protected, or outside"],
       [secret, "is protected, or outside"],
       [".env", "is a secret file"],
+      [".git", "one of git's own files"],
       ["folder", "is not a file"],
       ["none.txt", "There is no file none.txt"],
     ] as const) {

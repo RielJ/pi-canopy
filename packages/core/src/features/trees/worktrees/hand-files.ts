@@ -5,7 +5,8 @@
  *
  * Core reads the files itself, so a node could use this to get around its guard. Only files that it
  * may read without asking are taken: those in the folder it works in and in the shared folder. The
- * check is on the real path, so a link leads nowhere else. Secret files and canopy's own are refused.
+ * check is on the real path, so a link leads nowhere else. Secret files, canopy's own and git's own
+ * (a remote's URL can hold a token) are refused.
  */
 import { randomUUID } from "node:crypto";
 import { chmod, constants, copyFile, mkdir, realpath, rm, stat } from "node:fs/promises";
@@ -91,6 +92,11 @@ export function createHandFiles({
       // `auth.json` is where pi keeps the user's credentials.
       if ([file, real].some((path) => isSecretPath(path) || basename(path) === "auth.json")) {
         return err(`${file} is a secret file, and those are not copied. Nothing was sent.`);
+      }
+      if (real.split(sep).some((part) => part.toLowerCase() === ".git")) {
+        return err(
+          `${file} is one of git's own files, and those are not copied. Nothing was sent.`,
+        );
       }
       const found = await stat(real);
       if (!found.isFile()) return err(`${file} is not a file. Nothing was sent.`);

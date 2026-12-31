@@ -98,6 +98,15 @@ describe("checkToolCall", () => {
     expect((await check("bash", { command: "ls src" }, gate)).kind).toBe("allowed");
   });
 
+  it.each(["hand_over", "reply"])(
+    "lets a node that only reads send files with %s",
+    async (name) => {
+      const send = (file: string) => check(name, { text: "x", files: [file] }, { writes: false });
+      expect((await send("src/a.ts")).kind).toBe("allowed");
+      expect((await send(join(outside, "x"))).kind).toBe("ask");
+    },
+  );
+
   it("lets read tools read granted folders and asks elsewhere", async () => {
     const readable = { readable: [docs] };
     expect((await check("read_ranges", { files: [{ path: docs }] }, readable)).kind).toBe(
