@@ -12,6 +12,7 @@ import {
   type ThreadRecords,
 } from "../../records/thread-records";
 import { markDropped } from "../mark-dropped";
+import { byThreadId, stuckLoops } from "../paused";
 
 let dir: string;
 let store: Store;
@@ -101,6 +102,45 @@ describe("dropping mid, then top", () => {
     remove("top");
     expect(node("low").dependsOn).toContain("work");
   });
+});
+
+describe("when the node behind a removed one waits to be handed one thing by the same node", () => {
+  const waitOnce = { dependsOn: ["after", "work"], needs: { work: "a name" } };
+  beforeEach(() => {
+    add("after", { dependsOn: ["work"], needs: { work: "the code" } });
+    add("last", { afterId: "after", dependsOn: ["after"] });
+    records.updateThread({ id: "last", patch: { ...waitOnce, waitKinds: { work: "one" } } });
+    records.setHandOver({ id: "last", from: "work", state: "handed_over", text: "It is x." });
+  });
+
+  it.each<[string, () => void]>([
+    ["stay", () => drop("after", "stay")],
+    ["up", () => drop("after", "up")],
+    ["delete", () => remove("after")],
+  ])("takes over the wait for all of it, and keeps what it was handed: %s", (_name, run) => {
+    run();
+    expect(node("last").dependsOn).toContain("work");
+    expect(node("last").handOvers).toEqual({});
+    expect(records.handedOverTo("last")).toEqual([{ from: "work", text: "It is x." }]);
+  });
+});
+
+it("makes no nodes wait for each other for ever when a node between them is deleted", () => {
+  add("lead", { mode: "build", lifecycle: "active" });
+  add("between", { afterId: "lead", startedEarly: true });
+  add("behind", { afterId: "between", dependsOn: ["between"] });
+  records.updateThread({
+    id: "behind",
+    patch: {
+      dependsOn: ["between", "lead"],
+      needs: { lead: "a name" },
+      waitKinds: { lead: "one" },
+    },
+  });
+  add("inside", { parentId: "lead", dependsOn: ["behind"] });
+  remove("between");
+  expect(node("behind").handOvers).toEqual({ lead: "open" });
+  expect(stuckLoops(byThreadId(records.listThreads({ treeId: "head" })))).toEqual([]);
 });
 
 it("passes waits along nodes that one drop takes together", () => {

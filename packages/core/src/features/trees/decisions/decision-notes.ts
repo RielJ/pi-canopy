@@ -3,7 +3,7 @@
  * their own would start a turn. Each node hears of a decision once.
  *
  * A node hears what the leads above it decided, what is marked for the whole tree, and what took
- * the place of a decision it was told. `list_decisions` has the rest.
+ * the place of one of these, of its own, or of one it was told. `list_decisions` has the rest.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { Store } from "@/features/store/store";
@@ -54,15 +54,19 @@ export function createDecisionNotes({
       );
       const above = leadsAbove(threadId);
       const replacedBy = (row: DecisionRow) => all.filter((old) => old.replaced_by === row.id);
-      /** Also through one that was itself replaced before the node heard of it. */
-      const replacesTold = (row: DecisionRow): boolean =>
-        replacedBy(row).some((old) => told.has(old.id) || replacesTold(old));
+      /** Itself, or through one it took the place of, also when the node never heard of that one. */
+      const applies = (row: DecisionRow): boolean =>
+        row.whole_tree === 1 ||
+        row.thread_id === threadId ||
+        above.has(row.thread_id) ||
+        told.has(row.id) ||
+        replacedBy(row).some(applies);
       const news = all.filter(
         (row) =>
           row.replaced_by === null &&
           row.thread_id !== threadId &&
           !told.has(row.id) &&
-          (row.whole_tree === 1 || above.has(row.thread_id) || replacesTold(row)),
+          applies(row),
       );
       if (news.length === 0) return undefined;
       const shown = news.slice(-MAX_TOLD);

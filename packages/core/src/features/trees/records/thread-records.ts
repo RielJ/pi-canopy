@@ -509,7 +509,8 @@ function writeWaits(
      ON CONFLICT (thread_id, depends_on)
        DO UPDATE SET position = excluded.position, need = coalesce(excluded.need, need),
          kind = excluded.kind, state = excluded.state,
-         given = CASE excluded.state WHEN 'handed_over' THEN given END`,
+         given = CASE WHEN excluded.state = 'handed_over'
+           OR (excluded.kind = 'all' AND state <> 'refused') THEN given END`,
   );
   waits.forEach((dep, position) => {
     const state = handOvers[dep];
@@ -615,6 +616,9 @@ function closeGap(
   const leaving = new Set(ids);
   const place = db.prepare("UPDATE threads SET after_id = ?, started_early = ? WHERE id = ?");
   const unwait = db.prepare("DELETE FROM thread_deps WHERE thread_id = ? AND depends_on = ?");
+  const waitForOne = db.prepare(
+    "SELECT 1 FROM thread_deps WHERE thread_id = ? AND depends_on = ? AND kind = 'one'",
+  );
   const followers = [...byId.values()].filter(
     ({ id, after_id: after }) => !leaving.has(id) && after !== null && leaving.has(after),
   );
@@ -629,6 +633,8 @@ function closeGap(
       after = above?.after_id ?? null;
     }
     if (after !== null && leaving.has(after)) after = null;
+    // Behind that one it would wait until all of it is done, and that can be for ever.
+    if (after !== null && waitForOne.get(node.id, after) !== undefined) after = null;
     // It asked for that one itself.
     if (after !== null && node.waitsFor.includes(after)) isEarly = false;
     const hasStarted = node.lifecycle !== "draft";
@@ -1027,7 +1033,7 @@ export function createThreadRecords({
       return db
         .prepare(
           `SELECT depends_on, given FROM thread_deps
-           WHERE thread_id = ? AND state = 'handed_over' AND given IS NOT NULL ORDER BY position`,
+           WHERE thread_id = ? AND state <> 'refused' AND given IS NOT NULL ORDER BY position`,
         )
         .all(id)
         .map((raw) => {

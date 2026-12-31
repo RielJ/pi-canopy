@@ -115,6 +115,20 @@ describe("hand_over", () => {
     expect(fx.nodes.outbox.isPending(child("colours").id)).toBe(true);
   });
 
+  it("refuses to wait for one node in two ways, which would lose the longer wait", async () => {
+    const twice = [
+      { node: "colours", need: "the code", until: "done" },
+      { node: "colours", need: "the red", until: "handed_over" },
+    ];
+    const refused = { kind: "error", text: expect.stringMatching(/names .*"colours" twice/) };
+    expect(
+      await call("propose_children", { children: [colours, { ...page, waitsFor: twice }] }),
+    ).toMatchObject(refused);
+    await both();
+    expect(await call("update_node", { threadId: "page", waitsFor: twice })).toMatchObject(refused);
+    expect(child("page").needs).toEqual({ [child("colours").id]: "the red" });
+  });
+
   it("pauses the waiting node when the other one cannot, until its lead changes the wait", async () => {
     await both();
     await call("hand_over", { to: "page", cannot: "Nobody chose." }, child("colours").id);

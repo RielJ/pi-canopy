@@ -300,6 +300,7 @@ export function createNodeRuntime({
     checksOf,
     checks: createLandingChecks({ records: checkRecords, takeSlot, limitMs: checkLimitMs }),
     checkRecords,
+    notes,
   });
   const scheduler = createChildScheduler({
     cutTurns,

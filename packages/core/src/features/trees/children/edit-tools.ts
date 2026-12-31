@@ -27,7 +27,7 @@ import {
 } from "./child-args";
 import type { ChildNotes } from "./child-notes";
 import { moveNode } from "./move-place";
-import { tooLateText } from "./child-links";
+import { tooLateText, twiceText } from "./child-links";
 import { isOpen } from "./child-state";
 import { byThreadId, lostText, pausedBy } from "./paused";
 import { patchProblem } from "./placement";
@@ -99,6 +99,7 @@ function waitsPatch(
     if (node.id === target.id) {
       return { ok: false, error: `${idAndTitle(target)} cannot wait on itself.` };
     }
+    if (needs[node.id] !== undefined) return { ok: false, error: twiceText(idAndTitle(node)) };
     const hasIt = target.handOvers[node.id] === "handed_over" && target.needs[node.id] === need;
     if (until === "handed_over" && !isOpen(node) && !hasIt) {
       return { ok: false, error: tooLateText(node) };

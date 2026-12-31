@@ -94,7 +94,13 @@ it("tells a node once what applies to it, with its brief and then with its next 
   const three = fx.records.listThreads({ treeId: fx.headId }).find((t) => t.title === "Three")?.id;
   if (three === undefined) throw new Error("no child");
   await vi.waitFor(() => expect(messagesTo(fx, three)[0]).toMatch(/Do Three\.$/));
-  expect(decisionsIn(three)).toEqual(["- 3. Dates are ISO 8601. "]);
+  // Decision 1 would have applied to it, so what took its place does.
+  expect(decisionsIn(three)).toEqual(["- 3. Dates are ISO 8601. ", "- 4. Use spaces. "]);
+
+  // The author of a replaced one follows it too, until it hears.
+  await record(two, "Dates are numbers.", { replaces: 3 });
+  await post(one, "report:3");
+  await vi.waitFor(() => expect(decisionsIn(one)?.at(-1)).toBe("- 5. Dates are numbers. "));
 });
 
 it("records a call that is sent again once", async () => {

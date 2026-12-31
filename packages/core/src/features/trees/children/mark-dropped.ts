@@ -71,6 +71,11 @@ function pass(waits: Map<ThreadId, Passed>, from: ThreadRecord, id: ThreadId): v
   waits.set(id, { need: other?.need ?? from.needs[id], kind: isAll ? "all" : "one" });
 }
 
+/** Whether `waiter` waits for `id` itself, and at least as long as `from` does. */
+const waitsAsLong = (waiter: ThreadRecord, from: ThreadRecord, id: ThreadId): boolean =>
+  waiter.dependsOn.includes(id) &&
+  (waiter.handOvers[id] === undefined || from.handOvers[id] !== undefined);
+
 /** A deleted node takes the waits for it along, so whatever waited for it takes over its open ones. */
 function behindDeleted(waiter: ThreadRecord, members: Members, gone: ReadonlySet<ThreadId>) {
   const waits = new Map<ThreadId, Passed>();
@@ -87,7 +92,7 @@ function behindDeleted(waiter: ThreadRecord, members: Members, gone: ReadonlySet
       else if (
         dep !== undefined &&
         waitState(node, dep) === "open" &&
-        !waiter.dependsOn.includes(id)
+        !waitsAsLong(waiter, node, id)
       ) {
         pass(waits, node, id);
       }
@@ -112,7 +117,7 @@ function inherited(waiter: ThreadRecord, members: Members, gone: ReadonlySet<Thr
     for (const id of passed) {
       held.add(id);
       const dep = members.get(id);
-      if (dep === undefined || id === waiter.id || waiter.dependsOn.includes(id)) continue;
+      if (dep === undefined || id === waiter.id || waitsAsLong(waiter, above, id)) continue;
       const isPlace = id === above.afterId;
       const state = waitState(above, dep);
       // What paused it pauses the node after it too.
@@ -183,7 +188,7 @@ export function markDropped(
       ],
       needs: Object.fromEntries(
         added.flatMap((id) => {
-          const need = waits.get(id)?.need;
+          const need = waiter.needs[id] ?? waits.get(id)?.need;
           return need === undefined ? [] : [[id, need] as const];
         }),
       ),

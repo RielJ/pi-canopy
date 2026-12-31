@@ -201,12 +201,13 @@ export function applyLanding(
         threadId: child.parentId,
         text: canopyNote(`${nodeName(child)} is done. ${landed.note}`),
       });
+      notes.takeMerged(threadId);
       tellRedone({ records, outbox }, child);
       break;
     case "landed":
       // Before `completed`, so cleanup removes the folder.
       worktrees.markLanded(threadId);
-      if (landed.isNew) tellRedone({ records, outbox }, child);
+      if (notes.takeMerged(threadId)) tellRedone({ records, outbox }, child);
       if (landed.note !== undefined) {
         outbox.post({
           key: `child-checks:${threadId}:${child.messageCount}`,
