@@ -7,11 +7,12 @@
  */
 import type { GraphState } from "@/features/sync/graph-store";
 import { nodeTag, tagAndTitle } from "@/features/threads/node-tag";
+import { waitText } from "@/features/threads/wait-text";
 
 export type CardFacts = {
   /** Ids of the dependencies that are not Done yet, in edge order. */
   readonly waitingOn: readonly string[];
-  /** Dependencies that no longer block (Done or dropped): the n of the chip's "Waiting n/m". */
+  /** Dependencies that no longer block (Done, dropped or handed over): the n of "Waiting n/m". */
   readonly waitSettled: number;
   /** Dependencies in the graph: the m. One missing from the graph blocks nothing, so not counted. */
   readonly waitTotal: number;
@@ -63,6 +64,7 @@ function unblocksOf(state: GraphState): Map<string, string[]> {
   for (const edge of state.edges.values()) {
     if (edge.kind !== "dependency" || isDropped(nodes, edge.source)) continue;
     if (!stillWaits(nodes, edge.target)) continue;
+    if (edge.handOver !== undefined && edge.handOver !== "open") continue;
     if (result.get(edge.source)?.includes(edge.target) === true) continue;
     push(result, edge.source, edge.target);
   }
@@ -94,9 +96,15 @@ function build(state: GraphState): ReadonlyMap<string, CardFacts> {
       waits.set(edge.target, wait);
     }
     wait.total += 1;
-    if (edge.need !== undefined) wait.needs.set(edge.source, edge.need);
-    // The server's rule (`isBlockingDependency`): Done and dropped dependencies no longer block.
-    if (blocker.status.kind === "done" || blocker.status.kind === "dropped") wait.settled += 1;
+    const need = waitText(edge);
+    if (need !== undefined) wait.needs.set(edge.source, need);
+    // Done and dropped dependencies no longer block, nor does one that handed its thing over. What
+    // never comes is in `pausedBy`.
+    const isSettled =
+      edge.handOver === undefined
+        ? blocker.status.kind === "done" || blocker.status.kind === "dropped"
+        : edge.handOver !== "open";
+    if (isSettled) wait.settled += 1;
     else wait.waitingOn.push(edge.source);
   }
   const needsYou = new Map<string, number>();

@@ -1,10 +1,12 @@
 /** A store, a temp git repo, a tree with a head and worktrees over them, for the worktree tests. */
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { WorktreeSetup } from "@pi-canopy/shared/project-setup/project-setup";
 import { pino } from "pino";
 import { openStore, type Store } from "@/features/store/store";
 import { createReadmeRepo, removeDir, tempDir, type TempRepo } from "@/lib/git/testing/temp-repo";
 import { createThreadRecords, type ThreadRecords } from "../../records/thread-records";
+import { makeDeletable } from "../work-folder-files";
 import { createWorktreeRecords, type WorktreeRecords } from "../worktree-records";
 import { createWorktrees, type Worktrees } from "../worktrees";
 
@@ -68,6 +70,9 @@ export async function createWorktreeFixture({
     baseSha,
     close: async () => {
       store.close();
+      // Files that a node handed over are in read-only folders.
+      const shared = join(repo.path, ".pi/canopy/shared");
+      if (existsSync(shared)) await makeDeletable(shared);
       await removeDir(dir);
     },
   };

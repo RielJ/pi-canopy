@@ -139,10 +139,24 @@ export const NodePolicy = z.object({
       shared: WorkFolderPlace.optional(),
     })
     .optional(),
-  /** Tools that only read; their paths check against `root` plus `readable`. */
+  /**
+   * Tools that only read; their paths check against `root` plus `readable`. `hand_over` and `reply`
+   * are canopy's own: core copies the `files` they name and checks each one again.
+   */
   readTools: z
     .array(z.string().min(1))
-    .default(["read", "grep", "find", "ls", "ffgrep", "fffind", "read_ranges", "code_outline"]),
+    .default([
+      "read",
+      "grep",
+      "find",
+      "ls",
+      "ffgrep",
+      "fffind",
+      "read_ranges",
+      "code_outline",
+      "hand_over",
+      "reply",
+    ]),
   /** Shell-command rules (JavaScript regex source), checked in order; the first match wins. */
   commands: z
     .array(

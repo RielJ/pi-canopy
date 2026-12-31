@@ -6,6 +6,7 @@ import {
   childrenOf,
   dependsOnOf,
   forkGroupOf,
+  handsOverTo,
   linkCandidates,
   pullPrompts,
   siblingsOf,
@@ -88,12 +89,27 @@ describe("waitsOnOf", () => {
   ]);
 
   it("follows dependency edges into the thread, skipping parents and unknown threads", () => {
-    expect(waitsOnOf(nodes, edges, "b").map((node) => node.id)).toEqual(["a", "other"]);
+    expect(waitsOnOf(nodes, edges, "b").map(({ node }) => node.id)).toEqual(["a", "other"]);
   });
 
   it("is empty for a thread that waits on nothing", () => {
     expect(waitsOnOf(nodes, edges, "a")).toEqual([]);
   });
+});
+
+it("says on both ends of a hand-over what it is and how it stands", () => {
+  const wait = { ...graphEdge("dependency", "a", "b"), need: "the red" };
+  const notes = (handOver: "open" | "over" | "lost") => {
+    const edges = byId<TreeEdge>([{ ...wait, handOver }, graphEdge("dependency", "a", "c")]);
+    const ends = [waitsOnOf(nodes, edges, "b"), handsOverTo(nodes, edges, "a")];
+    return ends.map((links) => links.map(({ node, note }) => `${node.id}: ${note}`));
+  };
+  expect(notes("open")).toEqual([
+    ["a: the red, not handed over yet"],
+    ["b: the red, not handed over yet"],
+  ]);
+  expect(notes("over")).toEqual([["a: the red, handed over"], ["b: the red, handed over"]]);
+  expect(notes("lost")).toEqual([["a: the red, does not come"], ["b: the red, does not come"]]);
 });
 
 describe("dependsOnOf", () => {

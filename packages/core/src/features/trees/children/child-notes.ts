@@ -34,7 +34,14 @@ export interface ChildNotes {
     readonly to: ThreadId;
     readonly text: string;
   }): void;
-  /** Forgets the notes about the child: its work changed. */
+  /**
+   * New work of the child is on the branch above it. On record until `takeMerged`: core can stop, or
+   * the child can get a message, before that landing counts, and the next one finds nothing new.
+   */
+  markMerged(threadId: ThreadId): void;
+  /** Whether new work was merged since the last call. */
+  takeMerged(threadId: ThreadId): boolean;
+  /** Forgets the notes about the child: its work changed. What was merged stays merged. */
   clear(threadId: ThreadId): void;
 }
 
@@ -48,7 +55,7 @@ export function createChildNotes({
   now?: () => number;
 }): ChildNotes {
   const { db } = store;
-  const insert = (threadId: ThreadId, kind: NoteKind | "aborted"): number | bigint =>
+  const insert = (threadId: ThreadId, kind: NoteKind | "aborted" | "merged"): number | bigint =>
     db
       .prepare("INSERT INTO child_notes (thread_id, kind, created_at) VALUES (?, ?, ?)")
       .run(threadId, kind, now()).lastInsertRowid;
@@ -72,8 +79,14 @@ export function createChildNotes({
         if (aborted) insert(threadId, "aborted");
       });
     },
+    markMerged(threadId) {
+      insert(threadId, "merged");
+    },
+    takeMerged: (threadId) =>
+      db.prepare("DELETE FROM child_notes WHERE thread_id = ? AND kind = 'merged'").run(threadId)
+        .changes > 0,
     clear(threadId) {
-      db.prepare("DELETE FROM child_notes WHERE thread_id = ?").run(threadId);
+      db.prepare("DELETE FROM child_notes WHERE thread_id = ? AND kind <> 'merged'").run(threadId);
     },
   };
 }

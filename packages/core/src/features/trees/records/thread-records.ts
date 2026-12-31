@@ -69,6 +69,13 @@ export type TreeRecord = {
   readonly closed: ClosedTree | null;
 };
 
+/** `told`: the node that owes it knows. `refused`: that node said it cannot hand it over. */
+const HandOverStateSchema = z.enum(["open", "told", "handed_over", "refused"]);
+export type HandOverState = z.infer<typeof HandOverStateSchema>;
+
+/** `all`: until the other node is done. `one`: until it hands one thing over. */
+export type WaitKinds = Readonly<Record<ThreadId, "all" | "one">>;
+
 export type ThreadRecord = {
   readonly id: ThreadId;
   readonly treeId: TreeId;
@@ -112,6 +119,11 @@ export type ThreadRecord = {
   readonly dependsOn: readonly ThreadId[];
   /** Why it waits for a node of `dependsOn`, where that was said. */
   readonly needs: Readonly<Record<ThreadId, string>>;
+  /**
+   * The nodes of `dependsOn` it waits for one thing from, which that node hands over. Any other wait
+   * ends when that node is done, and its work and report come along.
+   */
+  readonly handOvers: Readonly<Record<ThreadId, HandOverState>>;
   /** Children start in this order, unique in the tree. 0 for a thread nobody proposed. */
   readonly order: number;
   /** Repository path prefixes a build child was given to change. Stored, not enforced. */
@@ -136,12 +148,19 @@ export type ThreadRecord = {
   readonly lastActivityAt: Ts;
 };
 
-/** The nodes whose work a node goes on from: the one it comes after, and all it waited for. */
+/**
+ * The nodes whose work a node goes on from: the one it comes after, and those it waited for until
+ * they were done. One that only hands something over is not among them.
+ */
 export const continuedBy = ({
   afterId,
   dependsOn,
-}: Pick<ThreadRecord, "afterId" | "dependsOn">): ThreadId[] => [
-  ...new Set([...(afterId === null ? [] : [afterId]), ...dependsOn]),
+  handOvers,
+}: Pick<ThreadRecord, "afterId" | "dependsOn" | "handOvers">): ThreadId[] => [
+  ...new Set([
+    ...(afterId === null ? [] : [afterId]),
+    ...dependsOn.filter((id) => handOvers[id] === undefined),
+  ]),
 ];
 
 /** `blocked`: the node cannot go on, so its report does not finish it. */
@@ -177,7 +196,7 @@ export type NewThread = Pick<
       | "forkAnchor"
       | "newTaskKind"
       | "createdAt"
-    >
+    > & { readonly waitKinds: WaitKinds }
   >;
 
 /** Without a `buildChoice`, a tree whose head starts in `build` mode has `own_worktree`. */
@@ -201,6 +220,7 @@ export type TreePatch = Partial<
  * - A new `afterId` is waited for, unless `startedEarly` says otherwise.
  * - A new `parentId` without an `afterId` puts the node right below that parent.
  * - `needs` adds to the reasons that are there. A wait that goes takes its reason along.
+ * - `waitKinds` sets the kind of the waits it names: see `handOversAfter`. A new wait is `all`.
  */
 export type ThreadPatch = Partial<
   Pick<
@@ -233,7 +253,7 @@ export type ThreadPatch = Partial<
     | "pendingCompletion"
     | "completionDismissedAt"
     | "lastActivityAt"
-  >
+  > & { readonly waitKinds: WaitKinds }
 >;
 
 /** What a write changed. One event per record written. */
@@ -288,6 +308,16 @@ export interface ThreadRecords {
     readonly id: ThreadId;
     readonly patch: ThreadPatch;
   }): ThreadRecord | undefined;
+  /** What became of the one thing `id` waits for `from` to hand over. */
+  setHandOver(args: {
+    readonly id: ThreadId;
+    readonly from: ThreadId;
+    readonly state: HandOverState;
+    /** What it handed over. Absent: what is there goes. */
+    readonly text?: string;
+  }): void;
+  /** What other nodes handed over to `id`. */
+  handedOverTo(id: ThreadId): readonly { readonly from: ThreadId; readonly text: string }[];
   /**
    * Deletes these threads of one tree with all that belongs to them; name every thread below them
    * too. Without its head the tree goes as well.
@@ -393,12 +423,21 @@ const ThreadRowSchema = z.object({
   last_activity_at: z.number(),
 });
 
-const DepRowSchema = z.object({ depends_on: z.string().min(1), need: nullable(z.string()) });
+const DepRowSchema = z.object({
+  depends_on: z.string().min(1),
+  need: nullable(z.string()),
+  kind: z.enum(["all", "one"]),
+  state: HandOverStateSchema,
+});
+
+const GivenRowSchema = z.object({ depends_on: z.string().min(1), given: z.string() });
 
 function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
   const row = ThreadRowSchema.parse(raw);
   const deps = db
-    .prepare("SELECT depends_on, need FROM thread_deps WHERE thread_id = ? ORDER BY position")
+    .prepare(
+      "SELECT depends_on, need, kind, state FROM thread_deps WHERE thread_id = ? ORDER BY position",
+    )
     .all(row.id)
     .map((dep) => DepRowSchema.parse(dep));
   const after = row.after_id === null || row.started_early === 1 ? [] : [row.after_id];
@@ -431,6 +470,9 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
     needs: Object.fromEntries(
       deps.flatMap(({ depends_on: id, need }) => (need === null ? [] : [[id, need]])),
     ),
+    handOvers: Object.fromEntries(
+      deps.flatMap(({ depends_on: id, kind, state }) => (kind === "one" ? [[id, state]] : [])),
+    ),
     order: row.child_order,
     owns: row.owns,
     reportedAt: row.reported_at,
@@ -450,19 +492,49 @@ function threadFromRow(db: DatabaseSync, raw: unknown): ThreadRecord {
 function writeWaits(
   db: DatabaseSync,
   id: ThreadId,
-  { waits, needs }: { readonly waits: readonly ThreadId[]; readonly needs: ThreadRecord["needs"] },
+  {
+    waits,
+    needs,
+    handOvers,
+  }: { readonly waits: readonly ThreadId[] } & Pick<ThreadRecord, "needs" | "handOvers">,
 ): void {
   db.prepare(
     `DELETE FROM thread_deps
      WHERE thread_id = ? AND depends_on NOT IN (SELECT value FROM json_each(?))`,
   ).run(id, JSON.stringify(waits));
-  // A wait that stays keeps its kind, need and state.
+  // A wait that stays keeps its need.
   const write = db.prepare(
-    `INSERT INTO thread_deps (thread_id, depends_on, position, need) VALUES (?, ?, ?, ?)
+    `INSERT INTO thread_deps (thread_id, depends_on, position, need, kind, state)
+     VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (thread_id, depends_on)
-       DO UPDATE SET position = excluded.position, need = coalesce(excluded.need, need)`,
+       DO UPDATE SET position = excluded.position, need = coalesce(excluded.need, need),
+         kind = excluded.kind, state = excluded.state,
+         given = CASE WHEN excluded.state = 'handed_over'
+           OR (excluded.kind = 'all' AND state <> 'refused') THEN given END`,
   );
-  waits.forEach((dep, position) => write.run(id, dep, position, needs[dep] ?? null));
+  waits.forEach((dep, position) => {
+    const state = handOvers[dep];
+    const kind = state === undefined ? "all" : "one";
+    write.run(id, dep, position, needs[dep] ?? null, kind, state ?? "open");
+  });
+}
+
+/**
+ * What a node waits to be handed after `patch`. Asking again for the same thing keeps what was
+ * handed over; asking for something else, or for what was refused, opens the wait again.
+ */
+export function handOversAfter(
+  { needs, handOvers }: Pick<ThreadRecord, "needs" | "handOvers">,
+  patch: Pick<ThreadPatch, "needs" | "waitKinds">,
+): ThreadRecord["handOvers"] {
+  const after = new Map(Object.entries(handOvers));
+  for (const [id, kind] of Object.entries(patch.waitKinds ?? {})) {
+    const need = patch.needs?.[id];
+    const isNew = need !== undefined && need !== needs[id];
+    if (kind === "all") after.delete(id);
+    else if (isNew || !after.has(id) || after.get(id) === "refused") after.set(id, "open");
+  }
+  return Object.fromEntries(after);
 }
 
 type Links = Pick<ThreadRecord, "afterId" | "startedEarly" | "dependsOn">;
@@ -544,6 +616,9 @@ function closeGap(
   const leaving = new Set(ids);
   const place = db.prepare("UPDATE threads SET after_id = ?, started_early = ? WHERE id = ?");
   const unwait = db.prepare("DELETE FROM thread_deps WHERE thread_id = ? AND depends_on = ?");
+  const waitForOne = db.prepare(
+    "SELECT 1 FROM thread_deps WHERE thread_id = ? AND depends_on = ? AND kind = 'one'",
+  );
   const followers = [...byId.values()].filter(
     ({ id, after_id: after }) => !leaving.has(id) && after !== null && leaving.has(after),
   );
@@ -558,6 +633,8 @@ function closeGap(
       after = above?.after_id ?? null;
     }
     if (after !== null && leaving.has(after)) after = null;
+    // Behind that one it would wait until all of it is done, and that can be for ever.
+    if (after !== null && waitForOne.get(node.id, after) !== undefined) after = null;
     // It asked for that one itself.
     if (after !== null && node.waitsFor.includes(after)) isEarly = false;
     const hasStarted = node.lifecycle !== "draft";
@@ -624,7 +701,7 @@ const THREAD_COLUMNS = [
   ["completionDismissedAt", "completion_dismissed_at"],
   ["lastActivityAt", "last_activity_at"],
 ] as const satisfies readonly (readonly [
-  Exclude<keyof ThreadPatch, "afterId" | "startedEarly" | "dependsOn" | "needs">,
+  Exclude<keyof ThreadPatch, "afterId" | "startedEarly" | "dependsOn" | "needs" | "waitKinds">,
   string,
 ])[];
 
@@ -677,7 +754,12 @@ export function createThreadRecords({
     {
       links,
       needs = {},
-    }: { readonly links: Links; readonly needs?: ThreadRecord["needs"] | undefined },
+      handOvers,
+    }: {
+      readonly links: Links;
+      readonly needs?: ThreadRecord["needs"] | undefined;
+      readonly handOvers: ThreadRecord["handOvers"];
+    },
   ): void => {
     const { afterId, startedEarly, dependsOn } = links;
     // Not `getThread`: a new node has no ID yet.
@@ -688,7 +770,7 @@ export function createThreadRecords({
     if (afterId !== null && isSibling.get(id, afterId) === undefined) {
       throw new Error(`thread ${id} cannot come after ${afterId}: they have different parents`);
     }
-    writeWaits(db, id, { waits: dependsOn.filter((dep) => dep !== afterId), needs });
+    writeWaits(db, id, { waits: dependsOn.filter((dep) => dep !== afterId), needs, handOvers });
     db.prepare("UPDATE threads SET after_id = ?, started_early = ? WHERE id = ?").run(
       afterId,
       startedEarly ? 1 : 0,
@@ -730,7 +812,7 @@ export function createThreadRecords({
       JSON.stringify(thread.doneWhen ?? []),
       thread.treeId,
     );
-    const { afterId = null, startedEarly = false, dependsOn = [], needs } = thread;
+    const { afterId = null, startedEarly = false, dependsOn = [], needs, waitKinds } = thread;
     writeLinks(thread.id, {
       links: {
         afterId,
@@ -738,6 +820,7 @@ export function createThreadRecords({
         dependsOn: [...new Set(dependsOn)],
       },
       needs,
+      handOvers: handOversAfter({ needs: {}, handOvers: {} }, { waitKinds }),
     });
     giveLabel(db, thread);
   };
@@ -918,10 +1001,15 @@ export function createThreadRecords({
           patch.startedEarly,
           patch.dependsOn,
           patch.needs,
+          patch.waitKinds,
         ];
         if (linkFields.some((value) => value !== undefined)) {
           const isFinished = (dep: ThreadId) => isFinishedLifecycle(getThread(dep)?.lifecycle);
-          writeLinks(id, { links: linksAfter(before, patch, isFinished), needs: patch.needs });
+          writeLinks(id, {
+            links: linksAfter(before, patch, isFinished),
+            needs: patch.needs,
+            handOvers: handOversAfter(before, patch),
+          });
         }
         const event = workEventOf(before.lifecycle, patch.lifecycle ?? before.lifecycle);
         if (event !== undefined) onWork?.({ threadId: id, event });
@@ -931,6 +1019,27 @@ export function createThreadRecords({
         emit([id, ...followers].map((changed) => ({ kind: "thread" as const, id: changed })));
       }
       return updated;
+    },
+
+    setHandOver({ id, from, state, text }) {
+      db.prepare(
+        `UPDATE thread_deps SET state = ?, given = ?
+         WHERE thread_id = ? AND depends_on = ? AND kind = 'one'`,
+      ).run(state, text ?? null, id, from);
+      emit([{ kind: "thread", id }]);
+    },
+
+    handedOverTo(id) {
+      return db
+        .prepare(
+          `SELECT depends_on, given FROM thread_deps
+           WHERE thread_id = ? AND state <> 'refused' AND given IS NOT NULL ORDER BY position`,
+        )
+        .all(id)
+        .map((raw) => {
+          const row = GivenRowSchema.parse(raw);
+          return { from: row.depends_on, text: row.given };
+        });
     },
 
     deleteThreads({ treeId, ids }) {

@@ -1,15 +1,18 @@
 /**
- * A node that has not started is paused while it waits for a dropped node (D3): that work never
- * comes, so its lead says what to do. Nothing is stored: the wait on a dropped node says it, and
- * reopening that node makes it an ordinary wait again.
+ * A node that has not started is paused while it waits for what never comes (D3): the work of a
+ * dropped node, or a thing that the other node did not hand over. Its lead says what to do. That it
+ * is paused is not stored: the wait says it, and reopening the other node makes it an ordinary wait
+ * again.
  *
  * The node it comes after is another matter. Whoever dropped that one chose what happens to the
  * nodes after it, so it pauses nothing, and neither do the dropped nodes above it in the same line.
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import { findStuck } from "@pi-canopy/shared/places/stuck-check";
-import { idAndTitle } from "../messages/node-texts";
+import { canopyNote, idAndTitle } from "../messages/node-texts";
 import type { ThreadRecord } from "../records/thread-records";
+import type { NodeOutbox } from "../sessions/node-outbox";
+import { waitState } from "./child-state";
 import { checkedNode } from "./placement";
 
 /** Every thread of the tree by id. */
@@ -18,7 +21,13 @@ export type Members = ReadonlyMap<ThreadId, ThreadRecord>;
 export const byThreadId = (members: readonly ThreadRecord[]): Members =>
   new Map(members.map((node) => [node.id, node]));
 
-/** The dropped nodes that keep a draft from starting. */
+/** What it waits for that can still come. */
+export const openWaits = (node: ThreadRecord, members: Members): ThreadRecord[] =>
+  node.dependsOn
+    .flatMap((id) => members.get(id) ?? [])
+    .filter((dep) => waitState(node, dep) === "open");
+
+/** The nodes that keep a draft from starting because what it needs from them never comes. */
 export function pausedBy(node: ThreadRecord, members: Members): ThreadRecord[] {
   if (node.lifecycle !== "draft") return [];
   const line = new Set<ThreadId>();
@@ -29,7 +38,7 @@ export function pausedBy(node: ThreadRecord, members: Members): ThreadRecord[] {
   }
   return node.dependsOn.flatMap((id) => {
     const dep = members.get(id);
-    if (dep?.lifecycle !== "dropped" || id === node.afterId) return [];
+    if (dep === undefined || id === node.afterId || waitState(node, dep) !== "lost") return [];
     // A wait it took over with its place has no reason; one with a reason was asked for.
     return line.has(id) && node.needs[id] === undefined ? [] : [dep];
   });
@@ -41,20 +50,70 @@ export const waitText = (node: Pick<ThreadRecord, "needs">, dep: ThreadRecord): 
   return `${idAndTitle(dep)}${need === undefined ? "" : ` (${need})`}`;
 };
 
+/** `3A "Colours" (the shared colour file), which is dropped`: why that never comes. */
+export function lostText(node: Pick<ThreadRecord, "needs">, dep: ThreadRecord): string {
+  const why =
+    dep.lifecycle === "dropped"
+      ? "is dropped"
+      : dep.lifecycle === "completed"
+        ? "is done and did not hand it over"
+        : "cannot hand it over";
+  return `${waitText(node, dep)}, which ${why}`;
+}
+
 /** What a lead reads when nodes are paused, with the ways out. */
 export function pausedText(paused: readonly ThreadRecord[], members: Members): string {
   const lines = paused.map(
     (node) =>
       `- ${idAndTitle(node)} waited for ${pausedBy(node, members)
-        .map((dep) => waitText(node, dep))
+        .map((dep) => lostText(node, dep))
         .join(" and ")}`,
   );
   return [
-    "Paused, because a node they need is dropped:",
+    "Paused, because what they need does not come:",
     ...lines,
-    "None of these starts until you change `waitsFor` with `update_node` (leave the dropped node " +
+    "None of these starts until you change `waitsFor` with `update_node` (leave that node " +
       "out, or name another one) or remove it.",
   ].join("\n");
+}
+
+/**
+ * Posts one message to each lead of paused nodes. The text for `readerId`, who reads about them
+ * anyway, is returned instead.
+ */
+export function tellPaused(
+  outbox: Pick<NodeOutbox, "post">,
+  {
+    paused,
+    members,
+    why,
+    readerId,
+    key,
+  }: {
+    readonly paused: readonly ThreadRecord[];
+    readonly members: Members;
+    /** What happened, for a lead who does not know. */
+    readonly why: string;
+    readonly readerId?: ThreadId;
+    /** Unique per event. */
+    readonly key: string;
+  },
+): string | undefined {
+  const byLead = new Map<ThreadId, ThreadRecord[]>();
+  for (const node of paused) {
+    const leadId = runningLead(node, members) ?? readerId;
+    if (leadId !== undefined) byLead.set(leadId, [...(byLead.get(leadId) ?? []), node]);
+  }
+  for (const [leadId, nodes] of byLead) {
+    if (leadId === readerId) continue;
+    outbox.post({
+      key: `paused:${key}:${leadId}`,
+      threadId: leadId,
+      text: canopyNote(`${why}\n\n${pausedText(nodes, members)}`),
+    });
+  }
+  const mine = readerId === undefined ? undefined : byLead.get(readerId);
+  return mine === undefined ? undefined : pausedText(mine, members);
 }
 
 /**

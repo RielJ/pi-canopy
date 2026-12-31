@@ -68,7 +68,13 @@ function sameTree(a: TreeSummary, b: TreeSummary): boolean {
 }
 
 function sameEdge(a: TreeEdge, b: TreeEdge): boolean {
-  return a.kind === b.kind && a.source === b.source && a.target === b.target && a.need === b.need;
+  return (
+    a.kind === b.kind &&
+    a.source === b.source &&
+    a.target === b.target &&
+    a.need === b.need &&
+    a.handOver === b.handOver
+  );
 }
 
 /**

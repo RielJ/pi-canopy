@@ -17,13 +17,21 @@ import type { Logger } from "pino";
 import type { CommandFailure } from "@/features/previews/run-command";
 import type { NodeWaits } from "../cards/node-waits";
 import type { ChildLanding, ChildLandResult } from "../landing/land-child";
-import { canopyNote, checksFailedText, conflictText, nodeName } from "../messages/node-texts";
+import {
+  canopyNote,
+  checksFailedText,
+  conflictText,
+  idAndTitle,
+  nodeName,
+} from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
 import type { NodeSessions } from "../sessions/node-sessions";
 import type { Worktrees } from "../worktrees/worktrees";
 import type { ChildNotes } from "./child-notes";
 import { isAwaited, isBlocked, isOpen } from "./child-state";
+import { owedBy, tellNeverComes } from "./hand-over";
+import { tellRedone } from "./redone";
 import { type ChildLimitOf, type PendingMoves, startReady } from "./start-ready";
 
 /** Conflict notes one child gets before its parent is told instead. */
@@ -193,10 +201,13 @@ export function applyLanding(
         threadId: child.parentId,
         text: canopyNote(`${nodeName(child)} is done. ${landed.note}`),
       });
+      notes.takeMerged(threadId);
+      tellRedone({ records, outbox }, child);
       break;
     case "landed":
       // Before `completed`, so cleanup removes the folder.
       worktrees.markLanded(threadId);
+      if (notes.takeMerged(threadId)) tellRedone({ records, outbox }, child);
       if (landed.note !== undefined) {
         outbox.post({
           key: `child-checks:${threadId}:${child.messageCount}`,
@@ -212,7 +223,18 @@ export function applyLanding(
       return _exhaustive;
     }
   }
+  // Only the user's word makes a node done that still owes something: `report` refuses it.
+  const waiting = owedBy(records, child);
   records.updateThread({ id: threadId, patch: { lifecycle: "completed" } });
+  tellNeverComes(
+    { records, outbox },
+    {
+      from: child,
+      waiting,
+      why: `${idAndTitle(child)} is done, but it did not hand over what other nodes need from it.`,
+      key: `${threadId}:${child.messageCount}`,
+    },
+  );
   startReady({ records, outbox, waits, editing, limitOf, treeId: child.treeId });
   return "done";
 }

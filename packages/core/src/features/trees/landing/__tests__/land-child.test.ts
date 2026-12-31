@@ -124,6 +124,66 @@ describe("a build child that is done", () => {
     cleanup.stop();
   });
 
+  it("tells the lead who built on the earlier work when a reopened node lands new work", async () => {
+    // Only for a: a held turn of the head would keep its messages back.
+    fx.fake.script([HELD]);
+    await propose(
+      { title: "a" },
+      { title: "b", after: "a" },
+      { title: "c", after: "b", waitsFor: [{ node: "a", need: "its part" }] },
+    );
+    await work("a", { "a.txt": "one\n" });
+    await becomes("a", "completed");
+    await started("b");
+    const notes = () =>
+      messagesTo(fx, fx.headId).filter((text) => text.includes('1A "a" has new work'));
+
+    const redo = async (
+      callId: string,
+      files: Record<string, string>,
+      beforeReport = async (): Promise<unknown> => undefined,
+    ) => {
+      // A message is what reopens a node, and each one counts.
+      const { id, messageCount } = child("a");
+      fx.records.updateThread({
+        id,
+        patch: { lifecycle: "active", reportedAt: null, messageCount: messageCount + 1 },
+      });
+      const session = await fx.nodes.sessions.ensureSession(id);
+      if (!session.ok) throw new Error(session.error.message);
+      for (const [file, text] of Object.entries(files)) {
+        await writeFile(join(folder("a"), file), text);
+      }
+      await beforeReport();
+      await callTool(fx, {
+        threadId: child("a").id,
+        name: "report",
+        callId,
+        input: { result: "done", text: `${callId}.` },
+      });
+      await becomes("a", "completed");
+      await isTold(fx.headId, `${callId}.`);
+    };
+    // Nothing changed, so nobody has to look.
+    await redo("again", {});
+    expect(notes()).toEqual([]);
+
+    await redo("changed", { "a.txt": "two\n" });
+    await vi.waitFor(() => expect(notes()).toHaveLength(1), { timeout: 5000 });
+    expect(notes()[0]).toContain(`- ${child("b").label} "b"`);
+    // It has not started, so it gets the new work.
+    expect(notes()[0]).not.toContain('"c"');
+
+    // Core stopped after the merge and before it wrote down what landed.
+    await redo("merged", { "a.txt": "three\n" }, () =>
+      fx.nodes.landing.land(child("a"), { isCurrent: () => true, runsChecks: false }),
+    );
+    await vi.waitFor(() => expect(notes()).toHaveLength(2), { timeout: 5000 });
+    // Told once: the next report without new work tells nobody.
+    await redo("same", {});
+    expect(notes()).toHaveLength(2);
+  });
+
   it("lands while a command it left running goes on, and tells the parent", async () => {
     fx.fake.script([HELD]);
     await propose({ title: "a" });

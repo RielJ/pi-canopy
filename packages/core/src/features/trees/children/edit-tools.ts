@@ -27,7 +27,9 @@ import {
 } from "./child-args";
 import type { ChildNotes } from "./child-notes";
 import { moveNode } from "./move-place";
-import { byThreadId, pausedBy, waitText } from "./paused";
+import { tooLateText, twiceText } from "./child-links";
+import { isOpen } from "./child-state";
+import { byThreadId, lostText, pausedBy } from "./paused";
 import { patchProblem } from "./placement";
 import type { ChildScheduler } from "./scheduler";
 import { type Found, type OpenTarget, openTarget } from "./subtree";
@@ -39,7 +41,7 @@ type Deps = {
   readonly notes: Pick<ChildNotes, "clear">;
 };
 
-/** Says so when the node waits for dropped work after the edit. */
+/** Says so when the node waits for what never comes after the edit. */
 function pausedNote(records: ThreadRecords, id: ThreadId): string {
   const node = records.getThread(id);
   if (node === undefined) return "";
@@ -47,7 +49,7 @@ function pausedNote(records: ThreadRecords, id: ThreadId): string {
   const paused = pausedBy(node, members);
   if (paused.length === 0) return "";
   return (
-    ` It is paused, because it waits for dropped work: ${paused.map((dep) => waitText(node, dep)).join(", ")}. ` +
+    ` It is paused, because it needs ${paused.map((dep) => lostText(node, dep)).join(", and ")}. ` +
     "Change `waitsFor` with `update_node`."
   );
 }
@@ -88,7 +90,8 @@ function waitsPatch(
     };
   }
   const needs: Record<string, string> = {};
-  for (const { node: ref, need } of waitsFor ?? []) {
+  const waitKinds: Record<string, "all" | "one"> = {};
+  for (const { node: ref, need, until } of waitsFor ?? []) {
     const node = tree.find(ref);
     if (node === undefined) {
       return { ok: false, error: `No node in this tree is "${ref}". Call list_nodes for the IDs.` };
@@ -96,7 +99,13 @@ function waitsPatch(
     if (node.id === target.id) {
       return { ok: false, error: `${idAndTitle(target)} cannot wait on itself.` };
     }
+    if (needs[node.id] !== undefined) return { ok: false, error: twiceText(idAndTitle(node)) };
+    const hasIt = target.handOvers[node.id] === "handed_over" && target.needs[node.id] === need;
+    if (until === "handed_over" && !isOpen(node) && !hasIt) {
+      return { ok: false, error: tooLateText(node) };
+    }
     needs[node.id] = need;
+    waitKinds[node.id] = until === "handed_over" ? "one" : "all";
   }
   const isEarly = startEarly ?? target.startedEarly;
   const others =
@@ -104,7 +113,7 @@ function waitsPatch(
   const patch: ThreadPatch = {
     dependsOn: [...(afterId === null || isEarly ? [] : [afterId]), ...others],
     startedEarly: isEarly,
-    ...(waitsFor === undefined ? {} : { needs }),
+    ...(waitsFor === undefined ? {} : { needs, waitKinds }),
   };
   const problem = patchProblem(tree.members, new Map([[target.id, patch]]));
   return problem === undefined ? { ok: true, value: patch } : { ok: false, error: problem };

@@ -1,4 +1,5 @@
 import type { TreeEdge, TreeNode } from "@pi-canopy/shared/tree/tree";
+import { waitText } from "@/features/threads/wait-text";
 
 /** The fork group siblings of a thread (W10.2), with how many of them are Done. */
 export type Siblings = {
@@ -59,6 +60,26 @@ function countDone(list: TreeNode[]): Siblings {
   return { nodes: list, done: list.filter((node) => node.status.kind === "done").length };
 }
 
+/** The thread at the other end of a wait, and what the wait is for. */
+export type WaitLink = { readonly node: TreeNode; readonly note: string | undefined };
+
+const noteOf = (edge: TreeEdge): string | undefined =>
+  edge.handOver === "lost" ? `${edge.need ?? "This"}, does not come` : waitText(edge);
+
+/** The threads that wait for this one to hand something over. A dropped one no longer does. */
+export function handsOverTo(
+  nodes: ReadonlyMap<string, TreeNode>,
+  edges: ReadonlyMap<string, TreeEdge>,
+  threadId: string,
+): WaitLink[] {
+  return [...edges.values()].flatMap((edge) => {
+    if (edge.handOver === undefined || edge.source !== threadId) return [];
+    const node = nodes.get(edge.target);
+    if (node === undefined || node.lifecycle === "dropped") return [];
+    return [{ node, note: noteOf(edge) }];
+  });
+}
+
 /**
  * The threads this one waits on (FR-11), from the graph's `dependency` edges (dependency →
  * dependent). A dependency the topic doesn't list (not loaded, or deleted) is left out.
@@ -67,12 +88,12 @@ export function waitsOnOf(
   nodes: ReadonlyMap<string, TreeNode>,
   edges: ReadonlyMap<string, TreeEdge>,
   threadId: string,
-): TreeNode[] {
-  const waitsOn: TreeNode[] = [];
+): WaitLink[] {
+  const waitsOn: WaitLink[] = [];
   for (const edge of edges.values()) {
     if (edge.kind !== "dependency" || edge.target !== threadId) continue;
     const node = nodes.get(edge.source);
-    if (node !== undefined) waitsOn.push(node);
+    if (node !== undefined) waitsOn.push({ node, note: noteOf(edge) });
   }
   return waitsOn;
 }
@@ -129,7 +150,8 @@ export function pullPrompts(input: {
   const { nodes, edges, threadId } = input;
   const skip = new Set([...input.pulledFrom, ...input.dismissed]);
   const prompts = new Map<string, TreeNode>();
-  for (const node of [...siblingsOf(nodes, threadId).nodes, ...waitsOnOf(nodes, edges, threadId)]) {
+  const waitsOn = waitsOnOf(nodes, edges, threadId).map(({ node }) => node);
+  for (const node of [...siblingsOf(nodes, threadId).nodes, ...waitsOn]) {
     if (node.status.kind === "done" && !skip.has(node.id)) prompts.set(node.id, node);
   }
   return [...prompts.values()];

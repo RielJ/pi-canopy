@@ -1009,6 +1009,28 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "node_messages_joined",
     up: (db) => db.exec("ALTER TABLE node_messages ADD COLUMN joined TEXT"),
   },
+  {
+    // Who must follow a decision, and which nodes were told (`features/trees/decisions/`).
+    id: 55,
+    name: "decision_tells",
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE decisions ADD COLUMN whole_tree INTEGER NOT NULL DEFAULT 0;
+        CREATE TABLE decision_tells (
+          decision_id INTEGER NOT NULL REFERENCES decisions(id) ON DELETE CASCADE,
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          PRIMARY KEY (decision_id, thread_id)
+        ) STRICT;
+        CREATE INDEX decision_tells_thread ON decision_tells (thread_id);
+      `);
+    },
+  },
+  {
+    // What the other node handed over, for a wait of kind `one` (`children/hand-over.ts`).
+    id: 56,
+    name: "hand_over_text",
+    up: (db) => db.exec("ALTER TABLE thread_deps ADD COLUMN given TEXT"),
+  },
 ];
 
 export class MigrationError extends Error {

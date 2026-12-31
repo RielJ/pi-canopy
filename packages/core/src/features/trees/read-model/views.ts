@@ -26,7 +26,7 @@ import type {
 import type { SessionActivity } from "@/features/harness/port/harness";
 import type { StartedCount } from "../build-choice/started-sessions";
 import type { NodeWait, WaitBadges } from "../cards/node-waits";
-import { isBlocked, isUserFork } from "../children/child-state";
+import { isBlocked, isUserFork, waitState } from "../children/child-state";
 import { briefText } from "../messages/node-texts";
 import { continuedBy, type ThreadRecord, type TreeRecord } from "../records/thread-records";
 import type { TurnResult } from "./users-move";
@@ -248,23 +248,36 @@ export function treeEdge(args: {
   readonly source: ThreadRecord["id"];
   readonly target: ThreadRecord["id"];
   readonly need?: string | undefined;
+  readonly handOver?: TreeEdge["handOver"];
 }): TreeEdge {
-  const { kind, source, target, need } = args;
-  const id = `${kind}:${source}:${target}`;
-  return { id, kind, source, target, ...(need === undefined ? {} : { need }) };
+  const { kind, source, target, need, handOver } = args;
+  return {
+    id: `${kind}:${source}:${target}`,
+    kind,
+    source,
+    target,
+    ...(need === undefined ? {} : { need }),
+    ...(handOver === undefined ? {} : { handOver }),
+  };
 }
 
 /** A tree's edges: parent to child, and to a thread from each one it waits for or comes after. */
 export function treeEdges(threads: readonly ThreadRecord[]): TreeEdge[] {
-  const ids = new Set(threads.map((thread) => thread.id));
+  const ids = new Map(threads.map((thread) => [thread.id, thread]));
   return threads.flatMap((thread) => [
     ...(thread.parentId !== null && ids.has(thread.parentId)
       ? [treeEdge({ kind: "parent", source: thread.parentId, target: thread.id })]
       : []),
     ...thread.dependsOn
-      .filter((id) => ids.has(id))
-      .map((id) =>
-        treeEdge({ kind: "dependency", source: id, target: thread.id, need: thread.needs[id] }),
+      .flatMap((id) => ids.get(id) ?? [])
+      .map((dep) =>
+        treeEdge({
+          kind: "dependency",
+          source: dep.id,
+          target: thread.id,
+          need: thread.needs[dep.id],
+          handOver: thread.handOvers[dep.id] === undefined ? undefined : waitState(thread, dep),
+        }),
       ),
     ...continuedBy(thread)
       .filter((id) => ids.has(id) && !thread.dependsOn.includes(id))
@@ -329,7 +342,11 @@ export function treeNode(args: {
     archivedInTree: thread.archived,
     ...withClosed(tree),
     modelShortName: thread.runSettings.model?.id ?? null,
-    unblocks: threads.filter((other) => other.dependsOn.includes(thread.id)).length,
+    unblocks: threads.filter(
+      (other) =>
+        other.dependsOn.includes(thread.id) &&
+        (other.handOvers[thread.id] === undefined || waitState(other, thread) === "open"),
+    ).length,
     ...badges,
     ...(pausedBy.length > 0 ? { pausedBy: [...pausedBy] } : {}),
     ...(stuckWith.length > 0 ? { stuckWith: [...stuckWith] } : {}),

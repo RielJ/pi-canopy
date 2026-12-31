@@ -3,9 +3,11 @@
  * names agents of the same list by index, so they can be renamed and removed in the card.
  */
 import type { SplitAgent } from "@pi-canopy/shared/cards/split";
+import type { ThreadId } from "@pi-canopy/shared/keys";
 import { idAndTitle, nodeByRef } from "../messages/node-texts";
 import type { ThreadRecord } from "../records/thread-records";
 import type { ProposedChild } from "./child-args";
+import { isOpen } from "./child-state";
 import type { Found, Subtree } from "./subtree";
 
 type Target =
@@ -13,6 +15,18 @@ type Target =
   | { readonly kind: "node"; readonly node: ThreadRecord };
 
 const refuse = (error: string) => ({ ok: false, error }) as const;
+
+/** Why nothing can be handed over by a node that is over. */
+export const tooLateText = (node: ThreadRecord): string =>
+  node.lifecycle === "dropped"
+    ? `${idAndTitle(node)} is dropped, so it hands nothing over.`
+    : `${idAndTitle(node)} is done, so it hands nothing over. Wait until it is \`done\` instead: ` +
+      "its report then comes along.";
+
+/** One wait per node: of two, the longer one would get lost. */
+export const twiceText = (name: string): string =>
+  `\`waitsFor\` names ${name} twice. Name it once, with everything you need from it in \`need\`. ` +
+  "If any of that is only there when the node is done, leave `until` out.";
 
 export function linkChildren(
   { editor, members, find }: Subtree,
@@ -71,6 +85,20 @@ export function linkChildren(
       }
       waits.push(target);
     }
+    const named = new Set<ThreadId | number>();
+    for (const { node: ref, until } of waitsFor) {
+      const target = targetOf(ref);
+      if (target === undefined) continue;
+      const key = target.kind === "new" ? target.index : target.node.id;
+      if (named.has(key)) {
+        const name = target.kind === "new" ? `"${target.title}"` : idAndTitle(target.node);
+        return refuse(`"${child.title}": ${twiceText(name)}`);
+      }
+      named.add(key);
+      if (until === "handed_over" && target.kind === "node" && !isOpen(target.node)) {
+        return refuse(`"${child.title}": ${tooLateText(target.node)}`);
+      }
+    }
     const target = before === undefined ? undefined : targetOf(before);
     if (before !== undefined && target?.kind !== "node") {
       return refuse(`"${child.title}": \`before\` takes one of your earlier children.`);
@@ -78,9 +106,11 @@ export function linkChildren(
 
     const inCall = [...new Set(waits.flatMap((each) => (each.kind === "new" ? each.index : [])))];
     const earlier = [...new Set(waits.filter((each) => each.kind === "node").map(nameOf))];
-    const needs = waitsFor.flatMap(({ node, need }) => {
+    const needs = waitsFor.flatMap(({ node, need, until }) => {
       const waited = targetOf(node);
-      return waited === undefined ? [] : [{ node: nameOf(waited), need }];
+      if (waited === undefined) return [];
+      const entry = { node: nameOf(waited), need };
+      return [until === "handed_over" ? { ...entry, until } : entry];
     });
     const [first] = waits;
     linked.push({

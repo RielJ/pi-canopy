@@ -11,6 +11,7 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { CheckCommands } from "@pi-canopy/shared/project-setup/project-setup";
 import type { CommandFailure } from "@/features/previews/run-command";
 import { createKeyedLock } from "@/lib/keyed-lock";
+import type { ChildNotes } from "../children/child-notes";
 import type { ReadFiles } from "../reads/read-files";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { type NodeFolders, ownWorktree } from "../sessions/node-folders";
@@ -68,6 +69,7 @@ export function createChildLanding({
   checksOf,
   checks,
   checkRecords,
+  notes,
 }: {
   records: Pick<ThreadRecords, "getTree" | "listThreads">;
   worktrees: Pick<Worktrees, "checkOut" | "ensure" | "touch">;
@@ -78,6 +80,7 @@ export function createChildLanding({
   checksOf: (repoPath: string) => CheckCommands | undefined;
   checks: LandingChecks;
   checkRecords: Pick<CheckRecords, "isForced">;
+  notes: Pick<ChildNotes, "markMerged">;
 }): ChildLanding {
   const lock = createKeyedLock();
   /** Whether it holds the finished work of a node below it. */
@@ -155,6 +158,7 @@ export function createChildLanding({
             reads.moved({ ownerId: child.id, files });
             return;
           }
+          notes.markMerged(child.id);
           snapshots.landed(target.threadId, { from: move.from, to: move.to });
           reads.moved({ ownerId: target.threadId, files, landedBy: child.id });
         },

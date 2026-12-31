@@ -99,6 +99,7 @@ Run named journeys. Never improvise a browser session for something a journey co
 | `scroll`      | A session     | `pair`, `add-project`, `history` (a long session), then real wheel steps up, 3 to 120 px each, that must stay where the reader left them: `finished`, `opening`, `card` (a card in place of the composer), `streaming` (the text never jumps back) and `panes`; `opens-at-end`, `follows` and `follows-again` check the end still holds; `list-*` swipe the session list, with 44 agents in one session, with a finger at 390 px, and scroll it in its column at 1280 px (`journeys/scroll.sh`; wheel and touch input come from `wheel.ts`) |
 | `files`       | Side panel    | `pair`, `add-project`, `open` (a Build session's Files tab), `appears` (a file made outside a turn is listed with nothing clicked), `diff` (its open diff takes the next edit) (`journeys/files.sh`) |
 | `retry`       | Failed turn   | `pair`, `add-project`, `failed` (the turn shows its reason and Retry), `goes-on` (Retry starts a turn in the same session, and it answers) (`journeys/retry.sh`) |
+| `hand-over`   | Agents        | `pair`, `add-project`, `waits` (Page stays a draft while Colours runs), `owes` (both panels name the thing), `handed-over` (the open panel says so without a reload, and Page starts with the text), `phone` (`journeys/hand-over.sh`) |
 
 - No name runs `core`. Several names run in one instance; each journey starts a new browser and
   pairs it with a fresh link.

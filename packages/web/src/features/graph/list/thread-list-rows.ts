@@ -1,6 +1,7 @@
 import type { TreeEdge, TreeNode } from "@pi-canopy/shared/tree/tree";
 import { tagAndTitle } from "@/features/threads/node-tag";
 import { NONE_STARTED, type StartedBy } from "@/features/threads/started-by";
+import { waitText } from "@/features/threads/wait-text";
 import { tagsOf } from "../canvas/card-facts";
 import { keptThreadIds, matchesFilter, type ThreadFilter } from "../filter/filter";
 import { treeLines } from "../layout/tree";
@@ -11,7 +12,7 @@ export type ThreadListRow = {
   readonly depth: number;
   /** The threads this one depends on (dependency edges into it) and why, in edge order. */
   readonly waitsOn: readonly string[];
-  /** The ones of `waitsOn` that are dropped and keep it from starting. */
+  /** The ones of `waitsOn` that never come and keep it from starting. */
   readonly pausedOn: readonly string[];
   /** The IDs of the nodes it waits in a loop with; "" for none. */
   readonly stuckWith: string;
@@ -67,7 +68,8 @@ export function threadListRows(
     if (edge.kind !== "dependency") continue;
     const source = nodes.get(edge.source);
     if (source === undefined) continue;
-    const text = `${tagAndTitle(source)}${edge.need === undefined ? "" : ` (${edge.need})`}`;
+    const need = waitText(edge);
+    const text = `${tagAndTitle(source)}${need === undefined ? "" : ` (${need})`}`;
     waitsOn.set(edge.target, (waitsOn.get(edge.target) ?? new Map()).set(source.id, text));
   }
 

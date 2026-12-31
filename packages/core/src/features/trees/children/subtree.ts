@@ -3,6 +3,7 @@ import type { ThreadId } from "@pi-canopy/shared/keys";
 import { findNode, idAndTitle, nodeByRef } from "../messages/node-texts";
 import type { ThreadRecord, ThreadRecords } from "../records/thread-records";
 import { isOpen, stateName } from "./child-state";
+import { openWaits } from "./paused";
 
 export type Found<T> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
@@ -148,7 +149,7 @@ export function readSubtree({
           })
           .join(", "),
       links: (thread) => ({
-        waitsOn: thread.dependsOn.filter((id) => openIds.has(id)),
+        waitsOn: openWaits(thread, byId).map(({ id }) => id),
         waitedOnBy: members
           .filter((other) => openIds.has(other.id) && other.dependsOn.includes(thread.id))
           .map((other) => other.id),

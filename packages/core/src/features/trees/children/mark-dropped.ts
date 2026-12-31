@@ -8,11 +8,11 @@
  */
 import type { ThreadId } from "@pi-canopy/shared/keys";
 import type { AfterDrop } from "@pi-canopy/shared/threads/thread-requests";
-import { canopyNote, idAndTitle } from "../messages/node-texts";
+import { idAndTitle } from "../messages/node-texts";
 import type { ThreadPatch, ThreadRecord, ThreadRecords } from "../records/thread-records";
 import type { NodeOutbox } from "../sessions/node-outbox";
-import { isOpen } from "./child-state";
-import { byThreadId, type Members, pausedBy, pausedText, runningLead } from "./paused";
+import { isOpen, waitState } from "./child-state";
+import { byThreadId, type Members, pausedBy, tellPaused } from "./paused";
 import { patchProblem } from "./placement";
 
 type Records = Pick<ThreadRecords, "listThreads" | "updateThread">;
@@ -61,20 +61,40 @@ function linesAfter(
   return { nodes, kept };
 }
 
+/** A wait that passes from one node to another. */
+type Passed = { readonly need: string | undefined; readonly kind: "all" | "one" };
+
+/** Adds the wait of `from` for `id`. With another one there, the longer wait and the first need stay. */
+function pass(waits: Map<ThreadId, Passed>, from: ThreadRecord, id: ThreadId): void {
+  const other = waits.get(id);
+  const isAll = from.handOvers[id] === undefined || other?.kind === "all";
+  waits.set(id, { need: other?.need ?? from.needs[id], kind: isAll ? "all" : "one" });
+}
+
+/** Whether `waiter` waits for `id` itself, and at least as long as `from` does. */
+const waitsAsLong = (waiter: ThreadRecord, from: ThreadRecord, id: ThreadId): boolean =>
+  waiter.dependsOn.includes(id) &&
+  (waiter.handOvers[id] === undefined || from.handOvers[id] !== undefined);
+
 /** A deleted node takes the waits for it along, so whatever waited for it takes over its open ones. */
 function behindDeleted(waiter: ThreadRecord, members: Members, gone: ReadonlySet<ThreadId>) {
-  const waits = new Map<ThreadId, string | undefined>();
+  const waits = new Map<ThreadId, Passed>();
   const seen = new Set<ThreadId>([waiter.id]);
   const stack = waiter.dependsOn.filter((id) => gone.has(id));
   for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
     if (seen.has(at)) continue;
     seen.add(at);
     const node = members.get(at);
-    for (const id of node?.dependsOn ?? []) {
+    if (node === undefined) continue;
+    for (const id of node.dependsOn) {
       const dep = members.get(id);
       if (gone.has(id)) stack.push(id);
-      else if (dep !== undefined && isOpen(dep) && !waiter.dependsOn.includes(id)) {
-        waits.set(id, waits.get(id) ?? node?.needs[id]);
+      else if (
+        dep !== undefined &&
+        waitState(node, dep) === "open" &&
+        !waitsAsLong(waiter, node, id)
+      ) {
+        pass(waits, node, id);
       }
     }
   }
@@ -84,7 +104,7 @@ function behindDeleted(waiter: ThreadRecord, members: Members, gone: ReadonlySet
 
 /** What a node after a dropped one takes over, with the reasons. */
 function inherited(waiter: ThreadRecord, members: Members, gone: ReadonlySet<ThreadId>) {
-  const waits = new Map<ThreadId, string | undefined>();
+  const waits = new Map<ThreadId, Passed>();
   const seen = new Set<ThreadId>();
   // What it waits for, itself or through the nodes that this drop takes together.
   const held = new Set(waiter.dependsOn);
@@ -97,12 +117,11 @@ function inherited(waiter: ThreadRecord, members: Members, gone: ReadonlySet<Thr
     for (const id of passed) {
       held.add(id);
       const dep = members.get(id);
-      if (dep === undefined || id === waiter.id || waiter.dependsOn.includes(id)) continue;
+      if (dep === undefined || id === waiter.id || waitsAsLong(waiter, above, id)) continue;
       const isPlace = id === above.afterId;
-      // A dropped one it waited for paused it, so that pauses the node after it too.
-      if (isOpen(dep) || (dep.lifecycle === "dropped" && !isPlace)) {
-        waits.set(id, waits.get(id) ?? above.needs[id]);
-      }
+      const state = waitState(above, dep);
+      // What paused it pauses the node after it too.
+      if (state === "open" || (state === "lost" && !isPlace)) pass(waits, above, id);
     }
     at = above.startedEarly ? null : above.afterId;
   }
@@ -142,7 +161,11 @@ export function markDropped(
   for (const waiter of members.values()) {
     if (!canWait(waiter)) continue;
     const isMovedUp =
-      after === "up" && waiter.afterId === target.id && waiter.lifecycle === "draft";
+      after === "up" &&
+      waiter.afterId === target.id &&
+      waiter.lifecycle === "draft" &&
+      // Below that one it would wait until all of it is done, and that can be for ever.
+      (target.afterId === null || waiter.handOvers[target.afterId] === undefined);
     const waits = (isDeleted ? behindDeleted : inherited)(waiter, members, gone);
     if (waits.size === 0 && !isMovedUp) continue;
     const place = ((): Required<Pick<ThreadPatch, "afterId" | "startedEarly">> => {
@@ -165,10 +188,11 @@ export function markDropped(
       ],
       needs: Object.fromEntries(
         added.flatMap((id) => {
-          const need = waits.get(id);
+          const need = waiter.needs[id] ?? waits.get(id)?.need;
           return need === undefined ? [] : [[id, need] as const];
         }),
       ),
+      waitKinds: Object.fromEntries(added.map((id) => [id, waits.get(id)?.kind ?? "all"] as const)),
     });
     // Only what a started node waited for before can make a loop, when that one was reopened.
     const added: ThreadId[] = [];
@@ -205,19 +229,6 @@ export function tellPausedLeads(
     readonly key: string;
   },
 ): string | undefined {
-  const byLead = new Map<ThreadId, ThreadRecord[]>();
-  for (const node of paused) {
-    const leadId = runningLead(node, members) ?? readerId;
-    byLead.set(leadId, [...(byLead.get(leadId) ?? []), node]);
-  }
-  for (const [leadId, nodes] of byLead) {
-    if (leadId === readerId) continue;
-    outbox.post({
-      key: `paused:${key}:${leadId}`,
-      threadId: leadId,
-      text: canopyNote(`${idAndTitle(target)} was dropped.\n\n${pausedText(nodes, members)}`),
-    });
-  }
-  const mine = byLead.get(readerId);
-  return mine === undefined ? undefined : pausedText(mine, members);
+  const why = `${idAndTitle(target)} was dropped.`;
+  return tellPaused(outbox, { paused, members, why, readerId, key });
 }

@@ -30,7 +30,7 @@ function rowLabel({
     threadAriaLabel(node),
     threadFooter(node),
     ...(unblocks > 0 ? [`unblocks ${unblocks}`] : []),
-    ...(isPaused(node) ? ["paused, because a node it needs is dropped"] : []),
+    ...(isPaused(node) ? ["paused, because what it needs does not come"] : []),
     ...(stuckWith === "" ? [] : [`stuck with ${stuckWith}`]),
     ...(waitsOn.length > 0 ? [`waits on ${waitsOn.join(", ")}`] : []),
     ...(node.startedEarly === true ? ["started early"] : []),
@@ -245,7 +245,7 @@ export function ThreadList({
                       isPaused(node) ? "text-foreground" : "truncate text-muted-foreground",
                     )}
                   >
-                    {isPaused(node) ? "Paused, needs a dropped node: " : "Waits on: "}
+                    {isPaused(node) ? "Paused, this does not come: " : "Waits on: "}
                     {(isPaused(node) ? pausedOn : waitsOn).join(", ")}
                   </span>
                 ) : null}

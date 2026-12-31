@@ -107,17 +107,44 @@ export function reportText(
     : `[report from ${nodeName(from)}]\n\n${body}`;
 }
 
+/** What a node owes other nodes, as it reads it. */
+export const owedText = (
+  owed: readonly { readonly to: NodeRef; readonly need: string }[],
+): string =>
+  "Other nodes wait for this from you. Give each its thing with `hand_over` as soon as it is " +
+  "ready; you cannot report `done` before that:\n\n" +
+  listed(owed.map(({ to, need }) => `${nodeName(to)}: ${need}`));
+
+/** What a node waited for and got, as it reads it. */
+export const handedOverText = (
+  things: readonly { readonly from: NodeRef; readonly need: string; readonly text: string }[],
+): string =>
+  [
+    "Handed over to you:",
+    ...things.map(({ from, need, text }) => `${nodeName(from)}, ${need}:\n\n${text}`),
+  ].join("\n\n");
+
 /**
- * A brief, below it what must be true at the end, what it needs from other nodes, then what the
- * nodes it waited for or comes after reported.
+ * A brief, below it what must be true at the end, what it owes other nodes, what it needs from
+ * them, what it was handed, then what the nodes it waited for or comes after reported.
  */
 export function briefText(
   { brief, doneWhen }: { readonly brief: string; readonly doneWhen: readonly string[] },
-  reports: readonly (Report & { readonly from: NodeRef })[] = [],
-  needs: readonly { readonly from: NodeRef; readonly need: string }[] = [],
+  {
+    reports = [],
+    needs = [],
+    owed = [],
+    handedOver = [],
+  }: {
+    readonly reports?: readonly (Report & { readonly from: NodeRef })[];
+    readonly needs?: readonly { readonly from: NodeRef; readonly need: string }[];
+    readonly owed?: Parameters<typeof owedText>[0];
+    readonly handedOver?: Parameters<typeof handedOverText>[0];
+  } = {},
 ): string {
   const parts = [brief];
   if (doneWhen.length > 0) parts.push(doneWhenText(doneWhen));
+  if (owed.length > 0) parts.push(canopyNote(owedText(owed)));
   if (needs.length > 0) {
     parts.push(
       canopyNote(
@@ -125,6 +152,7 @@ export function briefText(
       ),
     );
   }
+  if (handedOver.length > 0) parts.push(canopyNote(handedOverText(handedOver)));
   if (reports.length > 0) {
     parts.push(
       canopyNote("What the nodes you build on reported:"),
