@@ -63,14 +63,31 @@ it("sends each message once, in order, a turn at a time", async () => {
 });
 
 it("sends the news that waits in one turn, and a message with a turn of its own apart", async () => {
-  for (const key of ["report:a", "drop:b", "ask:q", "report:c", "ask-answer:d"]) await post(key);
+  for (const key of ["report:a", "drop:b", "ask-answer:q", "report:c", "drop:d"]) await post(key);
   release();
   await eventually(() => expect(texts()).toEqual(["go", "text report:a\n\ntext drop:b"]));
   release();
-  await eventually(() => expect(texts().at(-1)).toBe("text ask:q"));
+  await eventually(() => expect(texts().at(-1)).toBe("text ask-answer:q"));
   release();
-  await eventually(() => expect(texts().at(-1)).toBe("text report:c\n\ntext ask-answer:d"));
+  await eventually(() => expect(texts().at(-1)).toBe("text report:c\n\ntext drop:d"));
   expect(fx.nodes.outbox.isPending(fx.headId)).toBe(false);
+});
+
+it("sends news that is posted again no second time, alone or with other news", async () => {
+  for (const key of ["report:a", "unreachable:b"]) await post(key);
+  release();
+  await eventually(() => expect(texts()).toHaveLength(2));
+  // The turn still runs, so these wait together: `b` went along before, `a` under its own id.
+  for (const key of ["unreachable:b", "report:c", "report:a", "unreachable:b", "drop:d"]) {
+    await post(key);
+  }
+  release();
+  await eventually(() => expect(texts()).toHaveLength(3));
+  release();
+  await eventually(() => expect(fx.nodes.outbox.isPending(fx.headId)).toBe(false));
+  const all = texts().join("\n\n");
+  const sentKeys = [...all.matchAll(/text (\S+)/g)].map(([, key]) => key);
+  expect(sentKeys.toSorted()).toEqual(["drop:d", "report:a", "report:c", "unreachable:b"]);
 });
 
 it.each([
