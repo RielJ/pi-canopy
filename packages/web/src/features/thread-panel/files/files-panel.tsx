@@ -1,7 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
-import { ChevronRightIcon, FileIcon, FolderIcon } from "lucide-react";
+import { FileTypeIcon, FolderTypeIcon } from "@/features/files/file-icon";
+import { ChevronRightIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   fileTree,
@@ -71,7 +72,7 @@ function FileRow({
   const body = (
     <>
       <span aria-hidden className={CHEVRON_SLOT} />
-      <FileIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <FileTypeIcon path={file.path} />
       <span
         className={cn(
           "min-w-0 flex-1 truncate",
@@ -131,7 +132,7 @@ function FolderRow({
             className={cn("size-3.5 transition-transform duration-150", open && "rotate-90")}
           />
         </span>
-        <FolderIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <FolderTypeIcon open={open} />
         <span className="min-w-0 flex-1 truncate">{node.name}</span>
         {open ? null : (
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">

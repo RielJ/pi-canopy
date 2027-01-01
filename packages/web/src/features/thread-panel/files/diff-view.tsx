@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import { fetchFile } from "@/features/files/api";
 import { CodeTokens } from "@/features/files/code-tokens";
 import { CopyButton, copyText } from "@/features/files/copy-button";
+import { FileTypeIcon } from "@/features/files/file-icon";
 import { languageForPath } from "@/features/files/file-language";
 import { CodeLines, fileQueryKey } from "@/features/files/file-viewer";
 import { useHighlighted } from "@/features/files/use-highlighted";
@@ -180,9 +181,12 @@ export function DiffView({
     <div role="region" aria-label={`Changes in ${path}`} className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-center gap-2 border-b px-3 py-2">
         <div className="flex min-w-0 flex-1 flex-col">
-          <h2 className="truncate font-mono text-small" title={path}>
-            {file?.oldPath === undefined ? path : `${file.oldPath} → ${path}`}
-          </h2>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <FileTypeIcon path={path} />
+            <h2 className="truncate font-mono text-small" title={path}>
+              {file?.oldPath === undefined ? path : `${file.oldPath} → ${path}`}
+            </h2>
+          </div>
           <p className="flex gap-2 text-xs text-muted-foreground">
             {nodeTitle === undefined ? null : <span className="truncate">{nodeTitle}</span>}
             {file === undefined || file.binary ? null : (
