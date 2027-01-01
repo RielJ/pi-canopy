@@ -55,7 +55,6 @@ import { TreeRootsContext } from "./canvas/node-menu";
 import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
 import { ThreadList } from "./list/thread-list";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { RowNumbers } from "./canvas/row-numbers";
 import { edgeTone, ThreadEdge, type ThreadFlowEdge } from "./canvas/thread-edge";
 import { ThreadNode, type ThreadFlowNode } from "./canvas/thread-node";
 
@@ -486,8 +485,7 @@ function Canvas({
       {/* The shell gives `main` only a min-height, so React Flow's `height: 100%` needs a box
           with a definite height: an absolute one inside a flex-1 relative one. */}
       <div className="relative min-h-0 flex-1">
-        <div className="thread-graph absolute inset-0 flex" data-layout-ms={Math.round(layout.ms)}>
-          <RowNumbers rows={layout.rows} />
+        <div className="thread-graph absolute inset-0" data-layout-ms={Math.round(layout.ms)}>
           <ReactFlow<ThreadFlowNode, ThreadFlowEdge>
             nodes={nodes}
             edges={edges}
@@ -505,7 +503,6 @@ function Canvas({
             deleteKeyCode={null}
             onPaneClick={() => view.setState({ lineage: null, blocking: null, dependedOn: null })}
             aria-label="Thread graph"
-            className="min-w-0 flex-1"
           >
             <Background gap={24} size={1} />
             {focusTitle === undefined ? null : (
