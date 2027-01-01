@@ -10,6 +10,7 @@ import type { HighlightToken } from "streamdown";
 import { fetchFile } from "./api";
 import type { FileView } from "@pi-canopy/shared/side-panel/side-panel";
 import { CopyButton, copyText } from "./copy-button";
+import { FileTypeIcon } from "./file-icon";
 import { ImageActions } from "./image-actions";
 import { ImageZoom } from "./image-zoom";
 import { languageForPath } from "./file-language";
@@ -71,6 +72,7 @@ export function FileViewerPanel({
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border pr-[max(0.5rem,env(safe-area-inset-right))] pl-4">
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
+          <FileTypeIcon path={shownPath} className="self-center" />
           <h2 className="truncate font-mono text-sm">{shownPath}</h2>
           {lines !== undefined && (
             <span className="shrink-0 text-xs text-muted-foreground">{rangeLabel(lines)}</span>
