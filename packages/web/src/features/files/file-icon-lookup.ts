@@ -3,7 +3,7 @@ import type { ICON_URLS } from "./icon-assets";
 export type FileIconId = keyof typeof ICON_URLS;
 
 /** Exact file names (lower case) that beat their extension. */
-const BY_NAME: Record<string, FileIconId> = {
+const NAMES: Record<string, FileIconId> = {
   "package.json": "nodejs",
   "package-lock.json": "npm",
   ".npmrc": "npm",
@@ -11,6 +11,12 @@ const BY_NAME: Record<string, FileIconId> = {
   "bun.lock": "bun",
   "bun.lockb": "bun",
   "bunfig.toml": "bun",
+  "vite.config.ts": "vite",
+  "vite.config.js": "vite",
+  "vitest.config.ts": "vitest",
+  "vitest.config.js": "vitest",
+  "tailwind.config.ts": "tailwindcss",
+  "tailwind.config.js": "tailwindcss",
   "pnpm-lock.yaml": "pnpm",
   "pnpm-workspace.yaml": "pnpm",
   "yarn.lock": "yarn",
@@ -48,7 +54,7 @@ const BY_NAME: Record<string, FileIconId> = {
 };
 
 /** Extensions (lower case, no leading dot). A compound one such as `test.ts` beats `ts`. */
-const BY_EXTENSION: Record<string, FileIconId> = {
+const EXTENSIONS: Record<string, FileIconId> = {
   ts: "typescript",
   mts: "typescript",
   cts: "typescript",
@@ -147,16 +153,20 @@ const BY_EXTENSION: Record<string, FileIconId> = {
   ogg: "audio",
 };
 
+// Maps, because a file can be called `constructor`, which every object has.
+const BY_NAME = new Map(Object.entries(NAMES));
+const BY_EXTENSION = new Map(Object.entries(EXTENSIONS));
+
 /** The icon for a path: an exact file name first, then the longest matching extension, else a plain file. */
 export function fileIconId(path: string): FileIconId {
   const name = (path.split(/[\\/]/).pop() ?? path).toLowerCase();
-  const byName = BY_NAME[name];
+  const byName = BY_NAME.get(name);
   if (byName !== undefined) return byName;
   if (name.startsWith(".env.")) return "tune";
   // `a.test.ts` is tried as `test.ts`, then `ts`. A leading dot is a hidden-file dot, not an extension.
   const parts = name.replace(/^\./, "").split(".");
   for (let start = 1; start < parts.length; start += 1) {
-    const byExtension = BY_EXTENSION[parts.slice(start).join(".")];
+    const byExtension = BY_EXTENSION.get(parts.slice(start).join("."));
     if (byExtension !== undefined) return byExtension;
   }
   return "file";

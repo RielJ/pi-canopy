@@ -29,5 +29,6 @@ describe("fileIconId", () => {
     expect(fileIconId("notes.unknownext")).toBe("file");
     expect(fileIconId("LICENSEE")).toBe("file");
     expect(fileIconId("")).toBe("file");
+    expect(fileIconId("constructor")).toBe("file");
   });
 });
