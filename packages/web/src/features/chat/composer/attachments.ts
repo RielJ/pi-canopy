@@ -5,6 +5,7 @@ import {
   MAX_IMAGES_PER_MESSAGE,
   type ImageAttachment,
 } from "@pi-canopy/shared/threads/image-attachment";
+import { shrinkImage } from "./shrink-image";
 
 /** An image picked for the next message: what is sent, plus a preview and a name for the UI. */
 export type Attachment = ImageAttachment & {
@@ -20,14 +21,17 @@ export const ACCEPTED_IMAGE_TYPES: Readonly<Record<string, string[]>> = Object.f
 
 const MIB = 1024 * 1024;
 
+/** An image over `MAX_IMAGE_BYTES` is made smaller; decoding one over this could stall the page. */
+export const MAX_SOURCE_BYTES = 50 * MIB;
+
 /** Why a file was turned away, in words for the inline error. */
 export function rejectionReason(file: Pick<File, "name" | "type" | "size">): string | undefined {
   if (!ImageMimeTypeSchema.safeParse(file.type).success) {
     return `${file.name} isn't a PNG, JPEG, GIF or WebP image.`;
   }
-  if (file.size > MAX_IMAGE_BYTES) {
+  if (file.size > MAX_SOURCE_BYTES) {
     const size = (file.size / MIB).toFixed(1);
-    return `${file.name} is ${size} MB; images can be at most ${MAX_IMAGE_BYTES / MIB} MB.`;
+    return `${file.name} is ${size} MB; images can be at most ${MAX_SOURCE_BYTES / MIB} MB.`;
   }
   return undefined;
 }
@@ -71,16 +75,22 @@ export function checkFiles(files: readonly File[], existing: number): CheckResul
   return { accepted: passed.slice(0, room), errors };
 }
 
-/** Reads checked files. Never throws: a file that can't be read becomes an error. */
+/**
+ * Reads checked files, and makes those over the upload limit smaller. Never throws: a file that
+ * can't be read becomes an error.
+ */
 export async function readFiles(
   files: readonly File[],
 ): Promise<{ added: Attachment[]; errors: string[] }> {
   const added: Attachment[] = [];
   const errors: string[] = [];
   for (const file of files) {
-    const mimeType = ImageMimeTypeSchema.parse(file.type);
     try {
-      const data = await readBase64(file);
+      const { blob, mimeType } =
+        file.size > MAX_IMAGE_BYTES
+          ? await shrinkImage(file)
+          : { blob: file, mimeType: ImageMimeTypeSchema.parse(file.type) };
+      const data = await readBase64(blob);
       added.push({
         id: crypto.randomUUID(),
         name: file.name,

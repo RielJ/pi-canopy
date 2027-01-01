@@ -6,10 +6,8 @@ import {
   TINY_PNG,
   userEntry,
 } from "@/mocks/thread-fixtures";
-import {
-  MAX_IMAGE_BYTES,
-  MAX_IMAGES_PER_MESSAGE,
-} from "@pi-canopy/shared/threads/image-attachment";
+import { MAX_SOURCE_BYTES } from "@/features/chat/composer/attachments";
+import { MAX_IMAGES_PER_MESSAGE } from "@pi-canopy/shared/threads/image-attachment";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
@@ -257,9 +255,9 @@ describe("composer images", () => {
       "notes.txt isn't a PNG, JPEG, GIF or WebP image.",
     );
 
-    await user.upload(input, png("huge.png", MAX_IMAGE_BYTES + 1));
+    await user.upload(input, png("huge.png", MAX_SOURCE_BYTES + 1));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      /huge\.png is 5\.0 MB; images can be at most 5 MB\./,
+      /huge\.png is 50\.0 MB; images can be at most 50 MB\./,
     );
     expect(screen.queryByRole("list", { name: "Attached images" })).not.toBeInTheDocument();
   });

@@ -618,14 +618,15 @@ return b ? b.closest("[data-outline-key]").getAttribute("data-outline-key") : ""
   wait_js '!document.querySelector("[role=dialog]")' 5 || true
   ab set viewport 1280 900 >/dev/null
 
-  # 5. Paste an image into the composer and send it; after a reload the sent message still shows it,
-  # so the server stored it. What the model received is not checked: the scripted models take text
-  # only, so pi swaps the image for a placeholder.
+  # 5. Paste an image over the upload limit into the composer and send it: the web makes it 2000 px
+  # wide. After a reload the sent message still shows it, so the server stored it. What the model
+  # received is not checked: the scripted models take text only, so pi swaps the image for a
+  # placeholder.
   local paste_result
   paste_result="$(js "$(cat "$HERE/paste-image.js")")"
-  if wait_js '!!document.querySelector("[aria-label=\"Attached images\"] img")' 5; then
+  if wait_js 'document.querySelector("[aria-label=\"Attached images\"] img")?.naturalWidth === 2000' 10; then
     shot 06-image-pasted
-    record paste-image PASS "attached after paste ($paste_result)"
+    record paste-image PASS "attached 2000 px wide after paste ($paste_result)"
     local sent_image='return all("[data-role=user]").some((r) => txt(r).includes("What is in this image?") && all("img", r).some((i) => i.complete && i.naturalWidth > 0));'
     if send_wait "What is in this image?" && ab open "$(js 'location.href')" >/dev/null && wait_jsf "$sent_image" 15; then
       record image-stored PASS "the sent message shows its image after a reload"
